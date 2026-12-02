@@ -1,0 +1,89 @@
+import {CircleHelp} from 'lucide-react';
+import {useState} from 'react';
+import {Button} from '@/ui/button';
+import {Sheet, SheetContent} from '@/ui/sheet';
+import {METRIC_INFO, METRIC_ORDER} from './metrics';
+
+const STEPS = [
+  ['Pick a document', 'Choose a document that has been ingested. Its saved passages are what the questions are written from.'],
+  ['Generate questions', 'A model reads the passages and writes questions, a reference answer for each, and the quotes the answer is based on.'],
+  ['Review them', 'Nothing counts until you approve it. Check each reference answer and make sure its quotes are really in the document. Edit, reject, or add your own.'],
+  ['Run the approved questions', 'Each question goes through the same pipeline the chat uses: retrieve passages, then write an answer. A judge model then scores what happened.'],
+  ['Read the report', 'Scores show where the system is strong or weak. Open any question to see the answer, the passages it retrieved, and why it scored as it did.'],
+];
+
+/** A short explanation of how evaluations work, for people meeting them for the first time. */
+export function GuideSheet() {
+  const [open, setOpen] = useState(false);
+  return (
+    <Sheet open={open} onOpenChange={setOpen}>
+      <Button variant="outline" onClick={() => setOpen(true)}>
+        <CircleHelp aria-hidden />
+        How it works
+      </Button>
+      <SheetContent title="How evaluations work" description="Measure your question-answering pipeline instead of guessing." className="w-[min(34rem,calc(100%-1rem))]">
+        <div className="space-y-6 text-sm">
+          <section>
+            <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted">The workflow</h3>
+            <ol className="space-y-3">
+              {STEPS.map(([title, body], index) => (
+                <li key={title} className="flex gap-3">
+                  <span className="grid size-5 shrink-0 place-items-center rounded-full bg-primary/10 text-2xs font-semibold text-primary">{index + 1}</span>
+                  <p>
+                    <span className="font-medium">{title}.</span> <span className="text-muted">{body}</span>
+                  </p>
+                </li>
+              ))}
+            </ol>
+          </section>
+
+          <section>
+            <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted">What the scores mean</h3>
+            <p className="mb-3 text-muted">Scores run from 0 to 1, higher is better. They split a problem into the part that found the passages (retrieval) and the part that wrote the answer.</p>
+            <dl className="space-y-3">
+              {METRIC_ORDER.map((name) => {
+                const info = METRIC_INFO[name];
+                return (
+                  <div key={name} className="rounded-md border border-border p-3">
+                    <dt className="font-medium">
+                      {info.label} <span className="text-xs font-normal text-muted">· {info.about}</span>
+                    </dt>
+                    <dd className="mt-1 text-muted">{info.question}</dd>
+                    <dd className="mt-1 text-xs text-muted">
+                      <span className="font-medium text-fg">Low means:</span> {info.lowMeans}
+                    </dd>
+                  </div>
+                );
+              })}
+            </dl>
+          </section>
+
+          <section>
+            <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted">Three things that are not a score</h3>
+            <ul className="space-y-2 text-muted">
+              <li>
+                <span className="font-medium text-fg">N/A</span> means the metric does not apply, for example faithfulness for a question the assistant correctly declined.
+              </li>
+              <li>
+                <span className="font-medium text-fg">Judge error</span> means the judge model failed to produce a score. It is never counted as 0, because nothing was measured. Run again to retry.
+              </li>
+              <li>
+                <span className="font-medium text-fg">Averages</span> only include questions that were scored, so a report with errors averages fewer questions.
+              </li>
+            </ul>
+          </section>
+
+          <section>
+            <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted">Good to know</h3>
+            <ul className="list-disc space-y-1.5 pl-4 text-muted">
+              <li>Scores come from a model, so they vary a little between identical runs. Differences under 0.05 are not worth reading into.</li>
+              <li>Generating and scoring use paid model calls. Start with a handful of questions.</li>
+              <li>Reports are saved snapshots. Editing questions later never changes an old report.</li>
+              <li>Uploads are paused while a run is in progress, so the document index cannot change underneath it.</li>
+            </ul>
+          </section>
+        </div>
+      </SheetContent>
+    </Sheet>
+  );
+}

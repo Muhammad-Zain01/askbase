@@ -1,0 +1,140 @@
+import {useState} from 'react';
+import {CircleAlert, CircleCheck, FileSearch, Plus, Trash2} from 'lucide-react';
+import {errorMessage} from '@/lib/api/http';
+import type {CaseInput, CaseKind, Passage} from '@/lib/api/evaluations';
+import {Alert} from '@/ui/alert';
+import {Button} from '@/ui/button';
+import {Field} from '@/ui/input';
+import {Select} from '@/ui/select';
+import {Textarea} from '@/ui/textarea';
+import {approvalProblems, behaviorTemplate, CASE_KIND_LABEL, checkEvidence} from './case-review';
+import {PassagePickerSheet} from './passage-sheets';
+
+const KIND_OPTIONS = (Object.keys(CASE_KIND_LABEL) as CaseKind[]).map((value) => ({value, label: CASE_KIND_LABEL[value]}));
+const KIND_HINT: Record<CaseKind, string> = {
+  answer: 'The answer is in the document. Scored on retrieval and on the quality of the answer.',
+  greeting: 'Small talk. Passes if the assistant replies kindly without citing documents.',
+  unanswerable: 'The document does not contain the answer. Passes if the assistant says so without citing anything.',
+};
+
+interface CaseEditorProps {
+  /** The values to start from: a saved question, a template, or nothing for a blank manual question. */
+  initial: CaseInput;
+  passages: Passage[];
+  title: string;
+  onSave: (body: CaseInput) => Promise<void>;
+  onCancel: () => void;
+  /** Drop the card border and padding, for use inside a drawer that already frames it. */
+  bare?: boolean;
+}
+
+/** Edit a question, or write a new one. It checks every quote against the document as you type. */
+export function CaseEditor({initial, passages, title, onSave, onCancel, bare = false}: CaseEditorProps) {
+  const [draft, setDraft] = useState<CaseInput>(initial);
+  const [picking, setPicking] = useState(false);
+  const [saving, setSaving] = useState<CaseInput['review_status'] | null>(null);
+  const [error, setError] = useState('');
+  const problems = approvalProblems(draft, passages);
+  const isAnswer = draft.kind === 'answer';
+  const change = (patch: Partial<CaseInput>) => setDraft((current) => ({...current, ...patch}));
+
+  const save = async (review_status: CaseInput['review_status']) => {
+    setSaving(review_status);
+    setError('');
+    try {
+      await onSave({...draft, review_status, evidence: isAnswer ? draft.evidence : []});
+    } catch (caught) {
+      setError(errorMessage(caught));
+      setSaving(null);
+    }
+  };
+
+  return (
+    <section className={bare ? 'space-y-4' : 'space-y-4 rounded-lg border border-primary/40 bg-surface p-4 shadow-xs'} aria-label={title}>
+      {bare ? null : <h3 className="text-sm font-semibold">{title}</h3>}
+      <Field label="Question">{(props) => <Textarea {...props} maxLength={1000} value={draft.question} onChange={(event) => change({question: event.target.value})} className="min-h-0" />}</Field>
+      <Field label="Question type" hint={KIND_HINT[draft.kind]}>
+        {(props) => <Select {...props} value={draft.kind} onValueChange={(kind) => change({kind: kind as CaseKind, ...behaviorTemplate(kind as CaseKind, draft)})} options={KIND_OPTIONS} />}
+      </Field>
+      <Field label={isAnswer ? 'Expected answer' : 'Expected behavior'} hint={isAnswer ? 'What a correct answer should say. The judge compares the real answer with this.' : undefined}>
+        {(props) => <Textarea {...props} maxLength={8000} value={draft.reference_answer} onChange={(event) => change({reference_answer: event.target.value})} className="min-h-0" />}
+      </Field>
+
+      {isAnswer ? (
+        <div className="space-y-2">
+          <p className="text-xs font-medium">Supporting quotes</p>
+          <p className="text-xs text-muted">Passages of the document that contain the answer. Each must appear in the document before this question can be approved.</p>
+          {draft.evidence.map((item, index) => {
+            const check = checkEvidence(item, passages);
+            return (
+              <div key={index} className="space-y-1.5">
+                <Textarea
+                  aria-label={`Supporting quote ${index + 1}`}
+                  rows={3}
+                  value={item.text}
+                  onChange={(event) => change({evidence: draft.evidence.map((value, at) => (at === index ? {...value, text: event.target.value} : value))})}
+                  className="min-h-0"
+                />
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  {check.state === 'verified' ? (
+                    <span className="inline-flex items-center gap-1 text-success">
+                      <CircleCheck className="size-3.5" aria-hidden />
+                      Found in the document
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 text-danger">
+                      <CircleAlert className="size-3.5" aria-hidden />
+                      {check.state === 'empty' ? 'Write or paste a quote' : 'Not found in the document'}
+                    </span>
+                  )}
+                  <Button size="xs" variant="ghost" onClick={() => change({evidence: draft.evidence.filter((_, at) => at !== index)})}>
+                    <Trash2 aria-hidden />
+                    Remove
+                  </Button>
+                </div>
+              </div>
+            );
+          })}
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" variant="outline" onClick={() => setPicking(true)}>
+              <FileSearch aria-hidden />
+              Choose from the document
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => change({evidence: [...draft.evidence, {text: '', page: null, chunk: null}]})}>
+              <Plus aria-hidden />
+              Paste a quote
+            </Button>
+          </div>
+        </div>
+      ) : null}
+
+      {problems.length ? (
+        <ul className="list-disc space-y-0.5 pl-4 text-xs text-muted" aria-label="Before this can be approved">
+          {problems.map((problem) => (
+            <li key={problem}>{problem}</li>
+          ))}
+        </ul>
+      ) : null}
+      {error ? <Alert tone="danger">{error}</Alert> : null}
+
+      <div className="flex flex-wrap justify-end gap-2">
+        <Button variant="ghost" onClick={onCancel} disabled={saving !== null}>
+          Cancel
+        </Button>
+        <Button variant="outline" onClick={() => void save('pending')} loading={saving === 'pending'} disabled={saving !== null || !draft.question.trim() || !draft.reference_answer.trim()}>
+          Save without approving
+        </Button>
+        <Button onClick={() => void save('approved')} loading={saving === 'approved'} disabled={saving !== null || problems.length > 0}>
+          Save and approve
+        </Button>
+      </div>
+
+      <PassagePickerSheet
+        open={picking}
+        passages={passages}
+        onClose={() => setPicking(false)}
+        onPick={(passage) => change({evidence: [...draft.evidence, {text: passage.text, page: passage.page, chunk: passage.chunk}]})}
+      />
+    </section>
+  );
+}

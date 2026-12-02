@@ -1,0 +1,86 @@
+import {afterEach, describe, expect, it, vi} from 'vitest';
+import {askQuestion, deleteSession, listMessages, listSessions, MESSAGES_PAGE_MAX, renameSession} from './conversations';
+
+const respond = (status: number, body: unknown) =>
+  vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(body === undefined ? null : JSON.stringify(body), {status}));
+
+const sentBody = (fetch: ReturnType<typeof respond>, call = 0): unknown => JSON.parse(fetch.mock.calls[call]![1]!.body as string);
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+const citation = {id: 1, document_id: 'doc-1', filename: 'a.md', page: null, chunk: 0, text: 'Returns: 30 days.', score: 0.8};
+
+describe('askQuestion', () => {
+  it('starts a new session by sending no session id', async () => {
+    const fetch = respond(200, {session_id: 's-1', answer: 'Thirty days.', citations: [citation]});
+    const result = await askQuestion('How long?', null);
+    expect(sentBody(fetch)).toEqual({question: 'How long?'});
+    expect(result).toEqual({sessionId: 's-1', answer: 'Thirty days.', citations: [{id: 1, filename: 'a.md', page: null, chunk: 0, text: 'Returns: 30 days.', score: 0.8}]});
+  });
+
+  it('continues a session by sending its id', async () => {
+    const fetch = respond(200, {session_id: 's-1', answer: 'Yes.', citations: []});
+    await askQuestion('And after?', 's-1');
+    expect(sentBody(fetch)).toEqual({question: 'And after?', session_id: 's-1'});
+  });
+});
+
+describe('listSessions', () => {
+  it('asks for one page and converts the fields', async () => {
+    const fetch = respond(200, [{id: 's-1', title: 'Refunds', created_at: 'c', updated_at: 'u'}]);
+    expect(await listSessions({limit: 50, offset: 50})).toEqual([{id: 's-1', title: 'Refunds', createdAt: 'c', updatedAt: 'u'}]);
+    expect(fetch.mock.calls[0]![0]).toBe('/api/sessions?limit=50&offset=50');
+  });
+});
+
+describe('renameSession', () => {
+  it('patches the title of an encoded session id', async () => {
+    const fetch = respond(200, {id: 's 1', title: 'New name', created_at: 'c', updated_at: 'u'});
+    await renameSession('s 1', 'New name');
+    expect(fetch.mock.calls[0]![0]).toBe('/api/sessions/s%201');
+    expect(fetch.mock.calls[0]![1]!.method).toBe('PATCH');
+    expect(sentBody(fetch)).toEqual({title: 'New name'});
+  });
+});
+
+describe('deleteSession', () => {
+  it('accepts an empty 204 response', async () => {
+    const fetch = respond(204, undefined);
+    await expect(deleteSession('s-1')).resolves.toBeUndefined();
+    expect(fetch.mock.calls[0]![1]!.method).toBe('DELETE');
+  });
+
+  it('passes on the not-found message', async () => {
+    respond(404, {detail: 'Conversation session not found.'});
+    await expect(deleteSession('gone')).rejects.toThrow('Conversation session not found.');
+  });
+});
+
+describe('listMessages', () => {
+  const message = (position: number) => ({
+    id: `m-${position}`,
+    session_id: 's-1',
+    position,
+    role: position % 2 ? 'user' : 'assistant',
+    content: `Message ${position}`,
+    citations: position % 2 ? [] : [citation],
+    created_at: 't',
+  });
+
+  it('asks page after page until one comes back short', async () => {
+    const full = Array.from({length: MESSAGES_PAGE_MAX}, (_, index) => message(index + 1));
+    const fetch = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(new Response(JSON.stringify(full)))
+      .mockResolvedValueOnce(new Response(JSON.stringify([message(MESSAGES_PAGE_MAX + 1)])));
+    const messages = await listMessages('s-1');
+    expect(messages).toHaveLength(MESSAGES_PAGE_MAX + 1);
+    expect(messages[1]).toMatchObject({id: 'm-2', sessionId: 's-1', role: 'assistant', citations: [{id: 1}]});
+    expect(fetch.mock.calls.map(([path]) => path)).toEqual([
+      `/api/sessions/s-1/messages?limit=${MESSAGES_PAGE_MAX}&offset=0`,
+      `/api/sessions/s-1/messages?limit=${MESSAGES_PAGE_MAX}&offset=${MESSAGES_PAGE_MAX}`,
+    ]);
+  });
+});

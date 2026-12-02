@@ -1,0 +1,12 @@
+.env
+.env.*
+!.env.example
+data/*
+!data/.gitkeep
+!data/uploads/
+data/uploads/*
+!data/uploads/.gitkeep
+
+# Local tooling artifacts
+.DS_Store
+.playwright-mcp/

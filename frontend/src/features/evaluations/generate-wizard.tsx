@@ -1,0 +1,169 @@
+import {useState} from 'react';
+import {Check, Sparkles} from 'lucide-react';
+import {errorMessage} from '@/lib/api/http';
+import type {DocumentRecord} from '@/lib/api/documents';
+import type {EvalSettings} from '@/lib/api/evaluations';
+import type {AppSettings} from '@/lib/api/settings';
+import {modelChoiceOptions} from '@/features/settings/chat-models';
+import {cn} from '@/lib/cn';
+import {Alert} from '@/ui/alert';
+import {Button} from '@/ui/button';
+import {Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle} from '@/ui/dialog';
+import {DescriptionList} from '@/ui/description-list';
+import {Field, Input} from '@/ui/input';
+import {Select} from '@/ui/select';
+import {Skeleton} from '@/ui/skeleton';
+import {IndexStatus} from './index-status';
+import {useIndexInfo} from './use-evaluation-data';
+import {draftProblems, MAX_QUESTIONS, nextStep, parseCount, previousStep, stepProblems, WIZARD_STEPS, type GenerationDraft, type WizardStep} from './wizard';
+
+interface WizardProps {
+  documents: DocumentRecord[];
+  defaultDocumentId: string;
+  defaults: EvalSettings | undefined;
+  savedChunking: Pick<AppSettings, 'chunkSize' | 'chunkOverlap'> | undefined;
+  onGenerate: (draft: {documentId: string; count: number; model: string}) => Promise<void>;
+  onClose: () => void;
+}
+
+function Steps({current}: {current: WizardStep}) {
+  const at = WIZARD_STEPS.findIndex((step) => step.id === current);
+  return (
+    <ol className="mb-5 flex items-center gap-2" aria-label="Steps">
+      {WIZARD_STEPS.map((step, index) => (
+        <li key={step.id} aria-current={index === at ? 'step' : undefined} className="flex flex-1 items-center gap-2 text-xs">
+          <span className={cn('grid size-5 shrink-0 place-items-center rounded-full text-2xs font-semibold', index < at ? 'bg-success text-white' : index === at ? 'bg-primary text-primary-text' : 'bg-surface-alt text-muted')}>
+            {index < at ? <Check className="size-3" aria-hidden /> : index + 1}
+          </span>
+          <span className={cn('font-medium', index === at ? 'text-fg' : 'text-muted')}>{step.label}</span>
+          {index < WIZARD_STEPS.length - 1 ? <span className="h-px flex-1 bg-border" aria-hidden /> : null}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+function WizardBody({documents, defaultDocumentId, defaults, savedChunking, onGenerate, onClose}: WizardProps) {
+  const [step, setStep] = useState<WizardStep>('document');
+  const [draft, setDraft] = useState<GenerationDraft>({
+    documentId: documents.some((d) => d.id === defaultDocumentId) ? defaultDocumentId : (documents[0]?.id ?? ''),
+    count: String(defaults?.question_count ?? 5),
+    model: defaults?.generator_model ?? '',
+  });
+  const [starting, setStarting] = useState(false);
+  const [error, setError] = useState('');
+  const [shownProblems, setShownProblems] = useState(false);
+  const index = useIndexInfo(draft.documentId);
+  const problems = stepProblems(step, draft);
+  const document = documents.find((d) => d.id === draft.documentId);
+
+  const go = (target: WizardStep) => {
+    setStep(target);
+    setShownProblems(false);
+    setError('');
+  };
+  const next = () => (problems.length ? setShownProblems(true) : go(nextStep(step)));
+
+  const start = async () => {
+    if (draftProblems(draft).length) return;
+    setStarting(true);
+    setError('');
+    try {
+      await onGenerate({documentId: draft.documentId, count: parseCount(draft.count)!, model: draft.model});
+    } catch (caught) {
+      setError(errorMessage(caught));
+      setStarting(false);
+    }
+  };
+
+  return (
+    <DialogContent className="max-w-xl">
+      <DialogTitle>Generate questions</DialogTitle>
+      <DialogDescription>A model reads a document and writes test questions with expected answers and supporting quotes. You review them before they count.</DialogDescription>
+      <div className="mt-5">
+        <Steps current={step} />
+
+        {step === 'document' ? (
+          <div className="space-y-4">
+            <Field label="Document" hint="Only ingested documents can be used.">
+              {(props) => <Select {...props} value={draft.documentId} onValueChange={(documentId) => setDraft({...draft, documentId})} placeholder="Choose a document" options={documents.map((d) => ({value: d.id, label: d.filename}))} />}
+            </Field>
+            {draft.documentId ? index.loading ? <Skeleton className="h-5 w-2/3" /> : index.data ? <IndexStatus info={index.data} saved={savedChunking} /> : null : null}
+            {!documents.length ? <Alert tone="info">No document has been ingested yet. Upload one on the Ingestion page first.</Alert> : null}
+          </div>
+        ) : null}
+
+        {step === 'questions' ? (
+          <div className="space-y-4">
+            <Field label={`Number of questions (1–${MAX_QUESTIONS})`} hint="Start with 3 to 5 to check everything works. You may get fewer: duplicates and questions without a matching quote are dropped.">
+              {(props) => <Input {...props} type="number" inputMode="numeric" min={1} max={MAX_QUESTIONS} value={draft.count} onChange={(event) => setDraft({...draft, count: event.target.value})} />}
+            </Field>
+            <Field label="Question writer" hint="The model that reads the document and writes the questions.">
+              {(props) => <Select {...props} value={draft.model} onValueChange={(model) => setDraft({...draft, model})} options={modelChoiceOptions(defaults?.generator_model ?? draft.model)} />}
+            </Field>
+          </div>
+        ) : null}
+
+        {step === 'review' ? (
+          <div className="space-y-4">
+            <DescriptionList
+              className="rounded-lg border border-border px-4"
+              items={[
+                {label: 'Document', value: document?.filename ?? '—'},
+                {label: 'Questions', value: draft.count},
+                {label: 'Question writer', value: draft.model},
+              ]}
+            />
+            <Alert tone="info">
+              This uses paid model calls. New questions appear in the table as “To review”, and nothing is used in a run until you approve it.
+            </Alert>
+            {error ? (
+              <Alert tone="danger" title="Could not start">
+                {error}
+              </Alert>
+            ) : null}
+          </div>
+        ) : null}
+      </div>
+
+      {shownProblems && problems.length ? (
+        <ul className="mt-4 list-disc space-y-0.5 pl-4 text-xs text-danger" role="alert">
+          {problems.map((problem) => (
+            <li key={problem}>{problem}</li>
+          ))}
+        </ul>
+      ) : null}
+
+      <DialogFooter className="items-center">
+        {step === 'document' ? (
+          <Button variant="ghost" onClick={onClose}>
+            Cancel
+          </Button>
+        ) : (
+          <Button variant="ghost" onClick={() => go(previousStep(step))} disabled={starting}>
+            Back
+          </Button>
+        )}
+        {step === 'review' ? (
+          <Button loading={starting} onClick={() => void start()}>
+            <Sparkles aria-hidden />
+            Generate questions
+          </Button>
+        ) : (
+          <Button onClick={next} disabled={!documents.length}>
+            Next
+          </Button>
+        )}
+      </DialogFooter>
+    </DialogContent>
+  );
+}
+
+/** A three-step wizard: choose the document, say how many questions and which model, then review and start. */
+export function GenerateWizard({open, ...rest}: WizardProps & {open: boolean}) {
+  return (
+    <Dialog open={open} onOpenChange={(next) => (next ? undefined : rest.onClose())}>
+      {open ? <WizardBody {...rest} /> : null}
+    </Dialog>
+  );
+}

@@ -1,0 +1,248 @@
+import {useState} from 'react';
+import {Link, useNavigate, useSearchParams} from 'react-router';
+import {ArrowLeft, RotateCw, Trash2} from 'lucide-react';
+import {useDocuments} from '@/features/documents/documents-context';
+import {CompareSection} from '@/features/evaluations/compare-section';
+import {DeleteEvaluationDialog} from '@/features/evaluations/delete-evaluation-dialog';
+import {GuideSheet} from '@/features/evaluations/guide-sheet';
+import {JobBanner} from '@/features/evaluations/job-banner';
+import {useJobs} from '@/features/jobs/jobs-context';
+import {METRIC_INFO} from '@/features/evaluations/metrics';
+import {MetricBreakdown} from '@/features/evaluations/metric-breakdown';
+import {behaviorChecks, filterResults, isRunActive, resultOutcome, type ResultFilter} from '@/features/evaluations/report';
+import {ResultDrawer} from '@/features/evaluations/result-drawer';
+import {ResultsTable} from '@/features/evaluations/results-table';
+import {RunConditions} from '@/features/evaluations/run-conditions';
+import {diagnose, summarizeRun} from '@/features/evaluations/scores';
+import {ScoreSummary} from '@/features/evaluations/score-summary';
+import {SectionNav} from '@/features/evaluations/section-nav';
+import {RUN_STATUS} from '@/features/evaluations/status';
+import {useResults, useRuns, useRunDetail} from '@/features/evaluations/use-evaluation-data';
+import {withParams} from '@/features/evaluations/url-state';
+import {errorMessage} from '@/lib/api/http';
+import * as api from '@/lib/api/evaluations';
+import {isEvaluationJob} from '@/lib/api/jobs';
+import {formatDateTime, pluralize} from '@/lib/format';
+import {Alert} from '@/ui/alert';
+import {Badge} from '@/ui/badge';
+import {Button} from '@/ui/button';
+import {buttonVariants} from '@/ui/button-variants';
+import {Segmented} from '@/ui/segmented';
+import {Skeleton} from '@/ui/skeleton';
+import {toast} from '@/ui/toast';
+import {PageHeader} from '../shell/page-header';
+import {ScrollPage} from '../shell/scroll-page';
+
+export function EvaluationReportPage({runId}: {runId: string}) {
+  const [params, setParams] = useSearchParams();
+  const navigate = useNavigate();
+  const questionId = params.get('question') ?? '';
+  const {documents} = useDocuments();
+  const run = useRunDetail(runId);
+  const results = useResults(runId, run.data);
+  const jobs = useJobs();
+  const allRuns = useRuns('');
+  const [baselineId, setBaselineId] = useState('');
+  const baselineRun = useRunDetail(baselineId);
+  const baselineResults = useResults(baselineId, baselineRun.data);
+  const [filter, setFilter] = useState<ResultFilter>('all');
+  const [busy, setBusy] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [error, setError] = useState('');
+
+  const data = run.data;
+  const all = results.data ?? [];
+  const attention = all.filter((result) => resultOutcome(result) !== 'ok').length;
+  const visible = filterResults(all, filter);
+  const open = all.find((result) => result.case_id === questionId) ?? null;
+  const documentName = (documents ?? []).find((d) => d.id === data?.document_id)?.filename ?? 'Deleted document';
+  const compared = baselineId && baselineRun.data && baselineResults.data ? baselineRun.data : undefined;
+  const behavior = behaviorChecks(all);
+
+  const runAgain = async () => {
+    if (!data) return;
+    setBusy(true);
+    setError('');
+    try {
+      const started = await api.startRun({documentId: data.document_id}, data.scope);
+      jobs.reload();
+      toast.success('Evaluation started');
+      void navigate(`/evaluations/reports/${started.run_id}`);
+    } catch (caught) {
+      setError(errorMessage(caught));
+      setBusy(false);
+    }
+  };
+  const retryJob = async (job: api.EvalJob) => {
+    setBusy(true);
+    setError('');
+    try {
+      await api.retryJob(job.id);
+      jobs.reload();
+      run.reload();
+    } catch (caught) {
+      setError(errorMessage(caught));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (run.error && !data) {
+    return (
+      <ScrollPage>
+        <SectionNav />
+        <Alert tone="danger" title="Could not open this report" action={<Link to="/evaluations/reports" className={buttonVariants({variant: 'outline', size: 'sm'})}>All reports</Link>}>
+          {run.error}
+        </Alert>
+      </ScrollPage>
+    );
+  }
+
+  const scores = data ? summarizeRun(data.summary.metrics) : undefined;
+  const comparedScores = compared ? summarizeRun(compared.summary.metrics) : undefined;
+  const status = data ? RUN_STATUS[data.status] : undefined;
+  const errors = data?.summary.errors ?? 0;
+
+  return (
+    <ScrollPage>
+      <SectionNav />
+      <Link to="/evaluations/reports" className="focus-ring -mb-2 inline-flex w-fit items-center gap-1 rounded-sm text-sm text-muted hover:text-fg">
+        <ArrowLeft className="size-4" aria-hidden />
+        All reports
+      </Link>
+      <PageHeader
+        title={data ? `Report · ${formatDateTime(data.created_at)}` : 'Report'}
+        description={
+          data ? (
+            <span className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
+              {status ? (
+                <Badge tone={status.tone} dot>
+                  {status.label}
+                </Badge>
+              ) : null}
+              <span>{documentName}</span>
+              <span aria-hidden>·</span>
+              <span>{data.scope === 'library' ? 'whole library' : 'this document only'}</span>
+              <span aria-hidden>·</span>
+              <span>{data.summary.total !== undefined ? pluralize(data.summary.total, 'question') : (data.cases ? pluralize(data.cases.length, 'question') : '')}</span>
+            </span>
+          ) : undefined
+        }
+        actions={
+          <>
+            <GuideSheet />
+            <Button variant="outline" onClick={() => void runAgain()} loading={busy} disabled={!data || isRunActive(data)} title="Runs this document’s approved questions again as a new report">
+              <RotateCw aria-hidden />
+              Run again
+            </Button>
+            {data && !isRunActive(data) ? (
+              <Button variant="ghost" className="text-danger" disabled={busy} onClick={() => setConfirmDelete(true)}>
+                <Trash2 aria-hidden />
+                Delete report
+              </Button>
+            ) : null}
+          </>
+        }
+      />
+
+      {error ? <Alert tone="danger">{error}</Alert> : null}
+      {run.loading || !data || !scores ? (
+        <div className="space-y-3" role="status" aria-label="Loading report">
+          <Skeleton className="h-40" />
+          <Skeleton className="h-56" />
+        </div>
+      ) : (
+        <>
+          <JobBanner jobs={(jobs.data ?? []).filter(isEvaluationJob).filter((job) => job.target_id === runId && job.status !== 'completed')} retrying={busy} onRetry={(job) => void retryJob(job)} />
+
+          {errors > 0 ? (
+            <Alert tone="warning" title={`${errors} ${errors === 1 ? 'question' : 'questions'} had errors`}>
+              Scores only include questions that were measured, so they cover fewer questions than were asked. An error is not a zero: open the marked questions to see what failed, then run again. A finished
+              report is never changed, so running again creates a new one.
+            </Alert>
+          ) : null}
+
+          <ScoreSummary scores={scores} baseline={comparedScores} judgeModel={data.config.judge_model} active={isRunActive(data)} />
+
+          {!isRunActive(data) ? (
+            <Alert tone="info" title="What this means">
+              {diagnose(scores).map((sentence) => (
+                <p key={sentence}>{sentence}</p>
+              ))}
+            </Alert>
+          ) : null}
+
+          <MetricBreakdown run={data} baseline={compared} />
+
+          {behavior.total > 0 ? (
+            <p className="rounded-lg border border-border bg-surface px-4 py-3 text-sm">
+              <span className="font-medium">Behavior tests: {behavior.passed} of {behavior.total} passed</span>
+              <span className="text-muted"> · {METRIC_INFO.expected_behavior.how}</span>
+            </p>
+          ) : null}
+
+          <section aria-label="Results for each question" className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h2 className="text-base font-semibold">Each question</h2>
+              {all.length > 0 ? (
+                <Segmented<ResultFilter>
+                  size="sm"
+                  aria-label="Show results"
+                  value={filter}
+                  onValueChange={setFilter}
+                  options={[
+                    {value: 'all', label: `All (${all.length})`},
+                    {value: 'attention', label: `Needs attention (${attention})`},
+                  ]}
+                />
+              ) : null}
+            </div>
+            {results.error ? <Alert tone="danger">Could not load the results: {results.error}</Alert> : null}
+            {results.loading ? <Skeleton className="h-24" /> : null}
+            {!results.loading && !all.length && !results.error ? (
+              <p className="text-sm text-muted" role="status">
+                {isRunActive(data) ? 'Results appear here as each question is finished.' : 'This report has no saved question results.'}
+              </p>
+            ) : null}
+            {all.length > 0 && !visible.length ? <p className="py-4 text-center text-sm text-muted">Every question did well. Nothing needs attention.</p> : null}
+            {visible.length ? <ResultsTable results={visible} baseline={compared ? baselineResults.data : undefined} selectedId={questionId} onOpen={(result) => setParams(withParams(params, {question: result.case_id}))} /> : null}
+          </section>
+
+          <CompareSection
+            run={data}
+            candidates={allRuns.data ?? []}
+            baselineId={baselineId}
+            onBaseline={setBaselineId}
+            baseline={{run: baselineRun.data, loading: baselineRun.loading || baselineResults.loading, error: baselineRun.error ?? baselineResults.error}}
+          />
+
+          <details className="rounded-lg border border-border bg-surface px-5 py-3 text-sm">
+            <summary className="focus-ring cursor-pointer rounded-sm font-medium">How this report was produced</summary>
+            <div className="mt-4 space-y-4">
+              <RunConditions run={data} results={all} documentName={documentName} />
+              <details className="text-xs">
+                <summary className="focus-ring cursor-pointer rounded-sm text-muted">Saved settings (raw)</summary>
+                <pre className="mt-2 overflow-x-auto">{JSON.stringify(data.config, null, 2)}</pre>
+              </details>
+            </div>
+          </details>
+        </>
+      )}
+
+      <ResultDrawer result={open} onClose={() => setParams(withParams(params, {question: undefined}), {replace: true})} />
+      {data && confirmDelete ? (
+        <DeleteEvaluationDialog
+          kind="report"
+          label={`${documentName} · ${formatDateTime(data.created_at)}`}
+          onDelete={async () => {
+            await api.deleteReport(runId);
+            jobs.reload();
+            toast.success('Report deleted');
+            void navigate('/evaluations/reports', {replace: true});
+          }}
+          onClose={() => setConfirmDelete(false)}
+        />
+      ) : null}
+    </ScrollPage>
+  );
+}
