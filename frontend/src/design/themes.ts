@@ -26,12 +26,12 @@ const MONO = "'Geist Mono Variable', 'Geist Mono', ui-monospace, Menlo, Consolas
 /** Light: cool white, navy ink, a blue primary. */
 export const THEME: Theme = {
   colors: {
-    background: '#f4f5f8',
+    background: '#f7f8fa',
     surface: '#ffffff',
     surfaceAlt: '#eef0f4',
-    border: '#e1e4eb',
+    border: '#e4e6ec',
     text: '#0d1126',
-    textMuted: '#62687f',
+    textMuted: '#555c73',
     primary: '#3045ff',
     primaryText: '#ffffff',
     accent: '#ff7a45',

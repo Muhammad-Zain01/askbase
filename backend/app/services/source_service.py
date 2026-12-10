@@ -14,14 +14,14 @@ class SourceService:
         self.repository = repository
         self.ingestion = ingestion
 
-    def list(self):
-        return self.repository.list()
+    def list(self, org_id):
+        return self.repository.list(org_id)
 
-    def detail(self, source_id):
-        return self.repository.detail(source_id)
+    def detail(self, org_id, source_id):
+        return self.repository.detail(org_id, source_id)
 
-    def page_content(self, source_id: str, page_id: str) -> str | None:
-        page = self.repository.get_page(source_id, page_id)
+    def page_content(self, org_id: str, source_id: str, page_id: str) -> str | None:
+        page = self.repository.get_page(org_id, source_id, page_id)
         try:
             return self.ingestion.website_file(page["id"]).read_text(encoding="utf-8")
         except FileNotFoundError:
@@ -29,9 +29,9 @@ class SourceService:
         except (OSError, UnicodeError) as exc:
             raise ServiceError(500, "Could not read the saved page content.") from exc
 
-    def delete(self, source_id, page_id=None):
-        with self.ingestion.mutations:
-            source = self.repository.detail(source_id)
+    def delete(self, org_id, source_id, page_id=None):
+        with self.ingestion.mutations(org_id):
+            source = self.repository.detail(org_id, source_id)
             if source["status"] in ACTIVE:
                 raise ServiceError(409, "Wait for the scrape to finish before deleting it.")
             pages = source["pages"]
@@ -39,23 +39,23 @@ class SourceService:
                 pages = [page for page in pages if page["id"] == page_id and page["status"] != "excluded"]
                 if not pages:
                     raise ServiceError(404, "Page not found.")
-            lock = self.ingestion.vectors.corpus_lock
+            lock = self.ingestion.vectors.corpus_lock(org_id)
             if not lock.acquire(blocking=False):
                 raise ServiceError(409, "The index is busy. Try deleting again when indexing or evaluation finishes.")
             try:
                 for page in pages:
                     if page["status"] == "excluded":
                         continue
-                    self.remove_page_content(page)
-                    self.repository.update_page(page["id"], status="excluded", chunks=0, error=None)
+                    self.remove_page_content(org_id, page)
+                    self.repository.update_page(org_id, page["id"], status="excluded", chunks=0, error=None)
                 if page_id is None:
-                    self.repository.delete(source_id)
+                    self.repository.delete(org_id, source_id)
             finally:
                 lock.release()
 
-    def remove_page_content(self, page):
+    def remove_page_content(self, org_id, page):
         try:
-            self.ingestion.delete_document(page["id"], website_owned=True)
+            self.ingestion.delete_document(org_id, page["id"], website_owned=True)
         except ServiceError as exc:
             if exc.status_code != 404:
                 raise
@@ -65,8 +65,8 @@ class SourceService:
             except OSError as error:
                 raise ServiceError(500, "The saved Markdown could not be deleted. Try again.") from error
 
-    def process(self, source_id, progress, scope=None):
-        source = self.repository.detail(source_id)
+    def process(self, org_id, source_id, progress, scope=None):
+        source = self.repository.detail(org_id, source_id)
         crawler = WebsiteCrawler(source["url"])
         selected = set(scope) if scope is not None else None
 
@@ -75,21 +75,21 @@ class SourceService:
                     and (selected is None or page["url"] in selected)]
 
         def report(stage):
-            pages = job_pages(self.repository.detail(source_id)["pages"])
+            pages = job_pages(self.repository.detail(org_id, source_id)["pages"])
             progress(stage, sum(page["status"] not in PAGE_WORK for page in pages), len(pages))
 
-        while page := self.repository.next_page(source_id, source["url"], scope):
+        while page := self.repository.next_page(org_id, source_id, source["url"], scope):
             try:
-                self.process_page(source, page, crawler, report)
+                self.process_page(org_id, source, page, crawler, report)
             except Exception as exc:
                 error = safe_error_message(exc)
                 logger.warning("Website page %s failed (%s)", page["id"], type(exc).__name__)
                 optional_page = source["mode"] == "crawl" and page["url"] != source["url"]
                 status = "skipped" if optional_page and isinstance(exc, ServiceError) and exc.status_code == 415 else "failed"
-                self.repository.update_page(page["id"], status=status, error=error)
+                self.repository.update_page(org_id, page["id"], status=status, error=error)
             report(None)
 
-        pages = self.repository.detail(source_id)["pages"]
+        pages = self.repository.detail(org_id, source_id)["pages"]
         status, source_error = self.result(pages)
         _, job_error = self.result(job_pages(pages))
         return status, source_error, job_error
@@ -104,12 +104,12 @@ class SourceService:
             return "partial", f"{len(failed)} {unit} could not be indexed."
         return "ready", None
 
-    def process_page(self, source, page, crawler, report):
+    def process_page(self, org_id, source, page, crawler, report):
         path = self.ingestion.website_file(page["id"])
         if page["title"] and path.is_file():
             content = path.read_bytes()
         else:
-            self.repository.update_page(page["id"], status="fetching", error=None)
+            self.repository.update_page(org_id, page["id"], status="fetching", error=None)
             report("fetching")
             result = crawler.scrape(page["url"], lambda: report("extracting"))
             if source["mode"] == "crawl":
@@ -117,9 +117,9 @@ class SourceService:
                 if page["url"] == source["url"]:
                     report("fetching")
                     links = [*crawler.sitemap_links(), *links]
-                self.repository.discover(source, links)
+                self.repository.discover(org_id, source, links)
             page = {**page, "resolved_url": result.url, "title": result.title}
-            self.repository.update_page(page["id"], resolved_url=result.url, title=result.title)
+            self.repository.update_page(org_id, page["id"], resolved_url=result.url, title=result.title)
             content = result.markdown.encode("utf-8")
             if not content:
                 raise ServiceError(422, "No readable text was found on this page.")
@@ -131,6 +131,6 @@ class SourceService:
                 temporary.replace(path)
             finally:
                 temporary.unlink(missing_ok=True)
-        self.repository.update_page(page["id"], status="indexing")
-        chunks = self.ingestion.index_website_page(page, content, lambda stage, _: report(stage))
-        self.repository.update_page(page["id"], status="ready", chunks=chunks, error=None)
+        self.repository.update_page(org_id, page["id"], status="indexing")
+        chunks = self.ingestion.index_website_page(org_id, page, content, lambda stage, _: report(stage))
+        self.repository.update_page(org_id, page["id"], status="ready", chunks=chunks, error=None)

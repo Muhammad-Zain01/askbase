@@ -8,17 +8,22 @@ AskBase is a self-hosted web app for asking questions about your documents and w
 
 ## Features
 
-- **Import documents and websites.** Upload text-based PDF, Markdown, or plain text files. For websites, import one URL or discover pages and choose which ones to scrape. Review the sources before sending them for indexing.
+- **Import documents and websites.** Upload text-based PDF, Markdown, or plain text files. For websites, enter a full HTTP or HTTPS URL to import one page or discover pages to scrape. The drawer flags invalid addresses next to the URL field. Review the sources before sending them for indexing.
 - **Manage your sources.** View indexed pages, read the extracted Markdown, inspect file ingestion attempts, and delete sources or individual website pages. Reuploading the same file reuses its document record.
 - **Chat with citations.** Save conversations and open cited passages with their source URL or PDF page number when available.
 - **Inspect retrieval.** See which passages were retrieved, their ranks and similarity scores, what reached the model, and how long retrieval took.
 - **Track background work.** The Jobs page shows progress, errors, and retry options for file ingestion, website discovery and indexing, question generation, and evaluation runs.
-- **Evaluate the pipeline.** Write or generate test questions with reference answers and evidence. Review them, run Ragas evaluations, and compare saved reports when the runs used the same questions.
-- **Adjust the defaults.** Choose a chat model or change chunk size and overlap. Chunk settings apply the next time a source is indexed.
+- **Evaluate the pipeline.** Write or generate test questions with reference answers and evidence. Review them, run Ragas evaluations, and compare saved reports when the runs used the same questions, including the draft against the live release.
+- **Work in organizations.** Each organization has its own sources, documents, conversations, evaluations and settings, and cannot see another organization's data. Switch, create and rename organizations from the sidebar.
+- **Publish releases.** Ingestion works on a draft. Publishing copies the draft into an immutable release and makes it live, and you can switch back to an earlier release. Chat and evaluations can target the draft or any release.
+- **Publish an assistant.** Each organization has one assistant: instructions, model and passages per answer. Turn it on for a hosted chat link, a website widget (for the websites you allow) and an API-key protected response endpoint. All of them answer from the live release. You can hide citations and the Sources list from visitors in Assistant. Integration examples are under Settings → Documentation.
+- **Review visitor conversations.** Open a question on Visitors to see its saved conversation and turn the selected question into an evaluation test.
+- **Learn from visitors.** Every visitor question is kept for a period you set, with the answer, the release that gave it, and any thumbs up or down. The Visitors page lists them, flags unanswered questions, and turns a question into a draft evaluation question once you write its reference answer.
+- **Adjust the settings.** Each organization chooses its chat model, embedding model, chunk size and overlap. Indexing settings apply the next time a source is indexed.
 
 ## Quickstart
 
-You’ll need **Python 3.12**, **Node.js 24** with npm, **Docker Compose**, and an **OpenRouter API key**. The commands below use a macOS or Linux shell.
+You’ll need **Python 3.12**, **Node.js 24** with npm, **Docker Compose**, and a key from **OpenRouter** or **OpenAI**. The commands below use a macOS or Linux shell.
 
 ```bash
 git clone https://github.com/Muhammad-Zain01/askbase.git
@@ -29,7 +34,7 @@ backend/.venv/bin/python -m pip install -r backend/requirements.txt
 npm --prefix frontend ci
 ```
 
-Set `OPENROUTER_API_KEY` in the root `.env` and start Docker before running the app.
+Start Docker before running the app. Enter your model provider key in the setup wizard or organization Settings.
 
 ```bash
 ./run.sh
@@ -52,12 +57,30 @@ Set `OPENROUTER_API_KEY` in the root `.env` and start Docker before running the 
 
 ### Run the API and worker in Docker
 
-After configuring `.env`, stop the local `run.sh` session before starting the containerized API. The frontend still runs through Vite.
+After configuring `.env`, stop the local `run.sh` session before starting the containerized stack.
 
 ```bash
 docker compose up -d --build --wait
-npm --prefix frontend run dev
 ```
+
+The container serves the built frontend and API at [127.0.0.1:8000](http://127.0.0.1:8000).
+On a fresh installation, the setup wizard creates the owner and first organization together.
+It collects your name, email, password, organization name, provider API key, models, and indexing settings.
+Complete setup before allowing others to reach the instance. After setup, sign in or ask an owner or admin to add you from **Team**.
+Use **Add team member** to set the password for a new account. An existing AskBase account joins with its current password when you add it by email.
+
+Choose **Create organization** from the organization selector to use the same workspace setup again.
+You can rename the organization and switch providers in **Settings**. Open **My account** to view your account,
+change your password, and review recent sign-ins.
+
+For a hosted instance, set `ASKBASE_PUBLIC_URL` to the HTTPS origin (this makes the session
+cookie `Secure` and refuses writes from other websites). Put an HTTPS reverse proxy in front of
+port 8000 and leave the Compose service bindings on loopback. Sign-in attempts are rate limited
+and logged; see `LOGIN_RATE_LIMIT` and `SIGN_IN_AUDIT_DAYS` in `.env.example`. Back up `data/` and the Qdrant volume together. Keep `data/provider-encryption.key` with the backup so you can restore the encrypted model credentials.
+
+Roles per organization: **members** use the workspace, **admins** also publish, change the
+assistant and settings and manage keys and people, **owners** also manage owners. Everything is
+described in [SPEC.md](SPEC.md#accounts-and-access).
 
 ## How it works
 
@@ -75,15 +98,18 @@ npm --prefix frontend run dev
 
 ## Configuration and storage
 
-- `.env.example` lists the environment settings. `OPENROUTER_CHAT_MODEL` sets the default chat model. The default embedding model is `openai/text-embedding-3-small`.
+- `.env.example` lists the environment settings. `RELEASE_RETENTION` (default 5) is how many of the newest releases are kept; the live release is always kept. The default embedding model is `openai/text-embedding-3-small`; each organization can choose another supported one in Settings. Every organization's vectors live in Qdrant collections named `org_<id>_...`.
 - SQLite and the saved source files are stored under `data/`. Docker volumes persist the Qdrant index and Redis queue.
-- The default OpenRouter integration sends text to the provider for embeddings, chat, and evaluations. Chat requests can include retrieved passages and recent conversation history.
+- Each organization stores its model provider credentials encrypted in SQLite. The API and worker read the same credentials from the shared data directory. Switching providers rebuilds the draft. Existing releases keep their original provider and models.
+- For an existing installation, save its model provider key in each organization's Settings. Credentials previously configured only in `.env` are no longer read by the app.
+- The selected provider receives text for embeddings, chat, and evaluations. Chat requests can include retrieved passages and recent conversation history.
 - Website ingestion uses public server-rendered pages and respects `robots.txt`. Scanned pages or sites that require client-side JavaScript may yield little searchable text.
 
 ## Run the checks
 
 ```bash
-(cd backend && .venv/bin/python -m unittest discover -s tests)
+backend/.venv/bin/python -m pytest backend/tests
+npm --prefix frontend run typecheck
 npm --prefix frontend run lint
 npm --prefix frontend test
 npm --prefix frontend run build

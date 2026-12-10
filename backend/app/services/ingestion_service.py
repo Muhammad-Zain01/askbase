@@ -7,14 +7,15 @@ from uuid import NAMESPACE_URL, uuid4, uuid5
 from openai import APIError
 from qdrant_client.http.exceptions import ResponseHandlingException, UnexpectedResponse
 
-from app.core.config import Settings
+from app.core.config import EMBEDDING_MODELS, Settings
 from app.core.errors import ServiceError
-from app.core.process_lock import ProcessLock
+from app.core.process_lock import OrgLocks
 from app.repositories.document_repository import DocumentRepository
 
 from app.repositories.vector_repository import VectorRepository
 from app.services.document_service import DocumentService
 from app.services.model_service import ModelService
+from app.services.settings_service import SettingsService
 
 logger = logging.getLogger("uvicorn.error")
 
@@ -22,28 +23,31 @@ logger = logging.getLogger("uvicorn.error")
 class IngestionService:
     def __init__(
         self, documents: DocumentService, models: ModelService, vectors: VectorRepository,
-        records: DocumentRepository, settings: Settings,
+        records: DocumentRepository, settings: Settings, pipelines: SettingsService,
     ):
         self.documents = documents
         self.models = models
         self.vectors = vectors
         self.records = records
         self.settings = settings
+        self.pipelines = pipelines
         self.upload_dir = settings.data_dir / "uploads"
         self.upload_dir.mkdir(parents=True, exist_ok=True)
-        self.mutations = ProcessLock(settings.data_dir / "ingestion-mutations.lock")
+        self.mutations = OrgLocks(settings.data_dir / "locks", "ingestion-mutations")
 
-    def upload_metadata(self, filename: str, content: bytes):
+    def upload_metadata(self, org_id: str, filename: str, content: bytes):
         if len(content) > self.settings.max_file_size:
             raise ServiceError(413, "Upload a file of 2 MiB or less.")
         suffix = Path(filename).suffix.lower()
         if suffix not in (".pdf", ".md", ".markdown", ".txt"):
             raise ServiceError(415, "Upload a PDF, Markdown, or plain text file.")
-        if not self.settings.api_key:
-            raise ServiceError(503, "Set OPENROUTER_API_KEY to index documents.")
+        self.require_provider(org_id)
         fingerprint = hashlib.sha256(content).hexdigest()
-        document_id = str(uuid5(NAMESPACE_URL, f"{fingerprint}:{filename}"))
+        document_id = str(uuid5(NAMESPACE_URL, f"{org_id}:{fingerprint}:{filename}"))
         return document_id, fingerprint, f"uploads/{document_id}{suffix}"
+
+    def require_provider(self, org_id: str) -> None:
+        self.models.require_provider(org_id, self.pipelines.draft_pipeline(org_id).provider)
 
     def save_upload(self, relative_path: str, content: bytes):
         temporary_path = self.upload_dir / f"{uuid4()}.tmp"
@@ -53,62 +57,68 @@ class IngestionService:
         finally:
             temporary_path.unlink(missing_ok=True)
 
-    def delete_document(self, document_id: str, *, website_owned: bool = False) -> None:
-        with self.mutations:
-            self._delete_document(document_id, website_owned)
+    def delete_document(self, org_id: str, document_id: str, *, website_owned: bool = False) -> None:
+        with self.mutations(org_id):
+            self._delete_document(org_id, document_id, website_owned)
 
-    def _delete_document(self, document_id: str, website_owned: bool) -> None:
-        if not self.vectors.corpus_lock.acquire(blocking=False):
+    def _delete_document(self, org_id: str, document_id: str, website_owned: bool) -> None:
+        corpus_lock = self.vectors.corpus_lock(org_id)
+        if not corpus_lock.acquire(blocking=False):
             raise ServiceError(409, "The index is busy. Try deleting again when indexing or evaluation finishes.")
         try:
-            document = self.records.get(document_id)
+            document = self.records.get(org_id, document_id)
             if document.get("source_id") and not website_owned:
                 raise ServiceError(409, "Delete this page from its website source.")
-            if document["status"] == "processing" or self.records.has_active_upload(document_id):
+            if document["status"] == "processing" or self.records.has_active_upload(org_id, document_id):
                 raise ServiceError(409, "Wait for the document to finish indexing before deleting it.")
             stored_file = self.settings.data_dir / document["storage_path"]
             if stored_file.parent.resolve() != self.upload_dir.resolve():
                 raise ServiceError(409, "The document's saved file is outside the uploads folder.")
 
             # Keep the original and database record if Qdrant is unavailable. Both cleanup steps can be retried.
-            self.vectors.delete_document(document_id, document["content_hash"], document["filename"])
+            self.vectors.delete_document(org_id, document_id)
             try:
                 stored_file.unlink(missing_ok=True)
             except OSError as exc:
                 logger.warning("Could not delete the saved file for document %s (%s)", document_id, type(exc).__name__)
                 error = "Passages were removed, but the saved file could not be deleted. Try deleting again."
-                self.records.record_incomplete_deletion(document_id, error)
+                self.records.record_incomplete_deletion(org_id, document_id, error)
                 raise ServiceError(500, error) from exc
-            self.records.delete(document_id)
+            self.records.delete(org_id, document_id)
         finally:
-            self.vectors.corpus_lock.release()
+            corpus_lock.release()
 
     def website_file(self, page_id: str) -> Path:
         return self.upload_dir / f"{page_id}.md"
 
-    def index_upload(self, document_id, progress):
-        document = self.records.get(document_id)
-        return self.index(document, progress)
+    def index_upload(self, org_id, document_id, progress):
+        document = self.records.get(org_id, document_id)
+        return self.index(org_id, document, progress)
 
-    def index_website_page(self, page, content, progress):
+    def reindex(self, org_id, document_id, pipeline, page=None):
+        """Indexes a stored document again, from its saved file, with the organization's current settings."""
+        return self.index(org_id, self.records.get(org_id, document_id), lambda *_: None, page=page, pipeline=pipeline)
+
+    def index_website_page(self, org_id, page, content, progress):
         """Index a saved Markdown snapshot without fetching it again."""
         filename = self.website_file(page["id"]).name
         document = {"id": page["id"], "filename": filename,
                     "content_hash": hashlib.sha256(content).hexdigest(),
                     "storage_path": f"uploads/{filename}", "size_bytes": len(content)}
-        return self.index(document, progress, content=content, page=page)
+        return self.index(org_id, document, progress, content=content, page=page)
 
-    def index(self, document, progress, *, content=None, page=None):
+    def index(self, org_id, document, progress, *, content=None, page=None, pipeline=None):
         document_id = document["id"]
         filename = document["filename"]
         fingerprint = document["content_hash"]
-        attempt_id = self.records.begin(document_id, filename, fingerprint,
+        pipeline = pipeline if pipeline is not None else self.pipelines.draft_pipeline(org_id)
+        attempt_id = self.records.begin(org_id, document_id, filename, fingerprint,
                                         document["storage_path"], document["size_bytes"])
         try:
             progress("extracting", 0)
             if content is None:
                 content = (self.settings.data_dir / document["storage_path"]).read_bytes()
-            passages = self.documents.process(filename, content)
+            passages = self.documents.process(filename, content, pipeline.chunk_size, pipeline.chunk_overlap)
             for passage in passages:
                 passage.document_id = document_id
                 passage.index_version = attempt_id
@@ -117,14 +127,14 @@ class IngestionService:
                     passage.source_url = page["resolved_url"] or page["url"]
                     passage.source_title = page["title"]
             progress("embedding", 1)
-            embeddings = self.models.embed([passage.text for passage in passages])
+            embeddings = self.models.embed(org_id, [passage.text for passage in passages], pipeline.embedding_model, pipeline.provider)
             progress("indexing", 2)
-            with self.vectors.corpus_lock:
-                self.vectors.store(fingerprint, passages, embeddings)
-                self.records.finish(document_id, attempt_id, chunks=len(passages))
+            with self.vectors.corpus_lock(org_id):
+                self.vectors.store(org_id, EMBEDDING_MODELS[pipeline.embedding_model], fingerprint, passages, embeddings)
+                self.records.finish(org_id, document_id, attempt_id, chunks=len(passages))
         except Exception as exc:
             error = self.index_error(exc)
-            self.records.finish(document_id, attempt_id, error=error)
+            self.records.finish(org_id, document_id, attempt_id, error=error)
             if isinstance(exc, ServiceError):
                 raise
             raise ServiceError(502, error) from exc

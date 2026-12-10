@@ -1,0 +1,58 @@
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+AnswerStatus = Literal["answered", "conversation", "no_answer"]
+
+
+class FeedbackInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    value: Literal["up", "down"]
+
+
+class ExchangeSource(BaseModel):
+    document_id: str | None
+    filename: str
+    source_title: str | None
+    source_url: str | None
+    page: int | None
+    chunk: int
+
+
+class ExchangeResponse(BaseModel):
+    id: str
+    release: int
+    question: str
+    answer: str
+    status: AnswerStatus
+    # True when the documents did not answer: the questions worth turning into content or into tests.
+    unanswered: bool
+    sources: list[ExchangeSource]
+    feedback: Literal["up", "down"] | None
+    # The evaluation question this exchange was turned into, while that question exists.
+    promoted_case_id: str | None
+    created_at: str
+
+
+class ExchangePage(BaseModel):
+    items: list[ExchangeResponse]
+    total: int
+    # Releases that have answered visitors, for the release filter.
+    releases: list[int]
+
+
+class PromoteInput(BaseModel):
+    """Turns a visitor question into a draft evaluation question. A person writes the reference answer."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    document_id: str = Field(min_length=1)
+    question: str = Field(min_length=1, max_length=1000)
+    reference_answer: str = Field(min_length=1, max_length=8000)
+    kind: Literal["answer", "unanswerable"] = "answer"
+
+    @field_validator("question", "reference_answer")
+    @classmethod
+    def not_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("This cannot be empty.")
+        return value

@@ -22,3 +22,5 @@ markdownify==1.2.4
 protego==0.7.0
 
 celery[redis]==5.7.0
+google-auth[requests]==2.63.2
+cryptography==46.0.5

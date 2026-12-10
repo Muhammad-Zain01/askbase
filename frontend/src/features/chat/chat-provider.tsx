@@ -1,9 +1,11 @@
-import {useCallback, useMemo, useReducer, useRef, type ReactNode} from 'react';
+import {useCallback, useMemo, useReducer, useRef, useState, type ReactNode} from 'react';
+import {DRAFT, type Target} from '@/features/releases/target';
 import {useSessions} from '@/features/sessions/sessions-context';
 import {askQuestion, errorMessage, isAbort, listMessages} from '@/lib/api';
 import {ChatContext} from './chat-context';
 import type {ChatMessage} from './conversation';
 import {conversationsReducer, NEW_CONVERSATION} from './conversation-store';
+import {useOrgId} from '@/features/organizations/organization-context';
 
 /**
  * Every conversation opened in this visit. The backend owns the history: each question is sent with its session id
@@ -11,19 +13,21 @@ import {conversationsReducer, NEW_CONVERSATION} from './conversation-store';
  */
 export function ChatProvider({children}: {children: ReactNode}) {
   const [conversations, dispatch] = useReducer(conversationsReducer, {});
+  const orgId = useOrgId();
+  const [target, setTarget] = useState<Target>(DRAFT);
   const {refresh: refreshSessions} = useSessions();
   // Conversations with a question on its way, so one cannot be sent twice.
   const sending = useRef(new Set<string>());
 
   const load = useCallback(async (key: string, signal: AbortSignal) => {
     try {
-      const stored = await listMessages(key, signal);
+      const stored = await listMessages(orgId, key, signal);
       const messages: ChatMessage[] = stored.map(({id, role, content, citations, retrieval}) => ({id, role, content, citations, retrieval}));
       dispatch({type: 'loaded', key, messages});
     } catch (error) {
       if (!isAbort(error)) dispatch({type: 'load-failed', key, error: errorMessage(error)});
     }
-  }, []);
+  }, [orgId]);
 
   const send = useCallback(
     async (key: string, text: string) => {
@@ -33,7 +37,7 @@ export function ChatProvider({children}: {children: ReactNode}) {
       const asked: ChatMessage = {id: crypto.randomUUID(), role: 'user', content: question, citations: []};
       dispatch({type: 'send-started', key, message: asked});
       try {
-        const result = await askQuestion(question, key === NEW_CONVERSATION ? null : key);
+        const result = await askQuestion(orgId, question, key === NEW_CONVERSATION ? null : key, target);
         const answer: ChatMessage = {id: crypto.randomUUID(), role: 'assistant', content: result.answer, citations: result.citations, retrieval: result.retrieval};
         dispatch({type: 'send-succeeded', key, sessionId: result.sessionId, answer});
         // The session is new, or has moved to the top of the list.
@@ -46,13 +50,13 @@ export function ChatProvider({children}: {children: ReactNode}) {
         sending.current.delete(key);
       }
     },
-    [refreshSessions],
+    [orgId, target, refreshSessions],
   );
 
   const setDraft = useCallback((key: string, draft: string) => dispatch({type: 'draft-changed', key, draft}), []);
   const dismissError = useCallback((key: string) => dispatch({type: 'send-error-dismissed', key}), []);
   const forget = useCallback((key: string) => dispatch({type: 'forgotten', key}), []);
 
-  const value = useMemo(() => ({conversations, load, setDraft, send, dismissError, forget}), [conversations, load, setDraft, send, dismissError, forget]);
+  const value = useMemo(() => ({conversations, target, setTarget, load, setDraft, send, dismissError, forget}), [conversations, target, load, setDraft, send, dismissError, forget]);
   return <ChatContext.Provider value={value}>{children}</ChatContext.Provider>;
 }

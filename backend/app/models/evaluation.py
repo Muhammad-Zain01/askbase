@@ -1,10 +1,10 @@
 from sqlalchemy import JSON, ForeignKey, Integer, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.db.base import Base
+from app.db.base import Base, OrgOwned
 
 
-class EvaluationDataset(Base):
+class EvaluationDataset(OrgOwned, Base):
     __tablename__ = "evaluation_datasets"
     id: Mapped[str] = mapped_column(Text, primary_key=True)
     document_id: Mapped[str] = mapped_column(Text, index=True)
@@ -16,7 +16,7 @@ class EvaluationDataset(Base):
     created_at: Mapped[str] = mapped_column(Text)
 
 
-class EvaluationCase(Base):
+class EvaluationCase(OrgOwned, Base):
     __tablename__ = "evaluation_cases"
     id: Mapped[str] = mapped_column(Text, primary_key=True)
     dataset_id: Mapped[str] = mapped_column(ForeignKey("evaluation_datasets.id", ondelete="CASCADE"), index=True)
@@ -29,7 +29,7 @@ class EvaluationCase(Base):
     position: Mapped[int] = mapped_column(Integer, server_default="0")
 
 
-class EvaluationJob(Base):
+class EvaluationJob(OrgOwned, Base):
     __tablename__ = "evaluation_jobs"
     id: Mapped[str] = mapped_column(Text, primary_key=True)
     kind: Mapped[str] = mapped_column(Text)
@@ -43,7 +43,7 @@ class EvaluationJob(Base):
     finished_at: Mapped[str | None] = mapped_column(Text)
 
 
-class EvaluationRun(Base):
+class EvaluationRun(OrgOwned, Base):
     __tablename__ = "evaluation_runs"
     id: Mapped[str] = mapped_column(Text, primary_key=True)
     dataset_id: Mapped[str] = mapped_column(ForeignKey("evaluation_datasets.id"))
@@ -58,7 +58,7 @@ class EvaluationRun(Base):
     created_at: Mapped[str] = mapped_column(Text)
 
 
-class EvaluationResult(Base):
+class EvaluationResult(OrgOwned, Base):
     __tablename__ = "evaluation_results"
     __table_args__ = (UniqueConstraint("run_id", "case_id"),)
     id: Mapped[str] = mapped_column(Text, primary_key=True)
@@ -70,5 +70,5 @@ class EvaluationResult(Base):
 
 class EvaluationSettings(Base):
     __tablename__ = "evaluation_settings"
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    org_id: Mapped[str] = mapped_column(ForeignKey("organizations.id"), primary_key=True)
     values: Mapped[dict] = mapped_column(JSON)

@@ -1,11 +1,14 @@
 import {useState} from 'react';
 import {Play} from 'lucide-react';
+import {DRAFT, type Target} from '@/features/releases/target';
+import {TargetSelect} from '@/features/releases/target-select';
 import {errorMessage} from '@/lib/api/http';
 import type {EvalRun, QuestionList} from '@/lib/api/evaluations';
 import {pluralize} from '@/lib/format';
 import {Alert} from '@/ui/alert';
 import {Button} from '@/ui/button';
 import {Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle} from '@/ui/dialog';
+import {InfoTip} from '@/ui/info-tip';
 import {Field} from '@/ui/input';
 import {Select} from '@/ui/select';
 
@@ -19,7 +22,7 @@ interface RunDialogProps {
   defaultDocumentId: string;
   answerModel: string | undefined;
   judgeModel: string | undefined;
-  onRun: (documentId: string, scope: EvalRun['scope']) => Promise<void>;
+  onRun: (documentId: string, scope: EvalRun['scope'], target: Target) => Promise<void>;
   onClose: () => void;
 }
 
@@ -27,6 +30,7 @@ function RunBody({documents, defaultDocumentId, answerModel, judgeModel, onRun, 
   const ready = documents.filter((d) => d.approved > 0);
   const [documentId, setDocumentId] = useState(ready.some((d) => d.document_id === defaultDocumentId) ? defaultDocumentId : (ready[0]?.document_id ?? ''));
   const [scope, setScope] = useState<EvalRun['scope']>('library');
+  const [target, setTarget] = useState<Target>(DRAFT);
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState('');
   const chosen = ready.find((d) => d.document_id === documentId);
@@ -35,7 +39,7 @@ function RunBody({documents, defaultDocumentId, answerModel, judgeModel, onRun, 
     setStarting(true);
     setError('');
     try {
-      await onRun(documentId, scope);
+      await onRun(documentId, scope, target);
     } catch (caught) {
       setError(errorMessage(caught));
       setStarting(false);
@@ -45,7 +49,7 @@ function RunBody({documents, defaultDocumentId, answerModel, judgeModel, onRun, 
   return (
     <DialogContent>
       <DialogTitle>Run an evaluation</DialogTitle>
-      <DialogDescription>Asks the approved questions of one document the way a user would, then scores the answers.</DialogDescription>
+      <DialogDescription>Asks the approved questions, then scores the answers.</DialogDescription>
       <div className="mt-4 space-y-4">
         {!ready.length ? (
           <Alert tone="info" title="No approved questions yet">
@@ -56,11 +60,17 @@ function RunBody({documents, defaultDocumentId, answerModel, judgeModel, onRun, 
             <Field label="Document" hint={chosen ? `${pluralize(chosen.approved, 'approved question')} will be run.` : undefined}>
               {(props) => <Select {...props} value={documentId} onValueChange={setDocumentId} options={ready.map((d) => ({value: d.document_id, label: d.document_name ?? 'Deleted document', detail: `${d.approved} approved`}))} />}
             </Field>
-            <Field label="Where to search" hint={SCOPES.find((option) => option.value === scope)?.hint}>
+            <Field label="Test" hint={target === DRAFT ? 'The working copy, as it is now. Uploads pause until the run finishes.' : 'A published release, exactly as visitors saw it. Uploads are not paused.'}>
+              {(props) => <TargetSelect {...props} value={target} onValueChange={setTarget} />}
+            </Field>
+            <Field label="Where to search" info={SCOPES.find((option) => option.value === scope)?.hint}>
               {(props) => <Select {...props} value={scope} onValueChange={(value) => setScope(value as EvalRun['scope'])} options={SCOPES.map(({value, label}) => ({value, label}))} />}
             </Field>
             <p className="text-xs text-muted">
-              Answers are written by {answerModel ?? 'the chat model'} and scored by {judgeModel ?? 'the judge model'}. This uses paid model calls, and uploads are paused until it finishes.
+              Uses paid model calls.{' '}
+              <InfoTip label="the models used">
+                <p>Answers are written by {answerModel ?? 'the chat model'} and scored by {judgeModel ?? 'the judge model'}.</p>
+              </InfoTip>
             </p>
           </>
         )}
@@ -79,7 +89,7 @@ function RunBody({documents, defaultDocumentId, answerModel, judgeModel, onRun, 
   );
 }
 
-/** Starts a run: which document's approved questions, and where to search. */
+/** Starts a run: which document's approved questions, whether to test the draft or a release, and where to search. */
 export function RunDialog({open, ...rest}: RunDialogProps & {open: boolean}) {
   return (
     <Dialog open={open} onOpenChange={(next) => (next ? undefined : rest.onClose())}>

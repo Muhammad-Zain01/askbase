@@ -8,6 +8,7 @@ import {pluralize} from '@/lib/format';
 import {useResource} from '@/lib/use-resource';
 import {Alert} from '@/ui/alert';
 import {Button} from '@/ui/button';
+import {useOrgId} from '@/features/organizations/organization-context';
 
 export function WebsitePagePicker({input, finding, discoveryError, onFind, onSelection}: {
   input: WebsiteInput;
@@ -16,12 +17,13 @@ export function WebsitePagePicker({input, finding, discoveryError, onFind, onSel
   onFind: () => void;
   onSelection: (urls: string[]) => void;
 }) {
+  const orgId = useOrgId();
   const id = input.discovery_id;
   const selected = input.selected_urls ?? [];
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const {reload: reloadJobs} = useJobs();
-  const resource = useResource(id ?? null, (signal) => getWebsiteDiscovery(id!, signal), (data) =>
+  const resource = useResource(id ?? null, (signal) => getWebsiteDiscovery(orgId, id!, signal), (data) =>
     id && (!data || data.status === 'queued' || data.status === 'running') ? 1500 : null,
   );
   const discovery = resource.data;
@@ -37,7 +39,7 @@ export function WebsitePagePicker({input, finding, discoveryError, onFind, onSel
     setBusy(true);
     setError('');
     try {
-      const result = await retryBackgroundJob(id);
+      const result = await retryBackgroundJob(orgId, id);
       if (result.status === 'failed') setError(result.error ?? 'Could not queue discovery.');
       resource.reload();
       reloadJobs();

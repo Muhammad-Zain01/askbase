@@ -1,5 +1,5 @@
 import {z} from 'zod';
-import {json, request, requestNoContent} from './http';
+import {json, orgBase, request, requestNoContent} from './http';
 
 const websiteSchema = z.object({
   id: z.string(),
@@ -49,18 +49,19 @@ export type WebsiteInput = {
 
 export const isWebsiteActive = (source: WebsiteSource) => source.status === 'queued' || source.status === 'crawling';
 
-const base = '/api/sources/websites';
-const path = (id: string) => `${base}/${encodeURIComponent(id)}`;
-export const listWebsites = (signal?: AbortSignal) => request(base, {}, z.array(websiteSchema), signal);
-export const getWebsite = (id: string, signal?: AbortSignal) => request(path(id), {}, detailSchema, signal);
-export const getWebsitePageContent = (id: string, pageId: string, signal?: AbortSignal) =>
-  request(`${path(id)}/pages/${encodeURIComponent(pageId)}/content`, {}, pageContentSchema, signal);
-export const addWebsites = (websites: WebsiteInput[]) => request(base, json('POST', {websites}), z.object({source_ids: z.array(z.string())}));
-export const discoverWebsite = (url: string, page_limit: number) =>
-  request(`${base}/discoveries`, json('POST', {url, page_limit}), z.object({discovery_id: z.string()}));
-export const getWebsiteDiscovery = (id: string, signal?: AbortSignal) =>
-  request(`${base}/discoveries/${encodeURIComponent(id)}`, {}, discoverySchema, signal);
-export const retryWebsite = (id: string) => requestNoContent(`${path(id)}/retry`, {method: 'POST'});
-export const deleteWebsite = (id: string) => requestNoContent(path(id), {method: 'DELETE'});
-export const deleteWebsitePage = (id: string, pageId: string) =>
-  requestNoContent(`${path(id)}/pages/${encodeURIComponent(pageId)}`, {method: 'DELETE'});
+const base = (orgId: string) => `${orgBase(orgId)}/sources/websites`;
+const path = (orgId: string, id: string) => `${base(orgId)}/${encodeURIComponent(id)}`;
+export const listWebsites = (orgId: string, signal?: AbortSignal) => request(base(orgId), {}, z.array(websiteSchema), signal);
+export const getWebsite = (orgId: string, id: string, signal?: AbortSignal) => request(path(orgId, id), {}, detailSchema, signal);
+export const getWebsitePageContent = (orgId: string, id: string, pageId: string, signal?: AbortSignal) =>
+  request(`${path(orgId, id)}/pages/${encodeURIComponent(pageId)}/content`, {}, pageContentSchema, signal);
+export const addWebsites = (orgId: string, websites: WebsiteInput[]) =>
+  request(base(orgId), json('POST', {websites}), z.object({source_ids: z.array(z.string())}));
+export const discoverWebsite = (orgId: string, url: string, page_limit: number) =>
+  request(`${base(orgId)}/discoveries`, json('POST', {url, page_limit}), z.object({discovery_id: z.string()}));
+export const getWebsiteDiscovery = (orgId: string, id: string, signal?: AbortSignal) =>
+  request(`${base(orgId)}/discoveries/${encodeURIComponent(id)}`, {}, discoverySchema, signal);
+export const retryWebsite = (orgId: string, id: string) => requestNoContent(`${path(orgId, id)}/retry`, {method: 'POST'});
+export const deleteWebsite = (orgId: string, id: string) => requestNoContent(path(orgId, id), {method: 'DELETE'});
+export const deleteWebsitePage = (orgId: string, id: string, pageId: string) =>
+  requestNoContent(`${path(orgId, id)}/pages/${encodeURIComponent(pageId)}`, {method: 'DELETE'});

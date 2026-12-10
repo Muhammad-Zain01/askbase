@@ -1,10 +1,10 @@
 from sqlalchemy import CheckConstraint, ForeignKey, Index, Integer, JSON, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.db.base import Base
+from app.db.base import Base, OrgOwned
 
 
-class ChatSession(Base):
+class ChatSession(OrgOwned, Base):
     __tablename__ = "chat_sessions"
     id: Mapped[str] = mapped_column(Text, primary_key=True)
     title: Mapped[str] = mapped_column(Text)
@@ -12,7 +12,7 @@ class ChatSession(Base):
     updated_at: Mapped[str] = mapped_column(Text)
 
 
-class Message(Base):
+class Message(OrgOwned, Base):
     __tablename__ = "messages"
     __table_args__ = (
         UniqueConstraint("session_id", "position"),

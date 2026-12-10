@@ -1,0 +1,86 @@
+from app.core.errors import ServiceError
+from app.repositories.ingestion_job_repository import IngestionJobRepository
+from app.repositories.release_repository import ReleaseRepository
+from app.repositories.vector_repository import Target, VectorRepository
+from app.schemas.release import ReleaseResponse
+from app.schemas.settings import PipelineSettings
+from app.services.settings_service import SettingsService
+
+DRAFT_BUSY = "Indexing or an evaluation is using the draft. Publish when it finishes."
+DRAFT_STALE = "The draft is being indexed again after a settings change. Publish when that job has finished."
+
+
+class ReleaseService:
+    """Publishing: an immutable copy of the draft, the live pointer, and which settings each target answers with."""
+
+    def __init__(self, repository: ReleaseRepository, vectors: VectorRepository, settings: SettingsService,
+                 jobs: IngestionJobRepository, retention: int):
+        self.repository = repository
+        self.vectors = vectors
+        self.settings = settings
+        self.jobs = jobs
+        self.retention = retention
+
+    def list(self, org_id: str) -> list[ReleaseResponse]:
+        live = self.vectors.live_number(org_id)
+        return [self.response(item, live) for item in self.repository.list(org_id)]
+
+    @staticmethod
+    def response(item: dict, live: int | None) -> ReleaseResponse:
+        return ReleaseResponse(number=item["number"], created_at=item["created_at"], point_count=item["point_count"],
+                               live=item["number"] == live, settings=PipelineSettings(**item["settings"]))
+
+    def pipeline(self, org_id: str, target: Target) -> PipelineSettings:
+        """The settings a question to this target is answered with: the organization's now for the draft, the
+        snapshot taken at publish time for a release."""
+        if target.kind == "draft":
+            return self.settings.draft_pipeline(org_id)
+        return PipelineSettings(**self.repository.get(org_id, self.resolve(org_id, target).release)["settings"])
+
+    def resolve(self, org_id: str, target: Target) -> Target:
+        """The draft or a particular release. Live becomes the number it points at now, so a report keeps saying
+        which release it tested after the live release moves."""
+        if target.kind == "draft":
+            return target
+        number = self.vectors.live_number(org_id) if target.kind == "live" else target.release
+        if number is None:
+            raise ServiceError(409, "Nothing is published yet.")
+        self.repository.get(org_id, number)
+        return Target.of_release(number)
+
+    def publish(self, org_id: str) -> ReleaseResponse:
+        """Copies the draft into a new release and makes it live, then applies retention."""
+        with self.settings.publication_lock(org_id):
+            if self.jobs.draft_stale(org_id):
+                raise ServiceError(409, DRAFT_STALE)
+            lock = self.vectors.corpus_lock(org_id)
+            if not lock.acquire(blocking=False):
+                raise ServiceError(409, DRAFT_BUSY)
+            try:
+                number = self.repository.next_number(org_id)
+                settings = self.settings.draft_pipeline(org_id)
+                points = self.vectors.publish(org_id, number)
+                try:
+                    item = self.repository.add(org_id, number, settings.model_dump(), points)
+                except Exception:
+                    self.vectors.delete_release(org_id, number)
+                    raise
+            finally:
+                lock.release()
+        self.vectors.set_live(org_id, number)
+        self.prune(org_id)
+        return self.response(item, number)
+
+    def make_live(self, org_id: str, number: int) -> ReleaseResponse:
+        """Points the live alias at a release: a rollback to an older one, or forward again."""
+        item = self.repository.get(org_id, number)
+        self.vectors.set_live(org_id, number)
+        return self.response(item, number)
+
+    def prune(self, org_id: str) -> None:
+        """Keeps the newest releases and the live one; the rest are removed, oldest first."""
+        live = self.vectors.live_number(org_id)
+        for item in self.repository.list(org_id)[self.retention:]:
+            if item["number"] != live:
+                self.vectors.delete_release(org_id, item["number"])
+                self.repository.delete(org_id, item["number"])

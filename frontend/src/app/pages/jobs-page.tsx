@@ -17,6 +17,7 @@ import {Table, TableBody, TableCell, TableHead, TableHeaderCell, TableRow} from 
 import {toast} from '@/ui/toast';
 import {PageHeader} from '../shell/page-header';
 import {ScrollPage} from '../shell/scroll-page';
+import {useOrgId} from '@/features/organizations/organization-context';
 
 const STATUS: Record<BackgroundJob['status'], {label: string; tone: BadgeTone}> = {
   queued: {label: 'Queued', tone: 'neutral'},
@@ -31,6 +32,7 @@ const LABEL: Record<BackgroundJob['kind'], string> = {
   ingest_file: 'File ingestion',
   ingest_website: 'Website ingestion',
   discover_website: 'Website discovery',
+  reindex_draft: 'Index documents again',
 };
 
 const STAGE = {fetching: 'Fetching pages', extracting: 'Extracting and chunking', embedding: 'Generating embeddings', indexing: 'Indexing passages'};
@@ -42,16 +44,19 @@ function JobProgress({job}: {job: BackgroundJob}) {
       return job.status === 'running' && job.completed === 0 ? 'Finding URLs…' : `${pluralize(job.completed, 'page')} found`;
     }
     const website = job.kind === 'ingest_website';
+    const documents = job.kind === 'reindex_draft';
     const progress = website
       ? `${job.completed} of ${pluralize(job.total, 'discovered page')} processed`
-      : `${job.completed} of ${pluralize(job.total, 'stage')} completed`;
+      : documents
+        ? `${job.completed} of ${pluralize(job.total, 'document')} processed`
+        : `${job.completed} of ${pluralize(job.total, 'stage')} completed`;
     if (job.completed === 0 && (job.status === 'queued' || (job.status === 'failed' && !job.stage))) return '—';
     return (
-      <div className="w-44 space-y-1.5">
+      <div className="w-48 space-y-1.5 whitespace-normal">
         {job.stage ? <p className="font-medium text-fg">{STAGE[job.stage]}</p> : null}
-        {job.status === 'running' || website ? <p className="tabular-nums">{progress}</p> : null}
+        {job.status === 'running' || website || documents ? <p className="tabular-nums">{progress}</p> : null}
         {job.status === 'running' && job.total > 0 ? <Progress value={100 * job.completed / job.total} label={progress} /> : null}
-        {!website && job.status === 'completed' ? <p>Indexed</p> : null}
+        {!website && !documents && job.status === 'completed' ? <p>Indexed</p> : null}
       </div>
     );
   }
@@ -78,7 +83,7 @@ function JobProgress({job}: {job: BackgroundJob}) {
 
 function jobLink(job: BackgroundJob) {
   if (!isEvaluationJob(job)) {
-    if (!job.target_available || job.kind === 'discover_website') return null;
+    if (!job.target_available || job.kind === 'discover_website' || job.kind === 'reindex_draft') return null;
     return job.kind === 'ingest_file' ? '/ingestion' : `/ingestion/sources/${encodeURIComponent(job.target_id)}`;
   }
   if (job.kind === 'evaluate') return `/evaluations/reports/${encodeURIComponent(job.target_id)}`;
@@ -87,6 +92,7 @@ function jobLink(job: BackgroundJob) {
 }
 
 export function JobsPage() {
+  const orgId = useOrgId();
   const jobs = useJobs();
   const [retrying, setRetrying] = useState<string | null>(null);
   const list = jobs.data ?? [];
@@ -95,7 +101,7 @@ export function JobsPage() {
     if (retrying) return;
     setRetrying(job.id);
     try {
-      const result = await retryBackgroundJob(job.id);
+      const result = await retryBackgroundJob(orgId, job.id);
       if (result.status === 'failed') toast.error(result.error ?? 'Could not queue the job.');
       else toast.success('Job queued for retry');
     } catch (caught) {
@@ -110,7 +116,8 @@ export function JobsPage() {
     <ScrollPage>
       <PageHeader
         title="Jobs"
-        description={jobs.data ? `${pluralize(jobs.activeCount, 'active job')} · Queued and running jobs appear first.` : undefined}
+        description={jobs.data ? pluralize(jobs.activeCount, 'active job') : undefined}
+        info="Background work: ingestion, question generation and evaluation runs. Queued and running jobs appear first."
       />
       {jobs.error ? (
         <Alert tone="danger" title="Could not refresh jobs" action={<Button variant="outline" size="sm" onClick={jobs.reload}>Try again</Button>}>
@@ -126,7 +133,7 @@ export function JobsPage() {
         </div>
       ) : null}
       {list.length > 0 ? (
-        <div className="overflow-hidden rounded-lg border border-border [--pad:1rem] sm:[--pad:1.25rem]">
+        <div className="overflow-hidden rounded-lg border border-border bg-surface shadow-xs [--pad:1rem] sm:[--pad:1.25rem]">
           <Table aria-label="Background jobs" className="min-w-[680px]">
             <TableHead>
               <TableRow>

@@ -1,5 +1,4 @@
 import {EvaluationSettings} from '@/features/evaluations/evaluation-settings';
-import {SectionNav} from '@/features/evaluations/section-nav';
 import {useEvalSettings} from '@/features/evaluations/use-evaluation-data';
 import {saveEvalSettings} from '@/lib/api/evaluations';
 import {Alert} from '@/ui/alert';
@@ -7,14 +6,16 @@ import {Button} from '@/ui/button';
 import {Skeleton} from '@/ui/skeleton';
 import {PageHeader} from '../shell/page-header';
 import {ScrollPage} from '../shell/scroll-page';
+import {useOrgId} from '@/features/organizations/organization-context';
 
 export function EvaluationSettingsPage() {
+  const orgId = useOrgId();
   const settings = useEvalSettings();
   return (
     <ScrollPage>
-      <SectionNav />
-      <PageHeader title="Evaluation settings" description="The models that write and judge, which scores to measure, and the request limits. Every question set and report keeps the settings it was made with." />
-      {settings.loading ? <Skeleton className="mx-auto h-64 max-w-2xl" /> : null}
+      <div className="mx-auto max-w-2xl space-y-6">
+      <PageHeader title="Evaluation settings" info="These settings apply to new work only. Question sets and reports you already have keep the settings they were made with." />
+      {settings.loading ? <Skeleton className="h-64" /> : null}
       {settings.error && !settings.data ? (
         <Alert
           tone="danger"
@@ -34,11 +35,12 @@ export function EvaluationSettingsPage() {
           key={JSON.stringify(settings.data)}
           saved={settings.data}
           onSave={async (values) => {
-            await saveEvalSettings(values);
+            await saveEvalSettings(orgId, values);
             settings.reload();
           }}
         />
       ) : null}
+      </div>
     </ScrollPage>
   );
 }

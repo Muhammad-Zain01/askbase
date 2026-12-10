@@ -31,16 +31,16 @@ describe('describeFailure', () => {
 describe('request', () => {
   it('reports a network failure as an unreachable backend', async () => {
     vi.spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError('Failed to fetch'));
-    await expect(listDocuments()).rejects.toThrow(/Cannot reach the API/);
+    await expect(listDocuments('org-1')).rejects.toThrow(/Cannot reach the API/);
   });
 
   it('passes a cancellation through unchanged', async () => {
     vi.spyOn(globalThis, 'fetch').mockRejectedValue(new DOMException('Aborted', 'AbortError'));
-    await expect(listDocuments()).rejects.toMatchObject({name: 'AbortError'});
+    await expect(listDocuments('org-1')).rejects.toMatchObject({name: 'AbortError'});
   });
 
   it('rejects a response with the wrong shape', async () => {
     respond(200, {not: 'a list'});
-    await expect(listDocuments()).rejects.toThrow(/does not understand/);
+    await expect(listDocuments('org-1')).rejects.toThrow(/does not understand/);
   });
 });

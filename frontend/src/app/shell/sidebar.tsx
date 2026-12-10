@@ -1,66 +1,58 @@
-import {useId, useState} from 'react';
-import {ChevronRight} from 'lucide-react';
-import {useLocation} from 'react-router';
+import {AccountMenu} from '@/features/auth/account-menu';
+import {useIsAdmin} from '@/features/organizations/organization-context';
+import {OrganizationSwitcher} from '@/features/organizations/organization-switcher';
 import {useJobs} from '@/features/jobs/jobs-context';
-import {cn} from '@/lib/cn';
-import {GROUPS, navigationBlocks, routeFor, type NavBlock} from '../routes';
+import {groupsFor, navigationBlocks} from '../routes';
 import {BrandLockup} from './brand';
 import {SidebarLink} from './nav-link';
 
-/** A collapsible group of indented page links. */
-function SidebarSection({block, active}: {block: Extract<NavBlock, {kind: 'section'}>; active: boolean}) {
-  const [submenu, setSubmenu] = useState({active, open: active});
-  const submenuId = useId();
-  const Icon = block.icon;
-  if (active !== submenu.active) setSubmenu({active, open: active || submenu.open});
-  const {open} = submenu;
+const heading = 'px-3 pb-1.5 text-2xs font-semibold uppercase tracking-wider text-muted/80';
 
+/** Every page, always visible, under short headings. Used by the sidebar and by the drawer on narrow windows. */
+export function Navigation({onNavigate}: {onNavigate?: () => void}) {
+  const {activeCount} = useJobs();
+  const isAdmin = useIsAdmin();
   return (
-    <div role="group" aria-label={block.name}>
-      <button
-        type="button"
-        aria-expanded={open}
-        aria-controls={submenuId}
-        onClick={() => setSubmenu({active, open: !open})}
-        className={cn('focus-ring flex h-8 w-full items-center gap-2.5 rounded-md px-2.5 text-left text-sm font-medium hover:bg-fg/5 hover:text-fg', active ? 'text-fg' : 'text-muted')}
-      >
-        <Icon className="size-4" aria-hidden />
-        {block.name}
-        <ChevronRight className={cn('ml-auto size-3.5 text-muted motion-safe:transition-transform', open && 'rotate-90')} aria-hidden />
-      </button>
-      <div id={submenuId} hidden={!open}>
-        <div className="ml-[18px] flex flex-col gap-px border-l border-border pl-2">
-          {block.routes.map((route) => (
-            <SidebarLink key={route.path} route={route} />
-          ))}
+    <nav aria-label="Pages" className="space-y-6">
+      {groupsFor(isAdmin).map((group) => (
+        <div key={group}>
+          <p className={heading}>{group}</p>
+          <div className="flex flex-col gap-0.5">
+            {navigationBlocks(group, isAdmin).map((block) =>
+              block.kind === 'page' ? (
+                <SidebarLink key={block.route.path} route={block.route} onNavigate={onNavigate} activeJobs={block.route.path === '/jobs' ? activeCount : 0} />
+              ) : (
+                <div key={block.name} role="group" aria-label={block.name} className="py-4">
+                  <p className={heading}>{block.name}</p>
+                  <div className="flex flex-col gap-0.5">
+                    {block.routes.map((route) => (
+                      <SidebarLink key={route.path} route={route} onNavigate={onNavigate} />
+                    ))}
+                  </div>
+                </div>
+              ),
+            )}
+          </div>
         </div>
-      </div>
-    </div>
+      ))}
+    </nav>
   );
 }
 
-/** The page list on the left (wide windows only; narrow ones get the links in the title bar). */
+/** The page list on the left (wide windows only; narrow ones open it as a drawer). */
 export function Sidebar() {
-  const current = routeFor(useLocation().pathname);
-  const {activeCount} = useJobs();
   return (
-    <aside className="hidden w-60 shrink-0 flex-col px-3 pb-3 pt-4 md:flex">
-      <div className="mb-6 px-2">
+    <aside className="hidden w-60 shrink-0 flex-col overflow-y-auto border-r border-border bg-surface px-3 pb-4 pt-5 md:flex">
+      <div className="mb-5 px-2">
         <BrandLockup />
       </div>
-
-      <nav aria-label="Pages" className="space-y-4">
-        {GROUPS.map((group) => (
-          <div key={group}>
-            <p className="px-2.5 pb-1.5 text-2xs font-medium text-muted">{group}</p>
-            <div className="flex flex-col gap-px">
-              {navigationBlocks(group).map((block) =>
-                block.kind === 'page' ? <SidebarLink key={block.route.path} route={block.route} activeJobs={block.route.path === '/jobs' ? activeCount : 0} /> : <SidebarSection key={block.name} block={block} active={current?.section === block.name} />,
-              )}
-            </div>
-          </div>
-        ))}
-      </nav>
+      <div className="mb-6">
+        <OrganizationSwitcher />
+      </div>
+      <Navigation />
+      <div className="mt-auto pt-6">
+        <AccountMenu />
+      </div>
     </aside>
   );
 }

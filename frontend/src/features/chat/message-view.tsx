@@ -1,3 +1,4 @@
+import type {ReactNode} from 'react';
 import {Copy, Sparkles} from 'lucide-react';
 import type {Citation} from '@/lib/api';
 import {passageLocation} from '@/lib/format';
@@ -5,7 +6,8 @@ import {Button} from '@/ui/button';
 import {Skeleton} from '@/ui/skeleton';
 import {toast} from '@/ui/toast';
 import {Tooltip} from '@/ui/tooltip';
-import {splitCitationMarkers, type ChatMessage} from './conversation';
+import {AnswerText} from './answer-text';
+import type {ChatMessage} from './conversation';
 import {RetrievalInspector} from './retrieval-inspector';
 
 function AssistantAvatar() {
@@ -23,25 +25,6 @@ async function copy(text: string) {
   } catch {
     toast.error('Could not copy. Select the text and copy it instead.');
   }
-}
-
-/** The answer, with each [n] marker that matches a cited passage turned into a button that opens it. */
-function AnswerText({content, citations, onOpen}: {content: string; citations: Citation[]; onOpen: (citation: Citation) => void}) {
-  return splitCitationMarkers(content, citations).map((part, index) =>
-    typeof part === 'string' ? (
-      part
-    ) : (
-      <button
-        key={index}
-        type="button"
-        onClick={() => onOpen(part)}
-        aria-label={`Open source ${part.id}: ${part.filename}`}
-        className="focus-ring mx-0.5 inline-flex h-4.5 min-w-4.5 -translate-y-px items-center justify-center rounded-sm bg-primary/10 px-1 align-middle font-mono text-2xs font-medium text-primary transition-colors hover:bg-primary/20"
-      >
-        {part.id}
-      </button>
-    ),
-  );
 }
 
 /** The passages an answer used, as buttons that open the passage. */
@@ -68,11 +51,12 @@ function Sources({citations, onOpen}: {citations: Citation[]; onOpen: (citation:
   );
 }
 
-export function MessageView({message, onOpenCitation}: {message: ChatMessage; onOpenCitation: (citation: Citation) => void}) {
+/** One message. `actions` are extra buttons next to an answer's own (the visitor chat puts its rating there). */
+export function MessageView({message, onOpenCitation, actions}: {message: ChatMessage; onOpenCitation: (citation: Citation) => void; actions?: ReactNode}) {
   if (message.role === 'user') {
     return (
       <article className="animate-rise flex justify-end" aria-label="Your question">
-        <p className="max-w-[85%] whitespace-pre-wrap break-words rounded-lg rounded-br-sm bg-primary px-3.5 py-2.5 text-sm text-primary-text">{message.content}</p>
+        <p className="max-w-[85%] whitespace-pre-wrap break-words rounded-lg rounded-br-sm bg-primary px-4 py-2.5 text-sm leading-relaxed text-primary-text">{message.content}</p>
       </article>
     );
   }
@@ -81,12 +65,11 @@ export function MessageView({message, onOpenCitation}: {message: ChatMessage; on
     <article className="animate-rise group flex gap-3" aria-label="Answer">
       <AssistantAvatar />
       <div className="min-w-0 flex-1 pt-1">
-        <p className="whitespace-pre-wrap break-words text-sm leading-relaxed">
-          <AnswerText content={message.content} citations={message.citations} onOpen={onOpenCitation} />
-        </p>
+        <AnswerText content={message.content} citations={message.citations} onOpen={onOpenCitation} />
         {message.citations.length ? <Sources citations={message.citations} onOpen={onOpenCitation} /> : null}
         <div className="mt-2 flex items-center gap-1">
           {message.retrieval ? <RetrievalInspector retrieval={message.retrieval} citations={message.citations} /> : null}
+          {actions}
           <div className="opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
             <Tooltip label="Copy answer">
               <Button variant="ghost" size="icon-sm" aria-label="Copy answer" onClick={() => void copy(message.content)}>

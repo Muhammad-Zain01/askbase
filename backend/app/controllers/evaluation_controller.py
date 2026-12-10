@@ -4,71 +4,71 @@ class EvaluationController:
     def __init__(self, service):
         self.service = service
 
-    def create_dataset(self, body):
-        return self.service.create_dataset(body)
+    def create_dataset(self, org_id, body):
+        return self.service.create_dataset(org_id, body)
 
-    def datasets(self, document_id, limit, offset):
+    def datasets(self, org_id, document_id, limit, offset):
         # The saved document text can be large: lists leave it out, the dataset's own page includes it.
-        rows = self.service.datasets(document_id, limit, offset)
+        rows = self.service.datasets(org_id, document_id, limit, offset)
         return [{**r, "source": {k: v for k, v in r["source"].items() if k != "passages"}} for r in rows]
 
-    def dataset(self, dataset_id):
-        return self.service.dataset(dataset_id)
+    def dataset(self, org_id, dataset_id):
+        return self.service.dataset(org_id, dataset_id)
 
-    def cases(self, dataset_id, limit, offset):
-        return self.service.cases(dataset_id, limit, offset)
+    def cases(self, org_id, dataset_id, limit, offset):
+        return self.service.cases(org_id, dataset_id, limit, offset)
 
-    def questions(self, document_id, review_status, kind, search, limit, offset):
-        return self.service.questions(document_id, review_status, kind, search, limit, offset)
+    def questions(self, org_id, document_id, review_status, kind, search, limit, offset):
+        return self.service.questions(org_id, document_id, review_status, kind, search, limit, offset)
 
-    def passages(self, document_id):
-        return self.service.new_question_passages(document_id)
+    def passages(self, org_id, document_id):
+        return self.service.new_question_passages(org_id, document_id)
 
-    def add_question(self, body):
-        return self.service.add_question(body)
+    def add_question(self, org_id, body):
+        return self.service.add_question(org_id, body)
 
-    def add_case(self, dataset_id, body):
-        return self.service.edit_case(dataset_id, body)
+    def add_case(self, org_id, dataset_id, body):
+        return self.service.edit_case(org_id, dataset_id, body)
 
-    def edit(self, case_id, body):
-        return self.service.edit_case(self.service.dataset_of_case(case_id), body, case_id)
+    def edit(self, org_id, case_id, body):
+        return self.service.edit_case(org_id, self.service.dataset_of_case(org_id, case_id), body, case_id)
 
-    def delete_case(self, case_id):
-        self.service.delete_case(case_id)
+    def delete_case(self, org_id, case_id):
+        self.service.delete_case(org_id, case_id)
 
-    def create_run(self, body):
-        return self.service.create_run(body)
+    def create_run(self, org_id, body):
+        return self.service.create_run(org_id, body)
 
-    def runs(self, document_id, limit, offset):
-        rows = self.service.runs(document_id, limit, offset)
+    def runs(self, org_id, document_id, limit, offset):
+        rows = self.service.runs(org_id, document_id, limit, offset)
         return [{k: v for k, v in r.items() if k not in ("cases", "corpus")} for r in rows]
 
-    def run(self, run_id):
-        return self.service.run(run_id)
+    def run(self, org_id, run_id):
+        return self.service.run(org_id, run_id)
 
-    def delete_run(self, run_id):
-        self.service.delete_run(run_id)
+    def delete_run(self, org_id, run_id):
+        self.service.delete_run(org_id, run_id)
 
-    def results(self, run_id, limit, offset):
-        return self.service.results(run_id, limit, offset)
+    def results(self, org_id, run_id, limit, offset):
+        return self.service.results(org_id, run_id, limit, offset)
 
-    def jobs(self, limit, offset):
-        return self.service.jobs(limit, offset)
+    def jobs(self, org_id, limit, offset):
+        return self.service.jobs(org_id, limit, offset)
 
-    def job_overview(self, history_limit):
-        return self.service.job_overview(history_limit)
+    def job_overview(self, org_id, history_limit):
+        return self.service.job_overview(org_id, history_limit)
 
-    def job(self, job_id):
-        return self.service.job(job_id)
+    def job(self, org_id, job_id):
+        return self.service.job(org_id, job_id)
 
-    def retry(self, job_id):
-        return self.service.retry(job_id)
+    def retry(self, org_id, job_id):
+        return self.service.retry(org_id, job_id)
 
-    def index_info(self, document_id):
-        return self.service.index_info(document_id)
+    def index_info(self, org_id, document_id):
+        return self.service.index_info(org_id, document_id)
 
-    def settings(self):
-        return self.service.settings_values()
+    def settings(self, org_id):
+        return self.service.settings_values(org_id)
 
-    def update_settings(self, body):
-        return self.service.save_settings(body)
+    def update_settings(self, org_id, body):
+        return self.service.save_settings(org_id, body)

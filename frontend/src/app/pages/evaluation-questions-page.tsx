@@ -11,7 +11,6 @@ import {NewQuestionDrawer} from '@/features/evaluations/new-question-drawer';
 import {QuestionDrawer} from '@/features/evaluations/question-drawer';
 import {QuestionsTable} from '@/features/evaluations/questions-table';
 import {RunDialog} from '@/features/evaluations/run-dialog';
-import {SectionNav} from '@/features/evaluations/section-nav';
 import {useEvalSettings, useQuestions} from '@/features/evaluations/use-evaluation-data';
 import {MAX_ROWS, PAGE_SIZE, parseQuestionFilters, withParams} from '@/features/evaluations/url-state';
 import {useAppSettings} from '@/features/settings/use-app-settings';
@@ -30,11 +29,13 @@ import {Skeleton} from '@/ui/skeleton';
 import {toast} from '@/ui/toast';
 import {PageHeader} from '../shell/page-header';
 import {ScrollPage} from '../shell/scroll-page';
+import {useOrgId} from '@/features/organizations/organization-context';
 
 const ALL = 'all';
 type StatusChoice = ReviewStatus | typeof ALL;
 
 export function EvaluationQuestionsPage() {
+  const orgId = useOrgId();
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
   const filters = parseQuestionFilters(params);
@@ -82,12 +83,12 @@ export function EvaluationQuestionsPage() {
     change({question: undefined}, false);
   };
   const saveQuestion = async (item: EvalQuestion, body: CaseInput) => {
-    const result = await api.saveCase({id: item.id, dataset_id: item.dataset_id, ...body});
+    const result = await api.saveCase(orgId, {id: item.id, dataset_id: item.dataset_id, ...body});
     setSaved({...item, ...result});
     list.reload();
   };
   const deleteQuestion = async (item: EvalQuestion) => {
-    await api.deleteQuestion(item.id);
+    await api.deleteQuestion(orgId, item.id);
     closeDrawer();
     list.reload();
     toast.success('Question deleted');
@@ -96,7 +97,7 @@ export function EvaluationQuestionsPage() {
     setRetrying(true);
     setActionError('');
     try {
-      await api.retryJob(job.id);
+      await api.retryJob(orgId, job.id);
       jobs.reload();
     } catch (caught) {
       setActionError(errorMessage(caught));
@@ -107,10 +108,9 @@ export function EvaluationQuestionsPage() {
 
   return (
     <ScrollPage>
-      <SectionNav />
       <PageHeader
         title="Questions"
-        description="The test questions for your documents. Generate them with a model or write your own, and approve the ones you trust. Only approved questions are run."
+        info="The test questions for your documents. Generate them with a model or write your own, and approve the ones you trust. Only approved questions are run."
         actions={
           <>
             <GuideSheet />
@@ -224,7 +224,7 @@ export function EvaluationQuestionsPage() {
         defaultDocumentId={defaultDocumentId}
         onClose={() => setAdding(false)}
         onSave={async (documentId, body) => {
-          await api.addQuestion(documentId, body);
+          await api.addQuestion(orgId, documentId, body);
           toast.success('Question added');
           setAdding(false);
           list.reload();
@@ -238,7 +238,7 @@ export function EvaluationQuestionsPage() {
         savedChunking={chat}
         onClose={() => setWizardOpen(false)}
         onGenerate={async ({documentId, count, model}) => {
-          await api.generateDataset(documentId, count, model);
+          await api.generateDataset(orgId, documentId, count, model);
           toast.success('Generating questions');
           setWizardOpen(false);
           jobs.reload();
@@ -251,8 +251,8 @@ export function EvaluationQuestionsPage() {
         answerModel={chat?.effectiveChatModel}
         judgeModel={defaults.data?.judge_model}
         onClose={() => setRunOpen(false)}
-        onRun={async (documentId, scope) => {
-          const started = await api.startRun({documentId}, scope);
+        onRun={async (documentId, scope, target) => {
+          const started = await api.startRun(orgId, {documentId}, scope, target);
           jobs.reload();
           toast.success('Evaluation started');
           void navigate(`/evaluations/reports/${started.run_id}`);

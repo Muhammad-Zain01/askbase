@@ -20,14 +20,16 @@ import {Table, TableBody, TableCell, TableHead, TableHeaderCell, TableRow} from 
 import {toast} from '@/ui/toast';
 import {PageHeader} from '../shell/page-header';
 import {ScrollPage} from '../shell/scroll-page';
+import {useOrgId} from '@/features/organizations/organization-context';
 
 export function WebsiteSourcePage() {
   const {sourceId = ''} = useParams();
+  const orgId = useOrgId();
   const {websites, refresh} = useDocuments();
   const {reload: reloadJobs} = useJobs();
   const detail = useResource(
     sourceId,
-    (signal) => getWebsite(sourceId, signal),
+    (signal) => getWebsite(orgId, sourceId, signal),
     (source) => (source && isWebsiteActive(source) ? 1200 : null),
   );
   const [busy, setBusy] = useState(false);
@@ -43,7 +45,7 @@ export function WebsiteSourcePage() {
     setBusy(true);
     setError('');
     try {
-      await retryWebsite(sourceId);
+      await retryWebsite(orgId, sourceId);
       detail.reload();
       websites.reload();
       reloadJobs();
@@ -186,7 +188,7 @@ export function WebsiteSourcePage() {
           label={deleting.title || deleting.url}
           onClose={() => setDeleting(null)}
           onDelete={async () => {
-            await deleteWebsitePage(sourceId, deleting.id);
+            await deleteWebsitePage(orgId, sourceId, deleting.id);
             detail.reload();
             websites.reload();
             refresh();

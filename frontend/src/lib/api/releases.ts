@@ -1,0 +1,45 @@
+import {z} from 'zod';
+import {orgBase, request} from './http';
+
+const ReleaseSchema = z
+  .object({
+    number: z.number().int().positive(),
+    created_at: z.string(),
+    point_count: z.number().int().nonnegative(),
+    live: z.boolean(),
+    settings: z.object({
+      chat_model: z.string(),
+      embedding_model: z.string(),
+      chunk_size: z.number().int(),
+      chunk_overlap: z.number().int(),
+      top_k: z.number().int(),
+    }),
+  })
+  .transform((row) => ({
+    number: row.number,
+    createdAt: row.created_at,
+    passageCount: row.point_count,
+    /** True for the release visitors are served from. */
+    live: row.live,
+    /** What the release answers with, frozen when it was published. */
+    settings: {
+      chatModel: row.settings.chat_model,
+      embeddingModel: row.settings.embedding_model,
+      chunkSize: row.settings.chunk_size,
+      chunkOverlap: row.settings.chunk_overlap,
+      topK: row.settings.top_k,
+    },
+  }));
+
+export type Release = z.output<typeof ReleaseSchema>;
+
+const base = (orgId: string) => `${orgBase(orgId)}/releases`;
+
+/** Every release still kept, newest first. */
+export const listReleases = (orgId: string, signal?: AbortSignal) => request(base(orgId), {}, z.array(ReleaseSchema), signal);
+
+/** Copies the draft into a new release and makes it live. */
+export const publishRelease = (orgId: string) => request(base(orgId), {method: 'POST'}, ReleaseSchema);
+
+/** Points the live alias at this release: a rollback to an older one, or forward again. */
+export const makeReleaseLive = (orgId: string, number: number) => request(`${base(orgId)}/${number}/live`, {method: 'POST'}, ReleaseSchema);

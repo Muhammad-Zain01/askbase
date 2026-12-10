@@ -5,8 +5,8 @@ class ConversationController:
     def __init__(self, service: ConversationService):
         self.service = service
 
-    def chat(self, body):
-        return self.service.chat(body)
+    def chat(self, org_id, body):
+        return self.service.chat(org_id, body)
 
-    def messages(self, session_id, limit, offset):
-        return self.service.messages(session_id, limit, offset)
+    def messages(self, org_id, session_id, limit, offset):
+        return self.service.messages(org_id, session_id, limit, offset)

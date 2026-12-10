@@ -49,7 +49,7 @@ if [[ ! -f "$VITE" ]]; then
 fi
 if [[ ! -f .env ]]; then
   cp .env.example .env
-  printf '%s\n' 'Created .env. Add your OpenRouter key and restart to enable model calls.'
+  printf '%s\n' 'Created .env from the development defaults.'
 fi
 if ! docker info >/dev/null 2>&1; then
   printf '%s\n' 'Start Docker Desktop, then run this script again.' >&2

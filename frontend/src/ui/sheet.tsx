@@ -9,26 +9,26 @@ export const SheetTrigger = DialogPrimitive.Trigger;
 export const SheetClose = DialogPrimitive.Close;
 
 /**
- * A panel that slides in from the right edge: the details of a row, a form to create something. The page behind stays
- * in view. `footer` sticks to the bottom (put the actions there). `bodyClassName` styles the scrolling body (pass
- * 'p-0' when the content brings its own padding).
+ * The drawer: a full-height panel that slides in from the right edge with the details of a row or a form. It has a
+ * fixed header, a scrolling body and, with `footer`, a fixed row of actions. `bodyClassName` styles the scrolling body
+ * (pass 'p-0' when the content brings its own padding).
  */
 export function SheetContent({title, description, footer, children, className, bodyClassName}: {title: ReactNode; description?: ReactNode; footer?: ReactNode; children: ReactNode; className?: string; bodyClassName?: string}) {
   return (
     <DialogPrimitive.Portal>
       <DialogPrimitive.Overlay className={overlayStyle} />
-      <DialogPrimitive.Content className={cn('animate-slide fixed inset-y-2 right-2 z-50 flex w-[min(28rem,calc(100%-1rem))] flex-col rounded-lg border border-border bg-surface text-fg shadow-pop outline-none', className)}>
-        <div className="flex items-start justify-between gap-3 border-b border-border px-5 py-4">
+      <DialogPrimitive.Content className={cn('animate-slide fixed inset-y-0 right-0 z-50 flex w-[min(32rem,100%)] flex-col border-l border-border bg-surface text-fg shadow-pop outline-none sm:rounded-l-lg', className)}>
+        <div className="flex items-start justify-between gap-4 border-b border-border px-6 py-5">
           <div className="min-w-0">
-            <DialogPrimitive.Title className="truncate font-heading text-base font-semibold tracking-tight">{title}</DialogPrimitive.Title>
-            {description ? <DialogPrimitive.Description className="mt-0.5 text-xs text-muted">{description}</DialogPrimitive.Description> : <DialogPrimitive.Description className="sr-only">Details</DialogPrimitive.Description>}
+            <DialogPrimitive.Title className="truncate font-heading text-lg font-semibold tracking-[-0.015em]">{title}</DialogPrimitive.Title>
+            {description ? <DialogPrimitive.Description className="mt-1 break-words text-xs text-muted">{description}</DialogPrimitive.Description> : <DialogPrimitive.Description className="sr-only">Details</DialogPrimitive.Description>}
           </div>
-          <DialogPrimitive.Close className="focus-ring rounded-sm p-1 text-muted hover:bg-surface-alt hover:text-fg" aria-label="Close">
-            <X className="size-4" aria-hidden />
+          <DialogPrimitive.Close className="focus-ring -mr-1.5 rounded-md p-1.5 text-muted hover:bg-surface-alt hover:text-fg" aria-label="Close">
+            <X className="size-4.5" aria-hidden />
           </DialogPrimitive.Close>
         </div>
-        <div className={cn('min-h-0 flex-1 overflow-y-auto px-5 py-4', bodyClassName)}>{children}</div>
-        {footer ? <div className="flex justify-end gap-2 border-t border-border px-5 py-3">{footer}</div> : null}
+        <div className={cn('min-h-0 flex-1 overflow-y-auto px-6 py-5', bodyClassName)}>{children}</div>
+        {footer ? <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border bg-background px-6 py-3.5">{footer}</div> : null}
       </DialogPrimitive.Content>
     </DialogPrimitive.Portal>
   );

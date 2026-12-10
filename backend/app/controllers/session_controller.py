@@ -5,17 +5,17 @@ class SessionController:
     def __init__(self, service: ConversationService):
         self.service = service
 
-    def create(self, body):
-        return self.service.create(body.title)
+    def create(self, org_id, body):
+        return self.service.create(org_id, body.title)
 
-    def list(self, limit, offset):
-        return self.service.list(limit, offset)
+    def list(self, org_id, limit, offset):
+        return self.service.list(org_id, limit, offset)
 
-    def get(self, session_id):
-        return self.service.get(session_id)
+    def get(self, org_id, session_id):
+        return self.service.get(org_id, session_id)
 
-    def update(self, session_id, body):
-        return self.service.rename(session_id, body.title)
+    def update(self, org_id, session_id, body):
+        return self.service.rename(org_id, session_id, body.title)
 
-    def delete(self, session_id):
-        self.service.delete(session_id)
+    def delete(self, org_id, session_id):
+        self.service.delete(org_id, session_id)

@@ -1,18 +1,23 @@
 import type {HTMLAttributes, ReactNode} from 'react';
 import {cn} from '@/lib/cn';
+import {InfoTip} from './info-tip';
 
 /** A bordered surface. Group related things; do not nest cards. */
 export function Card({className, ...props}: HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn('rounded-lg border border-border bg-surface', className)} {...props} />;
+  return <div className={cn('rounded-lg border border-border bg-surface shadow-xs', className)} {...props} />;
 }
 
-/** The top of a card: a title with an optional description on the left, and `actions` on the right. */
-export function CardHeader({title, description, actions, className, children}: {title?: ReactNode; description?: ReactNode; actions?: ReactNode; className?: string; children?: ReactNode}) {
+/** The top of a card: a title (and optional description) on the left, `actions` on the right. Background information
+ * goes in `info`, behind an "i" button. */
+export function CardHeader({title, description, info, actions, className, children}: {title?: ReactNode; description?: ReactNode; info?: ReactNode; actions?: ReactNode; className?: string; children?: ReactNode}) {
   return (
     <div className={cn('flex items-start justify-between gap-3 px-(--pad) pt-[calc(var(--pad)-4px)]', className)}>
       {title !== undefined ? (
         <div className="min-w-0">
-          <CardTitle>{title}</CardTitle>
+          <div className="flex items-center gap-1.5">
+            <CardTitle>{title}</CardTitle>
+            {info ? <InfoTip label={typeof title === 'string' ? title : 'this section'}>{info}</InfoTip> : null}
+          </div>
           {description ? <CardDescription>{description}</CardDescription> : null}
         </div>
       ) : null}
@@ -23,7 +28,7 @@ export function CardHeader({title, description, actions, className, children}: {
 }
 
 export function CardTitle({className, ...props}: HTMLAttributes<HTMLHeadingElement>) {
-  return <h3 className={cn('text-sm font-semibold tracking-[-0.005em]', className)} {...props} />;
+  return <h3 className={cn('text-base font-semibold tracking-[-0.01em]', className)} {...props} />;
 }
 
 export function CardDescription({className, ...props}: HTMLAttributes<HTMLParagraphElement>) {

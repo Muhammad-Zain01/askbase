@@ -1,11 +1,11 @@
-import unittest
 from pathlib import Path
 from time import monotonic, sleep
 from unittest.mock import patch
 
-import test_pipeline as pipeline
 from app.core.errors import ServiceError
+from app.repositories.vector_repository import Target
 from app.services.website_crawler import Response
+from support import AppTestCase
 
 
 ROOT = 'https://example.com/'
@@ -29,25 +29,23 @@ def fixture_fetch(url, allow):
     return Response(url, 200, 'text/html', 'utf-8', body)
 
 
-class WebsiteSourceTests(unittest.TestCase):
-    setUpClass = classmethod(pipeline.PipelineTests.setUpClass.__func__)
-    tearDownClass = classmethod(pipeline.PipelineTests.tearDownClass.__func__)
-    setUp = pipeline.PipelineTests.setUp
-    tearDown = pipeline.PipelineTests.tearDown
-    base = '/api/sources/websites'
+class WebsiteSourceTests(AppTestCase):
+    @property
+    def sources(self):
+        return f'{self.base}/sources/websites'
 
     def enqueue(self, *websites):
-        response = self.client.post(self.base, json={'websites': websites})
+        response = self.client.post(self.sources, json={'websites': websites})
         self.assertEqual(response.status_code, 202, response.text)
         return response.json()['source_ids']
 
     def wait_for_source(self, identifier):
         jobs = self.app.state.jobs_controller.ingestion
         for call in self.publish_ingestion.call_args_list:
-            jobs.execute(call.args[1])
+            jobs.execute(self.org_id, call.args[2])
         deadline = monotonic() + 10
         while monotonic() < deadline:
-            response = self.client.get(f'{self.base}/{identifier}')
+            response = self.client.get(f'{self.sources}/{identifier}')
             self.assertEqual(response.status_code, 200, response.text)
             source = response.json()
             if source['status'] not in ('queued', 'crawling'):
@@ -63,32 +61,32 @@ class WebsiteSourceTests(unittest.TestCase):
         self.assertEqual((single['status'], single['page_count']), ('ready', 1))
         self.assertEqual((crawl['status'], crawl['page_count'], crawl['indexed_count']), ('ready', 3, 3))
         self.assertEqual({p['url'] for p in crawl['pages']}, {ROOT, f'{ROOT}billing', f'{ROOT}faq'})
-        responses = self.client.get('/api/documents').json()
+        responses = self.client.get(f'{self.base}/documents').json()
         self.assertEqual(len(responses), 4)
         single_page = single['pages'][0]
         saved = Path(self.settings.data_dir) / 'uploads' / f"{single_page['id']}.md"
         self.assertIn('# Returns', saved.read_text())
         self.assertNotIn('Navigation boilerplate', saved.read_text())
         content_path = f"/pages/{single_page['id']}/content"
-        preview = self.client.get(f'{self.base}/{single_id}{content_path}')
+        preview = self.client.get(f'{self.sources}/{single_id}{content_path}')
         self.assertEqual(preview.status_code, 200)
         self.assertEqual(preview.json(), {'markdown': saved.read_text()})
-        self.assertEqual(self.client.get(f'{self.base}/{crawl_id}{content_path}').status_code, 404)
+        self.assertEqual(self.client.get(f'{self.sources}/{crawl_id}{content_path}').status_code, 404)
         self.assertNotIn(
             'https://outside.example/help',
             {args.args[0] for args in fetch.call_args_list},
         )
         vectors = self.app.state.rag_controller.ingestion.vectors
-        passage = vectors.passages(single_page['id'])[0]
+        passage = vectors.passages(self.org_id, Target.draft(), single_page['id'])[0]
         self.assertEqual((passage['source_id'], passage['source_url'], passage['source_title']), (single_id, ROOT, 'Support Home'))
 
-        self.assertEqual(self.client.delete(f"{self.base}/{single_id}/pages/{single_page['id']}").status_code, 204)
-        self.assertEqual(self.client.get(f'{self.base}/{single_id}{content_path}').status_code, 404)
+        self.assertEqual(self.client.delete(f"{self.sources}/{single_id}/pages/{single_page['id']}").status_code, 204)
+        self.assertEqual(self.client.get(f'{self.sources}/{single_id}{content_path}').status_code, 404)
         self.assertFalse(saved.exists())
-        self.assertEqual(vectors.passages(single_page['id']), [])
-        self.assertEqual(self.client.get(f'{self.base}/{single_id}').json()['pages'][0]['status'], 'excluded')
-        self.assertEqual(self.client.delete(f'{self.base}/{crawl_id}').status_code, 204)
-        self.assertEqual(self.client.get('/api/documents').json(), [])
+        self.assertEqual(vectors.passages(self.org_id, Target.draft(), single_page['id']), [])
+        self.assertEqual(self.client.get(f'{self.sources}/{single_id}').json()['pages'][0]['status'], 'excluded')
+        self.assertEqual(self.client.delete(f'{self.sources}/{crawl_id}').status_code, 204)
+        self.assertEqual(self.client.get(f'{self.base}/documents').json(), [])
 
     def test_retry_reuses_saved_markdown_after_indexing_failure(self):
         ingestion = self.app.state.rag_controller.ingestion
@@ -100,7 +98,7 @@ class WebsiteSourceTests(unittest.TestCase):
         self.assertEqual(source['status'], 'failed')
         self.assertTrue(ingestion.website_file(source['pages'][0]['id']).is_file())
         with patch('app.services.website_crawler.fetch') as fetch:
-            self.assertEqual(self.client.post(f'{self.base}/{source_id}/retry').status_code, 204)
+            self.assertEqual(self.client.post(f'{self.sources}/{source_id}/retry').status_code, 204)
             retried = self.wait_for_source(source_id)
             fetch.assert_not_called()
         self.assertEqual(retried['status'], 'ready')
@@ -109,34 +107,34 @@ class WebsiteSourceTests(unittest.TestCase):
     def test_discovery_lists_urls_before_indexing_and_adds_only_selected_pages(self):
         jobs = self.app.state.jobs_controller.ingestion
         with patch('app.services.website_crawler.fetch', side_effect=fixture_fetch) as fetch:
-            response = self.client.post(f'{self.base}/discoveries', json={'url': ROOT, 'page_limit': 10})
+            response = self.client.post(f'{self.sources}/discoveries', json={'url': ROOT, 'page_limit': 10})
             self.assertEqual(response.status_code, 202, response.text)
             discovery_id = response.json()['discovery_id']
-            discovery_url = f'{self.base}/discoveries/{discovery_id}'
+            discovery_url = f'{self.sources}/discoveries/{discovery_id}'
             self.assertEqual(self.client.get(discovery_url).json()['status'], 'queued')
-            jobs.execute(discovery_id)
+            jobs.execute(self.org_id, discovery_id)
             result = self.client.get(discovery_url).json()
             self.assertEqual(result['status'], 'completed')
             self.assertEqual(result['urls'], [ROOT, f'{ROOT}faq', f'{ROOT}billing'])
-            self.assertEqual(self.client.get('/api/documents').json(), [])
-            self.assertEqual(self.client.get(self.base).json(), [])
+            self.assertEqual(self.client.get(f'{self.base}/documents').json(), [])
+            self.assertEqual(self.client.get(self.sources).json(), [])
             self.assertFalse(self.provider.requests)
             self.assertNotIn(f'{ROOT}faq', [call.args[0] for call in fetch.call_args_list])
-            self.assertEqual(self.client.get('/api/jobs').json()[0]['kind'], 'discover_website')
+            self.assertEqual(self.client.get(f'{self.base}/jobs').json()[0]['kind'], 'discover_website')
 
             plan = {'url': ROOT, 'mode': 'selected', 'discovery_id': discovery_id}
-            rejected = self.client.post(self.base, json={
+            rejected = self.client.post(self.sources, json={
                 'websites': [{**plan, 'selected_urls': [f'{ROOT}not-found-by-discovery']}],
             })
             self.assertEqual(rejected.status_code, 422, rejected.text)
-            self.assertEqual(self.client.get(self.base).json(), [])
+            self.assertEqual(self.client.get(self.sources).json(), [])
 
             fetch.reset_mock()
             source_id, = self.enqueue({**plan, 'selected_urls': [f'{ROOT}billing']})
             source = self.wait_for_source(source_id)
             self.assertEqual(source['status'], 'ready')
             self.assertEqual([page['url'] for page in source['pages']], [f'{ROOT}billing'])
-            self.assertEqual(len(self.client.get('/api/documents').json()), 1)
+            self.assertEqual(len(self.client.get(f'{self.base}/documents').json()), 1)
             self.assertEqual([call.args[0] for call in fetch.call_args_list], [f'{ROOT}billing', f'{ROOT}robots.txt'])
 
             fetch.reset_mock()
@@ -157,10 +155,10 @@ class WebsiteSourceTests(unittest.TestCase):
             return response
 
         with patch('app.services.website_crawler.fetch', side_effect=without_sitemap):
-            response = self.client.post(f'{self.base}/discoveries', json={'url': ROOT, 'page_limit': 3})
+            response = self.client.post(f'{self.sources}/discoveries', json={'url': ROOT, 'page_limit': 3})
             discovery_id = response.json()['discovery_id']
-            self.app.state.jobs_controller.ingestion.execute(discovery_id)
-            result = self.client.get(f'{self.base}/discoveries/{discovery_id}').json()
+            self.app.state.jobs_controller.ingestion.execute(self.org_id, discovery_id)
+            result = self.client.get(f'{self.sources}/discoveries/{discovery_id}').json()
             self.assertEqual(result['urls'], [ROOT, f'{ROOT}billing', f'{ROOT}details'])
             self.assertEqual(result['status'], 'completed')
             self.assertFalse(self.provider.requests)
@@ -172,7 +170,7 @@ class WebsiteSourceTests(unittest.TestCase):
             connection.assert_not_called()
         self.assertEqual(source['status'], 'failed')
         self.assertIn('Only public websites', source['pages'][0]['error'])
-        preview = self.client.get(f"{self.base}/{source_id}/pages/{source['pages'][0]['id']}/content")
+        preview = self.client.get(f"{self.sources}/{source_id}/pages/{source['pages'][0]['id']}/content")
         self.assertEqual(preview.json(), {'markdown': None})
 
     def test_crawl_reports_when_its_limit_leaves_pages_unvisited(self):

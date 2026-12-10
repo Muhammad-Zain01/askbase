@@ -3,26 +3,26 @@ class SourceController:
         self.service = service
         self.jobs = jobs
 
-    def list(self):
-        return self.service.list()
+    def list(self, org_id):
+        return self.service.list(org_id)
 
-    def detail(self, source_id):
-        return self.service.detail(source_id)
+    def detail(self, org_id, source_id):
+        return self.service.detail(org_id, source_id)
 
-    def page_content(self, source_id: str, page_id: str) -> dict[str, str | None]:
-        return {"markdown": self.service.page_content(source_id, page_id)}
+    def page_content(self, org_id: str, source_id: str, page_id: str) -> dict[str, str | None]:
+        return {"markdown": self.service.page_content(org_id, source_id, page_id)}
 
-    def add(self, body):
-        return self.jobs.add_websites(body)
+    def add(self, org_id, body):
+        return self.jobs.add_websites(org_id, body)
 
-    def start_discovery(self, body):
-        return self.jobs.start_discovery(body)
+    def start_discovery(self, org_id, body):
+        return self.jobs.start_discovery(org_id, body)
 
-    def discovery(self, discovery_id):
-        return self.jobs.discovery(discovery_id)
+    def discovery(self, org_id, discovery_id):
+        return self.jobs.discovery(org_id, discovery_id)
 
-    def retry(self, source_id):
-        self.jobs.retry_website(source_id)
+    def retry(self, org_id, source_id):
+        self.jobs.retry_website(org_id, source_id)
 
-    def delete(self, source_id, page_id=None):
-        self.service.delete(source_id, page_id)
+    def delete(self, org_id, source_id, page_id=None):
+        self.service.delete(org_id, source_id, page_id)

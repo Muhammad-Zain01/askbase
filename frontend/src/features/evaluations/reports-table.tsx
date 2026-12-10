@@ -1,4 +1,5 @@
 import {ChevronRight, FileText, Trash2} from 'lucide-react';
+import {targetLabel} from '@/features/releases/target';
 import type {EvalRun} from '@/lib/api/evaluations';
 import {formatDateTime, pluralize} from '@/lib/format';
 import {Badge} from '@/ui/badge';
@@ -43,7 +44,7 @@ export function ReportsTable({runs, documentNames, onOpen, onDelete}: {
                   </button>
                   <span className="block max-w-44 truncate text-xs text-muted">
                     <span className="xl:hidden">{documentNames.get(run.document_id) ?? 'Deleted document'} · </span>
-                    {run.config.rag?.effective_chat_model ?? 'model not recorded'}
+                    {targetLabel(run.config.target)} · {run.config.rag.chat_model}
                   </span>
                 </TableCell>
                 <TableCell className="hidden xl:table-cell">

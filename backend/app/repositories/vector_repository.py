@@ -1,90 +1,115 @@
+"""The one place that talks to Qdrant.
+
+Collection and alias names are derived here and nowhere else. Every method takes the organization first, so no
+caller can reach a collection that is not its own, and release collections have no write methods: they are created
+whole by `publish` and removed whole by `delete_release`.
+
+    org_<id>_draft   the working copy that ingestion writes to
+    org_<id>_r<N>    an immutable copy of the draft, made when release N was published
+    org_<id>_live    an alias that points at one release; visitors query only this
+"""
+from dataclasses import dataclass
+from pathlib import Path
 from threading import Lock
+from typing import Literal
 from uuid import NAMESPACE_URL, uuid5
 
 from qdrant_client import QdrantClient, models
 from qdrant_client.http.exceptions import UnexpectedResponse
 
-from app.core.config import Settings
-from app.core.process_lock import ProcessLock
+from app.core.errors import ServiceError
+from app.core.process_lock import OrgLocks
 from app.schemas.rag import Citation, StoredPassage
+
+COPY_BATCH = 256
+
+
+@dataclass(frozen=True)
+class Target:
+    """Which knowledge a question is answered from: the draft, one release, or whatever is live."""
+
+    kind: Literal["draft", "release", "live"]
+    release: int | None = None
+
+    @classmethod
+    def draft(cls) -> "Target":
+        return cls("draft")
+
+    @classmethod
+    def live(cls) -> "Target":
+        return cls("live")
+
+    @classmethod
+    def of_release(cls, number: int) -> "Target":
+        return cls("release", number)
+
+    @classmethod
+    def parse(cls, value: str) -> "Target":
+        """The text form used in requests and saved reports: `draft`, `live` or `r<N>`."""
+        if value in ("draft", "live"):
+            return cls(value)
+        if value.startswith("r") and value[1:].isdigit() and int(value[1:]) > 0:
+            return cls.of_release(int(value[1:]))
+        raise ServiceError(422, "Use draft, live or a release such as r2.")
+
+    def __str__(self) -> str:
+        return f"r{self.release}" if self.kind == "release" else self.kind
 
 
 def point_id(fingerprint: str, filename: str, chunk: int) -> str:
     return str(uuid5(NAMESPACE_URL, f"{fingerprint}:{filename}:{chunk}"))
 
 
+def _draft(org_id: str) -> str:
+    return f"org_{org_id}_draft"
+
+
+def _release(org_id: str, number: int) -> str:
+    return f"org_{org_id}_r{number}"
+
+
+def _live(org_id: str) -> str:
+    return f"org_{org_id}_live"
+
+
+def _release_number(org_id: str, collection: str) -> int:
+    return int(collection.removeprefix(f"org_{org_id}_r"))
+
+
+def _name(org_id: str, target: Target) -> str:
+    if target.kind == "draft":
+        return _draft(org_id)
+    if target.kind == "live":
+        return _live(org_id)
+    return _release(org_id, target.release)
+
+
 class VectorRepository:
-    def __init__(self, client: QdrantClient, settings: Settings):
+    def __init__(self, client: QdrantClient, data_dir: Path, max_chunks: int):
         self.client = client
-        self.settings = settings
-        self.write_lock = Lock()
-        self.corpus_lock = ProcessLock(settings.data_dir / "corpus.lock")
+        self.max_chunks = max_chunks
+        self._guard = Lock()
+        self._write_locks: dict[str, Lock] = {}
+        # Held while an organization's draft is being changed or read as a whole.
+        self.corpus_lock = OrgLocks(data_dir / "locks", "corpus")
 
-    def has_documents(self) -> bool:
-        return (
-            self.client.collection_exists(self.settings.collection)
-            and self.client.count(self.settings.collection).count > 0
-        )
+    def write_lock(self, org_id: str) -> Lock:
+        with self._guard:
+            return self._write_locks.setdefault(org_id, Lock())
 
-    def ensure_collection(self) -> None:
-        if self.client.collection_exists(self.settings.collection):
-            return
-        try:
-            self.client.create_collection(
-                collection_name=self.settings.collection,
-                vectors_config=models.VectorParams(
-                    size=self.settings.vector_size, distance=models.Distance.COSINE,
-                ),
-            )
-        except UnexpectedResponse:
-            # Another API worker may have created it after our existence check.
-            if not self.client.collection_exists(self.settings.collection):
-                raise
+    # --- Reading -----------------------------------------------------------------------------------------------
 
-    def store(self, fingerprint: str, passages: list[StoredPassage], vectors: list[list[float]]) -> None:
-        filename = passages[0].filename
-        points = [
-            models.PointStruct(
-                id=point_id(fingerprint, filename, passage.chunk),
-                vector=vector,
-                payload=passage.model_dump(),
-            )
-            for passage, vector in zip(passages, vectors, strict=True)
-        ]
-        with self.write_lock:
-            self.ensure_collection()
-            self.client.upsert(self.settings.collection, points=points, wait=True)
-            # Reuploading with the new splitter may produce fewer chunks than before.
-            stale_ids = [
-                point_id(fingerprint, filename, chunk)
-                for chunk in range(len(passages) + 1, self.settings.max_chunks + 1)
-            ]
-            if stale_ids:
-                self.client.delete(
-                    self.settings.collection,
-                    points_selector=models.PointIdsList(points=stale_ids),
-                    wait=True,
-                )
+    def has_documents(self, org_id: str, target: Target) -> bool:
+        name = _name(org_id, target)
+        return self.client.collection_exists(name) and self.client.count(name).count > 0
 
-    def delete_document(self, document_id: str, fingerprint: str, filename: str) -> None:
-        with self.write_lock:
-            collection = self.settings.collection
-            if not self.client.collection_exists(collection):
-                return
-            # Earlier points had the same deterministic IDs but no document_id payload.
-            legacy_ids = [point_id(fingerprint, filename, chunk) for chunk in range(1, self.settings.max_chunks + 1)]
-            selector = models.FilterSelector(filter=models.Filter(should=[
-                self.document_filter(document_id),
-                models.HasIdCondition(has_id=legacy_ids),
-            ]))
-            self.client.delete(collection, points_selector=selector, wait=True)
-
-    def search(self, vector: list[float], document_id: str | None = None) -> list[Citation]:
+    def search(self, org_id: str, target: Target, vector: list[float], top_k: int,
+               document_id: str | None = None) -> list[Citation]:
         result = self.client.query_points(
-            collection_name=self.settings.collection,
+            collection_name=_name(org_id, target),
             query=vector,
             query_filter=self.document_filter(document_id) if document_id else None,
-            limit=self.settings.top_k,
+            limit=top_k,
             with_payload=True,
         )
         return [
@@ -97,15 +122,133 @@ class VectorRepository:
     def document_filter(document_id):
         return models.Filter(must=[models.FieldCondition(key="document_id", match=models.MatchValue(value=document_id))])
 
-    def passages(self, document_id=None):
-        if not self.client.collection_exists(self.settings.collection):
+    def passages(self, org_id: str, target: Target, document_id=None):
+        name = _name(org_id, target)
+        if not self.client.collection_exists(name):
             return []
         passages, offset = [], None
         while True:
             points, offset = self.client.scroll(
-                self.settings.collection, scroll_filter=self.document_filter(document_id) if document_id else None,
+                name, scroll_filter=self.document_filter(document_id) if document_id else None,
                 offset=offset, limit=100, with_payload=True, with_vectors=False,
             )
             passages.extend({**point.payload, "point_id": str(point.id)} for point in points if point.payload)
             if offset is None:
                 return sorted(passages, key=lambda p: (p.get("document_id") or "", p["chunk"]))
+
+    # --- The draft ---------------------------------------------------------------------------------------------
+
+    def _ensure_draft(self, org_id: str, vector_size: int) -> None:
+        name = _draft(org_id)
+        if self.client.collection_exists(name):
+            return
+        try:
+            self.client.create_collection(
+                collection_name=name,
+                vectors_config=models.VectorParams(size=vector_size, distance=models.Distance.COSINE),
+            )
+        except UnexpectedResponse:
+            # Another API worker may have created it after our existence check.
+            if not self.client.collection_exists(name):
+                raise
+
+    def store(self, org_id: str, vector_size: int, fingerprint: str, passages: list[StoredPassage],
+              vectors: list[list[float]]) -> None:
+        filename = passages[0].filename
+        points = [
+            models.PointStruct(
+                id=point_id(fingerprint, filename, passage.chunk),
+                vector=vector,
+                payload=passage.model_dump(),
+            )
+            for passage, vector in zip(passages, vectors, strict=True)
+        ]
+        with self.write_lock(org_id):
+            self._ensure_draft(org_id, vector_size)
+            self.client.upsert(_draft(org_id), points=points, wait=True)
+            # Reuploading with the new splitter may produce fewer chunks than before.
+            stale_ids = [
+                point_id(fingerprint, filename, chunk)
+                for chunk in range(len(passages) + 1, self.max_chunks + 1)
+            ]
+            if stale_ids:
+                self.client.delete(_draft(org_id), points_selector=models.PointIdsList(points=stale_ids), wait=True)
+
+    def delete_document(self, org_id: str, document_id: str) -> None:
+        with self.write_lock(org_id):
+            name = _draft(org_id)
+            if not self.client.collection_exists(name):
+                return
+            selector = models.FilterSelector(filter=self.document_filter(document_id))
+            self.client.delete(name, points_selector=selector, wait=True)
+
+    def reset_draft(self, org_id: str) -> None:
+        """Empties the draft. Ingestion recreates it with the vector size of the embedding model in use."""
+        with self.write_lock(org_id):
+            if self.client.collection_exists(_draft(org_id)):
+                self.client.delete_collection(_draft(org_id))
+
+    # --- Releases ----------------------------------------------------------------------------------------------
+
+    def publish(self, org_id: str, number: int) -> int:
+        """Copies the draft's points and vectors into a new release collection, without embedding anything again.
+        Returns how many points were copied."""
+        source, target = _draft(org_id), _release(org_id, number)
+        with self.write_lock(org_id):
+            if not self.client.collection_exists(source) or not self.client.count(source).count:
+                raise ServiceError(409, "Add and index at least one source before publishing.")
+            if self.client.collection_exists(target):
+                raise ServiceError(409, f"Release {number} already exists.")
+            configuration = self.client.get_collection(source).config.params.vectors
+            self.client.create_collection(collection_name=target, vectors_config=configuration)
+            copied, offset = 0, None
+            try:
+                while True:
+                    points, offset = self.client.scroll(source, offset=offset, limit=COPY_BATCH,
+                                                        with_payload=True, with_vectors=True)
+                    self.client.upsert(target, wait=True, points=[
+                        models.PointStruct(id=point.id, vector=point.vector, payload=point.payload) for point in points])
+                    copied += len(points)
+                    if offset is None:
+                        return copied
+            except Exception:
+                # A half-copied release never served traffic and is not recorded anywhere: remove it whole.
+                self.client.delete_collection(target)
+                raise
+
+    def set_live(self, org_id: str, number: int) -> None:
+        """Moves the live alias to a release. Dropping the old alias and creating the new one happen in one request,
+        which Qdrant applies atomically, so a visitor sees either the old release or the new one."""
+        alias = _live(org_id)
+        operations = [models.CreateAliasOperation(create_alias=models.CreateAlias(
+            collection_name=_release(org_id, number), alias_name=alias))]
+        if self.live_collection(org_id) is not None:
+            operations.insert(0, models.DeleteAliasOperation(delete_alias=models.DeleteAlias(alias_name=alias)))
+        self.client.update_collection_aliases(change_aliases_operations=operations)
+
+    def live_collection(self, org_id: str) -> str | None:
+        alias = _live(org_id)
+        for item in self.client.get_aliases().aliases:
+            if item.alias_name == alias:
+                return item.collection_name
+        return None
+
+    def live_number(self, org_id: str) -> int | None:
+        """The number of the release the live alias points at, or None when nothing is live."""
+        collection = self.live_collection(org_id)
+        return None if collection is None else _release_number(org_id, collection)
+
+    def clear_live(self, org_id: str) -> None:
+        if self.live_collection(org_id) is not None:
+            self.client.update_collection_aliases(change_aliases_operations=[
+                models.DeleteAliasOperation(delete_alias=models.DeleteAlias(alias_name=_live(org_id)))])
+
+    def delete_release(self, org_id: str, number: int) -> None:
+        name = _release(org_id, number)
+        if self.live_collection(org_id) == name:
+            raise ServiceError(409, "The live release cannot be deleted.")
+        if self.client.collection_exists(name):
+            self.client.delete_collection(name)
+
+    def release_exists(self, org_id: str, number: int) -> bool:
+        return self.client.collection_exists(_release(org_id, number))

@@ -4,32 +4,27 @@ import {metricState} from './metrics';
 
 export const isRunActive = (run: Pick<EvalRun, 'status'>) => run.status === 'queued' || run.status === 'running';
 
-const chunkLabel = (size: number | null | undefined, overlap: number | null | undefined) => `${size} characters, ${overlap} overlap`;
+const chunkLabel = (size: number, overlap: number) => `${size} characters, ${overlap} overlap`;
 
 export interface IndexDescription {
   /** How the document was really indexed, one entry per distinct setting. */
   actual: string[];
-  /** True when some of its chunks were indexed before chunk settings were recorded. */
-  unknown: boolean;
-  /** The chunk settings that were saved when the run was queued (what the next upload would use). */
-  saved: string | null;
-  /** True when the real chunking differs from the saved setting, so the saved setting was not what was tested. */
+  /** The chunk settings the tested target answers with, as recorded when the run started. */
+  saved: string;
+  /** True when the real chunking differs from those settings: the draft was still being indexed again. */
   mismatch: boolean;
 }
 
 /**
- * The chunk settings of the tested document as indexed (read from the chunks the run searched), next to the saved
- * setting. Saving a new chunk size changes nothing until the document is uploaded again, so these can differ.
- * Returns null for a run loaded without its corpus (a list entry).
+ * The chunk settings of the tested document as indexed (read from the chunks the run searched), next to the settings
+ * the target was meant to use. They differ only for the draft, while its documents are still being indexed again
+ * after a settings change. Returns null for a run loaded without its corpus (a list entry).
  */
 export function describeIndex(run: EvalRun): IndexDescription | null {
   if (!run.corpus) return null;
-  const own = run.corpus.filter((entry) => entry.document_id === run.document_id);
-  const actual = [...new Set(own.filter((e) => e.chunk_size !== null).map((e) => chunkLabel(e.chunk_size, e.chunk_overlap)))];
-  const unknown = own.some((e) => e.chunk_size === null);
-  const rag = run.config.rag;
-  const saved = rag?.chunk_size !== undefined ? chunkLabel(rag.chunk_size, rag.chunk_overlap) : null;
-  return {actual, unknown, saved, mismatch: saved !== null && actual.some((label) => label !== saved)};
+  const actual = [...new Set(run.corpus.filter((entry) => entry.document_id === run.document_id).map((entry) => chunkLabel(entry.chunk_size, entry.chunk_overlap)))];
+  const saved = chunkLabel(run.config.rag.chunk_size, run.config.rag.chunk_overlap);
+  return {actual, saved, mismatch: actual.some((label) => label !== saved)};
 }
 
 export type ResultOutcome = 'error' | 'weak' | 'ok';

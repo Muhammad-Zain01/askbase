@@ -20,9 +20,9 @@ def create_celery(redis_url: str) -> Celery:
     return app
 
 
-def publish_evaluation(app: Celery, job_id: str) -> None:
-    app.send_task(EVALUATION_TASK, args=(job_id,), queue=EVALUATION_QUEUE, retry=False)
+def publish_evaluation(app: Celery, org_id: str, job_id: str) -> None:
+    app.send_task(EVALUATION_TASK, args=(org_id, job_id), queue=EVALUATION_QUEUE, retry=False)
 
 
-def publish_ingestion(app: Celery, job_id: str) -> None:
-    app.send_task(INGESTION_TASK, args=(job_id,), queue=INGESTION_QUEUE, retry=False)
+def publish_ingestion(app: Celery, org_id: str, job_id: str) -> None:
+    app.send_task(INGESTION_TASK, args=(org_id, job_id), queue=INGESTION_QUEUE, retry=False)

@@ -1,8 +1,12 @@
 import {createContext, useContext, useEffect} from 'react';
+import type {Target} from '@/features/releases/target';
 import {conversationFor, NEW_CONVERSATION, type Conversation, type Conversations} from './conversation-store';
 
 export interface ChatValue {
   conversations: Conversations;
+  /** What answers the next question: the draft, or a release. */
+  target: Target;
+  setTarget: (target: Target) => void;
   /** Loads a saved session's messages. Cancelled through `signal`. */
   load: (key: string, signal: AbortSignal) => Promise<void>;
   setDraft: (key: string, draft: string) => void;

@@ -3,21 +3,11 @@ import type {EvalResult} from '@/lib/api/evaluations';
 import {Badge} from '@/ui/badge';
 import {Table, TableBody, TableCell, TableHead, TableHeaderCell, TableRow} from '@/ui/table';
 import {delta, trend} from './comparison';
-import {formatScore, metricInfo, metricState, scoreBand} from './metrics';
+import {metricState} from './metrics';
 import {resultOutcome} from './report';
 import {ScoreBar} from './score-bar';
-import {SCORED_METRICS, summarizeResult} from './scores';
+import {summarizeResult} from './scores';
 import {TrendMark} from './trend-mark';
-
-function MetricCell({result, name}: {result: EvalResult; name: string}) {
-  const metric = result.data.metrics?.[name];
-  if (!metric) return <span className="text-muted">—</span>;
-  const state = metricState(metric);
-  if (state.kind === 'error') return <span className="text-sm font-medium text-danger" title="The judge failed. This is not a zero score.">Error</span>;
-  if (state.kind === 'not_applicable') return <span className="text-sm text-muted">N/A</span>;
-  const tone = scoreBand(state.value)?.tone;
-  return <span className={`text-sm font-medium tabular-nums ${tone === 'success' ? 'text-success' : tone === 'warning' ? 'text-warning' : 'text-danger'}`}>{formatScore(state.value)}</span>;
-}
 
 function Outcome({result}: {result: EvalResult}) {
   const behavior = result.data.metrics?.expected_behavior;
@@ -29,7 +19,7 @@ function Outcome({result}: {result: EvalResult}) {
   return outcome === 'error' ? <Badge tone="danger">Error</Badge> : outcome === 'weak' ? <Badge tone="warning">Needs attention</Badge> : <Badge tone="success">OK</Badge>;
 }
 
-/** Every question's scores in one table. Click a row to see the answer, the passages retrieved and why it scored as it did. */
+/** Every question with its overall score. Click a row for each metric, the answer, and the passages retrieved. */
 export function ResultsTable({results, baseline, selectedId, onOpen}: {results: EvalResult[]; baseline: EvalResult[] | undefined; selectedId: string; onOpen: (result: EvalResult) => void}) {
   const before = new Map((baseline ?? []).map((result) => [result.case_id, summarizeResult(result).overall]));
   return (
@@ -39,11 +29,6 @@ export function ResultsTable({results, baseline, selectedId, onOpen}: {results: 
           <tr>
             <TableHeaderCell>Question</TableHeaderCell>
             <TableHeaderCell>Overall</TableHeaderCell>
-            {SCORED_METRICS.map((name) => (
-              <TableHeaderCell key={name} className="hidden xl:table-cell">
-                {metricInfo(name).label}
-              </TableHeaderCell>
-            ))}
             {baseline ? <TableHeaderCell>vs compared</TableHeaderCell> : null}
             <TableHeaderCell>Result</TableHeaderCell>
             <TableHeaderCell className="w-8" aria-label="Open" />
@@ -60,12 +45,7 @@ export function ResultsTable({results, baseline, selectedId, onOpen}: {results: 
                     {result.data.case.question}
                   </button>
                 </TableCell>
-                <TableCell className="whitespace-nowrap">{behavior ? <span className="text-sm text-muted">Behavior test</span> : <ScoreBar value={overall} label="Overall" className="w-12" />}</TableCell>
-                {SCORED_METRICS.map((name) => (
-                  <TableCell key={name} className="hidden xl:table-cell">
-                    <MetricCell result={result} name={name} />
-                  </TableCell>
-                ))}
+                <TableCell className="whitespace-nowrap">{behavior ? <span className="text-sm text-muted">Behavior test</span> : <ScoreBar value={overall} label="Overall" className="w-20" />}</TableCell>
                 {baseline ? (
                   <TableCell className="whitespace-nowrap">
                     {behavior || !before.has(result.case_id) ? <span className="text-muted">—</span> : <TrendMark compact value={trend(overall, before.get(result.case_id) ?? null)} change={delta(overall, before.get(result.case_id) ?? null)} />}

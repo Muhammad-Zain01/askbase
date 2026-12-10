@@ -1,6 +1,8 @@
+import {targetLabel} from '@/features/releases/target';
 import type {EvalRun} from '@/lib/api/evaluations';
 import {formatDateTime} from '@/lib/format';
 import {Alert} from '@/ui/alert';
+import {InfoTip} from '@/ui/info-tip';
 import {Field} from '@/ui/input';
 import {Select} from '@/ui/select';
 import {Skeleton} from '@/ui/skeleton';
@@ -8,7 +10,7 @@ import {Table, TableBody, TableCell, TableHead, TableHeaderCell, TableRow} from 
 import {canCompare, differences, incompatibilities, NOISE} from './comparison';
 
 const NONE = 'none';
-const label = (run: EvalRun) => `${formatDateTime(run.created_at)} · ${run.config.rag?.effective_chat_model ?? 'model not recorded'}`;
+const label = (run: EvalRun) => `${targetLabel(run.config.target)} · ${formatDateTime(run.created_at)} · ${run.config.rag.chat_model}`;
 
 interface CompareSectionProps {
   run: EvalRun;
@@ -31,12 +33,14 @@ export function CompareSection({run, candidates, baselineId, onBaseline, baselin
 
   return (
     <section aria-label="Compare reports" className="space-y-3 rounded-lg border border-border bg-surface p-5">
-      <div>
-        <h3 className="text-sm font-semibold">Compare with another report</h3>
-        <p className="text-xs text-muted">See whether a change helped. Differences under {NOISE.toFixed(2)} count as no real change, because judge scores vary slightly between identical runs.</p>
+      <div className="flex items-center gap-1.5">
+        <h3 className="text-base font-semibold">Compare with another report</h3>
+        <InfoTip label="comparing reports">
+          <p>See whether a change helped. Differences under {NOISE.toFixed(2)} count as no real change, because judge scores vary slightly between identical runs.</p>
+        </InfoTip>
       </div>
       {others.length === 0 ? (
-        <p className="text-sm text-muted">There is nothing to compare with yet. Change something (the answer model, or upload the document again with new chunk settings), then run the same approved questions again.</p>
+        <p className="text-sm text-muted">Nothing to compare yet. Change a setting, then run the same questions again.</p>
       ) : compatible.length ? (
         <Field label="Compare with" className="max-w-md">
           {(props) => <Select {...props} value={baselineId || NONE} onValueChange={(id) => onBaseline(id === NONE ? '' : id)} options={[{value: NONE, label: 'No comparison'}, ...compatible.map((other) => ({value: other.id, label: label(other)}))]} />}

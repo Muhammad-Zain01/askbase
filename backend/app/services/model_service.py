@@ -2,12 +2,13 @@ import json
 import logging
 from time import perf_counter
 
-from langchain_openai import ChatOpenAI, OpenAIEmbeddings
-from openai import APIStatusError, AsyncOpenAI, OpenAI
+from openai import APIStatusError, OpenAI
 from pydantic import ValidationError
 
-from app.core.config import Settings
+from app.core.config import EMBEDDING_MODELS, Settings
 from app.core.errors import ServiceError
+from app.core.providers import PROVIDERS, ProviderId, accepts_chat_model
+from app.repositories.provider_repository import ProviderRepository
 from app.schemas.rag import ChatRequest, Citation, ModelAnswer
 
 logger = logging.getLogger("uvicorn.error")
@@ -29,96 +30,59 @@ ANSWER_PROMPT = (
 
 
 class ModelService:
-    def __init__(self, settings: Settings):
+    def __init__(self, settings: Settings, providers: ProviderRepository):
         self.settings = settings
-        self.runtime_settings = None
-        self.client = None
-        self.async_client = None
-        self.embeddings = None
-        self.chat_model = None
-        if not settings.api_key:
-            return
-        options = dict(api_key=settings.api_key, base_url=settings.provider_url, timeout=45)
-        self.client = OpenAI(**options)
-        self.async_client = AsyncOpenAI(**options)
-        self.embeddings = OpenAIEmbeddings(
-            **options,
-            model=settings.embedding_model,
-            client=self.client.embeddings,
-            async_client=self.async_client.embeddings,
-            check_embedding_ctx_length=False,
-            chunk_size=settings.embedding_batch_size,
-            model_kwargs={"encoding_format": "float"},
-        )
-        self.chat_model = ChatOpenAI(
-            **options,
-            model=settings.chat_model,
-            root_client=self.client,
-            root_async_client=self.async_client,
-            client=self.client.chat.completions,
-            async_client=self.async_client.chat.completions,
-            use_responses_api=False,
-            max_tokens=1400,
-        ).bind(response_format={"type": "json_object"})
+        self.providers = providers
 
-    async def close(self) -> None:
-        if self.client:
-            self.client.close()
-        if self.async_client:
-            await self.async_client.close()
+    def require_provider(self, org_id: str, provider: ProviderId) -> None:
+        self.providers.require(org_id, provider)
 
-    def embed(self, texts: list[str]) -> list[list[float]]:
-        if self.embeddings is None:
-            raise ServiceError(503, "Set OPENROUTER_API_KEY in the root .env and restart the API.")
+    def embed(self, org_id: str, texts: list[str], model: str, provider: ProviderId) -> list[list[float]]:
         started = perf_counter()
-        vectors = self.embeddings.embed_documents(texts)
-        if len(vectors) != len(texts) or any(len(vector) != self.settings.vector_size for vector in vectors):
-            raise ServiceError(502, "OpenRouter returned unexpected embedding dimensions or counts.")
+        vectors = []
+        batch_size = self.settings.embedding_batch_size
+        with OpenAI(**self.providers.options(org_id, provider, timeout=45)) as client:
+            for start in range(0, len(texts), batch_size):
+                response = client.embeddings.create(model=PROVIDERS[provider].model_id(model),
+                                                    input=texts[start:start + batch_size], encoding_format="float")
+                vectors.extend(item.embedding for item in sorted(response.data, key=lambda item: item.index))
+        if len(vectors) != len(texts) or any(len(vector) != EMBEDDING_MODELS[model] for vector in vectors):
+            raise ServiceError(502, "The model provider returned unexpected embedding dimensions or counts.")
         logger.info("Embeddings count=%d duration_ms=%.0f", len(vectors), (perf_counter() - started) * 1000)
         return vectors
 
-    def answer(self, request: ChatRequest, citations: list[Citation], *, model_override=None, trace=None) -> ModelAnswer:
-        if self.chat_model is None:
-            raise ServiceError(503, "Set OPENROUTER_API_KEY in the root .env and restart the API.")
+    def answer(self, org_id: str, request: ChatRequest, citations: list[Citation], *, model: str,
+               provider: ProviderId, instructions: str = "", trace=None) -> ModelAnswer:
+        if not accepts_chat_model(provider, model):
+            raise ServiceError(422, "Choose a chat model for the selected provider.")
         started = perf_counter()
-        runtime = self.runtime_settings.get() if self.runtime_settings else None
-        model = model_override or (runtime.effective_chat_model if runtime else self.settings.chat_model)
+        provider_config = PROVIDERS[provider]
         actual_model = model
-        fallback = False
-        runnable = self.chat_model
-        custom = model != self.settings.chat_model
-        if custom:
-            runnable = ChatOpenAI(
-                api_key=self.settings.api_key, base_url=self.settings.provider_url, timeout=45,
-                model=model, root_client=self.client, root_async_client=self.async_client,
-                client=self.client.chat.completions, async_client=self.async_client.chat.completions,
-                use_responses_api=False, max_tokens=1400,
-            ).bind(response_format={"type": "json_object"})
+        system = f"{ANSWER_PROMPT}\n\nInstructions from the owner of this assistant:\n{instructions}" if instructions else ANSWER_PROMPT
         messages = [
-            ("system", ANSWER_PROMPT),
-            ("human", json.dumps({
+            {"role": "system", "content": system},
+            {"role": "user", "content": json.dumps({
                 "question": request.question,
                 "history": [message.model_dump() for message in request.history],
                 "passages": [citation.model_dump(exclude={"score"}) for citation in citations],
-            })),
+            })},
         ]
-        try:
-            response = runnable.invoke(messages)
-        except APIStatusError as exc:
-            if not custom or exc.status_code not in (400, 404):
-                raise
-            logger.warning("Selected chat model unavailable; using default model")
-            actual_model = self.settings.chat_model
-            fallback = True
-            response = self.chat_model.invoke(messages)
-        logger.info(
-            "Chat duration_ms=%.0f usage=%s",
-            (perf_counter() - started) * 1000,
-            response.usage_metadata,
-        )
+        with OpenAI(**self.providers.options(org_id, provider, timeout=45)) as client:
+            options = dict(messages=messages, response_format={"type": "json_object"}, max_completion_tokens=1400)
+            try:
+                response = client.chat.completions.create(model=provider_config.model_id(model), **options)
+            except APIStatusError as exc:
+                if model == provider_config.default_model or exc.status_code not in (400, 404):
+                    raise
+                actual_model = provider_config.default_model
+                logger.warning("Selected chat model unavailable; using the provider's default model")
+                response = client.chat.completions.create(model=provider_config.model_id(actual_model), **options)
+        usage = (dict(input_tokens=response.usage.prompt_tokens, output_tokens=response.usage.completion_tokens,
+                      total_tokens=response.usage.total_tokens) if response.usage else None)
+        logger.info("Chat duration_ms=%.0f usage=%s", (perf_counter() - started) * 1000, usage)
         if trace is not None:
-            trace.update(model=actual_model, requested_model=model, fallback=fallback, usage=response.usage_metadata)
+            trace.update(model=actual_model, requested_model=model, fallback=model != actual_model, usage=usage)
         try:
-            return ModelAnswer.model_validate_json(response.content)
+            return ModelAnswer.model_validate_json(response.choices[0].message.content if response.choices else None)
         except (ValidationError, TypeError) as exc:
-            raise ServiceError(502, "OpenRouter returned an invalid answer. Try again.") from exc
+            raise ServiceError(502, "The model provider returned an invalid answer. Try again.") from exc

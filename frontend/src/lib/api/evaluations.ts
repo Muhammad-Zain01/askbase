@@ -1,5 +1,5 @@
 import {z} from 'zod';
-import {json, request, requestNoContent} from './http';
+import {json, orgBase, request, requestNoContent} from './http';
 
 // Evaluation data is stored by the backend as snapshots (a run keeps its own copy of the questions, settings and
 // results), so these schemas keep the backend's snake_case names instead of converting them.
@@ -71,37 +71,36 @@ export type EvalDatasetDetail = z.infer<typeof DatasetDetailSchema>;
 const AggregateSchema = z.object({mean: z.number().nullable(), scored: z.number(), errors: z.number(), not_applicable: z.number()});
 export type MetricAggregate = z.infer<typeof AggregateSchema>;
 
-/** Everything that shaped a run's scores, frozen when it was queued. Old runs may lack newer keys. */
-const RunConfigSchema = z
-  .object({
-    judge_model: z.string().optional(),
-    generator_model: z.string().optional(),
-    metrics: z.array(z.string()).optional(),
-    timeout: z.number().optional(),
-    retries: z.number().optional(),
-    judge_max_tokens: z.number().optional(),
-    ragas_version: z.string().optional(),
-    embedding_model: z.string().optional(),
-    top_k: z.number().optional(),
-    prompt_hash: z.string().optional(),
-    dataset_fingerprint: z.string().optional(),
-    rag: z
-      .object({
-        effective_chat_model: z.string().optional(),
-        chunk_size: z.number().optional(),
-        chunk_overlap: z.number().optional(),
-      })
-      .passthrough()
-      .optional(),
-  })
-  .passthrough();
+/** Everything that shaped a run's scores, frozen when it was queued. */
+const RunConfigSchema = z.object({
+    judge_model: z.string(),
+    metrics: z.array(z.string()),
+    timeout: z.number(),
+    retries: z.number(),
+    judge_max_tokens: z.number(),
+    ragas_version: z.string(),
+    prompt_hash: z.string(),
+    /** A hash of the approved questions, so runs can tell whether they asked the same ones. */
+    dataset_fingerprint: z.string(),
+    /** What the run tested: `draft` or a release such as `r2`. */
+    target: z.string(),
+    /** What the tested target answered with, frozen when the run started. */
+    rag: z.object({
+      chat_model: z.string(),
+      embedding_model: z.string(),
+      chunk_size: z.number(),
+      chunk_overlap: z.number(),
+      top_k: z.number(),
+      instructions: z.string(),
+    }),
+  });
 export type RunConfig = z.infer<typeof RunConfigSchema>;
 
 const CorpusEntrySchema = z.object({
   document_id: z.string().nullable(),
   index_version: z.string().nullable(),
-  chunk_size: z.number().nullable(),
-  chunk_overlap: z.number().nullable(),
+  chunk_size: z.number(),
+  chunk_overlap: z.number(),
 });
 export type CorpusEntry = z.infer<typeof CorpusEntrySchema>;
 
@@ -197,9 +196,7 @@ export type EvalResult = z.infer<typeof ResultSchema>;
 const IndexInfoSchema = z.object({
   document_id: z.string(),
   chunks: z.number(),
-  chunk_settings: z.array(z.object({chunk_size: z.number().nullable(), chunk_overlap: z.number().nullable(), chunks: z.number()})),
-  /** True when some chunks were indexed before chunk settings were recorded. */
-  legacy: z.boolean(),
+  chunk_settings: z.array(z.object({chunk_size: z.number(), chunk_overlap: z.number(), chunks: z.number()})),
 });
 export type IndexInfo = z.infer<typeof IndexInfoSchema>;
 
@@ -229,45 +226,45 @@ export interface QuestionFilters {
   limit: number;
 }
 
-const base = '/api/evaluations';
+const base = (orgId: string) => `${orgBase(orgId)}/evaluations`;
 const documentQuery = (id: string) => (id ? `?document_id=${encodeURIComponent(id)}` : '');
 const path = (id: string) => encodeURIComponent(id);
 
-export const listDatasets = (documentId = '', signal?: AbortSignal) => request(`${base}/datasets${documentQuery(documentId)}`, {}, z.array(DatasetSchema), signal);
-export const getDataset = (id: string, signal?: AbortSignal) => request(`${base}/datasets/${path(id)}`, {}, DatasetDetailSchema, signal);
-export const listCases = (datasetId: string, signal?: AbortSignal) => request(`${base}/datasets/${path(datasetId)}/cases`, {}, z.array(CaseSchema), signal);
-export function listQuestions(filters: QuestionFilters, signal?: AbortSignal) {
+export const listDatasets = (orgId: string, documentId = '', signal?: AbortSignal) => request(`${base(orgId)}/datasets${documentQuery(documentId)}`, {}, z.array(DatasetSchema), signal);
+export const getDataset = (orgId: string, id: string, signal?: AbortSignal) => request(`${base(orgId)}/datasets/${path(id)}`, {}, DatasetDetailSchema, signal);
+export const listCases = (orgId: string, datasetId: string, signal?: AbortSignal) => request(`${base(orgId)}/datasets/${path(datasetId)}/cases`, {}, z.array(CaseSchema), signal);
+export function listQuestions(orgId: string, filters: QuestionFilters, signal?: AbortSignal) {
   const query = new URLSearchParams({limit: String(filters.limit)});
   if (filters.documentId) query.set('document_id', filters.documentId);
   if (filters.status) query.set('review_status', filters.status);
   if (filters.search.trim()) query.set('q', filters.search.trim());
-  return request(`${base}/cases?${query}`, {}, QuestionListSchema, signal);
+  return request(`${base(orgId)}/cases?${query}`, {}, QuestionListSchema, signal);
 }
 /** The document text a hand-written question is checked against. */
-export const getPassages = (documentId: string, signal?: AbortSignal) =>
-  request(`${base}/passages?document_id=${encodeURIComponent(documentId)}`, {}, z.array(PassageSchema), signal);
-export const addQuestion = (documentId: string, body: CaseInput) => request(`${base}/cases`, json('POST', {...body, document_id: documentId}), CaseSchema);
-export const deleteQuestion = (id: string) => requestNoContent(`${base}/cases/${path(id)}`, {method: 'DELETE'});
-export const listRuns = (documentId = '', signal?: AbortSignal) => request(`${base}/runs${documentQuery(documentId)}`, {}, z.array(RunSchema), signal);
-export const getRun = (id: string, signal?: AbortSignal) => request(`${base}/runs/${path(id)}`, {}, RunSchema, signal);
-export const deleteReport = (id: string) => requestNoContent(`${base}/runs/${path(id)}`, {method: 'DELETE'});
-export const listResults = (runId: string, signal?: AbortSignal) => request(`${base}/runs/${path(runId)}/results`, {}, z.array(ResultSchema), signal);
-export const getIndexInfo = (documentId: string, signal?: AbortSignal) =>
-  request(`${base}/index?document_id=${encodeURIComponent(documentId)}`, {}, IndexInfoSchema, signal);
-export const getEvalSettings = (signal?: AbortSignal) => request(`${base}/settings`, {}, ConfigSchema, signal);
-export const saveEvalSettings = (body: EvalSettings) => request(`${base}/settings`, json('PATCH', body), ConfigSchema);
-export const generateDataset = (document_id: string, question_count: number, generator_model?: string) =>
-  request(`${base}/datasets`, json('POST', {document_id, question_count, ...(generator_model ? {generator_model} : {})}), z.object({dataset_id: z.string(), job_id: z.string()}));
+export const getPassages = (orgId: string, documentId: string, signal?: AbortSignal) =>
+  request(`${base(orgId)}/passages?document_id=${encodeURIComponent(documentId)}`, {}, z.array(PassageSchema), signal);
+export const addQuestion = (orgId: string, documentId: string, body: CaseInput) => request(`${base(orgId)}/cases`, json('POST', {...body, document_id: documentId}), CaseSchema);
+export const deleteQuestion = (orgId: string, id: string) => requestNoContent(`${base(orgId)}/cases/${path(id)}`, {method: 'DELETE'});
+export const listRuns = (orgId: string, documentId = '', signal?: AbortSignal) => request(`${base(orgId)}/runs${documentQuery(documentId)}`, {}, z.array(RunSchema), signal);
+export const getRun = (orgId: string, id: string, signal?: AbortSignal) => request(`${base(orgId)}/runs/${path(id)}`, {}, RunSchema, signal);
+export const deleteReport = (orgId: string, id: string) => requestNoContent(`${base(orgId)}/runs/${path(id)}`, {method: 'DELETE'});
+export const listResults = (orgId: string, runId: string, signal?: AbortSignal) => request(`${base(orgId)}/runs/${path(runId)}/results`, {}, z.array(ResultSchema), signal);
+export const getIndexInfo = (orgId: string, documentId: string, signal?: AbortSignal) =>
+  request(`${base(orgId)}/index?document_id=${encodeURIComponent(documentId)}`, {}, IndexInfoSchema, signal);
+export const getEvalSettings = (orgId: string, signal?: AbortSignal) => request(`${base(orgId)}/settings`, {}, ConfigSchema, signal);
+export const saveEvalSettings = (orgId: string, body: EvalSettings) => request(`${base(orgId)}/settings`, json('PATCH', body), ConfigSchema);
+export const generateDataset = (orgId: string, document_id: string, question_count: number, generator_model?: string) =>
+  request(`${base(orgId)}/datasets`, json('POST', {document_id, question_count, ...(generator_model ? {generator_model} : {})}), z.object({dataset_id: z.string(), job_id: z.string()}));
 /** Runs the approved questions of one document (across all its question sets), or of one set. */
-export const startRun = (target: {documentId: string} | {datasetId: string}, scope: EvalRun['scope']) =>
+export const startRun = (orgId: string, questions: {documentId: string} | {datasetId: string}, scope: EvalRun['scope'], target = 'draft') =>
   request(
-    `${base}/runs`,
-    json('POST', {...('documentId' in target ? {document_id: target.documentId} : {dataset_id: target.datasetId}), scope}),
+    `${base(orgId)}/runs`,
+    json('POST', {...('documentId' in questions ? {document_id: questions.documentId} : {dataset_id: questions.datasetId}), scope, target}),
     z.object({run_id: z.string(), job_id: z.string()}),
   );
-export const saveCase = (item: EvalCase) => {
+export const saveCase = (orgId: string, item: EvalCase) => {
   const {id, dataset_id: _datasetId, ...body} = item;
-  return request(`${base}/cases/${path(id)}`, json('PATCH', body), CaseSchema);
+  return request(`${base(orgId)}/cases/${path(id)}`, json('PATCH', body), CaseSchema);
 };
-export const addCase = (datasetId: string, body: CaseInput) => request(`${base}/datasets/${path(datasetId)}/cases`, json('POST', body), CaseSchema);
-export const retryJob = (id: string) => request(`${base}/jobs/${path(id)}/retry`, json('POST', {}), JobSchema);
+export const addCase = (orgId: string, datasetId: string, body: CaseInput) => request(`${base(orgId)}/datasets/${path(datasetId)}/cases`, json('POST', body), CaseSchema);
+export const retryJob = (orgId: string, id: string) => request(`${base(orgId)}/jobs/${path(id)}/retry`, json('POST', {}), JobSchema);

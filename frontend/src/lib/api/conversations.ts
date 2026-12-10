@@ -1,7 +1,7 @@
 import {z} from 'zod';
-import {json, request, requestNoContent} from './http';
+import {json, orgBase, request, requestNoContent} from './http';
 
-const CitationSchema = z.object({
+export const CitationSchema = z.object({
   id: z.number().int(),
   filename: z.string(),
   source_url: z.string().nullable().optional(),
@@ -60,9 +60,9 @@ const StoredMessageSchema = z
 export type Citation = z.infer<typeof CitationSchema>;
 export type RetrievalTrace = z.infer<typeof RetrievalTraceSchema>;
 export type ChatResult = z.output<typeof ChatResultSchema>;
-/** A saved conversation, from /api/sessions. */
+/** A saved conversation, from /sessions. */
 export type ChatSession = z.output<typeof SessionSchema>;
-/** A saved message, from /api/sessions/{id}/messages. */
+/** A saved message, from /sessions/{id}/messages. */
 export type StoredMessage = z.output<typeof StoredMessageSchema>;
 
 /** Limits from backend/app/routers/session_router.py and conversation_router.py. */
@@ -70,37 +70,39 @@ export const SESSIONS_PAGE_MAX = 100;
 export const MESSAGES_PAGE_MAX = 100;
 export const MAX_SESSION_TITLE = 200;
 
-const sessionPath = (sessionId: string) => `/api/sessions/${encodeURIComponent(sessionId)}`;
+const sessionPath = (orgId: string, sessionId: string) => `${orgBase(orgId)}/sessions/${encodeURIComponent(sessionId)}`;
 
 /**
  * Asks a question. Without a session the backend starts one (titled after the question) and returns its id; with one,
- * the backend adds the turn to it and uses its saved history for follow-ups.
+ * the backend adds the turn to it and uses its saved history for follow-ups. `target` is what answers: `draft`
+ * (the backend's default), `live`, or a release such as `r2`.
  */
-export function askQuestion(question: string, sessionId: string | null, signal?: AbortSignal): Promise<ChatResult> {
-  return request('/api/chat', json('POST', sessionId ? {question, session_id: sessionId} : {question}), ChatResultSchema, signal);
+export function askQuestion(orgId: string, question: string, sessionId: string | null, target: string, signal?: AbortSignal): Promise<ChatResult> {
+  const body = {question, target, ...(sessionId ? {session_id: sessionId} : {})};
+  return request(`${orgBase(orgId)}/chat`, json('POST', body), ChatResultSchema, signal);
 }
 
 /** Saved conversations, most recently active first. */
-export function listSessions({limit, offset}: {limit: number; offset: number}, signal?: AbortSignal): Promise<ChatSession[]> {
+export function listSessions(orgId: string, {limit, offset}: {limit: number; offset: number}, signal?: AbortSignal): Promise<ChatSession[]> {
   const query = new URLSearchParams({limit: String(limit), offset: String(offset)});
-  return request(`/api/sessions?${query}`, {method: 'GET'}, z.array(SessionSchema), signal);
+  return request(`${orgBase(orgId)}/sessions?${query}`, {method: 'GET'}, z.array(SessionSchema), signal);
 }
 
-export function renameSession(sessionId: string, title: string, signal?: AbortSignal): Promise<ChatSession> {
-  return request(sessionPath(sessionId), json('PATCH', {title}), SessionSchema, signal);
+export function renameSession(orgId: string, sessionId: string, title: string, signal?: AbortSignal): Promise<ChatSession> {
+  return request(sessionPath(orgId, sessionId), json('PATCH', {title}), SessionSchema, signal);
 }
 
 /** Deletes a conversation and all of its messages. */
-export function deleteSession(sessionId: string, signal?: AbortSignal): Promise<void> {
-  return requestNoContent(sessionPath(sessionId), {method: 'DELETE'}, signal);
+export function deleteSession(orgId: string, sessionId: string, signal?: AbortSignal): Promise<void> {
+  return requestNoContent(sessionPath(orgId, sessionId), {method: 'DELETE'}, signal);
 }
 
 /** Every message in a conversation, oldest first. The backend pages them, so this asks until a page comes back short. */
-export async function listMessages(sessionId: string, signal?: AbortSignal): Promise<StoredMessage[]> {
+export async function listMessages(orgId: string, sessionId: string, signal?: AbortSignal): Promise<StoredMessage[]> {
   const messages: StoredMessage[] = [];
   for (;;) {
     const query = new URLSearchParams({limit: String(MESSAGES_PAGE_MAX), offset: String(messages.length)});
-    const page = await request(`${sessionPath(sessionId)}/messages?${query}`, {method: 'GET'}, z.array(StoredMessageSchema), signal);
+    const page = await request(`${sessionPath(orgId, sessionId)}/messages?${query}`, {method: 'GET'}, z.array(StoredMessageSchema), signal);
     messages.push(...page);
     if (page.length < MESSAGES_PAGE_MAX) return messages;
   }

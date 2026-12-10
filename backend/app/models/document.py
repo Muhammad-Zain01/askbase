@@ -1,14 +1,13 @@
 from sqlalchemy import CheckConstraint, ForeignKey, Index, Integer, Text, UniqueConstraint, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from app.db.base import Base, OrgOwned
 
-from app.db.base import Base
 
-
-class Document(Base):
+class Document(OrgOwned, Base):
     __tablename__ = "documents"
     __table_args__ = (
-        UniqueConstraint("filename", "content_hash"),
+        UniqueConstraint("org_id", "filename", "content_hash"),
         CheckConstraint("size_bytes >= 0"),
         CheckConstraint("status IN ('pending', 'processing', 'ready', 'failed')"),
         CheckConstraint("chunk_count >= 0"),
@@ -29,7 +28,7 @@ class Document(Base):
     )
 
 
-class IngestionAttempt(Base):
+class IngestionAttempt(OrgOwned, Base):
     __tablename__ = "ingestion_attempts"
     __table_args__ = (
         UniqueConstraint("document_id", "attempt_number"),

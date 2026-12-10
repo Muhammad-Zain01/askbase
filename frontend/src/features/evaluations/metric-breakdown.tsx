@@ -1,63 +1,75 @@
 import type {EvalRun, MetricAggregate} from '@/lib/api/evaluations';
 import {Badge} from '@/ui/badge';
+import {InfoTip} from '@/ui/info-tip';
 import {delta, trend} from './comparison';
-import {metricInfo, scoreBand} from './metrics';
+import {METRIC_INFO, metricInfo, scoreBand} from './metrics';
 import {ScoreBar} from './score-bar';
 import {ANSWER_METRICS, RETRIEVAL_METRICS} from './scores';
 import {TrendMark} from './trend-mark';
 
 const GROUPS = [
-  {title: 'Retrieval quality', blurb: 'Did the system find the right passages in your documents?', metrics: RETRIEVAL_METRICS},
-  {title: 'Answer quality', blurb: 'Judged by a model: are the answers factual, and based on the passages?', metrics: ANSWER_METRICS},
+  {title: 'Retrieval', metrics: RETRIEVAL_METRICS},
+  {title: 'Answers', metrics: ANSWER_METRICS},
 ] as const;
 
-function Coverage({aggregate}: {aggregate: MetricAggregate}) {
+function coverage(aggregate: MetricAggregate) {
   const parts = [`${aggregate.scored} scored`];
   if (aggregate.errors) parts.push(`${aggregate.errors} judge ${aggregate.errors === 1 ? 'error' : 'errors'}`);
   if (aggregate.not_applicable) parts.push(`${aggregate.not_applicable} N/A`);
-  return <span className="text-xs text-muted">{parts.join(' · ')}</span>;
+  return parts.join(' · ');
 }
 
-/** Each metric on its own line, grouped into retrieval and answer quality, with what it measures and what a low score means. */
-export function MetricBreakdown({run, baseline}: {run: EvalRun; baseline: EvalRun | undefined}) {
+/** One row per metric. What it measures, what a low score means and how many questions it covers sit behind "i". */
+export function MetricBreakdown({run, baseline, behavior}: {run: EvalRun; baseline: EvalRun | undefined; behavior: {passed: number; total: number}}) {
   const metrics = run.summary.metrics ?? {};
   const groups = GROUPS.map((group) => ({...group, shown: group.metrics.filter((name) => name in metrics)})).filter((group) => group.shown.length);
-  if (!groups.length) return null;
+  if (!groups.length && !behavior.total) return <p className="text-sm text-muted">No scores yet.</p>;
   return (
-    <div className="grid gap-4 lg:grid-cols-2">
+    <div className="divide-y divide-border rounded-lg border border-border bg-surface shadow-xs">
       {groups.map((group) => (
-        <section key={group.title} aria-label={group.title} className="rounded-lg border border-border bg-surface">
-          <header className="border-b border-border px-5 py-3">
-            <h3 className="text-sm font-semibold">{group.title}</h3>
-            <p className="text-xs text-muted">{group.blurb}</p>
-          </header>
-          <ul className="divide-y divide-border">
+        <section key={group.title} aria-label={group.title} className="px-5 py-4">
+          <h3 className="mb-1 text-2xs font-semibold uppercase tracking-wide text-muted">{group.title}</h3>
+          <ul>
             {group.shown.map((name) => {
               const aggregate = metrics[name]!;
               const info = metricInfo(name);
               const band = scoreBand(aggregate.mean);
               const before = baseline?.summary.metrics?.[name]?.mean ?? null;
               return (
-                <li key={name} className="space-y-1.5 px-5 py-3.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-sm font-medium">{info.label}</span>
-                    <span className="flex items-center gap-2">
-                      <ScoreBar value={aggregate.mean} label={info.label} className="w-24" />
-                      {band ? <Badge tone={band.tone}>{band.label}</Badge> : null}
-                    </span>
-                  </div>
-                  <p className="text-xs text-muted">{info.question}</p>
-                  {band && band.band !== 'strong' ? <p className="text-xs text-muted"><span className="font-medium text-fg">Watch for:</span> {info.lowMeans}</p> : null}
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <Coverage aggregate={aggregate} />
-                    {baseline ? <TrendMark value={trend(aggregate.mean, before)} change={delta(aggregate.mean, before)} /> : null}
-                  </div>
+                <li key={name} className="flex flex-wrap items-center gap-x-4 gap-y-1 py-2.5">
+                  <span className="flex min-w-48 flex-1 items-center gap-1.5">
+                    <span className="font-medium">{info.label}</span>
+                    <InfoTip label={info.label}>
+                      <p>{info.question}</p>
+                      {info.lowMeans ? (
+                        <p className="text-muted">
+                          <span className="font-medium text-fg">A low score means:</span> {info.lowMeans}
+                        </p>
+                      ) : null}
+                      <p className="text-muted">{coverage(aggregate)}</p>
+                    </InfoTip>
+                    {aggregate.errors ? <Badge tone="danger">{aggregate.errors} {aggregate.errors === 1 ? 'error' : 'errors'}</Badge> : null}
+                  </span>
+                  {baseline ? <TrendMark value={trend(aggregate.mean, before)} change={delta(aggregate.mean, before)} /> : null}
+                  <ScoreBar value={aggregate.mean} label={info.label} className="w-32" />
+                  <span className="w-16 text-right">{band ? <Badge tone={band.tone}>{band.label}</Badge> : null}</span>
                 </li>
               );
             })}
           </ul>
         </section>
       ))}
+      {behavior.total > 0 ? (
+        <div className="flex items-center gap-1.5 px-5 py-4">
+          <span className="font-medium">Behavior tests</span>
+          <InfoTip label="Behavior tests">
+            <p>{METRIC_INFO.expected_behavior.how}</p>
+          </InfoTip>
+          <span className="ml-auto tabular-nums text-muted">
+            {behavior.passed} of {behavior.total} passed
+          </span>
+        </div>
+      ) : null}
     </div>
   );
 }

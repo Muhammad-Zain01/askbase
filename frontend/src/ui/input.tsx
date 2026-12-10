@@ -1,5 +1,6 @@
 import {useId, type InputHTMLAttributes, type ReactNode} from 'react';
 import {cn} from '@/lib/cn';
+import {InfoTip} from './info-tip';
 
 /** The box every text control shares: border, focus ring, invalid and disabled states. */
 export const controlBox =
@@ -27,8 +28,10 @@ export function Input({className, leading, trailing, ...props}: InputProps) {
 /**
  * A label, a control and one line of help or an error. The control gets an id, and the help is linked to it for
  * screen readers. Pass a function as children to receive those props: {(props) => <Input {...props} />}.
+ * `info` puts background information behind an "i" button next to the label; it needs the function form, because a
+ * button inside a wrapping <label> would take the control's place.
  */
-export function Field({label, hint, error, optional, className, children}: {label: ReactNode; hint?: ReactNode; error?: string; optional?: boolean; className?: string; children: ReactNode | ((props: {id: string; 'aria-describedby'?: string; 'aria-invalid'?: boolean}) => ReactNode)}) {
+export function Field({label, hint, info, error, optional, className, children}: {label: string; hint?: ReactNode; info?: ReactNode; error?: string; optional?: boolean; className?: string; children: ReactNode | ((props: {id: string; 'aria-describedby'?: string; 'aria-invalid'?: boolean}) => ReactNode)}) {
   const id = useId();
   const messageId = `${id}-message`;
   const message = error ?? hint;
@@ -39,10 +42,11 @@ export function Field({label, hint, error, optional, className, children}: {labe
   const Name = linked ? 'label' : 'span';
   return (
     <Wrapper className={cn('block space-y-1.5', className)}>
-      <Name {...(linked ? {htmlFor: id} : {})} className="flex items-baseline justify-between text-xs font-medium">
-        {label}
-        {optional ? <span className="font-normal text-muted">Optional</span> : null}
-      </Name>
+      <span className="flex items-center gap-1.5 text-xs font-medium">
+        <Name {...(linked ? {htmlFor: id} : {})}>{label}</Name>
+        {info && linked ? <InfoTip label={label}>{info}</InfoTip> : null}
+        {optional ? <span className="ml-auto font-normal text-muted">Optional</span> : null}
+      </span>
       {linked ? children(controlProps) : children}
       {message ? (
         <span id={messageId} className={cn('block text-xs', error ? 'text-danger' : 'text-muted')}>

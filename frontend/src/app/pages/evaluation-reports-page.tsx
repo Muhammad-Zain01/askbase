@@ -1,12 +1,11 @@
 import {useState} from 'react';
 import {Link, useNavigate, useParams, useSearchParams} from 'react-router';
-import {BarChart3, ListChecks} from 'lucide-react';
+import {BarChart3} from 'lucide-react';
 import {useDocuments} from '@/features/documents/documents-context';
 import {DeleteEvaluationDialog} from '@/features/evaluations/delete-evaluation-dialog';
 import {GuideSheet} from '@/features/evaluations/guide-sheet';
 import {useJobs} from '@/features/jobs/jobs-context';
 import {ReportsTable} from '@/features/evaluations/reports-table';
-import {SectionNav} from '@/features/evaluations/section-nav';
 import {useRuns} from '@/features/evaluations/use-evaluation-data';
 import {withParams} from '@/features/evaluations/url-state';
 import {deleteReport, type EvalRun} from '@/lib/api/evaluations';
@@ -21,10 +20,12 @@ import {toast} from '@/ui/toast';
 import {PageHeader} from '../shell/page-header';
 import {ScrollPage} from '../shell/scroll-page';
 import {EvaluationReportPage} from './evaluation-report-page';
+import {useOrgId} from '@/features/organizations/organization-context';
 
 const ALL = 'all';
 
 function ReportsList() {
+  const orgId = useOrgId();
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
   const documentId = params.get('document') ?? '';
@@ -37,17 +38,12 @@ function ReportsList() {
 
   return (
     <ScrollPage>
-      <SectionNav />
       <PageHeader
         title="Reports"
-        description="Every evaluation you have run, saved as it was. Open one to see its scores, what they mean, and how each question did."
+        info="Every evaluation you have run, saved as it was. Open one to see its scores, what they mean, and how each question did."
         actions={
           <>
             <GuideSheet />
-            <Link to="/evaluations/questions" className={buttonVariants({variant: 'outline'})}>
-              <ListChecks aria-hidden />
-              Go to Questions
-            </Link>
           </>
         }
       />
@@ -92,7 +88,7 @@ function ReportsList() {
           kind="report"
           label={`${names.get(deleting.document_id) ?? 'Deleted document'} · ${formatDateTime(deleting.created_at)}`}
           onDelete={async () => {
-            await deleteReport(deleting.id);
+            await deleteReport(orgId, deleting.id);
             runs.reload();
             jobs.reload();
             toast.success('Report deleted');

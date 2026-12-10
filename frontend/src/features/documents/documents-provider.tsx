@@ -5,6 +5,7 @@ import {isWebsiteActive, listWebsites} from '@/lib/api/sources';
 import {useResource} from '@/lib/use-resource';
 import {DocumentsContext} from './documents-context';
 import {summarizeLibrary} from './library';
+import {useOrgId} from '@/features/organizations/organization-context';
 
 /** How often to check again while the backend reports a document as processing (from another tab, for example). */
 const POLL_MS = 3000;
@@ -21,19 +22,20 @@ interface LoadResult {
  * changes status, on request, and every few seconds while a document is still processing.
  */
 export function DocumentsProvider({children}: {children: ReactNode}) {
+  const orgId = useOrgId();
   const [reloads, setReloads] = useState(0);
   const [result, setResult] = useState<LoadResult>({key: '', documents: null, error: null});
   const {data: jobs} = useJobs();
   const uploadActivity = jobs?.filter((job) => job.kind === 'ingest_file').map((job) => `${job.id}:${job.status}`).join('|') ?? '';
   const crawlActivity = jobs?.filter((job) => job.kind === 'ingest_website').map((job) => `${job.id}:${job.status}`).join('|') ?? '';
-  const websites = useResource(`websites:${crawlActivity}`, listWebsites, (sources) => sources?.some(isWebsiteActive) ? 1500 : null, {keepPrevious: true});
+  const websites = useResource(`websites:${crawlActivity}`, (signal) => listWebsites(orgId, signal), (sources) => sources?.some(isWebsiteActive) ? 1500 : null, {keepPrevious: true});
   const websiteActivity = websites.data?.map((source) => `${source.id}:${source.indexed_count}:${source.status}`).join('|') ?? '';
   const key = `${uploadActivity}#${websiteActivity}#${reloads}`;
 
   useEffect(() => {
     // A newer request aborts this one, so an older, slower response never overwrites a newer list.
     const controller = new AbortController();
-    listDocuments(controller.signal).then(
+    listDocuments(orgId, controller.signal).then(
       (documents) => {
         if (!controller.signal.aborted) setResult({key, documents, error: null});
       },
@@ -43,12 +45,12 @@ export function DocumentsProvider({children}: {children: ReactNode}) {
       },
     );
     return () => controller.abort();
-  }, [key]);
+  }, [orgId, key]);
 
   const refresh = useCallback(() => setReloads((count) => count + 1), []);
   const removeDocument = useCallback(async (id: string) => {
     try {
-      await deleteDocument(id);
+      await deleteDocument(orgId, id);
     } catch (error) {
       if (!(error instanceof ApiError && error.status === 404)) {
         refresh();
@@ -57,7 +59,7 @@ export function DocumentsProvider({children}: {children: ReactNode}) {
     }
     setResult((current) => ({...current, documents: current.documents?.filter((document) => document.id !== id) ?? null}));
     refresh();
-  }, [refresh]);
+  }, [orgId, refresh]);
   const summary = useMemo(() => summarizeLibrary(result.documents ?? []), [result.documents]);
 
   useEffect(() => {

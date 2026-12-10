@@ -2,7 +2,7 @@ import type {HTMLAttributes} from 'react';
 import {cva, type VariantProps} from 'class-variance-authority';
 import {cn} from '@/lib/cn';
 
-const badgeVariants = cva('inline-flex h-5 items-center gap-1.5 whitespace-nowrap rounded-sm px-1.5 text-xs font-medium', {
+const badgeVariants = cva('inline-flex h-6 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 text-2xs font-medium', {
   variants: {
     tone: {
       neutral: 'bg-surface-alt text-muted',

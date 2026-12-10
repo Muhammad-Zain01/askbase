@@ -1,5 +1,5 @@
 import {z} from 'zod';
-import {request, requestNoContent} from './http';
+import {orgBase, request, requestNoContent} from './http';
 
 const IngestionResultSchema = z.object({
   filename: z.string(),
@@ -59,30 +59,30 @@ const IngestionAttemptSchema = z
   }));
 
 export type IngestionResult = z.infer<typeof IngestionResultSchema>;
-/** A stored document, from GET /api/documents. */
+/** A stored document, from GET /documents. */
 export type DocumentRecord = z.output<typeof DocumentRecordSchema>;
 export type DocumentStatus = DocumentRecord['status'];
-/** One try at indexing a document, from GET /api/documents/{id}/attempts. */
+/** One try at indexing a document, from GET /documents/{id}/attempts. */
 export type IngestionAttempt = z.output<typeof IngestionAttemptSchema>;
 export type AttemptStatus = IngestionAttempt['status'];
 
 /** Uploads one file and receives its queued indexing job. */
-export function ingestDocument(file: File, signal?: AbortSignal): Promise<IngestionResult> {
+export function ingestDocument(orgId: string, file: File, signal?: AbortSignal): Promise<IngestionResult> {
   const body = new FormData();
   body.append('file', file);
-  return request('/api/ingest', {method: 'POST', body}, IngestionResultSchema, signal);
+  return request(`${orgBase(orgId)}/ingest`, {method: 'POST', body}, IngestionResultSchema, signal);
 }
 
 /** Every stored document, newest first. */
-export function listDocuments(signal?: AbortSignal): Promise<DocumentRecord[]> {
-  return request('/api/documents', {method: 'GET'}, z.array(DocumentRecordSchema), signal);
+export function listDocuments(orgId: string, signal?: AbortSignal): Promise<DocumentRecord[]> {
+  return request(`${orgBase(orgId)}/documents`, {method: 'GET'}, z.array(DocumentRecordSchema), signal);
 }
 
-export function deleteDocument(documentId: string): Promise<void> {
-  return requestNoContent(`/api/documents/${encodeURIComponent(documentId)}`, {method: 'DELETE'});
+export function deleteDocument(orgId: string, documentId: string): Promise<void> {
+  return requestNoContent(`${orgBase(orgId)}/documents/${encodeURIComponent(documentId)}`, {method: 'DELETE'});
 }
 
 /** Every indexing attempt for one document, oldest first. */
-export function listAttempts(documentId: string, signal?: AbortSignal): Promise<IngestionAttempt[]> {
-  return request(`/api/documents/${encodeURIComponent(documentId)}/attempts`, {method: 'GET'}, z.array(IngestionAttemptSchema), signal);
+export function listAttempts(orgId: string, documentId: string, signal?: AbortSignal): Promise<IngestionAttempt[]> {
+  return request(`${orgBase(orgId)}/documents/${encodeURIComponent(documentId)}/attempts`, {method: 'GET'}, z.array(IngestionAttemptSchema), signal);
 }

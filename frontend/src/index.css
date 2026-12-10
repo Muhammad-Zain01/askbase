@@ -24,14 +24,14 @@
   --font-mono: var(--f-mono);
 }
 
-/* A dense, app-like type scale: body text is 13px, small text 12px, hints 11px. */
+/* A readable app type scale: body text is 14px, supporting text 13px, labels 12px. */
 @theme {
-  --text-2xs: 0.6875rem;
-  --text-2xs--line-height: 1rem;
-  --text-xs: 0.75rem;
-  --text-xs--line-height: 1.125rem;
-  --text-sm: 0.8125rem;
-  --text-sm--line-height: 1.25rem;
+  --text-2xs: 0.75rem;
+  --text-2xs--line-height: 1.125rem;
+  --text-xs: 0.8125rem;
+  --text-xs--line-height: 1.25rem;
+  --text-sm: 0.875rem;
+  --text-sm--line-height: 1.375rem;
   --shadow-xs: 0 1px 1px rgb(0 0 0 / 0.04);
   --shadow-pop: 0 1px 2px rgb(0 0 0 / 0.06), 0 12px 32px -8px rgb(0 0 0 / 0.18);
 }
@@ -39,7 +39,7 @@
 /* Control height and card padding: every control and card reads these, so spacing stays consistent. */
 :root {
   color-scheme: light;
-  --control-h: 32px;
+  --control-h: 36px;
   --pad: 20px;
 }
 
@@ -79,6 +79,24 @@
   ::-webkit-scrollbar-corner {
     background: transparent;
   }
+}
+
+/* Formatted model answers: spaced paragraphs and lists, so long text reads as separate blocks. */
+.answer-text {
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+  & > * + * { margin-top: 0.75rem; }
+  & :is(ul, ol) { padding-left: 1.25rem; }
+  & ul { list-style: disc; }
+  & ol { list-style: decimal; }
+  & li + li { margin-top: 0.25rem; }
+  & :is(h1, h2, h3, h4, strong) { font-weight: 600; }
+  & a { color: var(--primary); text-decoration: underline; }
+  & code { font-family: var(--f-mono); font-size: 0.9em; background: var(--surface-alt); border-radius: 4px; padding: 0.1em 0.35em; }
+  & pre { overflow-x: auto; background: var(--surface-alt); border-radius: var(--r-md); padding: 0.75rem; }
+  & pre code { padding: 0; }
+  & table { display: block; overflow-x: auto; border-collapse: collapse; }
+  & :is(th, td) { border: 1px solid var(--border); padding: 0.3rem 0.6rem; text-align: left; }
 }
 
 /* The one focus ring every control uses. */

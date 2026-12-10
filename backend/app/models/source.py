@@ -1,10 +1,10 @@
 from sqlalchemy import Boolean, ForeignKey, Integer, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.db.base import Base
+from app.db.base import Base, OrgOwned
 
 
-class WebsiteSource(Base):
+class WebsiteSource(OrgOwned, Base):
     __tablename__ = "website_sources"
     id: Mapped[str] = mapped_column(Text, primary_key=True)
     url: Mapped[str] = mapped_column(Text)
@@ -16,7 +16,7 @@ class WebsiteSource(Base):
     created_at: Mapped[str] = mapped_column(Text)
 
 
-class WebsitePage(Base):
+class WebsitePage(OrgOwned, Base):
     __tablename__ = "website_pages"
     __table_args__ = (UniqueConstraint("source_id", "url"),)
     id: Mapped[str] = mapped_column(Text, primary_key=True)

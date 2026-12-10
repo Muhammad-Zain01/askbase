@@ -1,5 +1,5 @@
 import {useEffect, useRef, useState, type FormEvent} from 'react';
-import {Check, FileText, Globe, Plus, X} from 'lucide-react';
+import {Check, ChevronRight, FileText, Globe, Plus, X} from 'lucide-react';
 import {ACCEPT_ATTRIBUTE, FILE_RULES_SUMMARY} from '@/features/ingestion/file-rules';
 import {useJobs} from '@/features/jobs/jobs-context';
 import {errorMessage} from '@/lib/api';
@@ -7,25 +7,34 @@ import {discoverWebsite, type WebsiteInput} from '@/lib/api/sources';
 import {cn} from '@/lib/cn';
 import {formatBytes, pluralize} from '@/lib/format';
 import {Alert} from '@/ui/alert';
+import {Badge} from '@/ui/badge';
 import {Button} from '@/ui/button';
 import {FileDrop} from '@/ui/file-drop';
 import {Field, Input} from '@/ui/input';
-import {Segmented} from '@/ui/segmented';
 import {Select} from '@/ui/select';
 import {Sheet, SheetContent} from '@/ui/sheet';
 import {WebsitePagePicker} from './website-page-picker';
+import {validWebsiteUrl} from './website-url';
+import {useOrgId} from '@/features/organizations/organization-context';
 
 const FORM_ID = 'add-source-form';
 const MAX_URLS = 10;
+const WEBSITE_URL_ERROR = 'Enter a full HTTP or HTTPS URL without credentials or a custom port.';
 const STEPS = {
-  sources: {label: 'Sources', description: 'Choose files, web pages, or both.'},
-  pages: {label: 'Choose pages', description: 'Check the URLs you want to scrape from each website.'},
+  type: {label: 'Source', description: 'What do you want to add?'},
+  sources: {label: 'Add', description: ''},
+  pages: {label: 'Pages', description: 'Check the URLs you want to scrape from each website.'},
   review: {label: 'Review', description: 'Review what will be sent for indexing.'},
 } as const;
 
-type Kind = 'documents' | 'web';
+const KINDS = [
+  {value: 'documents', icon: FileText, title: 'Documents', detail: 'Upload PDF, Markdown or text files', description: 'Upload one or more files.'},
+  {value: 'web', icon: Globe, title: 'Web pages', detail: 'Add a single page, or pick pages from a website', description: 'Enter the web addresses to index.'},
+] as const;
+
+type Kind = (typeof KINDS)[number]['value'];
 type Step = keyof typeof STEPS;
-type Draft = {id: string; input: WebsiteInput; finding?: boolean; discoveryError?: string};
+type Draft = {id: string; input: WebsiteInput; urlChecked?: boolean; finding?: boolean; discoveryError?: string};
 
 function SourceSteps({steps, current}: {steps: Step[]; current: Step}) {
   const active = steps.indexOf(current);
@@ -44,6 +53,35 @@ function SourceSteps({steps, current}: {steps: Step[]; current: Step}) {
         </li>
       ))}
     </ol>
+  );
+}
+
+/** The first step: one large choice per kind of source. Choosing one moves straight on to adding it. */
+function SourceTypes({counts, onChoose}: {counts: Record<Kind, number>; onChoose: (kind: Kind) => void}) {
+  return (
+    <ul className="space-y-3" aria-label="Source type">
+      {KINDS.map(({value, icon: Icon, title, detail}) => (
+        <li key={value}>
+          <button
+            type="button"
+            onClick={() => onChoose(value)}
+            className="focus-ring group flex w-full items-center gap-4 rounded-lg border border-border bg-surface p-4 text-left shadow-xs transition-colors hover:border-primary/50 hover:bg-primary/[0.03]"
+          >
+            <span className="grid size-11 shrink-0 place-items-center rounded-md bg-primary/10 text-primary">
+              <Icon className="size-5" aria-hidden />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="flex flex-wrap items-center gap-2 font-semibold">
+                {title}
+                {counts[value] ? <Badge tone="primary">{counts[value]} added</Badge> : null}
+              </span>
+              <span className="block text-xs text-muted">{detail}</span>
+            </span>
+            <ChevronRight className="size-4 shrink-0 text-muted transition-colors group-hover:text-primary" aria-hidden />
+          </button>
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -80,16 +118,6 @@ function ReviewSources({files, drafts}: {files: File[]; drafts: Draft[]}) {
   );
 }
 
-function validWebsiteUrl(value: string) {
-  if (!/^https?:\/\//i.test(value)) return false;
-  try {
-    const url = new URL(value);
-    return url.protocol === 'https:' || url.protocol === 'http:';
-  } catch {
-    return false;
-  }
-}
-
 function AddSourceForm({
   onClose,
   onAdd,
@@ -99,7 +127,7 @@ function AddSourceForm({
   onAdd: (files: File[], websites: WebsiteInput[]) => Promise<void>;
   onBusy: (value: boolean) => void;
 }) {
-  const [step, setStep] = useState<Step>('sources');
+  const [step, setStep] = useState<Step>('type');
   const [kind, setKind] = useState<Kind>('documents');
   const [files, setFiles] = useState<File[]>([]);
   const [drafts, setDrafts] = useState<Draft[]>([]);
@@ -110,10 +138,11 @@ function AddSourceForm({
   const urls = drafts.filter(({input}) => input.url.trim());
   const sitesToDiscover = urls.filter(({input}) => input.mode === 'selected');
   const hasDiscovery = sitesToDiscover.length > 0;
-  const steps: Step[] = hasDiscovery ? ['sources', 'pages', 'review'] : ['sources', 'review'];
+  const steps: Step[] = hasDiscovery ? ['type', 'sources', 'pages', 'review'] : ['type', 'sources', 'review'];
   const incomplete = sitesToDiscover.some(({input, finding}) => finding || !input.discovery_id || !input.selected_urls?.length);
   const selectedOnly = !files.length && hasDiscovery && sitesToDiscover.length === urls.length;
   const primaryLabel = {
+    type: '',
     sources: sitesToDiscover.some(({input}) => !input.discovery_id) ? 'Find pages' : 'Continue',
     pages: 'Review sources',
     review: selectedOnly ? 'Scrape selected pages' : 'Add sources',
@@ -128,25 +157,33 @@ function AddSourceForm({
     setDrafts((current) => current.map((draft) => draft.id === id ? update(draft) : draft));
   const changeDraft = (id: string, patch: Partial<WebsiteInput>) =>
     updateDraft(id, (draft) => ({
-      id, input: {...draft.input, ...patch, discovery_id: undefined, selected_urls: undefined},
+      id, urlChecked: draft.urlChecked,
+      input: {...draft.input, ...patch, discovery_id: undefined, selected_urls: undefined},
     }));
   const selectPages = (draft: Draft, selectedUrls: string[]) =>
     updateDraft(draft.id, (current) => current.input.discovery_id === draft.input.discovery_id
       ? {...current, input: {...current.input, selected_urls: selectedUrls}} : current);
-  const changeKind = (next: Kind) => {
-    if (next === 'web' && !drafts.length) addURL();
-    setKind(next);
-  };
-
   const go = (target: Step) => {
     setError('');
     setStep(target);
   };
 
+  const chooseKind = (next: Kind) => {
+    if (next === 'web' && !drafts.length) addURL();
+    setKind(next);
+    go('sources');
+  };
+  const back = () => {
+    if (step === 'sources') go('type');
+    else go(step === 'review' && hasDiscovery ? 'pages' : 'sources');
+  };
+
+  const orgId = useOrgId();
+
   const findPages = async ({id, input}: Draft) => {
     updateDraft(id, (current) => ({...current, finding: true, discoveryError: undefined}));
     try {
-      const {discovery_id} = await discoverWebsite(input.url.trim(), input.page_limit);
+      const {discovery_id} = await discoverWebsite(orgId, input.url.trim(), input.page_limit);
       updateDraft(id, (current) => current.input === input
         ? {...current, finding: false, input: {...input, discovery_id, selected_urls: []}} : current);
       reloadJobs();
@@ -158,12 +195,15 @@ function AddSourceForm({
 
   const continueFromSources = () => {
     if (!files.length && !urls.length) return;
-    const invalid = urls.find(({input}) => !validWebsiteUrl(input.url.trim())
-      || (input.mode === 'selected' && (!Number.isInteger(input.page_limit) || input.page_limit < 1 || input.page_limit > 100)));
-    if (invalid) {
+    if (urls.some(({input}) => !validWebsiteUrl(input.url))) {
       setKind('web');
-      setError(!validWebsiteUrl(invalid.input.url.trim())
-        ? 'Enter a valid HTTP or HTTPS URL for each website.' : 'Enter a discovery limit from 1 to 100 for each website.');
+      setError('');
+      setDrafts((current) => current.map((draft) => ({...draft, urlChecked: true})));
+      return;
+    }
+    if (sitesToDiscover.some(({input}) => !Number.isInteger(input.page_limit) || input.page_limit < 1 || input.page_limit > 100)) {
+      setKind('web');
+      setError('Enter a discovery limit from 1 to 100 for each website.');
       return;
     }
     go(hasDiscovery ? 'pages' : 'review');
@@ -174,7 +214,7 @@ function AddSourceForm({
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (busy) return;
+    if (busy || step === 'type') return;
     if (step === 'sources') {
       continueFromSources();
       return;
@@ -202,42 +242,32 @@ function AddSourceForm({
   return (
     <SheetContent
       title="Add source"
-      description={STEPS[step].description}
+      description={step === 'sources' ? KINDS.find((option) => option.value === kind)?.description : STEPS[step].description}
       className="w-[min(35rem,calc(100%-1rem))]"
       footer={
         <>
-          <Button
-            variant="outline"
-            onClick={step === 'sources' ? onClose : () => go(step === 'review' && hasDiscovery ? 'pages' : 'sources')}
-            disabled={busy}
-          >
-            {step === 'sources' ? 'Cancel' : 'Back'}
+          <Button variant="outline" onClick={step === 'type' ? onClose : back} disabled={busy}>
+            {step === 'type' ? 'Cancel' : 'Back'}
           </Button>
-          <Button
-            type="submit"
-            form={FORM_ID}
-            loading={busy}
-            disabled={step === 'sources' ? !files.length && !urls.length : incomplete}
-          >
-            {primaryLabel}
-          </Button>
+          {step !== 'type' ? (
+            <Button
+              type="submit"
+              form={FORM_ID}
+              loading={busy}
+              disabled={step === 'sources' ? !files.length && !urls.length : incomplete}
+            >
+              {primaryLabel}
+            </Button>
+          ) : null}
         </>
       }
     >
       <form id={FORM_ID} noValidate className="space-y-5" onSubmit={(event) => void submit(event)}>
         <SourceSteps steps={steps} current={step} />
         <h2 ref={heading} tabIndex={-1} className="sr-only">{STEPS[step].label}</h2>
+        {step === 'type' ? <SourceTypes counts={{documents: files.length, web: urls.length}} onChoose={chooseKind} /> : null}
         {step === 'sources' ? (
           <div className="space-y-5">
-            <Segmented<Kind>
-              aria-label="Source type"
-              value={kind}
-              onValueChange={changeKind}
-              options={[
-                {value: 'documents', label: `Documents${files.length ? ` (${files.length})` : ''}`},
-                {value: 'web', label: `Web pages${urls.length ? ` (${urls.length})` : ''}`},
-              ]}
-            />
             {kind === 'documents' ? (
               <div className="space-y-3">
                 <FileDrop
@@ -269,24 +299,30 @@ function AddSourceForm({
             ) : (
               <div className="space-y-3">
                 {drafts.map((draft, index) => {
-                  const {id, input} = draft;
+                  const {id, input, urlChecked} = draft;
+                  const urlError = urlChecked && input.url.trim() && !validWebsiteUrl(input.url) ? WEBSITE_URL_ERROR : undefined;
                   return (
                     <div key={id} className="space-y-3 rounded-lg border border-border p-3">
-                      <div className="flex items-end gap-2">
-                        <Field label={`URL ${index + 1}`} className="min-w-0 flex-1">
-                          <Input
-                            leading={<Globe aria-hidden />}
-                            type="url"
-                            placeholder="https://example.com/docs"
-                            maxLength={2048}
-                            value={input.url}
-                            disabled={busy}
-                            onChange={(event) => changeDraft(id, {url: event.target.value})}
-                          />
+                      <div className="flex items-start gap-2">
+                        <Field label={`URL ${index + 1}`} error={urlError} className="min-w-0 flex-1">
+                          {(props) => (
+                            <Input
+                              {...props}
+                              leading={<Globe aria-hidden />}
+                              type="url"
+                              placeholder="https://example.com/docs"
+                              maxLength={2048}
+                              value={input.url}
+                              disabled={busy}
+                              onBlur={() => updateDraft(id, (current) => ({...current, urlChecked: true}))}
+                              onChange={(event) => changeDraft(id, {url: event.target.value})}
+                            />
+                          )}
                         </Field>
                         <Button
                           variant="ghost"
                           size="icon"
+                          className="mt-5.5"
                           aria-label={`Remove URL ${index + 1}`}
                           disabled={busy}
                           onClick={() => setDrafts((current) => current.filter((draft) => draft.id !== id))}

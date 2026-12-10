@@ -1,12 +1,10 @@
 import {describe, expect, it} from 'vitest';
 import type {EvalResult, EvalRun} from '@/lib/api/evaluations';
+import {evalRun, runConfig} from './test-fixtures';
 import {behaviorChecks, describeIndex, evidenceRetrieval, filterResults, resultOutcome, runTotals} from './report';
 
-const run = (changes: Partial<EvalRun> = {}): EvalRun => ({
-  id: 'r', document_id: 'doc', dataset_id: 'ds', revision: 1, scope: 'library', status: 'completed', created_at: 'now',
-  config: {rag: {chunk_size: 1200, chunk_overlap: 150}}, summary: {}, ...changes,
-});
-const entry = (document_id: string | null, chunk_size: number | null) => ({document_id, index_version: 'v', chunk_size, chunk_overlap: chunk_size === null ? null : 150});
+const run = (changes: Partial<EvalRun> = {}, rag: Parameters<typeof runConfig>[0] = {rag: {chunk_size: 1200}}): EvalRun => evalRun({id: 'r', config: runConfig(rag), ...changes});
+const entry = (document_id: string | null, chunk_size: number) => ({document_id, index_version: 'v', chunk_size, chunk_overlap: 150});
 
 const result = (status: string, metrics: NonNullable<EvalResult['data']['metrics']>, extra: Partial<EvalResult['data']> = {}): EvalResult => ({
   id: status, run_id: 'r', case_id: 'c', status,
@@ -17,17 +15,13 @@ const scored = (value: number) => ({value, status: 'scored' as const, reason: nu
 describe('describeIndex', () => {
   it('reports the real chunking and flags that it is not the saved setting', () => {
     const info = describeIndex(run({corpus: [entry('doc', 1000), entry('doc', 1000)]}));
-    expect(info).toEqual({actual: ['1000 characters, 150 overlap'], unknown: false, saved: '1200 characters, 150 overlap', mismatch: true});
+    expect(info).toEqual({actual: ['1000 characters, 150 overlap'], saved: '1200 characters, 150 overlap', mismatch: true});
   });
 
   it('does not flag a match, and ignores other documents in the library', () => {
     const info = describeIndex(run({corpus: [entry('doc', 1200), entry('other', 400)]}));
     expect(info?.mismatch).toBe(false);
     expect(info?.actual).toEqual(['1200 characters, 150 overlap']);
-  });
-
-  it('says unknown for a document indexed before settings were recorded', () => {
-    expect(describeIndex(run({corpus: [entry('doc', null)]}))).toMatchObject({actual: [], unknown: true, mismatch: false});
   });
 
   it('has nothing to say about a run loaded without its corpus', () => {

@@ -37,15 +37,13 @@ def extract_pages(filename: str, content: bytes):
 
 
 class DocumentService:
-    def __init__(self, settings: Settings, runtime_settings=None):
+    def __init__(self, settings: Settings):
         self.settings = settings
-        self.runtime_settings = runtime_settings
 
-    def process(self, filename: str, content: bytes) -> list[StoredPassage]:
+    def process(self, filename: str, content: bytes, chunk_size: int, chunk_overlap: int) -> list[StoredPassage]:
         if len(content) > self.settings.max_file_size:
             raise ServiceError(413, "Upload a file of 2 MiB or less.")
-        config = self.runtime_settings.get() if self.runtime_settings else self.settings
-        splitter = RecursiveCharacterTextSplitter(chunk_size=config.chunk_size, chunk_overlap=config.chunk_overlap)
+        splitter = RecursiveCharacterTextSplitter(chunk_size=chunk_size, chunk_overlap=chunk_overlap)
         passages = []
         for page, text in extract_pages(filename, content):
             document = Document(page_content=text, metadata={"filename": filename, "page": page})
@@ -54,7 +52,7 @@ class DocumentService:
                     raise ServiceError(413, "This document produces too many chunks. Split it into smaller files.")
                 passages.append(StoredPassage(
                     **chunk.metadata, chunk=len(passages) + 1, text=chunk.page_content,
-                    chunk_size=config.chunk_size, chunk_overlap=config.chunk_overlap
+                    chunk_size=chunk_size, chunk_overlap=chunk_overlap
                 ))
         if not passages:
             detail = "No text was found in this document."

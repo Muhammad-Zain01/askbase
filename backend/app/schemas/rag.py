@@ -9,8 +9,8 @@ class StoredPassage(BaseModel):
     source_url: str | None = None
     source_title: str | None = None
     index_version: str | None = None
-    chunk_size: int | None = None
-    chunk_overlap: int | None = None
+    chunk_size: int
+    chunk_overlap: int
     filename: str
     page: int | None
     chunk: int
@@ -46,6 +46,8 @@ class ChatMessage(BaseModel):
 class ChatRequest(BaseModel):
     session_id: str | None = Field(default=None, min_length=1, max_length=100)
     question: str = Field(min_length=1, max_length=1000)
+    # Which knowledge answers: the draft (the default), the live release, or one release such as r2.
+    target: str = "draft"
     history: list[ChatMessage] = Field(default_factory=list, max_length=8)
 
     @field_validator("question")
@@ -60,6 +62,8 @@ class ChatRequest(BaseModel):
 class ChatResponse(BaseModel):
     session_id: str | None = None
     answer: str
+    # answered: grounded in the documents; conversation: a greeting or thanks; no_answer: the documents do not say.
+    status: Literal["answered", "conversation", "no_answer"] = "answered"
     citations: list[Citation] = Field(default_factory=list)
     retrieval: RetrievalTrace | None = None
 

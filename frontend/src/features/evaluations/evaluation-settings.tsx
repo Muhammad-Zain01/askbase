@@ -1,3 +1,4 @@
+import {useProviderModels} from '@/features/settings/use-provider-models';
 import {useState, type FormEvent} from 'react';
 import {errorMessage} from '@/lib/api/http';
 import {METRICS, type EvalSettings, type MetricId} from '@/lib/api/evaluations';
@@ -5,6 +6,7 @@ import {modelChoiceOptions} from '@/features/settings/chat-models';
 import {Alert} from '@/ui/alert';
 import {Button} from '@/ui/button';
 import {Card, CardContent, CardHeader} from '@/ui/card';
+import {InfoTip} from '@/ui/info-tip';
 import {Field, Input} from '@/ui/input';
 import {Select} from '@/ui/select';
 import {toast} from '@/ui/toast';
@@ -21,6 +23,7 @@ const NUMBER_UNITS: Partial<Record<NumberField, string>> = {timeout: 'seconds'};
 
 /** The settings every new question set and run starts from. Reports keep the settings they were run with. */
 export function EvaluationSettings({saved, onSave}: {saved: EvalSettings; onSave: (settings: EvalSettings) => Promise<void>}) {
+  const providerModels = useProviderModels();
   const [form, setForm] = useState<EvalSettingsForm>(() => formFromEvalSettings(saved));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -51,47 +54,46 @@ export function EvaluationSettings({saved, onSave}: {saved: EvalSettings; onSave
   const toggle = (metric: MetricId, on: boolean) => change({metrics: on ? [...form.metrics, metric] : form.metrics.filter((m) => m !== metric)});
 
   return (
-    <form onSubmit={(event) => void submit(event)} noValidate className="mx-auto max-w-2xl space-y-6">
-      <Alert tone="info" title="These settings apply to new work only">
-        Question sets and reports you already have keep the settings they were made with. Generating and judging use paid model calls through your OpenRouter key.
-      </Alert>
-
+    <form onSubmit={(event) => void submit(event)} noValidate className="space-y-5">
       <Card>
-        <CardHeader title="Models" description="Two different models do two different jobs." />
+        <CardHeader title="Models" info="Two models do two jobs. Generating and judging use paid model calls through your OpenRouter key." />
         <CardContent className="space-y-4">
-          <Field label="Question writer" error={shown('generator_model')} hint="Reads your document and writes the questions, expected answers and quotes.">
-            {(props) => <Select {...props} value={form.generator_model} onValueChange={(generator_model) => change({generator_model})} options={modelChoiceOptions(saved.generator_model)} />}
+          <Field label="Question writer" error={shown('generator_model')} info="Reads your document and writes the questions, expected answers and quotes.">
+            {(props) => <Select {...props} value={form.generator_model} onValueChange={(generator_model) => change({generator_model})} options={modelChoiceOptions(saved.generator_model, providerModels)} />}
           </Field>
           <Field
             label="Judge"
             error={shown('judge_model')}
-            hint="Scores every answer. Use a strong model: a weak judge gives unreliable scores. Changing it means new reports can’t be compared with old ones."
+            info="Scores every answer. Use a strong model: a weak judge gives unreliable scores. Changing it means new reports can’t be compared with old ones."
           >
-            {(props) => <Select {...props} value={form.judge_model} onValueChange={(judge_model) => change({judge_model})} options={modelChoiceOptions(saved.judge_model)} />}
+            {(props) => <Select {...props} value={form.judge_model} onValueChange={(judge_model) => change({judge_model})} options={modelChoiceOptions(saved.judge_model, providerModels)} />}
           </Field>
         </CardContent>
       </Card>
 
       <Card>
-        <CardHeader title="Scores to measure" description="Each one needs a judge call per question, so fewer scores cost less." />
+        <CardHeader title="Scores to measure" info="Each score needs a judge call per question, so fewer scores cost less." />
         <CardContent>
-          <fieldset className="space-y-3">
+          <fieldset>
             <legend className="sr-only">Scores to measure</legend>
-            {METRICS.map((metric) => {
-              const info = metricInfo(metric);
-              return (
-                <label key={metric} className="flex cursor-pointer items-start gap-3 rounded-md border border-border p-3 has-[:checked]:border-primary/50 has-[:checked]:bg-primary/5">
-                  <input type="checkbox" className="mt-0.5 size-4 accent-[var(--primary)]" checked={form.metrics.includes(metric)} onChange={(event) => toggle(metric, event.target.checked)} />
-                  <span>
-                    <span className="block text-sm font-medium">
-                      {info.label} <span className="text-xs font-normal text-muted">· {info.about}</span>
-                    </span>
-                    <span className="block text-xs text-muted">{info.question}</span>
-                  </span>
-                </label>
-              );
-            })}
-            {shown('metrics') ? <p className="text-xs text-danger">{errors.metrics}</p> : null}
+            <div className="divide-y divide-border rounded-md border border-border">
+              {METRICS.map((metric) => {
+                const info = metricInfo(metric);
+                return (
+                  <div key={metric} className="flex items-center gap-3 px-4">
+                    <label className="flex flex-1 cursor-pointer items-center gap-3 py-3">
+                      <input type="checkbox" className="size-4 accent-[var(--primary)]" checked={form.metrics.includes(metric)} onChange={(event) => toggle(metric, event.target.checked)} />
+                      <span className="font-medium">{info.label}</span>
+                      <span className="ml-auto text-xs text-muted">{info.about}</span>
+                    </label>
+                    <InfoTip label={info.label}>
+                      <p>{info.question}</p>
+                    </InfoTip>
+                  </div>
+                );
+              })}
+            </div>
+            {shown('metrics') ? <p className="mt-2 text-xs text-danger">{errors.metrics}</p> : null}
           </fieldset>
         </CardContent>
       </Card>
@@ -100,7 +102,7 @@ export function EvaluationSettings({saved, onSave}: {saved: EvalSettings; onSave
         <CardHeader title="Limits" />
         <CardContent className="grid gap-4 sm:grid-cols-2">
           {(Object.keys(LIMITS) as NumberField[]).map((field) => (
-            <Field key={field} label={LIMITS[field].label} error={shown(field)} hint={NUMBER_HINTS[field]}>
+            <Field key={field} label={LIMITS[field].label} error={shown(field)} info={NUMBER_HINTS[field]}>
               {(props) => (
                 <Input
                   {...props}

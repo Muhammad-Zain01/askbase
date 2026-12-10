@@ -1,3 +1,4 @@
+import {useProviderModels} from '@/features/settings/use-provider-models';
 import {useState} from 'react';
 import {Check, Sparkles} from 'lucide-react';
 import {errorMessage} from '@/lib/api/http';
@@ -44,6 +45,7 @@ function Steps({current}: {current: WizardStep}) {
 }
 
 function WizardBody({documents, defaultDocumentId, defaults, savedChunking, onGenerate, onClose}: WizardProps) {
+  const providerModels = useProviderModels();
   const [step, setStep] = useState<WizardStep>('document');
   const [draft, setDraft] = useState<GenerationDraft>({
     documentId: documents.some((d) => d.id === defaultDocumentId) ? defaultDocumentId : (documents[0]?.id ?? ''),
@@ -99,7 +101,7 @@ function WizardBody({documents, defaultDocumentId, defaults, savedChunking, onGe
               {(props) => <Input {...props} type="number" inputMode="numeric" min={1} max={MAX_QUESTIONS} value={draft.count} onChange={(event) => setDraft({...draft, count: event.target.value})} />}
             </Field>
             <Field label="Question writer" hint="The model that reads the document and writes the questions.">
-              {(props) => <Select {...props} value={draft.model} onValueChange={(model) => setDraft({...draft, model})} options={modelChoiceOptions(defaults?.generator_model ?? draft.model)} />}
+              {(props) => <Select {...props} value={draft.model} onValueChange={(model) => setDraft({...draft, model})} options={modelChoiceOptions(defaults?.generator_model ?? draft.model, providerModels)} />}
             </Field>
           </div>
         ) : null}

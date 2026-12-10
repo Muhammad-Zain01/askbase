@@ -1,0 +1,169 @@
+import json
+import sqlite3
+import threading
+import unittest
+from dataclasses import replace
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
+
+from fastapi.testclient import TestClient
+from qdrant_client import QdrantClient
+from redis import Redis
+
+from app.application import create_app
+from app.core.config import EMBEDDING_MODELS, Settings
+from app.core.providers import PROVIDERS
+from app.dependencies import SESSION_COOKIE
+
+QDRANT_URL = "http://127.0.0.1:6333"
+OWNER_EMAIL = "olive@example.com"
+PASSWORD = "correct horse battery"
+
+
+def org_setup(name, **settings):
+    return {"name": name, "settings": {"provider": "openrouter", "api_key": "test-only",
+            "chat_model": PROVIDERS["openrouter"].default_model, **settings}}
+
+
+class ProviderHandler(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        self.server.requests.append((self.path, body))
+        self.server.credentials.append(self.headers.get("Authorization"))
+        if body.get("model") == "test/missing-model":
+            encoded = json.dumps({"error": {"message": "No endpoints found", "code": 404}}).encode()
+            self.send_response(404)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(encoded)))
+            self.end_headers()
+            self.wfile.write(encoded)
+            return
+        if self.path.endswith("/embeddings"):
+            result = {
+                "object": "list", "model": body["model"],
+                "data": [
+                    {"index": i, "object": "embedding", "embedding": [1.0] + [0.0] * (EMBEDDING_MODELS[body["model"] if "/" in body["model"] else "openai/" + body["model"]] - 1)}
+                    for i, _ in enumerate(body["input"])
+                ],
+                "usage": {"prompt_tokens": 10, "total_tokens": 10},
+            }
+        else:
+            context = json.loads(body["messages"][-1]["content"])
+            question = context["question"]
+            answer = {"answer": "30 days. [1]", "citation_ids": [1]}
+            if question == "Unknown?":
+                answer = {"answer": "Unknown", "citation_ids": []}
+            if question == "Anything?":
+                answer = {"answer": "No evidence.", "citation_ids": [], "kind": "insufficient_information"}
+            if question in ("Hi", "Hello", "Thanks"):
+                answer = {"answer": "Hello! How can I help with your documents?",
+                          "citation_ids": [], "kind": "conversation"}
+            if question == "Invalid citation?":
+                answer["citation_ids"] = [99]
+            result = {
+                "id": "test", "object": "chat.completion", "created": 1, "model": body["model"],
+                "choices": [{"index": 0, "finish_reason": "stop", "message": {
+                    "role": "assistant",
+                    "content": "broken" if question == "Invalid JSON?" else json.dumps(answer),
+                }}],
+                "usage": {"prompt_tokens": 50, "completion_tokens": 10, "total_tokens": 60},
+            }
+        encoded = json.dumps(result).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(encoded)))
+        self.end_headers()
+        self.wfile.write(encoded)
+
+
+class AppTestCase(unittest.TestCase):
+    """The API against a local fake model provider and a real Qdrant, with one organization ready to use.
+
+    Only the external model calls are faked. Storage, tenancy and the vector layer are the real ones, and every
+    collection a test creates is removed afterwards.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        cls.provider = ThreadingHTTPServer(("127.0.0.1", 0), ProviderHandler)
+        cls.thread = threading.Thread(target=cls.provider.serve_forever, daemon=True)
+        cls.thread.start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.provider.shutdown()
+        cls.provider.server_close()
+        cls.thread.join()
+
+    def setUp(self):
+        self.provider.requests = []
+        self.provider.credentials = []
+        self.storage = TemporaryDirectory()
+        self.addCleanup(self.storage.cleanup)
+        url = f"http://127.0.0.1:{self.provider.server_port}/api/v1"
+        self.enterContext(patch.dict(PROVIDERS, {key: replace(provider, url=url) for key, provider in PROVIDERS.items()}))
+        self.settings = Settings(
+            data_dir=Path(self.storage.name),
+            qdrant_url=QDRANT_URL,
+            login_rate_limit=1000,
+        )
+        self.addCleanup(self.clear_rate_limits)
+        self.db = QdrantClient(url=QDRANT_URL, check_compatibility=False)
+        self.addCleanup(self.db.close)
+        self.publish_ingestion = self.enterContext(patch("app.application.publish_ingestion"))
+        self.app = create_app(self.settings)
+        self.client = TestClient(self.app)
+        self.client.__enter__()
+        self.addCleanup(self.drop_collections)
+        self.addCleanup(self.client.__exit__, None, None, None)
+        self.assertEqual(self.client.get("/api/v1/auth/status").json(), {"setup_required": True, "user": None})
+        response = self.client.post("/api/v1/auth/register", json={"email": OWNER_EMAIL, "name": "Olive Owner",
+                                                                  "password": PASSWORD, "organization": org_setup("Acme")})
+        self.assertEqual(response.status_code, 201, response.text)
+        self.org_id = self.client.get("/api/v1/orgs").json()[0]["id"]
+
+    def clear_rate_limits(self):
+        redis = Redis.from_url(self.settings.redis_url)
+        for key in redis.scan_iter("askbase:rate:*"):
+            redis.delete(key)
+        redis.close()
+
+    def sign_in(self, client):
+        """Gives another client of the same installation the signed-in browser of the main one."""
+        client.cookies.set(SESSION_COOKIE, self.client.cookies.get(SESSION_COOKIE))
+        return client
+
+    def drop_collections(self):
+        with sqlite3.connect(self.settings.data_dir / "rag.sqlite3") as records:
+            org_ids = [org_id for (org_id,) in records.execute("select id from organizations")]
+        for collection in self.db.get_collections().collections:
+            if any(collection.name.startswith(f"org_{org_id}_") for org_id in org_ids):
+                self.db.delete_collection(collection.name)
+
+    def create_org(self, name, **settings):
+        response = self.client.post("/api/v1/orgs", json=org_setup(name, **settings))
+        self.assertEqual(response.status_code, 201, response.text)
+        return response.json()["id"]
+
+    def base_of(self, org_id):
+        return f"/api/v1/orgs/{org_id}"
+
+    @property
+    def base(self):
+        return self.base_of(self.org_id)
+
+    @property
+    def draft(self):
+        return f"org_{self.org_id}_draft"
+
+    def upload(self, name="policy.md", content=b"Returns are accepted within 30 days.", *, execute=True, org_id=None):
+        org_id = org_id or self.org_id
+        response = self.client.post(f"{self.base_of(org_id)}/ingest", files={"file": (name, content)})
+        if execute and response.status_code == 202:
+            self.app.state.jobs_controller.ingestion.execute(org_id, response.json()["job_id"])
+        return response

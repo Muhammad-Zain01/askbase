@@ -1,58 +1,50 @@
-import {Link, Outlet, useLocation} from 'react-router';
-import {cn} from '@/lib/cn';
-import {Breadcrumb} from '@/ui/breadcrumb';
-import {breadcrumbFor, GROUPS, navigationBlocks, routeFor} from '../routes';
-import {BrandMark} from './brand';
-import {Sidebar} from './sidebar';
+import {useState} from 'react';
+import {Menu} from 'lucide-react';
+import {Outlet, useLocation} from 'react-router';
+import {AccountMenu} from '@/features/auth/account-menu';
+import {OrganizationSwitcher} from '@/features/organizations/organization-switcher';
+import {Button} from '@/ui/button';
+import {Sheet, SheetContent, SheetTrigger} from '@/ui/sheet';
+import {routeFor} from '../routes';
+import {Navigation, Sidebar} from './sidebar';
 
-/** On narrow windows the sidebar is hidden and the pages are reached from the title bar. A section is one link there. */
-function CompactNav() {
+/** On narrow windows the sidebar is hidden: a title bar names the page and opens the same navigation as a drawer. */
+function MobileBar() {
+  const [open, setOpen] = useState(false);
   const current = routeFor(useLocation().pathname);
-  const links = GROUPS.flatMap((group) =>
-    navigationBlocks(group).map((block) =>
-      block.kind === 'page'
-        ? {key: block.route.path, to: block.route.path, label: block.route.label, active: current?.path === block.route.path}
-        : {key: block.name, to: block.home, label: block.name, active: current?.section === block.name},
-    ),
-  );
   return (
-    <nav aria-label="Pages" className="flex min-w-0 items-center gap-1 overflow-x-auto py-1 md:hidden">
-      <BrandMark size={22} />
-      {links.map((link) => (
-        <Link
-          key={link.key}
-          to={link.to}
-          aria-current={link.active ? 'page' : undefined}
-          className={cn('focus-ring shrink-0 rounded-md px-2 py-1 text-sm font-medium', link.active ? 'bg-surface-alt text-fg' : 'text-muted hover:text-fg')}
-        >
-          {link.label}
-        </Link>
-      ))}
-    </nav>
+    <header className="flex h-14 shrink-0 items-center gap-3 border-b border-border bg-surface px-3 md:hidden">
+      <Sheet open={open} onOpenChange={setOpen}>
+        <SheetTrigger asChild>
+          <Button variant="ghost" size="icon" aria-label="Open navigation">
+            <Menu aria-hidden />
+          </Button>
+        </SheetTrigger>
+        <SheetContent title="AskBase" className="left-0 right-auto w-[min(17rem,85%)] border-l-0 border-r sm:rounded-l-none sm:rounded-r-lg" bodyClassName="px-3">
+          <div className="mb-6">
+            <OrganizationSwitcher onNavigate={() => setOpen(false)} />
+          </div>
+          <Navigation onNavigate={() => setOpen(false)} />
+          <div className="mt-6">
+            <AccountMenu onNavigate={() => setOpen(false)} />
+          </div>
+        </SheetContent>
+      </Sheet>
+      <p className="truncate font-semibold">{current ? [current.section, current.label].filter(Boolean).join(' · ') : null}</p>
+    </header>
   );
 }
 
-/**
- * The frame around every page: the sidebar on the window's background, and the page in one raised panel beside it,
- * with a title bar showing where you are. Pages handle their own scrolling.
- */
+/** The frame around every page: the sidebar, and the page beside it. Pages handle their own scrolling. */
 export function AppShell() {
-  const {pathname} = useLocation();
-  const current = routeFor(pathname);
-
   return (
     <div className="flex h-full bg-background">
       <Sidebar />
-      <div className="flex min-w-0 flex-1 flex-col p-2 md:pl-0">
-        <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-border bg-surface shadow-xs">
-          <header className="flex h-12 shrink-0 items-center gap-4 border-b border-border px-4 sm:px-6">
-            <div className="hidden md:block">{current ? <Breadcrumb items={breadcrumbFor(current).map((label) => ({label}))} /> : null}</div>
-            <CompactNav />
-          </header>
-          <main className="min-h-0 flex-1">
-            <Outlet />
-          </main>
-        </div>
+      <div className="flex min-w-0 flex-1 flex-col">
+        <MobileBar />
+        <main className="min-h-0 flex-1">
+          <Outlet />
+        </main>
       </div>
     </div>
   );

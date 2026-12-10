@@ -8,6 +8,7 @@ import {Composer} from '@/features/chat/composer';
 import {NEW_CONVERSATION, type Conversation} from '@/features/chat/conversation-store';
 import {MessagesSkeleton, MessageView, PendingAnswer} from '@/features/chat/message-view';
 import {useDocuments} from '@/features/documents/documents-context';
+import {TargetSelect} from '@/features/releases/target-select';
 import {SessionList} from '@/features/sessions/session-list';
 import {useSessions} from '@/features/sessions/sessions-context';
 import type {Citation} from '@/lib/api';
@@ -15,8 +16,8 @@ import {Alert} from '@/ui/alert';
 import {Button} from '@/ui/button';
 import {buttonVariants} from '@/ui/button-variants';
 import {EmptyState} from '@/ui/empty-state';
+import {InfoTip} from '@/ui/info-tip';
 import {Sheet, SheetContent} from '@/ui/sheet';
-import {PageHeader} from '../shell/page-header';
 
 /** Shown in a new conversation before its first question. */
 function StartHere() {
@@ -81,7 +82,7 @@ export function ChatPage() {
   const {sessionId = null} = useParams();
   const key = sessionId ?? NEW_CONVERSATION;
   const conversation = useConversation(key);
-  const {setDraft, send, dismissError, forget} = useChat();
+  const {target, setTarget, setDraft, send, dismissError, forget} = useChat();
   const {sessions} = useSessions();
   const navigate = useNavigate();
   const [openCitation, setOpenCitation] = useState<Citation | null>(null);
@@ -109,21 +110,24 @@ export function ChatPage() {
 
   return (
     <div className="flex h-full min-h-0">
-      <SessionList activeId={sessionId} newChatActive={sessionId === null} className="hidden w-64 shrink-0 border-r border-border bg-background/40 lg:flex" />
+      <SessionList activeId={sessionId} newChatActive={sessionId === null} className="hidden w-72 shrink-0 border-r border-border bg-surface lg:flex" />
 
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className="flex min-w-0 flex-1 flex-col bg-surface">
+        <header className="flex h-14 shrink-0 items-center gap-2 border-b border-border px-4 sm:px-8">
+          <h1 className="truncate text-base font-semibold">{title}</h1>
+          <InfoTip label="chat answers" side="bottom">
+            <p>Answers come only from your indexed documents, with the passages they are based on. Choose the draft to ask the working copy, or a release to ask exactly what was published.</p>
+          </InfoTip>
+          <div className="ml-auto w-44">
+            <TargetSelect aria-label="Answer from" value={target} onValueChange={setTarget} />
+          </div>
+          <Button variant="outline" size="sm" className="lg:hidden" onClick={() => setListOpen(true)}>
+            <History aria-hidden />
+            Conversations
+          </Button>
+        </header>
         <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto">
-          <div className="mx-auto flex min-h-full max-w-3xl flex-col gap-6 px-4 pb-6 pt-7 sm:px-8">
-            <PageHeader
-              title={title}
-              description="Answers come only from your indexed documents, with the passages they are based on."
-              actions={
-                <Button variant="outline" className="lg:hidden" onClick={() => setListOpen(true)}>
-                  <History aria-hidden />
-                  Conversations
-                </Button>
-              }
-            />
+          <div className="mx-auto flex min-h-full max-w-3xl flex-col gap-6 px-4 py-6 sm:px-8">
             <ConversationBody conversation={conversation} onRetry={() => forget(key)} onOpenCitation={setOpenCitation} />
           </div>
         </div>

@@ -1,5 +1,5 @@
 import {useState} from 'react';
-import {Check, FileText, Pencil, RotateCcw, Trash2, X} from 'lucide-react';
+import {Check, Pencil, RotateCcw, Trash2, X} from 'lucide-react';
 import {errorMessage} from '@/lib/api/http';
 import type {CaseInput, EvalQuestion, Passage} from '@/lib/api/evaluations';
 import {Alert} from '@/ui/alert';
@@ -15,6 +15,7 @@ import {PassageViewSheet} from './passage-sheets';
 import {REVIEW_STATUS} from './status';
 import {useDatasetDetail} from './use-evaluation-data';
 
+const heading = 'mb-2 text-2xs font-semibold uppercase tracking-wide text-muted';
 const WIDE = 'w-[min(38rem,calc(100%-1rem))]';
 
 const bodyOf = (item: EvalQuestion, review_status: CaseInput['review_status']): CaseInput => ({
@@ -98,28 +99,24 @@ function DrawerBody({item, onSave, onDelete}: {item: EvalQuestion; onSave: (item
           }}
         />
       ) : (
-        <div className="space-y-5">
+        <div className="space-y-6">
           <div className="flex flex-wrap items-center gap-2">
             <Badge tone={tone} dot>
               {label}
             </Badge>
             <Badge tone="outline">{CASE_KIND_LABEL[item.kind]}</Badge>
-            <Badge tone="neutral">
-              <FileText className="size-3" aria-hidden />
-              {documentName}
-            </Badge>
           </div>
           <section>
-            <h3 className="mb-1 text-xs font-medium text-muted">Question</h3>
-            <p className="text-sm font-medium leading-relaxed">{item.question}</p>
+            <h3 className={heading}>Question</h3>
+            <p className="text-base font-semibold leading-relaxed">{item.question}</p>
           </section>
           <section>
-            <h3 className="mb-1 text-xs font-medium text-muted">{item.kind === 'answer' ? 'Expected answer' : 'Expected behavior'}</h3>
-            <p className="whitespace-pre-wrap text-sm leading-relaxed">{item.reference_answer}</p>
+            <h3 className={heading}>{item.kind === 'answer' ? 'Expected answer' : 'Expected behavior'}</h3>
+            <p className="whitespace-pre-wrap rounded-md border border-border bg-background px-4 py-3 text-sm leading-relaxed">{item.reference_answer}</p>
           </section>
           {item.kind === 'answer' ? (
             <section className="space-y-2">
-              <h3 className="text-xs font-medium text-muted">Supporting quotes</h3>
+              <h3 className={heading}>Supporting quotes</h3>
               {detail.loading ? <Skeleton className="h-20" /> : null}
               {!detail.loading && item.evidence.length ? <EvidenceList evidence={item.evidence} passages={passages} onView={(passage, quote) => setViewing({passage, quote})} /> : null}
               {!detail.loading && !item.evidence.length ? <p className="text-sm text-muted">No supporting quotes yet.</p> : null}

@@ -1,10 +1,17 @@
+FROM node:24-alpine AS frontend
+WORKDIR /build
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci
+COPY frontend/ ./
+RUN npm run build
+
 FROM python:3.12-slim
 WORKDIR /app/backend
-COPY requirements.txt .
+COPY backend/requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
-COPY app ./app
-COPY main.py .
-COPY alembic.ini .
-COPY migrations ./migrations
+COPY backend/app ./app
+COPY backend/main.py backend/alembic.ini ./
+COPY backend/migrations ./migrations
+COPY --from=frontend /build/dist /app/frontend/dist
 EXPOSE 8000
 CMD ["python", "-m", "uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"]

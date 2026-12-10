@@ -2,11 +2,15 @@ from app.services.settings_service import SettingsService
 
 
 class SettingsController:
-    def __init__(self, service: SettingsService):
+    def __init__(self, service: SettingsService, jobs):
         self.service = service
+        self.jobs = jobs
 
-    def get(self):
-        return self.service.get()
+    def get(self, org_id):
+        return self.service.get(org_id)
 
-    def update(self, body):
-        return self.service.update(body)
+    def update(self, org_id, body):
+        saved, job_id = self.service.update(org_id, body)
+        if job_id:
+            self.jobs.dispatch(org_id, job_id)
+        return saved

@@ -72,6 +72,8 @@ class RunCreate(BaseModel):
     dataset_id: str | None = None
     document_id: str | None = None
     scope: Literal["library", "document"] = "library"
+    # The knowledge to test: the draft, the live release, or one release such as r2.
+    target: str = "draft"
 
     @model_validator(mode="after")
     def exactly_one_target(self):

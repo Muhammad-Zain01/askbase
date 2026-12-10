@@ -1,0 +1,29 @@
+from sqlalchemy import JSON, CheckConstraint, ForeignKey, Index, Integer, Text
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.db.base import Base, OrgOwned
+
+
+class VisitorExchange(OrgOwned, Base):
+    """One question a visitor asked and the answer they got, with the release that answered it. These rows are what
+    the review screen reads; they are kept for the organization's retention period and then deleted."""
+
+    __tablename__ = "visitor_exchanges"
+    __table_args__ = (
+        CheckConstraint("status IN ('answered', 'conversation', 'no_answer')", name="ck_visitor_exchange_status"),
+        CheckConstraint("feedback IS NULL OR feedback IN ('up', 'down')", name="ck_visitor_exchange_feedback"),
+        Index("ix_visitor_exchanges_org_created", "org_id", "created_at"),
+        Index("ix_visitor_exchanges_org_conversation", "org_id", "conversation_id", "created_at"),
+    )
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    conversation_id: Mapped[str] = mapped_column(Text)
+    release: Mapped[int] = mapped_column(Integer)
+    question: Mapped[str] = mapped_column(Text)
+    answer: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(Text)
+    # Where the answer came from: document, file, page and passage of each citation, without the passage text.
+    sources: Mapped[list] = mapped_column(JSON)
+    feedback: Mapped[str | None] = mapped_column(Text)
+    # The evaluation question made from this exchange. Deleting that question makes the exchange available again.
+    promoted_case_id: Mapped[str | None] = mapped_column(Text, ForeignKey("evaluation_cases.id", ondelete="SET NULL"))
+    created_at: Mapped[str] = mapped_column(Text)

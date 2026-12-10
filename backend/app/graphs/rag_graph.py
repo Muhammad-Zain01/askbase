@@ -4,15 +4,19 @@ from typing import TypedDict
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 
+from app.repositories.vector_repository import Target
 from app.schemas.rag import ChatRequest, ChatResponse, Citation
+from app.schemas.settings import PipelineSettings
 
 
 class RagState(TypedDict, total=False):
+    org_id: str
+    target: Target
+    pipeline: PipelineSettings
     request: ChatRequest
     citations: list[Citation]
     response: ChatResponse
     document_id: str | None
-    model_override: str | None
     trace: dict
     retrieval_latency_ms: float
     sent_passage_ids: set[int]

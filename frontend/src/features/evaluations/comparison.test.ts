@@ -1,13 +1,11 @@
 import {describe, expect, it} from 'vitest';
 import type {EvalResult, EvalRun} from '@/lib/api/evaluations';
+import {evalRun, runConfig} from './test-fixtures';
 import {canCompare, compareQuestions, delta, differences, incompatibilities, sameQuestions, trend} from './comparison';
 
-const run = (changes: Partial<EvalRun> = {}, config: EvalRun['config'] = {}): EvalRun => ({
-  id: 'a', dataset_id: 'ds', document_id: 'doc', revision: 2, scope: 'library', status: 'completed', created_at: 'now', summary: {},
-  config: {judge_model: 'test/judge', metrics: ['faithfulness'], ragas_version: '0.4.4', judge_max_tokens: 8192, timeout: 60, retries: 2, ...config},
-  ...changes,
-});
-const other = (changes: Partial<EvalRun> = {}, config: EvalRun['config'] = {}) => run({id: 'b', ...changes}, config);
+type Config = Parameters<typeof runConfig>[0];
+const run = (changes: Partial<EvalRun> = {}, config: Config = {}): EvalRun => evalRun({config: runConfig(config), ...changes});
+const other = (changes: Partial<EvalRun> = {}, config: Config = {}) => run({id: 'b', ...changes}, config);
 
 describe('sameQuestions', () => {
   it('trusts the fingerprint over the revision number, which moves when unapproved questions are edited', () => {
@@ -15,26 +13,18 @@ describe('sameQuestions', () => {
     expect(sameQuestions(run({revision: 2}, {dataset_fingerprint: 'x'}), other({revision: 2}, {dataset_fingerprint: 'y'}))).toBe(false);
   });
 
-  it('falls back to the revision for runs saved before fingerprints existed', () => {
-    expect(sameQuestions(run({revision: 2}), other({revision: 2}))).toBe(true);
-    expect(sameQuestions(run({revision: 2}), other({revision: 3}))).toBe(false);
-    expect(sameQuestions(run({revision: 2}, {dataset_fingerprint: 'x'}), other({revision: 3}))).toBe(false);
-    expect(sameQuestions(run({dataset_id: 'a'}), other({dataset_id: 'b'}))).toBe(false);
-  });
-
   it('does not care which question set the questions came from when the fingerprints match', () => {
-    expect(sameQuestions(run({dataset_id: 'a'}, {dataset_fingerprint: 'x'}), other({dataset_id: 'b'}, {dataset_fingerprint: 'x'}))).toBe(true);
+    expect(sameQuestions(run({dataset_id: 'a'}), other({dataset_id: 'b'}))).toBe(true);
   });
 });
 
 describe('incompatibilities', () => {
   it('allows an answer-model experiment on the same questions and grading', () => {
-    expect(canCompare(run(), other({}, {rag: {effective_chat_model: 'test/new'}}))).toBe(true);
+    expect(canCompare(run(), other({}, {rag: {chat_model: 'test/new'}}))).toBe(true);
   });
 
   it('gives a reason for each kind of mismatch', () => {
-    expect(incompatibilities(run(), other({dataset_id: 'other'}))).toContain('It asked different questions (the approved questions changed between the runs).');
-    expect(incompatibilities(run(), other({revision: 3}))).toContain('It asked different questions (the approved questions changed between the runs).');
+    expect(incompatibilities(run(), other({}, {dataset_fingerprint: 'other'}))).toContain('It asked different questions (the approved questions changed between the runs).');
     expect(incompatibilities(run(), other({scope: 'document'}))[0]).toMatch(/different scope/);
     expect(incompatibilities(run(), other({}, {judge_model: 'another/judge', timeout: 90}))[0]).toBe('It was graded differently (judge model, request timeout).');
     expect(incompatibilities(run(), other({status: 'completed_with_errors'}))[0]).toMatch(/finished with errors/);
@@ -42,18 +32,23 @@ describe('incompatibilities', () => {
     expect(incompatibilities(run({status: 'completed_with_errors'}), other())[0]).toMatch(/you are viewing/);
     expect(incompatibilities(run(), run())[0]).toBe('This is the report you are viewing.');
   });
-
-  it('treats a run from before a grading setting was recorded as differently graded', () => {
-    const old = other();
-    delete old.config.judge_max_tokens;
-    expect(canCompare(run(), old)).toBe(false);
-  });
 });
 
 describe('differences', () => {
   it('lists only what changed between the two runs', () => {
-    const rows = differences(run({}, {top_k: 5, rag: {effective_chat_model: 'a/new'}}), other({}, {top_k: 5, rag: {effective_chat_model: 'a/old'}}));
+    const rows = differences(run({}, {rag: {chat_model: 'a/new'}}), other({}, {rag: {chat_model: 'a/old'}}));
     expect(rows).toEqual([{label: 'Answer model', current: 'a/new', baseline: 'a/old'}]);
+  });
+
+  it('compares the draft with the live release: same questions, and the target and its settings differ', () => {
+    const draft = run({}, {target: 'draft', rag: {instructions: 'Be thorough.', top_k: 8}});
+    const live = other({}, {target: 'r3', rag: {instructions: '', top_k: 5}});
+    expect(canCompare(draft, live)).toBe(true);
+    expect(differences(draft, live)).toEqual([
+      {label: 'Tested', current: 'Draft', baseline: 'Release 3'},
+      {label: 'Instructions', current: 'Be thorough.', baseline: 'None'},
+      {label: 'Passages retrieved (top-k)', current: '8', baseline: '5'},
+    ]);
   });
 
   it('compares how the document was really indexed, when both runs recorded it', () => {

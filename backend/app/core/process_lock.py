@@ -1,6 +1,6 @@
 import fcntl
 from pathlib import Path
-from threading import RLock
+from threading import Lock, RLock
 from typing import BinaryIO
 
 
@@ -55,3 +55,19 @@ class ProcessLock:
 
     def __exit__(self, *exc):
         self.release()
+
+
+class OrgLocks:
+    """One `ProcessLock` per organization, so one organization's work never blocks another's."""
+
+    def __init__(self, directory: Path, name: str):
+        self.directory = directory
+        self.name = name
+        self._guard = Lock()
+        self._locks: dict[str, ProcessLock] = {}
+
+    def __call__(self, org_id: str) -> ProcessLock:
+        with self._guard:
+            if org_id not in self._locks:
+                self._locks[org_id] = ProcessLock(self.directory / f"{self.name}-{org_id}.lock")
+            return self._locks[org_id]

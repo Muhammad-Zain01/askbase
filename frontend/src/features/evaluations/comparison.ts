@@ -1,6 +1,7 @@
 // When two reports can be compared, and what changed between them.
 import type {EvalResult, EvalRun} from '@/lib/api/evaluations';
 import {metricState} from './metrics';
+import {targetLabel} from '@/features/releases/target';
 import {describeIndex} from './report';
 
 /** Settings that decide how answers are graded. If they differ, a score difference may just be a different judge. */
@@ -16,13 +17,9 @@ const GRADING: {key: 'judge_model' | 'judge_max_tokens' | 'metrics' | 'ragas_ver
 /**
  * Whether two runs asked the same questions. The fingerprint (a hash of the approved questions, expected answers and
  * quotes) decides it: it stays the same when an unapproved question is edited, and it does not care which question
- * set each question came from. Runs saved before fingerprints existed fall back to the same set and revision.
+ * set each question came from.
  */
-export function sameQuestions(a: EvalRun, b: EvalRun): boolean {
-  const [x, y] = [a.config.dataset_fingerprint, b.config.dataset_fingerprint];
-  if (x && y) return x === y;
-  return a.dataset_id === b.dataset_id && a.revision === b.revision;
-}
+export const sameQuestions = (a: EvalRun, b: EvalRun) => a.config.dataset_fingerprint === b.config.dataset_fingerprint;
 
 /** Every reason these two runs cannot be compared fairly. An empty list means they can. */
 export function incompatibilities(run: EvalRun, other: EvalRun): string[] {
@@ -47,24 +44,23 @@ export interface Difference {
   baseline: string;
 }
 
-const text = (value: string | number | undefined | null) => (value === undefined || value === null ? 'Not recorded' : String(value));
+const shorten = (value: string) => (value.length > 80 ? `${value.slice(0, 80)}…` : value) || 'None';
 
 /**
- * What differs between two comparable runs: the things that are meant to change in an experiment (the answering
- * model, the index) and the retrieval settings. Compatible runs share their questions and grading by definition.
+ * What differs between two comparable runs: what was tested (the draft against a release, or two releases), the
+ * answering model and instructions, and the retrieval settings. Compatible runs share their questions and grading by
+ * definition.
  */
 export function differences(run: EvalRun, baseline: EvalRun): Difference[] {
-  const index = (r: EvalRun) => {
-    const info = describeIndex(r);
-    if (!info) return 'Not recorded';
-    return [...info.actual, ...(info.unknown ? ['unknown (indexed before settings were recorded)'] : [])].join('; ') || 'Not recorded';
-  };
+  const index = (r: EvalRun) => describeIndex(r)?.actual.join('; ') || 'Not recorded';
   const rows: Difference[] = [
-    {label: 'Answer model', current: text(run.config.rag?.effective_chat_model), baseline: text(baseline.config.rag?.effective_chat_model)},
+    {label: 'Tested', current: targetLabel(run.config.target), baseline: targetLabel(baseline.config.target)},
+    {label: 'Answer model', current: run.config.rag.chat_model, baseline: baseline.config.rag.chat_model},
+    {label: 'Instructions', current: shorten(run.config.rag.instructions), baseline: shorten(baseline.config.rag.instructions)},
     {label: 'Index chunking', current: index(run), baseline: index(baseline)},
-    {label: 'Passages retrieved (top-k)', current: text(run.config.top_k), baseline: text(baseline.config.top_k)},
-    {label: 'Embedding model', current: text(run.config.embedding_model), baseline: text(baseline.config.embedding_model)},
-    {label: 'Answer prompt', current: run.config.prompt_hash?.slice(0, 8) ?? 'Not recorded', baseline: baseline.config.prompt_hash?.slice(0, 8) ?? 'Not recorded'},
+    {label: 'Passages retrieved (top-k)', current: String(run.config.rag.top_k), baseline: String(baseline.config.rag.top_k)},
+    {label: 'Embedding model', current: run.config.rag.embedding_model, baseline: baseline.config.rag.embedding_model},
+    {label: 'Answer prompt', current: run.config.prompt_hash.slice(0, 8), baseline: baseline.config.prompt_hash.slice(0, 8)},
   ];
   return rows.filter((row) => row.current !== row.baseline);
 }

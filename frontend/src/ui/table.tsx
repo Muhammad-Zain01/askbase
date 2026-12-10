@@ -15,16 +15,16 @@ export const TableRow = ({className, selected, ...props}: HTMLAttributes<HTMLTab
   <tr data-selected={selected || undefined} className={cn('border-b border-border last:border-0 data-[selected]:bg-primary/5', props.onClick && 'cursor-default hover:bg-surface-alt/50', className)} {...props} />
 );
 export const TableHeaderCell = ({className, ...props}: ThHTMLAttributes<HTMLTableCellElement>) => (
-  <th className={cn('h-8 whitespace-nowrap border-b border-border px-3 text-xs font-medium text-muted first:pl-(--pad) last:pr-(--pad)', className)} {...props} />
+  <th className={cn('h-10 whitespace-nowrap border-b border-border px-3 text-2xs font-semibold uppercase tracking-wide text-muted first:pl-(--pad) last:pr-(--pad)', className)} {...props} />
 );
-export const TableCell = ({className, ...props}: TdHTMLAttributes<HTMLTableCellElement>) => <td className={cn('h-11 px-3 first:pl-(--pad) last:pr-(--pad)', className)} {...props} />;
+export const TableCell = ({className, ...props}: TdHTMLAttributes<HTMLTableCellElement>) => <td className={cn('h-14 px-3 first:pl-(--pad) last:pr-(--pad)', className)} {...props} />;
 
 /** A column heading that sorts the table when clicked. */
 export function SortableHeader({label, active, direction, onSort, className}: {label: string; active: boolean; direction: 'asc' | 'desc'; onSort: () => void; className?: string}) {
   const Icon = !active ? ChevronsUpDown : direction === 'asc' ? ArrowUp : ArrowDown;
   return (
     <TableHeaderCell className={className} aria-sort={active ? (direction === 'asc' ? 'ascending' : 'descending') : 'none'}>
-      <button type="button" onClick={onSort} className={cn('focus-ring -mx-1 inline-flex items-center gap-1 rounded-sm px-1 hover:text-fg', active && 'text-fg')}>
+      <button type="button" onClick={onSort} className={cn('focus-ring -mx-1 inline-flex items-center gap-1 rounded-sm px-1 uppercase hover:text-fg', active && 'text-fg')}>
         {label}
         <Icon className="size-3" aria-hidden />
       </button>

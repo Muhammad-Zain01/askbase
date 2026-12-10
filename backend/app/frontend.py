@@ -1,0 +1,30 @@
+from pathlib import Path
+
+from fastapi import Request
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+
+from app.core.errors import ServiceError
+
+
+def serve_frontend(app, dist: Path):
+    if not (dist / "index.html").is_file():
+        return
+    app.mount("/assets", StaticFiles(directory=dist / "assets"), name="frontend-assets")
+
+    def page(frame_ancestors: str) -> FileResponse:
+        return FileResponse(dist / "index.html", headers={"Content-Security-Policy": f"frame-ancestors {frame_ancestors}"})
+
+    @app.get("/a/{org_id}", include_in_schema=False)
+    def hosted_assistant(org_id: str, request: Request):
+        # The hosted chat page. The widget embeds it in a frame, so only the allowed websites may do that.
+        return page(request.app.state.assistant_controller.frame_ancestors(org_id))
+
+    @app.api_route("/{path:path}", methods=["GET", "HEAD"], include_in_schema=False)
+    def workspace(path: str):
+        if path == "api" or path.startswith("api/"):
+            raise ServiceError(404, "API endpoint not found.")
+        # Files in the build's top folder, such as the logo and the widget script.
+        if path and "/" not in path and (dist / path).is_file():
+            return FileResponse(dist / path)
+        return page("'none'")

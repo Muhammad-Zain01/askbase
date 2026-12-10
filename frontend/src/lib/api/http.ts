@@ -61,6 +61,9 @@ export async function requestNoContent(path: string, init: RequestInit, signal?:
   await call(path, init, signal);
 }
 
+/** The URL prefix of one organization's data. Everything an organization owns is reached through it. */
+export const orgBase = (orgId: string) => `/api/v1/orgs/${encodeURIComponent(orgId)}`;
+
 /** A JSON request body with its header. */
 export function json(method: 'POST' | 'PATCH', body: unknown): RequestInit {
   return {method, headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)};

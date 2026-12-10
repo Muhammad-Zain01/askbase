@@ -12,11 +12,13 @@ import {Skeleton} from '@/ui/skeleton';
 import {toast} from '@/ui/toast';
 import {DeleteSourceDialog} from './delete-source-dialog';
 import {SourcesTable, type SourceRow} from './sources-table';
+import {useOrgId} from '@/features/organizations/organization-context';
 
 const dateOf = (row: SourceRow) => (row.kind === 'document' ? row.value.createdAt : row.value.created_at);
 
 export function SourcesCard({onAdd}: {onAdd: () => void}) {
   const navigate = useNavigate();
+  const orgId = useOrgId();
   const {documents, loading, error, refresh, removeDocument, websites} = useDocuments();
   const [openId, setOpenId] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<SourceRow | null>(null);
@@ -87,7 +89,7 @@ export function SourcesCard({onAdd}: {onAdd: () => void}) {
           onClose={() => setDeleteTarget(null)}
           onDelete={async () => {
             if (deleteTarget.kind === 'website') {
-              await deleteWebsite(deleteTarget.value.id);
+              await deleteWebsite(orgId, deleteTarget.value.id);
               refreshAll();
               toast.success('Website deleted');
             } else {

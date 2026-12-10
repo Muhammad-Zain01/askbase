@@ -1,5 +1,3 @@
-// The models offered in Settings. Each is an OpenRouter chat model that supports structured output, which the
-// backend needs (it reads each answer as JSON). Edit this list to offer others; ids come from openrouter.ai/models.
 import type {SelectOption} from '@/ui/select';
 
 export interface ChatModelChoice {
@@ -8,7 +6,8 @@ export interface ChatModelChoice {
   provider: string;
 }
 
-export const CHAT_MODELS: readonly ChatModelChoice[] = [
+const CHAT_MODELS: readonly ChatModelChoice[] = [
+  {id: 'openai/gpt-5-mini', name: 'GPT-5 mini', provider: 'OpenAI'},
   {id: 'openai/gpt-6-luna', name: 'GPT-6 Luna', provider: 'OpenAI'},
   {id: 'openai/gpt-6-luna-pro', name: 'GPT-6 Luna Pro', provider: 'OpenAI'},
   {id: 'openai/gpt-6.2-astra', name: 'GPT-6.2 Astra', provider: 'OpenAI'},
@@ -27,25 +26,11 @@ export const DEFAULT_MODEL_VALUE = 'default';
 
 const nameOf = (id: string) => CHAT_MODELS.find((model) => model.id === id)?.name ?? id;
 
-/**
- * The options for the model select: the default first, then the list grouped by provider. The default model is not
- * listed again, since choosing it by name would pin it instead of following the default. A saved model that is not in
- * the list (set through the API, say) is kept as an option, so the select can still show it.
- */
-export function chatModelOptions(defaultModel: string, savedModel: string | null): SelectOption[] {
-  const options: SelectOption[] = [{value: DEFAULT_MODEL_VALUE, label: `Default · ${nameOf(defaultModel)}`, detail: defaultModel}];
-  if (savedModel && savedModel !== defaultModel && !CHAT_MODELS.some((model) => model.id === savedModel)) {
-    options.push({value: savedModel, label: savedModel, group: 'Current'});
-  }
-  for (const model of CHAT_MODELS) {
-    if (model.id !== defaultModel) options.push({value: model.id, label: model.name, detail: model.id, group: model.provider});
-  }
-  return options;
-}
-
 /** Options for choosing any one model (not "the default"): the known models grouped by provider, plus the current one if it is not listed. */
-export function modelChoiceOptions(current: string): SelectOption[] {
-  const options: SelectOption[] = CHAT_MODELS.map((model) => ({value: model.id, label: model.name, detail: model.id, group: model.provider}));
-  if (current && !CHAT_MODELS.some((model) => model.id === current)) options.unshift({value: current, label: current, group: 'Current'});
+export function modelChoiceOptions(current: string, modelIds: string[]): SelectOption[] {
+  const options: SelectOption[] = modelIds.map((id) => ({
+    value: id, label: nameOf(id), detail: id, group: CHAT_MODELS.find((model) => model.id === id)?.provider,
+  }));
+  if (current && !modelIds.includes(current)) options.unshift({value: current, label: current, group: 'Current'});
   return options;
 }

@@ -1,5 +1,5 @@
 import {useState} from 'react';
-import {Plus} from 'lucide-react';
+import {ListTodo, Plus} from 'lucide-react';
 import {Link, useNavigate} from 'react-router';
 import {useDocuments} from '@/features/documents/documents-context';
 import {useIngestion} from '@/features/ingestion/ingestion-context';
@@ -9,12 +9,15 @@ import {AddSourceDrawer} from '@/features/sources/add-source-drawer';
 import {SourcesCard} from '@/features/sources/sources-card';
 import {addWebsites} from '@/lib/api/sources';
 import {Button} from '@/ui/button';
+import {buttonVariants} from '@/ui/button-variants';
 import {Card, CardHeader} from '@/ui/card';
 import {toast} from '@/ui/toast';
 import {PageHeader} from '../shell/page-header';
 import {ScrollPage} from '../shell/scroll-page';
+import {useOrgId} from '@/features/organizations/organization-context';
 
 export function IngestionPage() {
+  const orgId = useOrgId();
   const {items, summary, addFiles, retry, remove, clearFinished} = useIngestion();
   const {websites} = useDocuments();
   const {reload: reloadJobs} = useJobs();
@@ -25,11 +28,16 @@ export function IngestionPage() {
     <ScrollPage>
       <PageHeader
         title="Ingestion"
-        description={<Link to="/jobs" className="focus-ring rounded-sm text-primary hover:underline">Track ingestion jobs</Link>}
+        info="Add documents and websites here. Everything that is Ready can be searched in Chat."
         actions={
-          <Button onClick={() => setAdding(true)}>
-            <Plus aria-hidden /> Add source
-          </Button>
+          <>
+            <Link to="/jobs" className={buttonVariants({variant: 'ghost'})}>
+              <ListTodo aria-hidden /> View jobs
+            </Link>
+            <Button onClick={() => setAdding(true)}>
+              <Plus aria-hidden /> Add source
+            </Button>
+          </>
         }
       />
       <SourcesCard onAdd={() => setAdding(true)} />
@@ -55,7 +63,7 @@ export function IngestionPage() {
         onClose={() => setAdding(false)}
         onAdd={async (files, urls) => {
           if (urls.length) {
-            const {source_ids} = await addWebsites(urls);
+            const {source_ids} = await addWebsites(orgId, urls);
             websites.reload();
             reloadJobs();
             toast.success('Website scrape queued');

@@ -6,6 +6,7 @@ import {Alert} from '@/ui/alert';
 import {Button} from '@/ui/button';
 import {Sheet, SheetContent} from '@/ui/sheet';
 import {Skeleton} from '@/ui/skeleton';
+import {useOrgId} from '@/features/organizations/organization-context';
 
 const WebsitePageContent = lazy(() => import('./website-page-content'));
 
@@ -14,8 +15,9 @@ function LoadingContent() {
 }
 
 export function WebsitePagePreview({sourceId, page, onClose}: {sourceId: string; page: WebsitePage | null; onClose: () => void}) {
+  const orgId = useOrgId();
   const content = useResource(page ? `${sourceId}:${page.id}:${page.status}` : null, (signal) =>
-    getWebsitePageContent(sourceId, page!.id, signal),
+    getWebsitePageContent(orgId, sourceId, page!.id, signal),
   );
   const url = page ? page.resolved_url || page.url : '';
 

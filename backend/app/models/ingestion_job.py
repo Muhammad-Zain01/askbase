@@ -1,13 +1,13 @@
 from sqlalchemy import JSON, CheckConstraint, Index, Integer, Text, text
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.db.base import Base
+from app.db.base import Base, OrgOwned
 
 
-class IngestionJob(Base):
+class IngestionJob(OrgOwned, Base):
     __tablename__ = "ingestion_jobs"
     __table_args__ = (
-        CheckConstraint("kind IN ('ingest_file', 'ingest_website', 'discover_website')", name="ck_ingestion_jobs_kind"),
+        CheckConstraint("kind IN ('ingest_file', 'ingest_website', 'discover_website', 'reindex_draft')", name="ck_ingestion_jobs_kind"),
         CheckConstraint("status IN ('queued', 'running', 'completed', 'failed')", name="ck_ingestion_jobs_status"),
         Index("ix_ingestion_jobs_status", "status"),
         Index("uq_active_ingestion_job", "kind", "target_id", unique=True,

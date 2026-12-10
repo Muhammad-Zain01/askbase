@@ -1,6 +1,7 @@
 import logging
 
 from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from openai import APIError, APIStatusError
 from qdrant_client.http.exceptions import ResponseHandlingException, UnexpectedResponse
@@ -16,11 +17,11 @@ class ServiceError(Exception):
 
 
 MODEL_ERROR_MESSAGES = {
-    401: "OpenRouter rejected the API key. Check the root .env and restart the API.",
-    402: "The OpenRouter account has insufficient credits.",
-    429: "OpenRouter rate limited the request. Try again shortly.",
+    401: "The model provider rejected the API key. Check organization Settings.",
+    402: "The model provider account has insufficient credits.",
+    429: "The model provider rate limited the request. Try again shortly.",
 }
-DEFAULT_MODEL_ERROR = "OpenRouter request failed. Check the model and try again."
+DEFAULT_MODEL_ERROR = "The model provider request failed. Check the model and try again."
 QDRANT_UNAVAILABLE = "Qdrant is unavailable. Check that Docker Compose is running."
 
 
@@ -47,7 +48,7 @@ def safe_error_message(error: BaseException) -> str:
     if isinstance(cause, APIStatusError):
         return MODEL_ERROR_MESSAGES.get(cause.status_code, DEFAULT_MODEL_ERROR)
     if isinstance(cause, APIError):
-        return "Could not reach OpenRouter. Check the network connection and try again."
+        return "Could not reach the model provider. Check the network connection and try again."
     if isinstance(cause, (ResponseHandlingException, UnexpectedResponse)):
         return QDRANT_UNAVAILABLE
     return f"Unexpected {type(error).__name__}. Check the backend log."
@@ -71,6 +72,11 @@ def is_provider_outage(error: BaseException) -> bool:
 
 
 def register_error_handlers(app: FastAPI) -> None:
+    @app.exception_handler(RequestValidationError)
+    async def validation_error(request: Request, error: RequestValidationError):
+        detail = [{key: item[key] for key in ("loc", "msg", "type")} for item in error.errors()]
+        return JSONResponse(status_code=422, content={"detail": detail})
+
     @app.exception_handler(ServiceError)
     async def service_error(request: Request, error: ServiceError):
         return JSONResponse(status_code=error.status_code, content={"detail": error.detail})
@@ -78,7 +84,7 @@ def register_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(APIError)
     async def model_error(request: Request, error: APIError):
         status = getattr(error, "status_code", None)
-        logger.warning("OpenRouter request failed type=%s status=%s", type(error).__name__, status)
+        logger.warning("Model provider request failed type=%s status=%s", type(error).__name__, status)
         return JSONResponse(status_code=502, content={"detail": MODEL_ERROR_MESSAGES.get(status, DEFAULT_MODEL_ERROR)})
 
     async def database_error(request: Request, error: Exception):

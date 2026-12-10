@@ -4,7 +4,7 @@ from functools import partial
 from kombu.exceptions import OperationalError
 
 from app.core.errors import ServiceError, safe_error_message
-from app.repositories.ingestion_job_repository import DISCOVERY, FILE, WEBSITE
+from app.repositories.ingestion_job_repository import DISCOVERY, FILE, REINDEX, WEBSITE
 from app.schemas.rag import UploadAccepted
 from app.services.website_crawler import WebsiteCrawler, normalize_url
 
@@ -19,32 +19,31 @@ class IngestionJobsService:
         self.sources = sources
         self.publish = publish
 
-    def upload(self, filename, content):
-        document_id, fingerprint, path = self.ingestion.upload_metadata(filename, content)
-        with self.ingestion.mutations:
+    def upload(self, org_id, filename, content):
+        document_id, fingerprint, path = self.ingestion.upload_metadata(org_id, filename, content)
+        with self.ingestion.mutations(org_id):
             # Save the bytes before advertising their availability to the worker.
             existed = (self.ingestion.settings.data_dir / path).exists()
             self.ingestion.save_upload(path, content)
             try:
-                job, created = self.repository.submit_file(document_id, filename, fingerprint, path, len(content))
+                job, created = self.repository.submit_file(org_id, document_id, filename, fingerprint, path, len(content))
             except Exception:
                 if not existed:
                     (self.ingestion.settings.data_dir / path).unlink(missing_ok=True)
                 raise
         if created:
-            self.dispatch(job["id"])
+            self.dispatch(org_id, job["id"])
         return UploadAccepted(filename=filename, document_id=document_id, job_id=job["id"])
 
-    def add_websites(self, body):
-        if not self.ingestion.settings.api_key:
-            raise ServiceError(503, "Set OPENROUTER_API_KEY to index website pages.")
+    def add_websites(self, org_id, body):
+        self.ingestion.require_provider(org_id)
         plans = {}
         for item in body.websites:
             url = normalize_url(item.url)
             key = (url, item.mode)
             limit, selection = item.page_limit if item.mode == "crawl" else 1, None
             if item.mode == "selected":
-                result = self.discovery(item.discovery_id)
+                result = self.discovery(org_id, item.discovery_id)
                 if result["status"] != "completed" or result["url"] != url:
                     raise ServiceError(409, "Finish discovering pages for this URL before adding the source.")
                 selection = list(dict.fromkeys(normalize_url(page) for page in item.selected_urls))
@@ -56,20 +55,20 @@ class IngestionJobsService:
                     selection = list(dict.fromkeys([*previous[3], *selection]))
             if key not in plans or selection is not None:
                 plans[key] = (url, item.mode, limit, selection)
-        with self.ingestion.mutations:
-            ids, job_ids = self.sources.repository.enqueue(plans.values())
+        with self.ingestion.mutations(org_id):
+            ids, job_ids = self.sources.repository.enqueue(org_id, plans.values())
         for job_id in job_ids:
-            self.dispatch(job_id)
+            self.dispatch(org_id, job_id)
         return {"source_ids": ids}
 
-    def start_discovery(self, body):
-        job_id, created = self.repository.submit_discovery(normalize_url(body.url), body.page_limit)
+    def start_discovery(self, org_id, body):
+        job_id, created = self.repository.submit_discovery(org_id, normalize_url(body.url), body.page_limit)
         if created:
-            self.dispatch(job_id)
+            self.dispatch(org_id, job_id)
         return {"discovery_id": job_id}
 
-    def discovery(self, discovery_id):
-        job = self.repository.get(discovery_id)
+    def discovery(self, org_id, discovery_id):
+        job = self.repository.get(org_id, discovery_id)
         if not job or job["kind"] != DISCOVERY:
             raise ServiceError(404, "Website discovery not found.")
         options = job["details"]
@@ -77,49 +76,51 @@ class IngestionJobsService:
                 "status": job["status"], "error": job["error"], "found": job["completed"],
                 "urls": options.get("urls", []), "truncated": options.get("truncated", False)}
 
-    def retry_website(self, source_id, job_id=None):
-        with self.ingestion.mutations:
-            job_id = self.sources.repository.retry(source_id, job_id)
-        self.dispatch(job_id)
-        return self.repository.get(job_id)
+    def retry_website(self, org_id, source_id, job_id=None):
+        with self.ingestion.mutations(org_id):
+            job_id = self.sources.repository.retry(org_id, source_id, job_id)
+        self.dispatch(org_id, job_id)
+        return self.repository.get(org_id, job_id)
 
-    def retry(self, job_id):
-        job = self.repository.get(job_id)
+    def retry(self, org_id, job_id):
+        job = self.repository.get(org_id, job_id)
         if not job:
             raise ServiceError(404, "Job not found.")
         if job["kind"] == WEBSITE:
-            return self.retry_website(job["target_id"], job_id)
-        with self.ingestion.mutations:
-            if job["kind"] == DISCOVERY:
-                self.repository.retry_discovery(job_id)
+            return self.retry_website(org_id, job["target_id"], job_id)
+        with self.ingestion.mutations(org_id):
+            if job["kind"] in (DISCOVERY, REINDEX):
+                self.repository.retry_failed(org_id, job_id)
             else:
-                self.repository.retry_file(job_id)
-        self.dispatch(job_id)
-        return self.repository.get(job_id)
+                self.repository.retry_file(org_id, job_id)
+        self.dispatch(org_id, job_id)
+        return self.repository.get(org_id, job_id)
 
-    def dispatch(self, job_id):
+    def dispatch(self, org_id, job_id):
         try:
-            self.publish(job_id)
+            self.publish(org_id, job_id)
         except (OperationalError, OSError):
             logger.warning("Could not publish ingestion job %s", job_id)
-            self.repository.fail_queued(job_id, QUEUE_UNAVAILABLE)
+            self.repository.fail_queued(org_id, job_id, QUEUE_UNAVAILABLE)
 
-    def execute(self, job_id):
-        job = self.repository.claim(job_id)
+    def execute(self, org_id, job_id):
+        job = self.repository.claim(org_id, job_id)
         if not job:
             return
-        progress = partial(self.repository.progress, job_id)
+        progress = partial(self.repository.progress, org_id, job_id)
         source_status = None
         source_error = None
         error = None
         discovery = None
         try:
             if job["kind"] == FILE:
-                self.ingestion.index_upload(job["target_id"], lambda stage, done: progress(stage, done, 3))
+                self.ingestion.index_upload(org_id, job["target_id"], lambda stage, done: progress(stage, done, 3))
                 progress(None, 3, 3)
+            elif job["kind"] == REINDEX:
+                self.reindex(org_id, progress)
             elif job["kind"] == WEBSITE:
                 scope = (job["details"] or {}).get("urls")
-                source_status, source_error, error = self.sources.process(job["target_id"], progress, scope)
+                source_status, source_error, error = self.sources.process(org_id, job["target_id"], progress, scope)
             else:
                 limit = job["details"]["page_limit"]
                 discovery = WebsiteCrawler(job["title"]).discover(limit, lambda count: progress("fetching", count, limit))
@@ -128,4 +129,39 @@ class IngestionJobsService:
             error = safe_error_message(exc)
             if job["kind"] == WEBSITE:
                 source_status, source_error = "failed", error
-        self.repository.finish(job_id, error=error, source_status=source_status, source_error=source_error, discovery=discovery)
+        requeued = self.repository.finish(org_id, job_id, error=error, source_status=source_status,
+                                          source_error=source_error, discovery=discovery)
+        if requeued:
+            self.dispatch(org_id, job_id)
+
+    def reindex(self, org_id, progress):
+        """Rebuild the draft with one pipeline snapshot. A later settings change queues another pass."""
+        lock = self.ingestion.vectors.corpus_lock(org_id)
+        if not lock.acquire(blocking=False):
+            raise ServiceError(409, "An evaluation is using the draft. Retry this job when it finishes.")
+        try:
+            pipeline = self.ingestion.pipelines.draft_pipeline(org_id)
+            self.ingestion.vectors.reset_draft(org_id)
+            documents = [document for document in self.ingestion.records.list_documents(org_id)
+                         if document["status"] == "ready" or document["chunk_count"] > 0]
+            failed = 0
+            for done, document in enumerate(documents):
+                progress("indexing", done, len(documents))
+                try:
+                    self.reindex_document(org_id, document, pipeline)
+                except ServiceError:
+                    failed += 1
+            progress("indexing", len(documents), len(documents))
+        finally:
+            lock.release()
+        if failed:
+            raise ServiceError(502, f"{failed} of {len(documents)} documents could not be indexed again. "
+                                    "Retry this job to try them again.")
+
+    def reindex_document(self, org_id, document, pipeline):
+        page = None
+        if document.get("source_id"):
+            page = self.sources.repository.get_page(org_id, document["source_id"], document["id"])
+        chunks = self.ingestion.reindex(org_id, document["id"], pipeline, page)
+        if page:
+            self.sources.repository.update_page(org_id, page["id"], chunks=chunks)

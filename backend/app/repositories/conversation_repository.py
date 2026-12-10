@@ -1,81 +1,60 @@
-from contextlib import contextmanager
-from datetime import datetime, timezone
 from uuid import uuid4
 
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session
 
-from app.core.errors import ServiceError
 from app.models.conversation import ChatSession, Message
+from app.repositories.base import OrgRepository, row, utc_now
 
 
-def now() -> str:
-    return datetime.now(timezone.utc).isoformat()
+class ConversationRepository(OrgRepository):
+    def require_session(self, db, org_id, session_id):
+        return self.require(db, ChatSession, org_id, session_id, "Conversation session not found.")
 
-
-def as_dict(row):
-    return {column.key: getattr(row, column.key) for column in row.__table__.columns}
-
-
-class ConversationRepository:
-    def __init__(self, sessions):
-        self.sessions = sessions
-
-    @contextmanager
-    def write(self):
-        with self.sessions.kw["bind"].connect().execution_options(sqlite_immediate=True) as connection:
-            with Session(connection) as db, db.begin():
-                yield db
-
-    def require(self, db, session_id):
-        row = db.get(ChatSession, session_id)
-        if row is None:
-            raise ServiceError(404, "Conversation session not found.")
-        return row
-
-    def create(self, title):
+    def create(self, org_id, title):
         with self.write() as db:
-            row = ChatSession(id=str(uuid4()), title=title, created_at=now(), updated_at=now())
-            db.add(row)
-            return as_dict(row)
+            now = utc_now()
+            item = ChatSession(id=str(uuid4()), org_id=org_id, title=title, created_at=now, updated_at=now)
+            db.add(item)
+            return row(item)
 
-    def list(self, limit, offset):
-        with self.sessions() as db:
-            return [as_dict(row) for row in db.scalars(select(ChatSession).order_by(
+    def list(self, org_id, limit, offset):
+        with self.read() as db:
+            return [row(item) for item in db.scalars(select(ChatSession).where(ChatSession.org_id == org_id).order_by(
                 ChatSession.updated_at.desc(), ChatSession.id).limit(limit).offset(offset))]
 
-    def get(self, session_id):
-        with self.sessions() as db:
-            return as_dict(self.require(db, session_id))
+    def get(self, org_id, session_id):
+        with self.read() as db:
+            return row(self.require_session(db, org_id, session_id))
 
-    def rename(self, session_id, title):
+    def rename(self, org_id, session_id, title):
         with self.write() as db:
-            row = self.require(db, session_id)
-            row.title, row.updated_at = title, now()
-            return as_dict(row)
+            item = self.require_session(db, org_id, session_id)
+            item.title, item.updated_at = title, utc_now()
+            return row(item)
 
-    def delete(self, session_id):
+    def delete(self, org_id, session_id):
         with self.write() as db:
-            db.delete(self.require(db, session_id))
+            db.delete(self.require_session(db, org_id, session_id))
 
-    def messages(self, session_id, limit=100, offset=0, recent=False):
-        with self.sessions() as db:
-            self.require(db, session_id)
-            query = select(Message).where(Message.session_id == session_id)
+    def messages(self, org_id, session_id, limit=100, offset=0, recent=False):
+        with self.read() as db:
+            self.require_session(db, org_id, session_id)
+            query = select(Message).where(Message.org_id == org_id, Message.session_id == session_id)
             query = query.order_by(Message.position.desc() if recent else Message.position)
-            rows = [as_dict(row) for row in db.scalars(query.limit(limit).offset(offset))]
+            rows = [row(item) for item in db.scalars(query.limit(limit).offset(offset))]
             return list(reversed(rows)) if recent else rows
 
-    def save_turn(self, session_id, question, answer, citations, retrieval=None):
+    def save_turn(self, org_id, session_id, question, answer, citations, retrieval=None):
         # The service serializes turns; commit both messages together after generation succeeds.
         with self.write() as db:
-            row = self.require(db, session_id)
-            position = db.scalar(select(func.max(Message.position)).where(Message.session_id == session_id)) or 0
-            timestamp = now()
+            item = self.require_session(db, org_id, session_id)
+            position = db.scalar(select(func.max(Message.position)).where(
+                Message.org_id == org_id, Message.session_id == session_id)) or 0
+            timestamp = utc_now()
             for index, (role, content, sources) in enumerate([
                 ("user", question, []), ("assistant", answer, citations)
             ], start=1):
-                db.add(Message(id=str(uuid4()), session_id=session_id, position=position + index,
+                db.add(Message(id=str(uuid4()), org_id=org_id, session_id=session_id, position=position + index,
                                role=role, content=content, citations=sources, created_at=timestamp,
                                retrieval=retrieval if role == "assistant" else None))
-            row.updated_at = timestamp
+            item.updated_at = timestamp

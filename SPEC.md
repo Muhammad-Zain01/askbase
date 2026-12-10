@@ -1,0 +1,203 @@
+# AskBase Specification
+
+Status: Being built phase by phase. It describes the target
+that the phases in [PROCESS.md](PROCESS.md) build toward. `PLAN.md` describes the earlier
+single-user prototype and is superseded where the two disagree.
+
+## Goals
+
+1. **Organization is the tenant.** A user can create several organizations. Each
+   organization owns its sources, documents, ingestion jobs, settings, evaluations,
+   conversations and Qdrant data. Organizations are fully isolated from one another.
+2. **One assistant per organization.** The assistant is settings only: instructions, chat
+   model, top-k, and an on/off publish state. It has a hosted chat link, a website widget,
+   API keys, a response endpoint, and developer documentation. It does not own knowledge.
+3. **Draft and releases.** Ingestion and experiments happen on the draft. Publishing creates
+   an immutable release. A live alias points at one release. Rolling back switches the alias
+   to an earlier release.
+4. **One evaluation engine.** Questions, runs and reports belong to an organization. A run
+   targets the draft or any release and records the settings it used. Draft and live can be
+   compared.
+5. **Visitor history feeds evaluations.** Visitor conversations are stored per organization
+   and release. A person can review a visitor question and promote it into an evaluation set.
+6. **Real login.** Users sign in with an email and password. Memberships give each user a
+   role in each organization. Owners and admins add team members directly.
+
+## Non-goals
+
+- No legacy support. The app is not in production, so old assistants, assistant versions,
+  answer checks and existing data are removed, not migrated. The database and Qdrant data
+  are reset.
+- No Gmail integration for now. It is removed entirely and is not shown in the UI. It may
+  return later as an organization-level integration.
+- No multiple assistants per organization.
+- No per-source scoping of an assistant. The assistant uses the organization's knowledge.
+- No billing, usage metering or custom domains.
+
+## Concepts
+
+| Concept | Meaning |
+| --- | --- |
+| Organization | The tenant. Owns all data below. |
+| User | A person with an account. Belongs to no organization until a membership says so. |
+| Membership | A user's role in one organization: owner, admin or member. |
+| Draft | The working knowledge base for an organization. Ingestion writes here. |
+| Release | An immutable copy of the draft at publish time, plus a snapshot of pipeline settings. |
+| Live alias | A Qdrant alias that points at one release. Visitors query only the alias. |
+| Assistant | The organization's single published-facing configuration. |
+| Evaluation target | The draft or a specific release that an evaluation run tests. |
+
+## Data and storage rules
+
+- The Add Source drawer validates website URL format before review or page discovery and shows errors next to the affected fields.
+- Every tenant-owned table has an `org_id`. Every repository query is scoped by it.
+- Qdrant uses one collection per organization draft, one immutable collection per release,
+  and one live alias per organization:
+  - `org_<id>_draft`
+  - `org_<id>_r<N>` (never modified after creation)
+  - `org_<id>_live` (alias, holds no data)
+- Collection names are derived in one Qdrant access layer. No other code builds them.
+- Publishing copies the draft's points and vectors into a new release collection without
+  re-embedding, records a settings snapshot (provider, chunk size, overlap, embedding model, chat model,
+  instructions, top-k), then moves the alias.
+- A release retention limit keeps the last N releases (default 5, `RELEASE_RETENTION`). The
+  live release is never deleted. Release numbers only grow.
+- Changing provider, chunk size, overlap or embedding model on the draft requires re-ingesting the
+  draft. Saving such a change queues a `reindex_draft` job that empties the draft and indexes
+  every ready document again from its saved file; the draft stays locked meanwhile and
+  publishing is refused until the job has completed. It affects visitors only after a new
+  release is published.
+- Alias behavior (checked against Qdrant 1.20): deleting and creating an alias in one
+  `update_collection_aliases` request is atomic, so visitors see either the old release or the
+  new one. A search through an alias works like a search of its collection. Deleting a
+  collection removes the aliases that point at it, so the live release cannot be deleted.
+- The live alias is the single source of truth for which release is live. The `releases` table
+  records the number, the settings snapshot and the point count of each release.
+- A release is published, rolled back and listed through
+  `/api/v1/orgs/{org_id}/releases` (`POST` publishes, `POST /{number}/live` moves the alias).
+  Chat requests and evaluation runs take a `target`: `draft`, `live` or `r<N>`. A run resolves
+  `live` to the release number at start and records it.
+- A run against a release does not lock the draft, because a release never changes.
+
+## Assistant and delivery
+
+- Publishing the assistant turns on the hosted chat link, the widget and the response
+  endpoint for the live release. Unpublishing makes them return an error.
+- The widget works only on allowed website origins. Its launcher uses accessible open and close icons.
+- The assistant's `show_sources` setting controls public citations and inline source markers. Internal chat and visitor history retain their sources.
+- API keys are scoped to one organization's assistant, shown once, and stored as digests.
+- The response endpoint returns the answer, answer status, citations and the release number.
+- Settings → Documentation covers the widget, endpoint, keys, errors and examples.
+- Internal chat can target the draft or the live release.
+- The assistant row is created with the organization (off, no instructions, no allowed
+  websites). Instructions and top-k are part of the release settings snapshot, so a release
+  keeps answering the way it was published; the draft uses the current values.
+- It cannot be turned on until a release is live. Turning it off, or having no live release,
+  makes every visitor door answer 404 "This assistant is not available."
+- Visitor doors: `GET /api/v1/public/assistants/{org_id}` and `POST .../chat` (the hosted page
+  and widget, no sign-in), and `POST /api/v1/responses` with `Authorization: Bearer <key>`.
+  They accept only a question and recent history, never a target: the live alias is fixed.
+- The hosted page is `/a/{org_id}`. It is served with `frame-ancestors 'self'` plus the allowed
+  origins; every other page is `frame-ancestors 'none'`. `askbase-widget.js` adds a chat button
+  that frames the hosted page with `?embed=1`.
+- API keys are `ab_` plus random characters; only a SHA-256 digest and the first ten characters
+  are stored. Visitors and keys are rate limited in Redis (`VISITOR_RATE_LIMIT` questions per
+  minute, default 20), per caller address or per key.
+
+## Evaluations
+
+- Questions, reference answers and evidence belong to an organization.
+- A run records its target, the settings used, and the metrics scored.
+- Reports for different targets can be compared, including draft against live. Two reports
+  are comparable when they asked the same questions (the same fingerprint), searched the same
+  scope and were graded the same way; what was tested (target, model, instructions, top-k,
+  chunking, embedding model, prompt) may differ and is listed as the difference.
+- A run's `config` records `target` (`draft` or `r<N>`, never `live`), `rag` (the pipeline the
+  target answered with) and the grading settings. A run against a release never takes the draft
+  lock.
+- There is one evaluation engine. Nothing else grades answers.
+- Visitor messages carry their release number so history can be filtered by release.
+
+## Visitor history
+
+- Visitor conversations are stored per organization with a configurable retention period.
+- Visitors can give feedback, and unanswered questions are flagged.
+- Every visitor answer (hosted page, widget, response endpoint) is stored as one
+  `visitor_exchanges` row: question, answer, status, the release that answered, the sources
+  (document, file, page, passage; no passage text) and nothing about the visitor. The response
+  carries the row's `id`; `POST /api/v1/public/assistants/{org_id}/answers/{id}/feedback` and
+  `POST /api/v1/responses/{id}/feedback` (with a key) set a thumbs up or down, and rating again
+  replaces it. An answer with status `no_answer` is the "unanswered" flag.
+- Retention is per assistant (`history_retention_days`, 1 to 3650, default 90 from
+  `HISTORY_RETENTION_DAYS`). Older rows are deleted when the next answer is stored, when the
+  history is listed and when the period is shortened.
+- The owner lists history at `/api/v1/orgs/{org_id}/visitors` (filters: status, feedback,
+  release; newest first) and promotes an exchange with `POST .../{id}/promote`. Promoting needs
+  a document, the question text and a reference answer typed by a person, and creates a
+  `pending` evaluation question in that document's newest question set; nothing is approved
+  automatically and the visitor's answer is never copied in as the reference. An exchange is
+  promoted once, until its evaluation question is deleted.
+- A review screen promotes a visitor question into a draft evaluation question. A person
+  writes or approves the reference answer.
+
+The Visitors page opens the saved conversation from any question. A follow-up links to its
+previous exchange in the same organization, including when a new release has gone live.
+Older exchanges without a recorded link appear individually. Conversation views apply visitor
+history retention to every exchange.
+
+## Accounts and access
+
+- **First-run setup.** A fresh installation starts with a wizard for the owner's name, email and
+  password, then the organization name, model provider, API key, chat model and indexing settings.
+  It creates the owner and organization together. Later registrations return 403.
+- **Organization setup.** The full-width selector includes **Create organization**. It opens the
+  same organization, provider and indexing steps. **Settings** has the organization name editor.
+- **Provider settings.** OpenRouter and OpenAI each offer their own model choices. Credentials are
+  encrypted per organization and provider in SQLite using the installation key in the data directory.
+  The API and worker use those credentials for chat, embeddings and evaluations. Releases keep their
+  provider and model settings when the draft changes.
+- **My account.** A dedicated page shows account information, password change, and recent sign-ins.
+- **Passwords** are 10 to 200 characters and stored as salted scrypt hashes. A sign-in with an
+  unknown email takes as long as one with a wrong password and gives the same message.
+- **Sessions** are a random token in an `HttpOnly`, `SameSite=Lax` cookie (`Secure` when
+  `ASKBASE_PUBLIC_URL` is HTTPS), valid for `SESSION_DAYS`. Only the token's SHA-256 digest is
+  stored. Changing the password signs out every other browser.
+- **Sign-in limits and audit.** Attempts are limited per address and per email
+  (`LOGIN_RATE_LIMIT` per 15 minutes). Every attempt is recorded in `sign_in_events` (outcome,
+  address, time; no secrets), kept `SIGN_IN_AUDIT_DAYS`, and the latest are shown to the account.
+- **Roles.**
+
+  | Role | May |
+  | --- | --- |
+  | member | Use the workspace: add documents and websites, chat, read releases and history, promote visitor questions, run evaluations, see the team. |
+  | admin | Also publish and roll back releases, change settings, the assistant and evaluation defaults, manage API keys, rename the organization, and add, change and remove members and admins. |
+  | owner | Also change or remove owners. |
+
+  The creator is the founding owner and cannot leave, be removed, or change roles. Other members can leave.
+- **Isolation.** A user sees only organizations they belong to. An organization they are not in
+  answers 404, exactly like one that does not exist. Every `/api/v1/orgs/{org_id}/...` route
+  requires a signed-in member with the needed role.
+- **Team provisioning.** An admin adds a member by email. A new account requires a password.
+  An existing account is added by email alone and keeps its current credentials.
+- **Origins.** On a published instance, writes to `/api/` whose `Origin` is another website are
+  refused, except the visitor doors, which are meant to be called from any website.
+
+## Security requirements
+
+- Organization A must never read, write or retrieve organization B's data. Automated
+  isolation tests are required for sources, retrieval, evaluations, conversations and keys.
+- No code path queries Qdrant without going through the access layer that fixes the
+  organization.
+- Public endpoints expose only the live release of a published assistant.
+- Passwords, session tokens, response API keys and model provider credentials are never stored or logged in
+  readable form.
+
+## Definition of success
+
+- Two organizations can ingest and chat with no cross-visibility.
+- A publish, a rollback and a retention cleanup work on a real Qdrant instance.
+- A draft-versus-live evaluation comparison works.
+- A visitor question can be promoted into an evaluation set.
+- Several users can belong to several organizations, and an outsider cannot reach any
+  organization's data.
+- The old assistant, answer check and Gmail code is gone.

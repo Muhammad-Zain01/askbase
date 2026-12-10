@@ -7,6 +7,8 @@ from importlib.metadata import version
 from threading import Lock
 
 from app.core.errors import ServiceError, is_provider_outage, known_cause
+from app.core.providers import PROVIDERS
+from app.repositories.provider_repository import ProviderRepository
 
 # Disable optional Ragas telemetry; document content belongs to this application.
 os.environ.setdefault("RAGAS_DO_NOT_TRACK", "true")
@@ -19,19 +21,17 @@ JUDGE_MAX_TOKENS = 8192
 
 
 class RagasService:
-    def __init__(self, settings):
-        self.settings = settings
+    def __init__(self, providers: ProviderRepository):
+        self.providers = providers
 
     @staticmethod
     def grading_info():
         """What a report must record about how it was graded, read from what is installed rather than typed in."""
         return {"ragas_version": version("ragas"), "judge_max_tokens": JUDGE_MAX_TOKENS}
 
-    def options(self, config):
-        if not self.settings.api_key:
-            raise ServiceError(503, "Set OPENROUTER_API_KEY and restart the backend.")
-        return dict(api_key=self.settings.api_key, base_url=self.settings.provider_url,
-                    timeout=config["timeout"], max_retries=config["retries"])
+    def options(self, org_id, config):
+        return self.providers.options(org_id, config.get("provider", "openrouter"),
+                                      timeout=config["timeout"], max_retries=config["retries"])
 
     @staticmethod
     def meter(llm, usage):
@@ -46,15 +46,15 @@ class RagasService:
                 usage["responses"] = usage.get("responses", 0) + 1
         llm.client.on("completion:response", record)
 
-    def generate(self, passages, config, usage=None):
+    def generate(self, org_id, passages, config, usage=None):
         try:
-            return self._generate(passages, config, usage)
+            return self._generate(org_id, passages, config, usage)
         except Exception as exc:
             if known_cause(exc) is not None:
                 raise  # the provider, Qdrant or this app already has a readable message for it
             raise ServiceError(502, f"The generator model could not produce usable questions ({type(exc).__name__}). Try a different generator model or fewer questions, then retry.") from exc
 
-    def _generate(self, passages, config, usage=None):
+    def _generate(self, org_id, passages, config, usage=None):
         from langchain_core.documents import Document
         from langchain_openai import OpenAIEmbeddings
         from openai import OpenAI
@@ -63,11 +63,13 @@ class RagasService:
         from ragas.run_config import RunConfig
         from ragas.testset import TestsetGenerator
 
-        with OpenAI(**self.options(config)) as client:
-            llm = llm_factory(config["generator_model"], client=client, max_tokens=GENERATOR_MAX_TOKENS, max_retries=config["retries"] + 1)
+        provider = PROVIDERS[config.get("provider", "openrouter")]
+        options = self.options(org_id, config)
+        with OpenAI(**options) as client:
+            llm = llm_factory(provider.model_id(config["generator_model"]), client=client, max_tokens=GENERATOR_MAX_TOKENS, max_retries=config["retries"] + 1)
             self.meter(llm, usage if usage is not None else {})
             embeddings = OpenAIEmbeddings(
-                **self.options(config), model=self.settings.embedding_model,
+                **options, model=provider.model_id(config["embedding_model"]),
                 client=client.embeddings, check_embedding_ctx_length=False,
                 model_kwargs={"encoding_format": "float"},
             )
@@ -101,10 +103,10 @@ class RagasService:
             raise ServiceError(422, "Ragas produced no usable cases with matching evidence. Try a longer document or fewer questions.")
         return cases[:config["question_count"]]
 
-    def score(self, case, execution, config, usage=None):
-        return asyncio.run(self._score(case, execution, config, usage))
+    def score(self, org_id, case, execution, config, usage=None):
+        return asyncio.run(self._score(org_id, case, execution, config, usage))
 
-    async def _score(self, case, execution, config, usage=None):
+    async def _score(self, org_id, case, execution, config, usage=None):
         from openai import AsyncOpenAI
         from ragas.llms import llm_factory
         from ragas.metrics.collections import ContextPrecision, ContextRecall, Faithfulness, FactualCorrectness
@@ -117,8 +119,9 @@ class RagasService:
             scores["expected_behavior"] = {"value": float(passed), "status": "scored", "reason": "Checks response kind and absence of citations; review wording manually."}
             return scores
         contexts = [p["text"] for p in execution["retrieved_contexts"]]
-        async with AsyncOpenAI(**self.options(config)) as client:
-            llm = llm_factory(config["judge_model"], client=client, max_tokens=JUDGE_MAX_TOKENS, max_retries=config["retries"] + 1)
+        provider = PROVIDERS[config.get("provider", "openrouter")]
+        async with AsyncOpenAI(**self.options(org_id, config)) as client:
+            llm = llm_factory(provider.model_id(config["judge_model"]), client=client, max_tokens=JUDGE_MAX_TOKENS, max_retries=config["retries"] + 1)
             self.meter(llm, usage if usage is not None else {})
             common = dict(user_input=case["question"], reference=case["reference_answer"], retrieved_contexts=contexts)
             metrics = {

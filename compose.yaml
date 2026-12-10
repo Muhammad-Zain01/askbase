@@ -1,6 +1,9 @@
 services:
   backend:
-    build: ./backend
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    image: askbase-local
     env_file: .env
     environment:
       QDRANT_URL: http://qdrant:6333
@@ -22,7 +25,8 @@ services:
       retries: 5
       start_period: 10s
   worker:
-    build: ./backend
+    image: askbase-local
+    pull_policy: never
     command: ["python", "-m", "app.workers.worker"]
     env_file: .env
     environment:
@@ -37,6 +41,8 @@ services:
       qdrant:
         condition: service_started
       redis:
+        condition: service_healthy
+      backend:
         condition: service_healthy
   redis:
     image: redis:8.2.2-alpine

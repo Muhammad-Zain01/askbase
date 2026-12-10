@@ -1,0 +1,30 @@
+from app.services.auth_service import AuthService
+
+
+class AuthController:
+    def __init__(self, service: AuthService):
+        self.service = service
+
+    def status(self, token):
+        return self.service.status(self.service.optional_user(token))
+
+    def authenticate(self, token):
+        return self.service.authenticate(token)
+
+    def register(self, body, address):
+        return self.service.register(body, address)
+
+    def login(self, body, address):
+        return self.service.login(body, address)
+
+    def logout(self, token):
+        self.service.logout(token)
+
+    def me(self, user):
+        return self.service.respond(user)
+
+    def change_password(self, user, token, body):
+        self.service.change_password(user, token, body)
+
+    def activity(self, user):
+        return self.service.activity(user)
