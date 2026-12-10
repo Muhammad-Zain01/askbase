@@ -86,6 +86,8 @@ Phase 6 (visitor history) is done. Every visitor answer is stored in `visitor_ex
 assistant's `history_retention_days` and deleted by `VisitorRepository.purge`. Visitors and
 keys can rate an answer by its id; `no_answer` is the unanswered flag. The Visitors page lists
 history and `HistoryService.promote` turns a question into a pending evaluation question after
-a person writes the reference answer. Visitors opens the retained transcript for the selected exchange.
-Follow-ups pass the previous exchange ID, and `VisitorRepository` resolves it within the organization. Evaluations (Phase 5), the assistant, hosted page, widget,
+a person writes the reference answer. Visitors lists conversation summaries and individual messages, with a full-page retained transcript addressed by conversation ID.
+Follow-ups pass the previous exchange ID, and `VisitorRepository` resolves it within the organization.
+`VisitorUpdates` publishes per-organization Redis signals for the signed-in Visitors event stream.
+`VisitorPresence` tracks open widget and hosted chats using short-lived leases. Evaluations (Phase 5), the assistant, hosted page, widget,
 keys and rate limits (Phase 4), and drafts, releases and the live alias (Phase 3) are in place.

@@ -45,9 +45,18 @@
       icon.append(path);
       button.replaceChildren(icon);
     };
+    const reportVisibility = () => {
+      frame.contentWindow?.postMessage({type: 'askbase:widget-visibility', opened: !frame.hidden}, origin);
+    };
+    window.addEventListener('message', (event) => {
+      if (event.origin === origin && event.source === frame.contentWindow && event.data === 'askbase:widget-ready') {
+        reportVisibility();
+      }
+    });
     const toggle = () => {
       frame.hidden = !frame.hidden;
       if (!frame.hidden && !frame.hasAttribute('src')) frame.src = `${origin}/a/${assistant}?embed=1`;
+      reportVisibility();
       renderButton();
     };
     renderButton();

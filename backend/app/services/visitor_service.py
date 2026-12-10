@@ -1,11 +1,13 @@
 import re
 
 from app.core.errors import ServiceError
+from app.core.visitor_presence import VisitorPresence
+from app.core.visitor_updates import VisitorUpdates
 from app.repositories.assistant_repository import AssistantRepository
 from app.repositories.organization_repository import OrganizationRepository
 from app.repositories.vector_repository import Target, VectorRepository
 from app.repositories.visitor_repository import VisitorRepository
-from app.schemas.assistant import PublicAssistant, VisitorAnswer, VisitorQuestion
+from app.schemas.assistant import PublicAssistant, VisitorAnswer, VisitorPresenceInput, VisitorQuestion
 from app.schemas.rag import ChatRequest, Citation
 from app.services.rag_service import RagService
 
@@ -23,12 +25,15 @@ class VisitorService:
     for the organization's retention period."""
 
     def __init__(self, assistants: AssistantRepository, organizations: OrganizationRepository,
-                 vectors: VectorRepository, rag: RagService, history: VisitorRepository):
+                 vectors: VectorRepository, rag: RagService, history: VisitorRepository, updates: VisitorUpdates,
+                 presence: VisitorPresence):
         self.assistants = assistants
         self.organizations = organizations
         self.vectors = vectors
         self.rag = rag
         self.history = history
+        self.updates = updates
+        self.presence = presence
 
     def open(self, org_id: str) -> tuple[dict, int]:
         """The assistant and the live release number, or an error while the assistant is off or nothing is live."""
@@ -47,16 +52,28 @@ class VisitorService:
 
     def answer(self, org_id: str, body: VisitorQuestion) -> VisitorAnswer:
         assistant, release = self.open(org_id)
-        response = self.rag.chat(org_id, ChatRequest(question=body.question, history=body.history), Target.live())
-        exchange = self.history.record(org_id, release, body.question, response.answer, response.status,
-                                       [source_of(citation) for citation in response.citations],
-                                       previous_exchange_id=body.previous_exchange_id)
+        exchange_id = self.history.start(org_id, release, body.question, previous_exchange_id=body.previous_exchange_id)
+        self.updates.publish(org_id)
+        try:
+            response = self.rag.chat(org_id, ChatRequest(question=body.question, history=body.history), Target.live())
+            self.history.finish(org_id, exchange_id, response.answer, response.status,
+                                [source_of(citation) for citation in response.citations])
+        except Exception:
+            self.history.discard_pending(org_id, exchange_id)
+            raise
+        finally:
+            self.updates.publish(org_id)
         self.history.purge(org_id, assistant["history_retention_days"])
         show_sources = assistant["show_sources"]
         answer = response.answer if show_sources else re.sub(r"[ \t]*\[\d+\](?![\[(])", "", response.answer)
-        return VisitorAnswer(id=exchange["id"], answer=answer, status=response.status,
+        return VisitorAnswer(id=exchange_id, answer=answer, status=response.status,
                              citations=response.citations if show_sources else [], release=release)
+
+    def set_presence(self, org_id: str, exchange_id: str, body: VisitorPresenceInput) -> None:
+        exchange = self.history.get(org_id, exchange_id)
+        self.presence.update(org_id, exchange["conversation_id"], opened=body.opened, revision=body.revision)
 
     def rate(self, org_id: str, exchange_id: str, value: str) -> None:
         self.open(org_id)
         self.history.set_feedback(org_id, exchange_id, value)
+        self.updates.publish(org_id)

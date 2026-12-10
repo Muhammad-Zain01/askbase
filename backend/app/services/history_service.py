@@ -1,21 +1,31 @@
 from __future__ import annotations
 
 from app.core.errors import ServiceError
+from app.core.visitor_presence import VisitorPresence
 from app.repositories.assistant_repository import AssistantRepository
 from app.repositories.visitor_repository import VisitorRepository
 from app.schemas.evaluation import ManualCaseCreate
-from app.schemas.history import ExchangePage, ExchangeResponse, PromoteInput
+from app.schemas.history import (
+    ConversationPage, ConversationResponse, ConversationStatus, ConversationSummary, ExchangePage, ExchangeResponse,
+    PromoteInput,
+)
 from app.services.evaluation_service import EvaluationService
+
+
+def conversation_status(*, present: bool, pending: bool) -> ConversationStatus:
+    return "live" if present or pending else "ended"
 
 
 class HistoryService:
     """What the owner sees of visitor history, and the one way it feeds evaluations: a person turns a visitor question
     into a draft question and writes its reference answer."""
 
-    def __init__(self, exchanges: VisitorRepository, assistants: AssistantRepository, evaluations: EvaluationService):
+    def __init__(self, exchanges: VisitorRepository, assistants: AssistantRepository, evaluations: EvaluationService,
+                 presence: VisitorPresence):
         self.exchanges = exchanges
         self.assistants = assistants
         self.evaluations = evaluations
+        self.presence = presence
 
     @staticmethod
     def response(item: dict) -> ExchangeResponse:
@@ -32,12 +42,30 @@ class HistoryService:
     def get(self, org_id: str, exchange_id: str) -> ExchangeResponse:
         return self.response(self.exchanges.get(org_id, exchange_id))
 
-    def conversation(self, org_id: str, exchange_id: str) -> list[ExchangeResponse]:
+    def conversations(self, org_id: str, *, limit: int, offset: int) -> ConversationPage:
         self.exchanges.purge(org_id, self.assistants.get(org_id)["history_retention_days"])
-        return [self.response(item) for item in self.exchanges.conversation(org_id, exchange_id)]
+        items, total = self.exchanges.conversations(org_id, limit=limit, offset=offset)
+        active = self.presence.active(org_id, [item["id"] for item in items])
+        return ConversationPage(items=[
+            ConversationSummary(**item, status=conversation_status(present=item["id"] in active,
+                                                                   pending=item["pending_count"] > 0))
+            for item in items
+        ], total=total)
+
+    def conversation(self, org_id: str, conversation_id: str) -> ConversationResponse:
+        self.exchanges.purge(org_id, self.assistants.get(org_id)["history_retention_days"])
+        items = self.exchanges.conversation(org_id, conversation_id)
+        if not items:
+            raise ServiceError(404, "Visitor conversation not found.")
+        active = self.presence.active(org_id, [conversation_id])
+        status = conversation_status(present=conversation_id in active,
+                                     pending=any(item["status"] == "pending" for item in items))
+        return ConversationResponse(status=status, exchanges=[self.response(item) for item in items])
 
     def promote(self, org_id: str, exchange_id: str, body: PromoteInput) -> ExchangeResponse:
         exchange = self.exchanges.get(org_id, exchange_id)
+        if exchange["status"] == "pending":
+            raise ServiceError(409, "Wait for the answer before promoting this question.")
         if exchange["promoted_case_id"]:
             raise ServiceError(409, "This question is already in your evaluation questions.")
         case = self.evaluations.add_question(org_id, ManualCaseCreate(

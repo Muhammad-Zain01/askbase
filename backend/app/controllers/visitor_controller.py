@@ -19,6 +19,9 @@ class VisitorController:
         self.limiter.hit(f"visitor:{org_id}", caller)
         return self.service.answer(org_id, body)
 
+    def set_presence(self, org_id, exchange_id, body):
+        self.service.set_presence(org_id, exchange_id, body)
+
     def rate(self, org_id, exchange_id, body, caller):
         self.service.open(org_id)
         self.limiter.hit(f"feedback:{org_id}", caller)

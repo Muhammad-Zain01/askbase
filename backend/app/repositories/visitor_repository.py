@@ -3,6 +3,8 @@ from uuid import uuid4
 
 from sqlalchemy import delete, func, select
 
+from app.core.errors import ServiceError
+
 from app.models.visitor import VisitorExchange
 from app.repositories.base import OrgRepository, row, utc_now
 
@@ -12,25 +14,37 @@ def cutoff(days: int) -> str:
 
 
 class VisitorRepository(OrgRepository):
-    def record(self, org_id: str, release: int, question: str, answer: str, status: str, sources: list,
-               *, previous_exchange_id: str | None = None) -> dict:
+    def start(self, org_id: str, release: int, question: str, *, previous_exchange_id: str | None) -> str:
         exchange_id = uuid4().hex
         with self.write() as session:
             previous = self.find(session, VisitorExchange, org_id, previous_exchange_id) if previous_exchange_id else None
             conversation_id = previous.conversation_id if previous else exchange_id
             item = VisitorExchange(id=exchange_id, org_id=org_id, conversation_id=conversation_id,
-                                   release=release, question=question, answer=answer,
-                                   status=status, sources=sources, feedback=None, promoted_case_id=None,
+                                   release=release, question=question, answer="",
+                                   status="pending", sources=[], feedback=None, promoted_case_id=None,
                                    created_at=utc_now())
             session.add(item)
-            session.flush()
-            return row(item)
+            return exchange_id
+
+    def finish(self, org_id: str, exchange_id: str, answer: str, status: str, sources: list) -> None:
+        with self.write() as session:
+            item = self.require(session, VisitorExchange, org_id, exchange_id, "Visitor question not found.")
+            item.answer, item.status, item.sources = answer, status, sources
+
+    def discard_pending(self, org_id: str, exchange_id: str) -> None:
+        with self.write() as session:
+            session.execute(delete(VisitorExchange).where(
+                VisitorExchange.org_id == org_id, VisitorExchange.id == exchange_id, VisitorExchange.status == "pending",
+            ))
 
     def purge(self, org_id: str, retention_days: int) -> None:
         """Deletes the organization's exchanges older than its retention period."""
+        expired = VisitorExchange.created_at < cutoff(retention_days)
+        abandoned = (VisitorExchange.status == "pending") & (
+            VisitorExchange.created_at < (datetime.now(timezone.utc) - timedelta(minutes=10)).isoformat()
+        )
         with self.write() as session:
-            session.execute(delete(VisitorExchange).where(VisitorExchange.org_id == org_id,
-                                                          VisitorExchange.created_at < cutoff(retention_days)))
+            session.execute(delete(VisitorExchange).where(VisitorExchange.org_id == org_id, expired | abandoned))
 
     def search(self, org_id: str, *, status: str | None, feedback: str | None, release: int | None,
              limit: int, offset: int) -> tuple[list[dict], int]:
@@ -52,17 +66,42 @@ class VisitorRepository(OrgRepository):
         with self.read() as session:
             return row(self.require(session, VisitorExchange, org_id, exchange_id, "Visitor question not found."))
 
-    def conversation(self, org_id: str, exchange_id: str) -> list[dict]:
+    def conversations(self, org_id: str, *, limit: int, offset: int) -> tuple[list[dict], int]:
+        exchange = VisitorExchange
+        partition = exchange.conversation_id
+        chronological = (exchange.created_at, exchange.id)
+        ranked = select(
+            partition.label("id"),
+            func.first_value(exchange.question).over(partition_by=partition, order_by=chronological).label("title"),
+            func.max(exchange.created_at).over(partition_by=partition).label("last_activity_at"),
+            func.count().over(partition_by=partition).label("exchange_count"),
+            func.count().filter(exchange.feedback == "up").over(partition_by=partition).label("helpful_count"),
+            func.count().filter(exchange.feedback == "down").over(partition_by=partition).label("unhelpful_count"),
+            func.count().filter(exchange.status == "pending").over(partition_by=partition).label("pending_count"),
+            func.row_number().over(partition_by=partition, order_by=chronological).label("position"),
+        ).where(exchange.org_id == org_id).subquery()
         with self.read() as session:
-            exchange = self.require(session, VisitorExchange, org_id, exchange_id, "Visitor question not found.")
+            total = session.scalar(select(func.count(func.distinct(partition))).where(exchange.org_id == org_id))
+            summaries = session.execute(select(
+                ranked.c.id, ranked.c.title, ranked.c.last_activity_at, ranked.c.exchange_count,
+                ranked.c.helpful_count, ranked.c.unhelpful_count, ranked.c.pending_count,
+            ).where(ranked.c.position == 1).order_by(ranked.c.last_activity_at.desc(), ranked.c.id)
+              .limit(limit).offset(offset)).mappings()
+            return [dict(summary) for summary in summaries], total
+
+    def conversation(self, org_id: str, conversation_id: str) -> list[dict]:
+        with self.read() as session:
             items = session.scalars(select(VisitorExchange).where(
-                VisitorExchange.org_id == org_id, VisitorExchange.conversation_id == exchange.conversation_id,
+                VisitorExchange.org_id == org_id, VisitorExchange.conversation_id == conversation_id,
             ).order_by(VisitorExchange.created_at, VisitorExchange.id))
             return [row(item) for item in items]
 
     def set_feedback(self, org_id: str, exchange_id: str, value: str) -> None:
         with self.write() as session:
-            self.require(session, VisitorExchange, org_id, exchange_id, "Visitor question not found.").feedback = value
+            item = self.require(session, VisitorExchange, org_id, exchange_id, "Visitor question not found.")
+            if item.status == "pending":
+                raise ServiceError(409, "Wait for the answer before rating it.")
+            item.feedback = value
 
     def set_promoted(self, org_id: str, exchange_id: str, case_id: str) -> None:
         with self.write() as session:

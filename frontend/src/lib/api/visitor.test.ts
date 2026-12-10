@@ -1,5 +1,5 @@
 import {afterEach, describe, expect, it, vi} from 'vitest';
-import {askVisitorQuestion, rateVisitorAnswer} from './visitor';
+import {askVisitorQuestion, rateVisitorAnswer, reportVisitorPresence} from './visitor';
 
 const respond = (status: number, body?: unknown) =>
   vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(body === undefined ? null : JSON.stringify(body), {status}));
@@ -28,6 +28,14 @@ describe('visitor calls', () => {
   it('shows the message when the assistant is not available', async () => {
     respond(404, {detail: 'This assistant is not available.'});
     await expect(askVisitorQuestion('org-1', 'Q', [])).rejects.toThrow('This assistant is not available.');
+  });
+
+  it('keeps the close request alive during navigation', async () => {
+    const fetch = respond(204);
+    await reportVisitorPresence('org-1', 'a/1', false, 17);
+    expect(fetch.mock.calls[0]![0]).toBe('/api/v1/public/assistants/org-1/answers/a%2F1/presence');
+    expect(fetch.mock.calls[0]![1]?.keepalive).toBe(true);
+    expect(JSON.parse(String(fetch.mock.calls[0]![1]?.body))).toEqual({opened: false, revision: 17});
   });
 
   it('rates an answer', async () => {

@@ -1,5 +1,6 @@
 import {useParams, useSearchParams} from 'react-router';
 import {CircleSlash, Sparkles} from 'lucide-react';
+import {useEmbeddedChatOpen} from '@/features/visitor/use-visitor-presence';
 import {VisitorChat} from '@/features/visitor/visitor-chat';
 import {getPublicAssistant} from '@/lib/api';
 import {useResource} from '@/lib/use-resource';
@@ -13,6 +14,7 @@ import {Skeleton} from '@/ui/skeleton';
 export function HostedAssistantPage() {
   const {orgId = ''} = useParams();
   const embedded = useSearchParams()[0].get('embed') === '1';
+  const opened = useEmbeddedChatOpen(embedded);
   const assistant = useResource(orgId, (signal) => getPublicAssistant(orgId, signal));
 
   if (assistant.loading) return <Skeleton className="m-4 h-24" role="status" aria-label="Loading assistant" />;
@@ -34,7 +36,7 @@ export function HostedAssistantPage() {
         </header>
       )}
       <div className="min-h-0 flex-1">
-        <VisitorChat orgId={orgId} name={assistant.data.name} showSources={assistant.data.show_sources} />
+        <VisitorChat key={orgId} orgId={orgId} name={assistant.data.name} showSources={assistant.data.show_sources} opened={opened} />
       </div>
     </main>
   );

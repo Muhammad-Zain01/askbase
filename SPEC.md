@@ -140,7 +140,15 @@ single-user prototype and is superseded where the two disagree.
 - A review screen promotes a visitor question into a draft evaluation question. A person
   writes or approves the reference answer.
 
-The Visitors page opens the saved conversation from any question. A follow-up links to its
+Visitors has Conversations and Messages views. Conversations lists one row per session with
+feedback totals and a Live badge while the chat is open or an answer is pending. Closing the
+widget or leaving the hosted page marks the chat Ended once any pending answer finishes. A
+90-second presence lease covers tabs that disconnect without reporting a close. Reopening the
+widget resumes presence for the same conversation. Messages
+keeps individual feedback and filters. Both views open the full-page transcript by conversation
+ID. A link from Messages highlights the selected exchange. The screens refresh conversation
+activity using organization-scoped server-sent events, with polling as a fallback. A visitor question
+appears as Responding as soon as the API accepts it and is removed if generation fails. A follow-up links to its
 previous exchange in the same organization, including when a new release has gone live.
 Older exchanges without a recorded link appear individually. Conversation views apply visitor
 history retention to every exchange.

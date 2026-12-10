@@ -11,8 +11,11 @@ class HistoryController:
     def get(self, org_id, exchange_id):
         return self.service.get(org_id, exchange_id)
 
-    def conversation(self, org_id, exchange_id):
-        return self.service.conversation(org_id, exchange_id)
+    def conversations(self, org_id, *, limit, offset):
+        return self.service.conversations(org_id, limit=limit, offset=offset)
+
+    def conversation(self, org_id, conversation_id):
+        return self.service.conversation(org_id, conversation_id)
 
     def promote(self, org_id, exchange_id, body):
         return self.service.promote(org_id, exchange_id, body)

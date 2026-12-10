@@ -5,13 +5,14 @@ import {CitationSheet} from '@/features/chat/citation-sheet';
 import {Composer} from '@/features/chat/composer';
 import {MessageView, PendingAnswer} from '@/features/chat/message-view';
 import {askVisitorQuestion, errorMessage, type Citation} from '@/lib/api';
+import {useVisitorPresence} from './use-visitor-presence';
 import {RatingButtons} from './rating-buttons';
 import {Alert} from '@/ui/alert';
 import {EmptyState} from '@/ui/empty-state';
 import {answerMessage, historyFor, userMessage} from './visitor-conversation';
 
 /** The chat a visitor sees, on the hosted page and in the widget. It asks the live release and keeps its messages in memory. */
-export function VisitorChat({orgId, name, showSources}: {orgId: string; name: string; showSources: boolean}) {
+export function VisitorChat({orgId, name, showSources, opened: chatOpened}: {orgId: string; name: string; showSources: boolean; opened: boolean}) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [draft, setDraft] = useState('');
   const [pending, setPending] = useState(false);
@@ -19,6 +20,8 @@ export function VisitorChat({orgId, name, showSources}: {orgId: string; name: st
   const [opened, setOpened] = useState<Citation | null>(null);
   const counter = useRef(0);
   const end = useRef<HTMLDivElement>(null);
+  const previousExchangeId = messages.findLast((message) => message.role === 'assistant')?.id;
+  useVisitorPresence(orgId, previousExchangeId, chatOpened);
 
   const ask = async () => {
     const question = draft.trim();
@@ -29,7 +32,6 @@ export function VisitorChat({orgId, name, showSources}: {orgId: string; name: st
     setError(null);
     setPending(true);
     try {
-      const previousExchangeId = messages.findLast((message) => message.role === 'assistant')?.id;
       const answer = await askVisitorQuestion(orgId, question, history, {previousExchangeId});
       setMessages((current) => [...current, answerMessage(answer)]);
     } catch (caught) {

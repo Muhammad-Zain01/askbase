@@ -13,6 +13,7 @@ import {IngestionPage} from './pages/ingestion-page';
 import {JobsPage} from './pages/jobs-page';
 import {ReleasesPage} from './pages/releases-page';
 import {VisitorsPage} from './pages/visitors-page';
+import {VisitorConversationPage} from './pages/visitor-conversation-page';
 import {SettingsPage} from './pages/settings-page';
 import {TeamPage} from './pages/team-page';
 import {WebsiteSourcePage} from './pages/website-source-page';
@@ -49,6 +50,7 @@ export const router = createBrowserRouter([
       {path: '/evaluations', element: <Navigate to={SECTIONS.Evaluations.home} replace />},
       {path: '/ingestion/documents', element: <Navigate to="/ingestion" replace />},
       {path: '/ingestion/sources/:sourceId', element: <WebsiteSourcePage />},
+      {path: '/visitors/conversations/:conversationId', element: <VisitorConversationPage />},
       ...ROUTES.map((route) => ({path: route.pattern ?? route.path, element: route.admin ? <AdminOnly>{PAGES[route.path]}</AdminOnly> : PAGES[route.path]})),
       {path: '*', element: <Navigate to={HOME_PATH} replace />},
     ],

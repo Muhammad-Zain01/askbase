@@ -117,6 +117,12 @@ class VisitorQuestion(BaseModel):
         return value
 
 
+class VisitorPresenceInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    opened: bool = Field(strict=True)
+    revision: int = Field(ge=1, le=9_007_199_254_740_991, strict=True)
+
+
 class VisitorAnswer(BaseModel):
     # Names this answer, so the visitor can rate it.
     id: str

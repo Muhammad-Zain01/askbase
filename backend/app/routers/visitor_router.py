@@ -5,7 +5,7 @@ from fastapi import APIRouter, Header, Request
 from app.controllers.visitor_controller import VisitorController
 from app.core.errors import ServiceError
 from app.dependencies import state_dependency
-from app.schemas.assistant import PublicAssistant, VisitorAnswer, VisitorQuestion
+from app.schemas.assistant import PublicAssistant, VisitorAnswer, VisitorPresenceInput, VisitorQuestion
 from app.schemas.history import FeedbackInput
 
 # What visitors reach, with no owner sign-in: the hosted page and the widget under /public, and the response endpoint
@@ -26,6 +26,11 @@ def about_assistant(org_id: str, controller: Controller):
 @router.post("/public/assistants/{org_id}/chat", response_model=VisitorAnswer)
 def chat(org_id: str, body: VisitorQuestion, request: Request, controller: Controller):
     return controller.answer(org_id, body, caller_of(request))
+
+
+@router.post("/public/assistants/{org_id}/answers/{exchange_id}/presence", status_code=204)
+def set_presence(org_id: str, exchange_id: str, body: VisitorPresenceInput, controller: Controller):
+    controller.set_presence(org_id, exchange_id, body)
 
 
 @router.post("/public/assistants/{org_id}/answers/{exchange_id}/feedback", status_code=204)

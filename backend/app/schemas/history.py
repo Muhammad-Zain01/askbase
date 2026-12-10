@@ -2,7 +2,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-AnswerStatus = Literal["answered", "conversation", "no_answer"]
+AnswerStatus = Literal["pending", "answered", "conversation", "no_answer"]
 
 
 class FeedbackInput(BaseModel):
@@ -21,6 +21,7 @@ class ExchangeSource(BaseModel):
 
 class ExchangeResponse(BaseModel):
     id: str
+    conversation_id: str
     release: int
     question: str
     answer: str
@@ -39,6 +40,29 @@ class ExchangePage(BaseModel):
     total: int
     # Releases that have answered visitors, for the release filter.
     releases: list[int]
+
+
+ConversationStatus = Literal["live", "ended"]
+
+
+class ConversationSummary(BaseModel):
+    id: str
+    title: str
+    last_activity_at: str
+    exchange_count: int
+    helpful_count: int
+    unhelpful_count: int
+    status: ConversationStatus
+
+
+class ConversationPage(BaseModel):
+    items: list[ConversationSummary]
+    total: int
+
+
+class ConversationResponse(BaseModel):
+    status: ConversationStatus
+    exchanges: list[ExchangeResponse]
 
 
 class PromoteInput(BaseModel):

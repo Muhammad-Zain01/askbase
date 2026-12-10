@@ -1,8 +1,8 @@
 import {afterEach, describe, expect, it, vi} from 'vitest';
-import {listExchanges, promoteExchange} from './history';
+import {getVisitorConversation, listExchanges, listVisitorConversations, promoteExchange} from './history';
 
 const row = {
-  id: 'x1', release: 2, question: 'How long?', answer: '30 days. [1]', status: 'answered', unanswered: false,
+  id: 'x1', conversation_id: 'c 1', release: 2, question: 'How long?', answer: '30 days. [1]', status: 'answered', unanswered: false,
   sources: [{document_id: 'd1', filename: 'policy.md', source_title: null, source_url: null, page: null, chunk: 1}],
   feedback: 'down', promoted_case_id: null, created_at: 't',
 };
@@ -25,6 +25,23 @@ describe('visitor history', () => {
     const fetch = respond(200, {items: [], total: 0, releases: []});
     await listExchanges('org-1', {status: 'no_answer', feedback: 'down', release: 3, limit: 100});
     expect(fetch.mock.calls[0]![0]).toBe('/api/v1/orgs/org-1/visitors?limit=100&status=no_answer&feedback=down&release=3');
+  });
+
+  it('opens a conversation by its stable id and keeps exchange feedback', async () => {
+    const fetch = respond(200, {status: 'live', exchanges: [row]});
+    const session = await getVisitorConversation('org-1', 'c 1');
+    expect(fetch.mock.calls[0]![0]).toBe('/api/v1/orgs/org-1/visitors/conversations/c%201');
+    expect(session.exchanges[0]).toMatchObject({id: 'x1', conversationId: 'c 1', feedback: 'down'});
+  });
+
+  it('loads paged conversation summaries', async () => {
+    const fetch = respond(200, {total: 51, items: [{
+      id: 'c1', title: 'How long?', status: 'ended', last_activity_at: 'now',
+      exchange_count: 2, helpful_count: 1, unhelpful_count: 1,
+    }]});
+    const page = await listVisitorConversations('org-1', 50, 50);
+    expect(fetch.mock.calls[0]![0]).toBe('/api/v1/orgs/org-1/visitors/conversations?limit=50&offset=50');
+    expect(page.items[0]).toMatchObject({exchangeCount: 2, helpfulCount: 1, unhelpfulCount: 1, status: 'ended'});
   });
 
   it('promotes with the words a person wrote', async () => {

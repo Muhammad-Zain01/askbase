@@ -1,7 +1,9 @@
 import sqlite3
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from unittest.mock import patch
 
+from app.core.errors import ServiceError
 from test_assistant import AssistantCase
 
 
@@ -39,6 +41,39 @@ class RecordingTests(HistoryCase):
         self.assertEqual([(s["filename"], s["page"], s["chunk"]) for s in item["sources"]], [("policy.md", None, 1)])
         self.assertNotIn("text", item["sources"][0])
         self.assertEqual((item["feedback"], item["unanswered"], item["promoted_case_id"]), (None, False, None))
+
+    def test_question_is_live_while_the_answer_is_pending(self):
+        self.go_live()
+        visitor = self.app.state.visitor_controller.service
+        generate = visitor.rag.chat
+        observed = []
+
+        def inspect_history(org_id, request, target):
+            items, total = visitor.history.search(org_id, status=None, feedback=None, release=None, limit=10, offset=0)
+            observed.append((items[0]["id"], items[0]["status"], items[0]["answer"], total))
+            return generate(org_id, request, target)
+
+        with patch.object(visitor.rag, "chat", side_effect=inspect_history), patch.object(visitor.updates, "publish") as publish:
+            answer = self.ask()
+        self.assertEqual(observed, [(answer["id"], "pending", "", 1)])
+        self.assertEqual([args.args for args in publish.call_args_list], [(self.org_id,), (self.org_id,)])
+        self.assertEqual(self.history()["items"][0]["status"], "answered")
+
+    def test_failed_answer_removes_the_pending_exchange_and_notifies_viewers(self):
+        self.go_live()
+        visitor = self.app.state.visitor_controller.service
+        with patch.object(visitor.rag, "chat", side_effect=ServiceError(502, "Model unavailable")), patch.object(
+            visitor.updates, "publish"
+        ) as publish:
+            response = self.client.post(f"{self.public()}/chat", json={"question": "How long?"})
+        self.assertEqual(response.status_code, 502)
+        self.assertEqual([args.args for args in publish.call_args_list], [(self.org_id,), (self.org_id,)])
+        self.assertEqual(self.history()["items"], [])
+
+    def test_update_stream_requires_membership(self):
+        other = "unknown"
+        response = self.client.get(f"{self.base_of(other)}/visitors/updates")
+        self.assertEqual(response.status_code, 404)
 
     def test_the_api_endpoint_is_recorded_too(self):
         self.go_live()
@@ -78,10 +113,14 @@ class RecordingTests(HistoryCase):
 
 
 class ConversationTests(HistoryCase):
-    def transcript(self, exchange_id):
-        response = self.client.get(f"{self.history_url}/{exchange_id}/conversation")
+    def set_presence(self, exchange_id, opened, revision, org_id=None):
+        return self.client.post(f"{self.public(org_id)}/answers/{exchange_id}/presence",
+                                json={"opened": opened, "revision": revision})
+
+    def transcript(self, conversation_id):
+        response = self.client.get(f"{self.history_url}/conversations/{conversation_id}")
         self.assertEqual(response.status_code, 200, response.text)
-        return [item["id"] for item in response.json()]
+        return [item["id"] for item in response.json()["exchanges"]]
 
     def test_the_transcript_contains_all_linked_turns_in_order(self):
         self.go_live()
@@ -91,9 +130,9 @@ class ConversationTests(HistoryCase):
         self.upload("more.md", b"More information for the new release.")
         self.client.post(f"{self.base}/releases").raise_for_status()
         third = self.ask("Third?", previous_exchange_id=second)["id"]
-        for selected in (first, second, third):
-            self.assertEqual(self.transcript(selected), [first, second, third])
+        self.assertEqual(self.transcript(first), [first, second, third])
         self.assertEqual(self.transcript(other), [other])
+        self.assertEqual({item["conversation_id"] for item in self.history()["items"] if item["id"] != other}, {first})
 
     def test_cross_organization_ids_cannot_link_or_read_exchanges(self):
         self.go_live()
@@ -102,15 +141,67 @@ class ConversationTests(HistoryCase):
         foreign = self.ask(org_id=other)["id"]
         mine = self.ask(previous_exchange_id=foreign)["id"]
         self.assertEqual(self.transcript(mine), [mine])
-        self.assertEqual(self.client.get(f"{self.history_url}/{foreign}/conversation").status_code, 404)
+        self.assertEqual(self.client.get(f"{self.history_url}/conversations/{foreign}").status_code, 404)
 
     def test_expired_turns_are_purged_before_loading_a_conversation(self):
         self.go_live()
         first = self.ask()["id"]
         last = self.ask(previous_exchange_id=first)["id"]
         self.age(first, 91)
-        self.assertEqual(self.transcript(last), [last])
-        self.assertEqual(self.client.get(f"{self.history_url}/{first}/conversation").status_code, 404)
+        self.assertEqual(self.transcript(first), [last])
+        self.assertEqual(self.client.get(f"{self.history_url}/{first}").status_code, 404)
+
+
+    def test_sessions_list_one_row_with_feedback_counts_and_activity_status(self):
+        other = self.create_org("Other")
+        self.go_live()
+        self.go_live(other)
+        self.ask("Different organization?", org_id=other)
+        ended = self.ask("Earlier session?")["id"]
+        self.age(ended, 1)
+        first = self.ask("First question?")["id"]
+        last = self.ask("Follow-up?", previous_exchange_id=first)["id"]
+        self.assertEqual(self.set_presence(last, True, 1).status_code, 204)
+        for exchange, value in ((first, "up"), (last, "down")):
+            self.client.post(f"{self.public()}/answers/{exchange}/feedback", json={"value": value}).raise_for_status()
+
+        response = self.client.get(f"{self.history_url}/conversations", params={"limit": 1})
+        self.assertEqual(response.status_code, 200, response.text)
+        page = response.json()
+        self.assertEqual(page["total"], 2)
+        active = page["items"][0]
+        self.assertEqual((active["id"], active["title"], active["status"]), (first, "First question?", "live"))
+        self.assertEqual((active["exchange_count"], active["helpful_count"], active["unhelpful_count"]), (2, 1, 1))
+        older = self.client.get(f"{self.history_url}/conversations", params={"limit": 1, "offset": 1}).json()["items"][0]
+        self.assertEqual((older["id"], older["status"]), (ended, "ended"))
+        self.assertEqual(self.client.get(f"{self.history_url}/conversations/{ended}").json()["status"], "ended")
+        follow_up = self.ask("Back again?", previous_exchange_id=ended)["id"]
+        self.assertEqual(self.set_presence(follow_up, True, 1).status_code, 204)
+        self.assertEqual(self.client.get(f"{self.history_url}/conversations/{ended}").json()["status"], "live")
+
+    def test_closing_ends_a_recent_conversation_and_ignores_an_old_heartbeat(self):
+        self.go_live()
+        exchange = self.ask()["id"]
+        url = f"{self.history_url}/conversations/{exchange}"
+        status = lambda: self.client.get(url).json()["status"]
+        self.assertEqual(status(), "ended")
+        self.assertEqual(self.set_presence(exchange, True, 10).status_code, 204)
+        self.assertEqual(status(), "live")
+        self.assertEqual(self.set_presence(exchange, False, 12).status_code, 204)
+        self.assertEqual(self.set_presence(exchange, True, 11).status_code, 204)
+        self.assertEqual(status(), "ended")
+        self.assertEqual(self.set_presence(exchange, True, 13).status_code, 204)
+        self.assertEqual(status(), "live")
+        presence = self.app.state.visitor_controller.service.presence
+        presence.redis.expire(presence.key(self.org_id, exchange), 0)
+        self.assertEqual(status(), "ended")
+
+    def test_presence_can_only_be_recorded_for_an_exchange_in_its_organization(self):
+        self.go_live()
+        exchange = self.ask()["id"]
+        other = self.create_org("Other")
+        self.assertEqual(self.set_presence(exchange, True, 1, org_id=other).status_code, 404)
+        self.assertEqual(self.client.get(f"{self.history_url}/conversations/{exchange}").json()["status"], "ended")
 
 
 class RetentionTests(HistoryCase):

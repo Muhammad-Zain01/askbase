@@ -30,6 +30,12 @@ export const getPublicAssistant = (orgId: string, signal?: AbortSignal) => reque
 export const askVisitorQuestion = (orgId: string, question: string, history: VisitorTurn[], options: {previousExchangeId?: string; signal?: AbortSignal} = {}) =>
   request(`${base(orgId)}/chat`, json('POST', {question, history, previous_exchange_id: options.previousExchangeId}), AnswerSchema, options.signal);
 
+export const reportVisitorPresence = (orgId: string, exchangeId: string, opened: boolean, revision: number) =>
+  requestNoContent(`${base(orgId)}/answers/${encodeURIComponent(exchangeId)}/presence`, {
+    ...json('POST', {opened, revision}),
+    keepalive: !opened,
+  });
+
 export type Rating = 'up' | 'down';
 
 /** A visitor's thumbs up or down on an answer. Rating again replaces the earlier rating. */

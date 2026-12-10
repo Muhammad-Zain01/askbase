@@ -1,10 +1,11 @@
 import {useState} from 'react';
-import {Link} from 'react-router';
+import {Link, useSearchParams} from 'react-router';
 import {MessagesSquare} from 'lucide-react';
-import {ExchangeSheet} from '@/features/history/exchange-sheet';
+import {ConversationsTable} from '@/features/history/conversations-table';
+import {useVisitorUpdates, VISITOR_REFRESH_FALLBACK_MS} from '@/features/history/use-visitor-updates';
 import {ExchangesTable} from '@/features/history/exchanges-table';
 import {useOrgId} from '@/features/organizations/organization-context';
-import {listExchanges, type Exchange, type ExchangeFilters} from '@/lib/api';
+import {listExchanges, type ExchangeFilters} from '@/lib/api';
 import {pluralize} from '@/lib/format';
 import {useResource} from '@/lib/use-resource';
 import {Alert} from '@/ui/alert';
@@ -14,6 +15,7 @@ import {EmptyState} from '@/ui/empty-state';
 import {Segmented} from '@/ui/segmented';
 import {Select} from '@/ui/select';
 import {Skeleton} from '@/ui/skeleton';
+import {TabPanel, Tabs} from '@/ui/tabs';
 import {PageHeader} from '../shell/page-header';
 import {ScrollPage} from '../shell/scroll-page';
 
@@ -21,31 +23,45 @@ const PAGE_SIZE = 50;
 const ALL_RELEASES = 'all';
 type View = 'all' | 'unanswered' | 'down';
 
-/** What visitors asked, newest first: the questions to fix with content, and the ones worth turning into tests. */
+type VisitorsView = 'conversations' | 'messages';
+const TABS = [
+  {value: 'conversations', label: 'Conversations'},
+  {value: 'messages', label: 'Messages'},
+] satisfies {value: VisitorsView; label: string}[];
+
 export function VisitorsPage() {
+  const [params, setParams] = useSearchParams();
+  const view: VisitorsView = params.get('view') === 'messages' ? 'messages' : 'conversations';
+  return (
+    <ScrollPage>
+      <PageHeader title="Visitors" description="Review visitor conversations and feedback." />
+      <Tabs id="visitors" aria-label="Visitor history" items={TABS} value={view}
+        onValueChange={(next) => setParams(next === 'messages' ? {view: next} : {})} />
+      <TabPanel id="visitors" value={view}>
+        {view === 'conversations' ? <ConversationsTable /> : <VisitorMessages />}
+      </TabPanel>
+    </ScrollPage>
+  );
+}
+
+function VisitorMessages() {
   const orgId = useOrgId();
   const [view, setView] = useState<View>('all');
   const [release, setRelease] = useState<number | null>(null);
-  const [limit, setLimit] = useState(PAGE_SIZE);
-  const [openId, setOpenId] = useState('');
-  const filters: ExchangeFilters = {status: view === 'unanswered' ? 'no_answer' : '', feedback: view === 'down' ? 'down' : '', release, limit};
-  const list = useResource(`visitors:${view}:${release ?? ALL_RELEASES}:${limit}`, (signal) => listExchanges(orgId, filters, signal), undefined, {keepPrevious: true});
+  const [offset, setOffset] = useState(0);
+  const filters: ExchangeFilters = {status: view === 'unanswered' ? 'no_answer' : '', feedback: view === 'down' ? 'down' : '', release, limit: PAGE_SIZE, offset};
+  const list = useResource(`visitors:${view}:${release ?? ALL_RELEASES}:${offset}`, (signal) => listExchanges(orgId, filters, signal), () => VISITOR_REFRESH_FALLBACK_MS, {keepPrevious: true});
+  useVisitorUpdates(list.reload);
   const data = list.data;
-  const open: Exchange | null = data?.items.find((item) => item.id === openId) ?? null;
   const filtered = view !== 'all' || release !== null;
 
   const choose = <T,>(set: (value: T) => void) => (value: T) => {
     set(value);
-    setLimit(PAGE_SIZE);
+    setOffset(0);
   };
 
   return (
-    <ScrollPage>
-      <PageHeader
-        title="Visitors"
-        description="Open a question to read its conversation."
-        info="Kept for the period set on the Assistant page, then deleted. Turn a question into a test to see whether the assistant handles it, and to check that it keeps doing so after changes."
-      />
+    <>
       <div className="flex flex-wrap items-center gap-3">
         <Segmented<View>
           aria-label="Show"
@@ -83,20 +99,21 @@ export function VisitorsPage() {
 
       {data && data.items.length > 0 ? (
         <>
-          <ExchangesTable items={data.items} selectedId={openId} stale={list.stale} onOpen={(item) => setOpenId(item.id)} />
+          <ExchangesTable items={data.items} stale={list.stale} />
           <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-muted">
             <span aria-live="polite">
-              Showing {data.items.length} of {pluralize(data.total, 'question')}
+              {list.stale ? 'Loading messages…' : `${offset + 1}–${offset + data.items.length} of ${pluralize(data.total, 'message')}`}
             </span>
-            {data.items.length < data.total ? (
-              <Button variant="outline" size="sm" loading={list.stale} onClick={() => setLimit(limit + PAGE_SIZE)}>
-                Show more
-              </Button>
-            ) : null}
+            <div className="flex gap-2">
+              <Button variant="outline" size="sm" disabled={list.stale || offset === 0} onClick={() => setOffset(offset - PAGE_SIZE)}>Previous</Button>
+              <Button variant="outline" size="sm" disabled={list.stale || offset + PAGE_SIZE >= data.total} onClick={() => setOffset(offset + PAGE_SIZE)}>Next</Button>
+            </div>
           </div>
         </>
       ) : null}
-      {data && data.items.length === 0 ? (
+      {data && data.items.length === 0 && offset > 0 ? (
+        <Button variant="outline" size="sm" onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}>Previous page</Button>
+      ) : data && data.items.length === 0 ? (
         <div className="rounded-lg border border-border">
           <EmptyState
             icon={<MessagesSquare aria-hidden />}
@@ -111,14 +128,6 @@ export function VisitorsPage() {
           </EmptyState>
         </div>
       ) : null}
-
-      <ExchangeSheet
-        exchange={open}
-        onClose={() => setOpenId('')}
-        onPromoted={() => {
-          list.reload();
-        }}
-      />
-    </ScrollPage>
+    </>
   );
 }

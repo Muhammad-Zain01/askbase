@@ -23,6 +23,8 @@ from app.core.config import Settings
 from app.core.errors import register_error_handlers
 from app.core.origin_guard import install_origin_guard
 from app.core.rate_limit import RateLimiter
+from app.core.visitor_presence import VisitorPresence
+from app.core.visitor_updates import VisitorUpdates
 from app.frontend import serve_frontend
 from app.repositories.assistant_repository import ApiKeyRepository, AssistantRepository
 from app.repositories.auth_repository import MemberRepository, UserRepository
@@ -83,6 +85,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.config = config
         database = QdrantClient(url=config.qdrant_url, timeout=5, check_compatibility=False)
         records = None
+        app.state.visitor_updates = VisitorUpdates(config.redis_url)
+        visitor_presence = VisitorPresence(config.redis_url, app.state.visitor_updates)
         queue = create_celery(config.redis_url)
         limiter = RateLimiter(config.redis_url, config.visitor_rate_limit)
         sign_in_limiter = RateLimiter(config.redis_url, config.login_rate_limit, 900,
@@ -115,7 +119,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             app.state.organization_controller = OrganizationController(organizations)
             app.state.assistant_controller = AssistantController(assistants)
             app.state.visitor_controller = VisitorController(
-                VisitorService(assistant_records, organization_records, vectors, rag, visitor_records), assistants, limiter)
+                VisitorService(assistant_records, organization_records, vectors, rag, visitor_records, app.state.visitor_updates,
+                               visitor_presence), assistants, limiter)
             app.state.rag_controller = RagController(ingestion, ingestion_jobs, config)
             app.state.source_controller = SourceController(sources, ingestion_jobs)
             app.state.session_controller = SessionController(conversations)
@@ -123,7 +128,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             app.state.settings_controller = SettingsController(settings_service, ingestion_jobs)
             app.state.release_controller = ReleaseController(releases)
             app.state.evaluation_controller = EvaluationController(evaluations)
-            app.state.history_controller = HistoryController(HistoryService(visitor_records, assistant_records, evaluations))
+            app.state.history_controller = HistoryController(HistoryService(visitor_records, assistant_records, evaluations, visitor_presence))
             app.state.jobs_controller = JobsController(ingestion_jobs, evaluations)
             yield
         finally:
@@ -133,6 +138,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             queue.close()
             limiter.close()
             sign_in_limiter.close()
+            visitor_presence.close()
+            await app.state.visitor_updates.close()
 
     app = FastAPI(title="AskBase", lifespan=lifespan)
     register_error_handlers(app)
