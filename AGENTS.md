@@ -79,14 +79,18 @@ account and organization are created together through `SetupWizard`. The same wi
 additional organizations. Team admins add accounts directly, and the founding owner is protected
 from removal or role changes. Sign-ins are rate limited and audited in `sign_in_events`.
 OpenRouter and OpenAI settings are organization scoped, and releases keep their provider and
-models. Assistant visibility controls public citations. Earlier phases:
+models. Assistant visibility controls public citations. The Questions page disables its actions
+and displays a loader while question generation is queued or running. Earlier phases:
 
 Phase 6 (visitor history) is done. Every visitor answer is stored in `visitor_exchanges`
 (organization, release number, question, answer, status, sources, feedback), kept for the
 assistant's `history_retention_days` and deleted by `VisitorRepository.purge`. Visitors and
 keys can rate an answer by its id; `no_answer` is the unanswered flag. The Visitors page lists
 history and `HistoryService.promote` turns a question into a pending evaluation question after
-a person writes the reference answer. Visitors lists conversation summaries and individual messages, with a full-page retained transcript addressed by conversation ID.
+a person writes the reference answer. Visitors lists conversation summaries and individual messages. The saved
+transcript is addressed by conversation ID and shows visitor bubbles on the right and assistant bubbles on the left.
+Source buttons load passage text from the exchange's recorded release through `VectorRepository`.
+The message actions menu opens the evaluation question drawer for a completed exchange.
 Follow-ups pass the previous exchange ID, and `VisitorRepository` resolves it within the organization.
 `VisitorUpdates` publishes per-organization Redis signals for the signed-in Visitors event stream.
 `VisitorPresence` tracks open widget and hosted chats using short-lived leases. Evaluations (Phase 5), the assistant, hosted page, widget,

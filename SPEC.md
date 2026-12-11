@@ -107,6 +107,8 @@ single-user prototype and is superseded where the two disagree.
 ## Evaluations
 
 - Questions, reference answers and evidence belong to an organization.
+- While question generation is queued or running, the Questions page displays a loader and
+  disables its actions. The question list and actions return when generation completes or fails.
 - A run records its target, the settings used, and the metrics scored.
 - Reports for different targets can be compared, including draft against live. Two reports
   are comparable when they asked the same questions (the same fingerprint), searched the same
@@ -137,8 +139,8 @@ single-user prototype and is superseded where the two disagree.
   `pending` evaluation question in that document's newest question set; nothing is approved
   automatically and the visitor's answer is never copied in as the reference. An exchange is
   promoted once, until its evaluation question is deleted.
-- A review screen promotes a visitor question into a draft evaluation question. A person
-  writes or approves the reference answer.
+- In the visitor transcript, choose **Use as a test** from a completed exchange's message
+  actions menu to open a drawer for drafting an evaluation question and writing its reference answer.
 
 Visitors has Conversations and Messages views. Conversations lists one row per session with
 feedback totals and a Live badge while the chat is open or an answer is pending. Closing the
@@ -146,7 +148,13 @@ widget or leaving the hosted page marks the chat Ended once any pending answer f
 90-second presence lease covers tabs that disconnect without reporting a close. Reopening the
 widget resumes presence for the same conversation. Messages
 keeps individual feedback and filters. Both views open the full-page transcript by conversation
-ID. A link from Messages highlights the selected exchange. The screens refresh conversation
+ID, with visitor bubbles on the right and assistant bubbles on the left. The transcript shows
+each exchange's timestamp, release, answer status, sources and feedback when available. The
+transcript omits trailing numeric citation markers. A source button opens a drawer and fetches
+the cited chunk from the exchange's recorded release via `GET .../{exchange_id}/sources/{source_index}`.
+If release retention has removed that release, the drawer still shows the source location and
+reports that the text is unavailable. A link from Messages highlights the selected exchange.
+The screens refresh conversation
 activity using organization-scoped server-sent events, with polling as a fallback. A visitor question
 appears as Responding as soon as the API accepts it and is removed if generation fails. A follow-up links to its
 previous exchange in the same organization, including when a new release has gone live.

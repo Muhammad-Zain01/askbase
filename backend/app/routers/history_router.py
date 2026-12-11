@@ -1,12 +1,14 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, Path, Query, Request
 from fastapi.responses import StreamingResponse
 
 from app.controllers.history_controller import HistoryController
 from app.core.errors import ServiceError
 from app.dependencies import ORG_PREFIX, OrgId, current_user, state_dependency
-from app.schemas.history import AnswerStatus, ConversationPage, ConversationResponse, ExchangePage, ExchangeResponse, PromoteInput
+from app.schemas.history import (
+    AnswerStatus, ConversationPage, ConversationResponse, ExchangePage, ExchangePassage, ExchangeResponse, PromoteInput,
+)
 
 router = APIRouter(prefix=f"{ORG_PREFIX}/visitors", tags=["Visitor history"])
 Controller = Annotated[HistoryController, state_dependency("history_controller")]
@@ -51,6 +53,11 @@ def stream_updates(org_id: OrgId, request: Request):
 @router.get("/{exchange_id}", response_model=ExchangeResponse)
 def get_exchange(org_id: OrgId, exchange_id: str, controller: Controller):
     return controller.get(org_id, exchange_id)
+
+
+@router.get("/{exchange_id}/sources/{source_index}", response_model=ExchangePassage)
+def get_source_passage(org_id: OrgId, exchange_id: str, source_index: Annotated[int, Path(ge=0)], controller: Controller):
+    return controller.source_passage(org_id, exchange_id, source_index)
 
 
 @router.post("/{exchange_id}/promote", response_model=ExchangeResponse)

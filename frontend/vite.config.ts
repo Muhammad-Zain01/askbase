@@ -13,6 +13,6 @@ export default defineConfig({
     proxy: { '/api': process.env.API_TARGET ?? 'http://127.0.0.1:8000' },
   },
   test: {
-    include: ['src/**/*.test.ts'],
+    include: ['src/**/*.test.{ts,tsx}'],
   },
 })

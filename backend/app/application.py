@@ -128,7 +128,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             app.state.settings_controller = SettingsController(settings_service, ingestion_jobs)
             app.state.release_controller = ReleaseController(releases)
             app.state.evaluation_controller = EvaluationController(evaluations)
-            app.state.history_controller = HistoryController(HistoryService(visitor_records, assistant_records, evaluations, visitor_presence))
+            app.state.history_controller = HistoryController(
+                HistoryService(visitor_records, assistant_records, evaluations, visitor_presence, vectors))
             app.state.jobs_controller = JobsController(ingestion_jobs, evaluations)
             yield
         finally:

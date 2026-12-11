@@ -1,6 +1,6 @@
 import {useProviderModels} from '@/features/settings/use-provider-models';
 import {useState} from 'react';
-import {Check, Sparkles} from 'lucide-react';
+import {Check, LoaderCircle, Sparkles} from 'lucide-react';
 import {errorMessage} from '@/lib/api/http';
 import type {DocumentRecord} from '@/lib/api/documents';
 import type {EvalSettings} from '@/lib/api/evaluations';
@@ -67,7 +67,7 @@ function WizardBody({documents, defaultDocumentId, defaults, savedChunking, onGe
   const next = () => (problems.length ? setShownProblems(true) : go(nextStep(step)));
 
   const start = async () => {
-    if (draftProblems(draft).length) return;
+    if (starting || draftProblems(draft).length) return;
     setStarting(true);
     setError('');
     try {
@@ -77,6 +77,19 @@ function WizardBody({documents, defaultDocumentId, defaults, savedChunking, onGe
       setStarting(false);
     }
   };
+
+  if (starting) {
+    return (
+      <DialogContent className="max-w-xl" closeDisabled>
+        <DialogTitle>Generate questions</DialogTitle>
+        <DialogDescription className="sr-only">The generation request is being submitted.</DialogDescription>
+        <div role="status" className="flex items-center gap-2 py-5 text-sm text-muted">
+          <LoaderCircle className="size-5 text-primary motion-safe:animate-spin" aria-hidden />
+          Starting generation…
+        </div>
+      </DialogContent>
+    );
+  }
 
   return (
     <DialogContent className="max-w-xl">
@@ -142,12 +155,12 @@ function WizardBody({documents, defaultDocumentId, defaults, savedChunking, onGe
             Cancel
           </Button>
         ) : (
-          <Button variant="ghost" onClick={() => go(previousStep(step))} disabled={starting}>
+          <Button variant="ghost" onClick={() => go(previousStep(step))}>
             Back
           </Button>
         )}
         {step === 'review' ? (
-          <Button loading={starting} onClick={() => void start()}>
+          <Button onClick={() => void start()}>
             <Sparkles aria-hidden />
             Generate questions
           </Button>

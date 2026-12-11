@@ -1,5 +1,5 @@
 import type {ReactNode} from 'react';
-import {Copy, Sparkles} from 'lucide-react';
+import {Copy} from 'lucide-react';
 import type {Citation} from '@/lib/api';
 import {passageLocation} from '@/lib/format';
 import {Button} from '@/ui/button';
@@ -8,15 +8,8 @@ import {toast} from '@/ui/toast';
 import {Tooltip} from '@/ui/tooltip';
 import {AnswerText} from './answer-text';
 import type {ChatMessage} from './conversation';
+import {AssistantAvatar, UserMessageBubble} from './message-parts';
 import {RetrievalInspector} from './retrieval-inspector';
-
-function AssistantAvatar() {
-  return (
-    <span className="grid size-7 shrink-0 place-items-center rounded-md bg-primary/10 text-primary" aria-hidden>
-      <Sparkles className="size-3.5" />
-    </span>
-  );
-}
 
 async function copy(text: string) {
   try {
@@ -56,7 +49,7 @@ export function MessageView({message, onOpenCitation, actions}: {message: ChatMe
   if (message.role === 'user') {
     return (
       <article className="animate-rise flex justify-end" aria-label="Your question">
-        <p className="max-w-[85%] whitespace-pre-wrap break-words rounded-lg rounded-br-sm bg-primary px-4 py-2.5 text-sm leading-relaxed text-primary-text">{message.content}</p>
+        <UserMessageBubble content={message.content} />
       </article>
     );
   }

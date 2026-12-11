@@ -267,4 +267,6 @@ export const saveCase = (orgId: string, item: EvalCase) => {
   return request(`${base(orgId)}/cases/${path(id)}`, json('PATCH', body), CaseSchema);
 };
 export const addCase = (orgId: string, datasetId: string, body: CaseInput) => request(`${base(orgId)}/datasets/${path(datasetId)}/cases`, json('POST', body), CaseSchema);
+export const getJob = (orgId: string, id: string, signal?: AbortSignal) =>
+  request(`${base(orgId)}/jobs/${path(id)}`, {}, JobSchema, signal);
 export const retryJob = (orgId: string, id: string) => request(`${base(orgId)}/jobs/${path(id)}/retry`, json('POST', {}), JobSchema);

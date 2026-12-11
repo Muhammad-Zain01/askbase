@@ -136,6 +136,26 @@ class VectorRepository:
             if offset is None:
                 return sorted(passages, key=lambda p: (p.get("document_id") or "", p["chunk"]))
 
+    def passage_text(self, org_id: str, target: Target, *, document_id: str | None, filename: str,
+                     page: int | None, chunk: int, source_url: str | None) -> str | None:
+        location = {"document_id": document_id, "filename": filename, "page": page,
+                    "chunk": chunk, "source_url": source_url}
+        conditions = [
+            models.IsEmptyCondition(is_empty=models.PayloadField(key=key)) if value is None
+            else models.FieldCondition(key=key, match=models.MatchValue(value=value))
+            for key, value in location.items()
+        ]
+        try:
+            points, _ = self.client.scroll(_name(org_id, target), scroll_filter=models.Filter(must=conditions),
+                                           limit=2, with_payload=["text"], with_vectors=False)
+        except UnexpectedResponse as error:
+            if error.status_code == 404:
+                return None  # Release retention can remove a collection while an exchange is still visible.
+            raise
+        if len(points) != 1 or not points[0].payload:
+            return None
+        return points[0].payload.get("text")
+
     # --- The draft ---------------------------------------------------------------------------------------------
 
     def _ensure_draft(self, org_id: str, vector_size: int) -> None:

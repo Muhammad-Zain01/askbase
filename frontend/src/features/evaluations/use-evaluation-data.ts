@@ -7,11 +7,12 @@ import {isRunActive} from './report';
 const POLL_MS = 3000;
 const whileBusy = (busy: boolean) => (busy ? POLL_MS : null);
 
-/** The Questions table. It refreshes by itself while questions are being generated, and keeps the old rows on screen while a new filter loads. */
-export function useQuestions(filters: api.QuestionFilters, generating: boolean, finishedGenerations: string) {
+/** The Questions table. It refreshes after generation and keeps the old rows on screen while a new filter loads. */
+export function useQuestions(filters: api.QuestionFilters, enabled: boolean, finishedGenerations: string) {
   const orgId = useOrgId();
   // The finished job IDs are part of the key, so the table reloads even when the history limit has been reached.
-  return useResource(`questions:${JSON.stringify(filters)}:${finishedGenerations}`, (signal) => api.listQuestions(orgId, filters, signal), () => whileBusy(generating), {keepPrevious: true});
+  const key = enabled ? `questions:${JSON.stringify(filters)}:${finishedGenerations}` : null;
+  return useResource(key, (signal) => api.listQuestions(orgId, filters, signal), undefined, {keepPrevious: true});
 }
 
 export function useRuns(documentId: string) {

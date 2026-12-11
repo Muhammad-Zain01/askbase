@@ -19,6 +19,10 @@ class ExchangeSource(BaseModel):
     chunk: int
 
 
+class ExchangePassage(BaseModel):
+    text: str
+
+
 class ExchangeResponse(BaseModel):
     id: str
     conversation_id: str

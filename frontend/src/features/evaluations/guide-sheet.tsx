@@ -13,11 +13,11 @@ const STEPS = [
 ];
 
 /** A short explanation of how evaluations work, for people meeting them for the first time. */
-export function GuideSheet() {
+export function GuideSheet({disabled = false}: {disabled?: boolean}) {
   const [open, setOpen] = useState(false);
   return (
-    <Sheet open={open} onOpenChange={setOpen}>
-      <Button variant="outline" onClick={() => setOpen(true)}>
+    <Sheet open={open && !disabled} onOpenChange={setOpen}>
+      <Button variant="outline" disabled={disabled} onClick={() => setOpen(true)}>
         <CircleHelp aria-hidden />
         How it works
       </Button>

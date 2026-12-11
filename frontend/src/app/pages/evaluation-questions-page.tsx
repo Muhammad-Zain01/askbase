@@ -1,6 +1,6 @@
 import {useEffect, useRef, useState} from 'react';
 import {useNavigate, useSearchParams} from 'react-router';
-import {ListChecks, Play, Plus, Search, Sparkles} from 'lucide-react';
+import {ListChecks, LoaderCircle, Play, Plus, Search, Sparkles} from 'lucide-react';
 import {useDocuments} from '@/features/documents/documents-context';
 import {GenerateWizard} from '@/features/evaluations/generate-wizard';
 import {GuideSheet} from '@/features/evaluations/guide-sheet';
@@ -19,6 +19,7 @@ import * as api from '@/lib/api/evaluations';
 import {isEvaluationJob} from '@/lib/api/jobs';
 import type {CaseInput, EvalQuestion, ReviewStatus} from '@/lib/api/evaluations';
 import {pluralize} from '@/lib/format';
+import {useResource} from '@/lib/use-resource';
 import {Alert} from '@/ui/alert';
 import {Button} from '@/ui/button';
 import {EmptyState} from '@/ui/empty-state';
@@ -47,21 +48,49 @@ export function EvaluationQuestionsPage() {
   const chat = app.state.status === 'loaded' ? app.state.settings : undefined;
 
   const jobs = useJobs();
-  const generationJobs = (jobs.data ?? []).filter(isEvaluationJob).filter((job) => job.kind === 'generate' && job.status !== 'completed');
-  const finished = (jobs.data ?? []).filter(isEvaluationJob).filter((job) => job.kind === 'generate' && job.status === 'completed').map((job) => job.id).join(',');
-  const list = useQuestions(filters, generationJobs.some(isJobActive), finished);
+  const generationJobs = (jobs.data ?? []).filter(isEvaluationJob).filter((job) => job.kind === 'generate');
+  const [submittedJob, setSubmittedJob] = useState<{id: string; submission: number} | null>(null);
+  // The overview may still show an earlier response after starting or retrying a job.
+  const trackedJob = useResource(submittedJob ? `generation:${submittedJob.id}:${submittedJob.submission}` : null,
+    (signal) => api.getJob(orgId, submittedJob?.id ?? '', signal),
+    (job) => !job || isJobActive(job) ? 3000 : null);
 
   const [wizardOpen, setWizardOpen] = useState(false);
+  const [starting, setStarting] = useState(false);
   const [runOpen, setRunOpen] = useState(false);
   const [adding, setAdding] = useState(false);
   const [retrying, setRetrying] = useState(false);
   const [actionError, setActionError] = useState('');
   // After a save the drawer shows the server's answer even if the current filter no longer lists the question.
   const [saved, setSaved] = useState<EvalQuestion | null>(null);
+  const trackingActive = submittedJob !== null && (!trackedJob.data || isJobActive(trackedJob.data));
+  const generating = starting || retrying || trackingActive || generationJobs.some(isJobActive);
+  const locked = jobs.loading || generating;
+  const finished = generationJobs.filter((job) => job.status === 'completed').map((job) => job.id).join(',');
+  const list = useQuestions(filters, !locked, finished);
+  const failedJobs: api.EvalJob[] = generationJobs.filter((job) => job.status === 'failed');
+  const trackedFailure = trackedJob.data?.status === 'failed' ? trackedJob.data : null;
+  if (trackedFailure && !generationJobs.some((job) => job.id === trackedFailure.id)) {
+    failedJobs.push(trackedFailure);
+  }
 
   const [search, setSearch] = useState(filters.search);
+  const [wasLocked, setWasLocked] = useState(locked);
+  if (locked !== wasLocked) {
+    setWasLocked(locked);
+    if (locked) {
+      setSearch(filters.search);
+      setAdding(false);
+      setRunOpen(false);
+      if (!starting) setWizardOpen(false);
+    }
+  }
+
   const timer = useRef<number>(undefined);
   useEffect(() => () => window.clearTimeout(timer.current), []);
+  useEffect(() => {
+    if (locked) window.clearTimeout(timer.current);
+  }, [locked]);
   const change = (patch: Record<string, string | undefined>, replace = true) => setParams(withParams(params, patch), {replace});
   const onSearch = (value: string) => {
     setSearch(value);
@@ -93,12 +122,16 @@ export function EvaluationQuestionsPage() {
     list.reload();
     toast.success('Question deleted');
   };
+  const trackJob = (id: string) => {
+    setSubmittedJob((previous) => ({id, submission: (previous?.submission ?? 0) + 1}));
+    jobs.reload();
+  };
   const retry = async (job: api.EvalJob) => {
     setRetrying(true);
     setActionError('');
     try {
       await api.retryJob(orgId, job.id);
-      jobs.reload();
+      trackJob(job.id);
     } catch (caught) {
       setActionError(errorMessage(caught));
     } finally {
@@ -106,32 +139,56 @@ export function EvaluationQuestionsPage() {
     }
   };
 
-  return (
-    <ScrollPage>
-      <PageHeader
-        title="Questions"
-        info="The test questions for your documents. Generate them with a model or write your own, and approve the ones you trust. Only approved questions are run."
-        actions={
-          <>
-            <GuideSheet />
-            <Button variant="outline" onClick={() => setAdding(true)}>
-              <Plus aria-hidden />
-              Add question
-            </Button>
-            <Button variant="outline" onClick={() => setRunOpen(true)}>
-              <Play aria-hidden />
-              Run evaluation
-            </Button>
-            <Button onClick={() => setWizardOpen(true)}>
-              <Sparkles aria-hidden />
-              Generate questions
-            </Button>
-          </>
-        }
-      />
+  const header = (
+    <PageHeader
+      title="Questions"
+      info={locked ? undefined : 'The test questions for your documents. Generate them with a model or write your own, and approve the ones you trust. Only approved questions are run.'}
+      actions={
+        <>
+          <GuideSheet key={locked ? 'locked' : 'ready'} disabled={locked} />
+          <Button variant="outline" disabled={locked} onClick={() => setAdding(true)}>
+            <Plus aria-hidden />
+            Add question
+          </Button>
+          <Button variant="outline" disabled={locked} onClick={() => setRunOpen(true)}>
+            <Play aria-hidden />
+            Run evaluation
+          </Button>
+          <Button disabled={locked} onClick={() => setWizardOpen(true)}>
+            <Sparkles aria-hidden />
+            Generate questions
+          </Button>
+        </>
+      }
+    />
+  );
 
+  const wizard = (
+    <GenerateWizard
+      open={wizardOpen && (!locked || starting)}
+      documents={ingested}
+      defaultDocumentId={defaultDocumentId}
+      defaults={defaults.data}
+      savedChunking={chat}
+      onClose={() => { if (!starting) setWizardOpen(false); }}
+      onGenerate={async ({documentId, count, model}) => {
+        setStarting(true);
+        setActionError('');
+        try {
+          const {job_id} = await api.generateDataset(orgId, documentId, count, model);
+          setWizardOpen(false);
+          trackJob(job_id);
+        } finally {
+          setStarting(false);
+        }
+      }}
+    />
+  );
+
+  const content = (
+    <>
       {actionError ? <Alert tone="danger">{actionError}</Alert> : null}
-      <JobBanner jobs={generationJobs} retrying={retrying} onRetry={(job) => void retry(job)} />
+      <JobBanner jobs={failedJobs} retrying={retrying} onRetry={(job) => void retry(job)} />
 
       <div className="flex flex-wrap items-center gap-3">
         <Input className="w-full sm:w-72" leading={<Search aria-hidden />} value={search} onChange={(event) => onSearch(event.target.value)} placeholder="Search questions" aria-label="Search questions" type="search" />
@@ -230,20 +287,6 @@ export function EvaluationQuestionsPage() {
           list.reload();
         }}
       />
-      <GenerateWizard
-        open={wizardOpen}
-        documents={ingested}
-        defaultDocumentId={defaultDocumentId}
-        defaults={defaults.data}
-        savedChunking={chat}
-        onClose={() => setWizardOpen(false)}
-        onGenerate={async ({documentId, count, model}) => {
-          await api.generateDataset(orgId, documentId, count, model);
-          toast.success('Generating questions');
-          setWizardOpen(false);
-          jobs.reload();
-        }}
-      />
       <RunDialog
         open={runOpen}
         documents={data?.documents ?? []}
@@ -258,6 +301,21 @@ export function EvaluationQuestionsPage() {
           void navigate(`/evaluations/reports/${started.run_id}`);
         }}
       />
+    </>
+  );
+
+  return (
+    <ScrollPage>
+      {header}
+      {locked ? (
+        <div role="status" className="flex flex-col items-center gap-3 px-4 py-20 text-sm font-medium text-muted">
+          <LoaderCircle className="size-7 text-primary motion-safe:animate-spin" aria-hidden />
+          {generating ? 'Generating questions…' : 'Checking question generation…'}
+        </div>
+      ) : (
+        content
+      )}
+      {wizard}
     </ScrollPage>
   );
 }

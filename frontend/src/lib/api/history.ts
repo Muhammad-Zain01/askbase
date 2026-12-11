@@ -99,6 +99,11 @@ export const listVisitorConversations = (orgId: string, limit: number, offset: n
 export const getVisitorConversation = (orgId: string, id: string, signal?: AbortSignal) =>
   request(`${base(orgId)}/conversations/${encodeURIComponent(id)}`, {}, ConversationSchema, signal);
 
+const ExchangePassageSchema = z.object({text: z.string()});
+
+export const getExchangePassage = (orgId: string, exchangeId: string, sourceIndex: number, signal?: AbortSignal) =>
+  request(`${base(orgId)}/${encodeURIComponent(exchangeId)}/sources/${sourceIndex}`, {}, ExchangePassageSchema, signal);
+
 export const promoteExchange = (orgId: string, id: string, promotion: Promotion) =>
   request(
     `${base(orgId)}/${encodeURIComponent(id)}/promote`,

@@ -1,6 +1,6 @@
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import {X} from 'lucide-react';
-import type {ReactNode} from 'react';
+import type {ComponentProps, ReactNode} from 'react';
 import {cn} from '@/lib/cn';
 import {overlayStyle} from './overlay';
 
@@ -13,11 +13,20 @@ export const SheetClose = DialogPrimitive.Close;
  * fixed header, a scrolling body and, with `footer`, a fixed row of actions. `bodyClassName` styles the scrolling body
  * (pass 'p-0' when the content brings its own padding).
  */
-export function SheetContent({title, description, footer, children, className, bodyClassName}: {title: ReactNode; description?: ReactNode; footer?: ReactNode; children: ReactNode; className?: string; bodyClassName?: string}) {
+export function SheetContent({title, description, footer, children, className, bodyClassName, onCloseAutoFocus}: {
+  title: ReactNode;
+  description?: ReactNode;
+  footer?: ReactNode;
+  children: ReactNode;
+  className?: string;
+  bodyClassName?: string;
+  onCloseAutoFocus?: ComponentProps<typeof DialogPrimitive.Content>['onCloseAutoFocus'];
+}) {
   return (
     <DialogPrimitive.Portal>
       <DialogPrimitive.Overlay className={overlayStyle} />
-      <DialogPrimitive.Content className={cn('animate-slide fixed inset-y-0 right-0 z-50 flex w-[min(32rem,100%)] flex-col border-l border-border bg-surface text-fg shadow-pop outline-none sm:rounded-l-lg', className)}>
+      <DialogPrimitive.Content onCloseAutoFocus={onCloseAutoFocus}
+        className={cn('animate-slide fixed inset-y-0 right-0 z-50 flex w-[min(32rem,100%)] flex-col border-l border-border bg-surface text-fg shadow-pop outline-none sm:rounded-l-lg', className)}>
         <div className="flex items-start justify-between gap-4 border-b border-border px-6 py-5">
           <div className="min-w-0">
             <DialogPrimitive.Title className="truncate font-heading text-lg font-semibold tracking-[-0.015em]">{title}</DialogPrimitive.Title>

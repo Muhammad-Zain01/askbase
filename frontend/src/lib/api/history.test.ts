@@ -1,5 +1,5 @@
 import {afterEach, describe, expect, it, vi} from 'vitest';
-import {getVisitorConversation, listExchanges, listVisitorConversations, promoteExchange} from './history';
+import {getExchangePassage, getVisitorConversation, listExchanges, listVisitorConversations, promoteExchange} from './history';
 
 const row = {
   id: 'x1', conversation_id: 'c 1', release: 2, question: 'How long?', answer: '30 days. [1]', status: 'answered', unanswered: false,
@@ -32,6 +32,13 @@ describe('visitor history', () => {
     const session = await getVisitorConversation('org-1', 'c 1');
     expect(fetch.mock.calls[0]![0]).toBe('/api/v1/orgs/org-1/visitors/conversations/c%201');
     expect(session.exchanges[0]).toMatchObject({id: 'x1', conversationId: 'c 1', feedback: 'down'});
+  });
+
+  it('opens the passage of a particular source on the saved exchange', async () => {
+    const fetch = respond(200, {text: 'Returns are accepted within 30 days.'});
+    const passage = await getExchangePassage('org-1', 'x 1', 2);
+    expect(fetch.mock.calls[0]![0]).toBe('/api/v1/orgs/org-1/visitors/x%201/sources/2');
+    expect(passage.text).toBe('Returns are accepted within 30 days.');
   });
 
   it('loads paged conversation summaries', async () => {

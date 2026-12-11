@@ -9,7 +9,7 @@ export const DialogTrigger = DialogPrimitive.Trigger;
 export const DialogClose = DialogPrimitive.Close;
 
 /** A centred window over the app for something that needs an answer: a confirmation, a short form. */
-export function DialogContent({className, children, ...props}: DialogPrimitive.DialogContentProps) {
+export function DialogContent({className, children, closeDisabled, ...props}: DialogPrimitive.DialogContentProps & {closeDisabled?: boolean}) {
   return (
     <DialogPrimitive.Portal>
       <DialogPrimitive.Overlay className={overlayStyle} />
@@ -18,7 +18,7 @@ export function DialogContent({className, children, ...props}: DialogPrimitive.D
         {...props}
       >
         {children}
-        <DialogPrimitive.Close className="focus-ring absolute right-3 top-3 rounded-sm p-1 text-muted hover:bg-surface-alt hover:text-fg" aria-label="Close">
+        <DialogPrimitive.Close disabled={closeDisabled} className="focus-ring absolute right-3 top-3 rounded-sm p-1 text-muted hover:bg-surface-alt hover:text-fg disabled:opacity-50" aria-label="Close">
           <X className="size-4" aria-hidden />
         </DialogPrimitive.Close>
       </DialogPrimitive.Content>

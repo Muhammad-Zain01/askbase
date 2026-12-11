@@ -65,7 +65,6 @@ export function PromoteForm({exchange, onDone}: {exchange: Exchange; onDone: () 
 
   return (
     <form onSubmit={(event) => void submit(event)} className="space-y-4">
-      <p className="text-sm text-muted">Turn this into a test question. It is added as a draft for you to review.</p>
       {error ? <Alert tone="danger">{error}</Alert> : null}
       <Field label="Question">{(props) => <Input {...props} required maxLength={1000} value={question} onChange={(event) => setQuestion(event.target.value)} />}</Field>
       <Field label="Document" hint="The document this question is tested against.">

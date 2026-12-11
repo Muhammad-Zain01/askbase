@@ -4,7 +4,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from app.core.errors import ServiceError
-from test_assistant import AssistantCase
+from test_assistant import POLICY, AssistantCase
 
 
 class HistoryCase(AssistantCase):
@@ -202,6 +202,39 @@ class ConversationTests(HistoryCase):
         other = self.create_org("Other")
         self.assertEqual(self.set_presence(exchange, True, 1, org_id=other).status_code, 404)
         self.assertEqual(self.client.get(f"{self.history_url}/conversations/{exchange}").json()["status"], "ended")
+
+
+class SourcePassageTests(HistoryCase):
+    def source_url(self, exchange, index=0, org_id=None):
+        return f"{self.base_of(org_id or self.org_id)}/visitors/{exchange}/sources/{index}"
+
+    def test_source_text_is_read_from_the_exchange_release_after_the_live_release_changes(self):
+        self.go_live()
+        exchange = self.ask()["id"]
+        old_document = self.history()["items"][0]["sources"][0]["document_id"]
+        self.client.delete(f"{self.base}/documents/{old_document}").raise_for_status()
+        self.upload("policy.md", b"Returns now close after ten days.").raise_for_status()
+        self.client.post(f"{self.base}/releases").raise_for_status()
+
+        self.assertEqual(self.client.get(self.source_url(exchange)).json(), {"text": POLICY.decode()})
+        newer = self.ask()["id"]
+        self.assertEqual(self.client.get(self.source_url(newer)).json(), {"text": "Returns now close after ten days."})
+
+        releases = self.app.state.release_controller.service
+        with patch.object(releases, "retention", 1):
+            releases.prune(self.org_id)
+        response = self.client.get(self.source_url(exchange))
+        self.assertEqual(response.status_code, 404)
+        self.assertIn("original passage is no longer available", response.json()["detail"])
+
+    def test_source_lookup_requires_a_retained_exchange_in_the_active_organization(self):
+        self.go_live()
+        exchange = self.ask()["id"]
+        other = self.create_org("Other")
+        self.assertEqual(self.client.get(self.source_url(exchange, org_id=other)).status_code, 404)
+        self.assertEqual(self.client.get(self.source_url(exchange, index=1)).status_code, 404)
+        self.age(exchange, 91)
+        self.assertEqual(self.client.get(self.source_url(exchange)).status_code, 404)
 
 
 class RetentionTests(HistoryCase):

@@ -11,6 +11,9 @@ class HistoryController:
     def get(self, org_id, exchange_id):
         return self.service.get(org_id, exchange_id)
 
+    def source_passage(self, org_id, exchange_id, source_index):
+        return self.service.source_passage(org_id, exchange_id, source_index)
+
     def conversations(self, org_id, *, limit, offset):
         return self.service.conversations(org_id, limit=limit, offset=offset)
 
