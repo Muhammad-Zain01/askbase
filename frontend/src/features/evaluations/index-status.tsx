@@ -15,10 +15,10 @@ export function IndexStatus({info, saved}: {info: IndexInfo; saved: Pick<AppSett
   const differs = !!savedLabel && info.chunk_settings.some((entry) => label(entry.chunk_size, entry.chunk_overlap) !== savedLabel);
 
   return (
-    <div className="space-y-2 text-sm">
-      <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
-        <Database className="size-4 shrink-0 text-muted" aria-hidden />
-        <span className="font-medium">{pluralize(info.chunks, 'passage')} indexed</span>
+    <div className="space-y-2 text-xs">
+      <p className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+        <Database className="size-3.5 shrink-0 text-muted" aria-hidden />
+        <span className="font-medium tabular-nums">{pluralize(info.chunks, 'passage')} indexed</span>
         {info.chunk_settings.length ? <span className="text-muted">with {info.chunk_settings.map((entry) => label(entry.chunk_size, entry.chunk_overlap)).join(' and ')}</span> : null}
       </p>
       {differs ? (

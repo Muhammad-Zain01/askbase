@@ -1,5 +1,5 @@
 import {useState, type FormEvent} from 'react';
-import {KeyRound, Plus, Trash2} from 'lucide-react';
+import {Ellipsis, Plus, Trash2} from 'lucide-react';
 import {Link} from 'react-router';
 import {DOCS_PATH} from '@/app/routes';
 import {useOrgId} from '@/features/organizations/organization-context';
@@ -8,9 +8,12 @@ import {formatDateTime} from '@/lib/format';
 import {useResource} from '@/lib/use-resource';
 import {Alert} from '@/ui/alert';
 import {Button} from '@/ui/button';
-import {Card, CardContent, CardHeader} from '@/ui/card';
+import {Card, CardHeader} from '@/ui/card';
 import {Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogTitle} from '@/ui/dialog';
 import {Field, Input} from '@/ui/input';
+import {Menu, MenuContent, MenuItem, MenuTrigger} from '@/ui/menu';
+import {Skeleton} from '@/ui/skeleton';
+import {Table, TableBody, TableCell, TableHead, TableHeaderCell, TableRow} from '@/ui/table';
 import {toast} from '@/ui/toast';
 import {CopyField} from './copy-field';
 
@@ -29,46 +32,60 @@ export function ApiKeysCard() {
         title="API keys"
         description={
           <>
-            Let your own servers ask the assistant questions. See{' '}
-            <Link to={`${DOCS_PATH}/api`} target="_blank" rel="noopener" className="font-medium text-primary underline-offset-4 hover:underline">
+            Use these keys on your server to ask the live assistant questions. See{' '}
+            <Link to={`${DOCS_PATH}/api`} target="_blank" rel="noopener" className="font-medium text-fg underline decoration-fg/30 underline-offset-2 hover:decoration-fg">
               Developer API
             </Link>
             .
           </>
         }
         actions={
-          <Button variant="outline" size="sm" onClick={() => setCreating(true)}>
+          <Button size="sm" onClick={() => setCreating(true)}>
             <Plus aria-hidden />
             New key
           </Button>
         }
       />
-      <CardContent className="space-y-3">
-        {keys.error ? (
+      {keys.error ? (
+        <div className="p-(--pad)">
           <Alert tone="danger" title="Could not load keys" action={<Button variant="outline" size="sm" onClick={keys.reload}>Try again</Button>}>
             {keys.error}
           </Alert>
-        ) : null}
-        {!keys.loading && !keys.error && list.length === 0 ? <p className="text-sm text-muted">No keys yet.</p> : null}
-        {list.length > 0 ? (
-          <ul className="divide-y divide-border rounded-md border border-border">
+        </div>
+      ) : null}
+      {keys.loading ? <Skeleton role="status" aria-label="Loading keys" className="m-(--pad) h-16" /> : null}
+      {!keys.loading && !keys.error && list.length === 0 ? <p className="p-(--pad) text-sm text-muted">No keys yet.</p> : null}
+      {list.length > 0 ? (
+        <Table stack>
+          <TableHead>
+            <tr>
+              <TableHeaderCell>Name</TableHeaderCell>
+              <TableHeaderCell>Key</TableHeaderCell>
+              <TableHeaderCell className="hidden sm:table-cell">Created</TableHeaderCell>
+              <TableHeaderCell className="w-12" aria-label="Actions" />
+            </tr>
+          </TableHead>
+          <TableBody>
             {list.map((key) => (
-              <li key={key.id} className="flex items-center gap-3 px-3 py-2.5">
-                <KeyRound className="size-4 shrink-0 text-muted" aria-hidden />
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-medium">{key.name}</p>
-                  <p className="text-xs text-muted">
-                    <span className="font-mono">{key.prefix}…</span> · created {formatDateTime(key.createdAt)}
-                  </p>
-                </div>
-                <Button variant="ghost" size="sm" onClick={() => setDeleting(key)} aria-label={`Delete key ${key.name}`}>
-                  <Trash2 aria-hidden />
-                </Button>
-              </li>
+              <TableRow key={key.id}>
+                <TableCell className="font-medium">{key.name}</TableCell>
+                <TableCell className="font-mono text-xs text-muted">{key.prefix}…</TableCell>
+                <TableCell className="hidden whitespace-nowrap text-muted sm:table-cell">{formatDateTime(key.createdAt)}</TableCell>
+                <TableCell className="text-right">
+                  <Menu>
+                    <MenuTrigger asChild>
+                      <Button variant="ghost" size="icon-sm" aria-label={`Actions for key ${key.name}`}><Ellipsis aria-hidden /></Button>
+                    </MenuTrigger>
+                    <MenuContent align="end">
+                      <MenuItem tone="danger" onSelect={() => setDeleting(key)}><Trash2 aria-hidden />Revoke key</MenuItem>
+                    </MenuContent>
+                  </Menu>
+                </TableCell>
+              </TableRow>
             ))}
-          </ul>
-        ) : null}
-      </CardContent>
+          </TableBody>
+        </Table>
+      ) : null}
 
       <NewKeyDialog
         open={creating}
@@ -84,9 +101,10 @@ export function ApiKeysCard() {
         {created ? (
           <DialogContent>
             <DialogTitle>Copy your key now</DialogTitle>
-            <DialogDescription>This is the only time the key is shown. Store it somewhere safe; if you lose it, delete it and make a new one.</DialogDescription>
-            <div className="mt-4">
-              <CopyField label={created.name} value={created.key} />
+            <DialogDescription>Key “{created.name}” was created.</DialogDescription>
+            <div className="mt-4 space-y-3">
+              <Alert tone="warning">This key is shown only once. Store it securely. If you lose it, revoke it and create another.</Alert>
+              <CopyField label="Key" value={created.key} />
             </div>
             <DialogFooter>
               <DialogClose asChild>
@@ -101,7 +119,7 @@ export function ApiKeysCard() {
         onClose={() => setDeleting(null)}
         onDelete={async (key) => {
           await deleteApiKey(orgId, key.id);
-          toast.success('Key deleted');
+          toast.success('Key revoked');
           keys.reload();
         }}
       />
@@ -133,7 +151,7 @@ function NewKeyDialog({open, onClose, onCreate}: {open: boolean; onClose: () => 
       <DialogContent>
         <form onSubmit={(event) => void submit(event)}>
           <DialogTitle>New API key</DialogTitle>
-          <DialogDescription>Name it after what will use it, so you know which one to delete later.</DialogDescription>
+          <DialogDescription>Choose a name that identifies the app or server using this key.</DialogDescription>
           <div className="mt-4 space-y-3">
             {error ? <Alert tone="danger">{error}</Alert> : null}
             <Field label="Name">{(props) => <Input {...props} autoFocus required maxLength={MAX_KEY_NAME} value={name} onChange={(event) => setName(event.target.value)} placeholder="Website backend" />}</Field>
@@ -176,7 +194,7 @@ function DeleteKeyDialog({apiKey, onClose, onDelete}: {apiKey: ApiKey | null; on
     <Dialog open={apiKey !== null} onOpenChange={(open) => (open || busy ? undefined : onClose())}>
       {apiKey ? (
         <DialogContent>
-          <DialogTitle>Delete {apiKey.name}?</DialogTitle>
+          <DialogTitle>Revoke {apiKey.name}?</DialogTitle>
           <DialogDescription>Anything using this key stops working straight away. This cannot be undone.</DialogDescription>
           {error ? <Alert tone="danger" className="mt-4">{error}</Alert> : null}
           <DialogFooter>
@@ -186,7 +204,7 @@ function DeleteKeyDialog({apiKey, onClose, onDelete}: {apiKey: ApiKey | null; on
               </Button>
             </DialogClose>
             <Button variant="destructive" loading={busy} onClick={() => void confirm()}>
-              Delete key
+              Revoke key
             </Button>
           </DialogFooter>
         </DialogContent>

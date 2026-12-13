@@ -1,10 +1,9 @@
 import {useParams, useSearchParams} from 'react-router';
-import {CircleSlash, Sparkles} from 'lucide-react';
+import {BrandMark} from '../shell/brand';
 import {useEmbeddedChatOpen} from '@/features/visitor/use-visitor-presence';
 import {VisitorChat} from '@/features/visitor/visitor-chat';
 import {getPublicAssistant} from '@/lib/api';
 import {useResource} from '@/lib/use-resource';
-import {EmptyState} from '@/ui/empty-state';
 import {Skeleton} from '@/ui/skeleton';
 
 /**
@@ -20,19 +19,20 @@ export function HostedAssistantPage() {
   if (assistant.loading) return <Skeleton className="m-4 h-24" role="status" aria-label="Loading assistant" />;
   if (!assistant.data) {
     return (
-      <main className="grid h-full place-items-center p-4">
-        <EmptyState icon={<CircleSlash aria-hidden />} title="This assistant is not available" description={assistant.error ?? 'Try again later.'} />
+      <main className="grid h-full place-items-center p-4 text-center">
+        <div>
+          <h1 className="text-base font-semibold">This assistant is not available</h1>
+          <p className="mt-1 text-sm text-muted">{assistant.error ?? 'Try again later.'}</p>
+        </div>
       </main>
     );
   }
   return (
-    <main className="mx-auto flex h-full max-w-4xl flex-col bg-surface shadow-xs">
+    <main className="mx-auto flex h-full max-w-4xl flex-col bg-surface sm:border-x sm:border-border">
       {embedded ? null : (
-        <header className="flex items-center gap-2.5 border-b border-border px-5 py-4">
-          <span className="grid size-9 shrink-0 place-items-center rounded-md bg-primary/10 text-primary" aria-hidden>
-            <Sparkles className="size-3.5" />
-          </span>
-          <h1 className="truncate text-lg font-semibold tracking-[-0.01em]">{assistant.data.name}</h1>
+        <header className="flex h-11 shrink-0 items-center gap-2 border-b border-border px-4">
+          <BrandMark size={20} />
+          <h1 className="truncate text-sm font-medium">{assistant.data.name}</h1>
         </header>
       )}
       <div className="min-h-0 flex-1">

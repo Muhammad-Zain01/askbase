@@ -1,0 +1,98 @@
+"""One-way projection of a turn onto AgentDock's public event contract."""
+
+import asyncio
+import json
+from datetime import datetime, timezone
+from threading import Event
+from time import perf_counter
+from uuid import uuid4
+
+from langchain.agents.middleware import wrap_tool_call
+
+
+def frame(event):
+    return "data: " + json.dumps(event, ensure_ascii=False, separators=(",", ":")) + "\n\n"
+
+
+class Events:
+    def __init__(self, send, *, visible: bool, public: bool):
+        self.send = send
+        self.visible = visible
+        self.public = public
+        self.run = uuid4().hex
+        self.phase = uuid4().hex
+        self.sequence = 0
+        self.activity = []
+        self.stopped = Event()
+        self.task = None
+
+    def attach(self):
+        self.task = asyncio.current_task()
+        self.check()
+
+    def check(self):
+        if self.stopped.is_set():
+            raise asyncio.CancelledError()
+
+    def cancel(self):
+        self.stopped.set()
+        if self.task and not self.task.done():
+            self.task.get_loop().call_soon_threadsafe(self.task.cancel)
+
+    def emit(self, kind, **data):
+        self.sequence += 1
+        self.send(
+            dict(
+                protocolVersion=3,
+                eventId=f"{self.run}:{self.sequence}",
+                runId=self.run,
+                logicalSequence=self.sequence,
+                phaseId=self.phase,
+                sequence=self.sequence,
+                timestamp=datetime.now(timezone.utc).isoformat(),
+                type=kind,
+                **data,
+            )
+        )
+
+    def finish(self, message_id, answer, metadata):
+        content = [{"type": "text", "text": answer}, {"type": "custom", "name": "askbase.answer", "data": metadata}]
+        self.emit("message.started", role="assistant", messageId=message_id)
+        self.emit("message.completed", role="assistant", messageId=message_id, content=content)
+        self.emit("run.completed", finishReason="stop", content=content)
+
+    def observer(self):
+        @wrap_tool_call
+        async def observe(request, handler):
+            if not self.visible or request.tool is None:
+                return await handler(request)
+            name = request.tool.name
+            query = request.tool_call["args"].get("query")
+            data = {"query": query[:180]} if not self.public and isinstance(query, str) else {}
+            # Local opaque IDs prevent provider-generated IDs leaking private input.
+            call = dict(name="knowledge" if self.public else name, input=data, toolCallId=uuid4().hex)
+            item = dict(**call, status="running")
+            self.activity.append(item)
+            self.emit("tool.called", toolCall=call)
+            label = "Searching knowledge" if name == "retrieve_knowledge" else "Reading page"
+            self.emit("tool.progress", toolCallId=call["toolCallId"], content=[{"type": "text", "text": label}])
+            started = perf_counter()
+            success = False
+            try:
+                result = await handler(request)
+                success = result.status == "success"
+                return result
+            finally:
+                item["status"] = "complete" if success else "failed"
+                if not self.public:
+                    item["elapsed"] = round((perf_counter() - started) * 1000)
+                if success:
+                    output = {}
+                    if not self.public and isinstance(result.content, str):
+                        output["count"] = len(json.loads(result.content))
+                        item.update(output)
+                    self.emit("tool.completed", result={**call, "output": output})
+                else:
+                    self.emit("tool.failed", error={**call, "error": "Tool execution failed."})
+
+        return observe

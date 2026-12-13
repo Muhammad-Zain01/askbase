@@ -1,15 +1,15 @@
 import type {ReactNode} from 'react';
-import {Copy} from 'lucide-react';
+import {Copy, Search} from 'lucide-react';
 import type {Citation} from '@/lib/api';
-import {passageLocation} from '@/lib/format';
 import {Button} from '@/ui/button';
 import {Skeleton} from '@/ui/skeleton';
 import {toast} from '@/ui/toast';
 import {Tooltip} from '@/ui/tooltip';
+import {ToolActivity} from './tool-activity';
 import {AnswerText} from './answer-text';
 import type {ChatMessage} from './conversation';
-import {AssistantAvatar, UserMessageBubble} from './message-parts';
-import {RetrievalInspector} from './retrieval-inspector';
+import {AssistantHeader, AssistantMessage, PendingStatus, SourceChip, UserMessage} from './message-parts';
+import {sourceDetail} from './source-detail';
 
 async function copy(text: string) {
   try {
@@ -20,59 +20,57 @@ async function copy(text: string) {
   }
 }
 
-/** The passages an answer used, as buttons that open the passage. */
+/** The passages an answer used, as chips that open the passage. */
 function Sources({citations, onOpen}: {citations: Citation[]; onOpen: (citation: Citation) => void}) {
   return (
-    <div className="mt-3">
-      <p className="mb-1.5 text-2xs font-medium uppercase tracking-wider text-muted">Sources</p>
-      <ul className="flex flex-wrap gap-1.5">
-        {citations.map((citation) => (
-          <li key={citation.id}>
-            <button
-              type="button"
-              onClick={() => onOpen(citation)}
-              className="pressable focus-ring inline-flex h-8 max-w-full items-center gap-1.5 rounded-md border border-border bg-surface px-2 text-xs shadow-xs transition-colors hover:border-primary/40 hover:bg-primary/5"
-            >
-              <span className="font-mono text-2xs font-medium text-primary">{citation.id}</span>
-              <span className="truncate font-medium">{citation.source_title || citation.filename}</span>
-              <span className="shrink-0 text-muted">{passageLocation(citation)}</span>
-            </button>
-          </li>
-        ))}
-      </ul>
-    </div>
+    <ul className="mt-2.5 flex flex-wrap gap-1.5" aria-label="Sources">
+      {citations.map((citation) => (
+        <li key={citation.id} className="max-w-full">
+          <SourceChip number={citation.id} title={citation.source_title || citation.filename} detail={sourceDetail(citation)} onClick={() => onOpen(citation)} />
+        </li>
+      ))}
+    </ul>
   );
 }
 
-/** One message. `actions` are extra buttons next to an answer's own (the visitor chat puts its rating there). */
-export function MessageView({message, onOpenCitation, actions}: {message: ChatMessage; onOpenCitation: (citation: Citation) => void; actions?: ReactNode}) {
-  if (message.role === 'user') {
-    return (
-      <article className="animate-rise flex justify-end" aria-label="Your question">
-        <UserMessageBubble content={message.content} />
-      </article>
-    );
-  }
-
+/**
+ * One message. `actions` are extra buttons next to an answer's own (the visitor chat puts its rating there).
+ * `onInspect` adds the retrieval button; `inspected` marks the answer the inspector is showing.
+ */
+export function MessageView({message, onOpenCitation, actions, name, onInspect, inspected = false}: {
+  message: ChatMessage;
+  onOpenCitation: (citation: Citation) => void;
+  actions?: ReactNode;
+  name?: string;
+  onInspect?: (message: ChatMessage) => void;
+  inspected?: boolean;
+}) {
+  if (message.role === 'user') return <UserMessage content={message.content} />;
   return (
-    <article className="animate-rise group flex gap-3" aria-label="Answer">
-      <AssistantAvatar />
-      <div className="min-w-0 flex-1 pt-1">
-        <AnswerText content={message.content} citations={message.citations} onOpen={onOpenCitation} />
-        {message.citations.length ? <Sources citations={message.citations} onOpen={onOpenCitation} /> : null}
-        <div className="mt-2 flex items-center gap-1">
-          {message.retrieval ? <RetrievalInspector retrieval={message.retrieval} citations={message.citations} /> : null}
-          {actions}
-          <div className="pointer-fine:opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
-            <Tooltip label="Copy answer">
-              <Button variant="ghost" size="icon-sm" aria-label="Copy answer" onClick={() => void copy(message.content)}>
-                <Copy aria-hidden />
+    <AssistantMessage
+      name={name}
+      actions={
+        <>
+          <Tooltip label="Copy answer">
+            <Button variant="ghost" size="icon-sm" aria-label="Copy answer" onClick={() => void copy(message.content)}>
+              <Copy aria-hidden />
+            </Button>
+          </Tooltip>
+          {message.retrieval && onInspect ? (
+            <Tooltip label="Inspect retrieval">
+              <Button variant="ghost" size="icon-sm" aria-label="Inspect retrieval" aria-pressed={inspected} className={inspected ? 'text-fg' : undefined} onClick={() => onInspect(message)}>
+                <Search aria-hidden />
               </Button>
             </Tooltip>
-          </div>
-        </div>
-      </div>
-    </article>
+          ) : null}
+          {actions}
+        </>
+      }
+    >
+      <ToolActivity items={message.retrieval?.activity ?? message.activity} />
+      <AnswerText content={message.content} citations={message.citations} onOpen={onOpenCitation} />
+      {message.citations.length ? <Sources citations={message.citations} onOpen={onOpenCitation} /> : null}
+    </AssistantMessage>
   );
 }
 
@@ -83,13 +81,11 @@ export function MessagesSkeleton() {
       <div className="flex justify-end">
         <Skeleton className="h-9 w-2/5 rounded-lg" />
       </div>
-      <div className="flex gap-3">
-        <Skeleton className="size-7 shrink-0" />
-        <div className="flex-1 space-y-2 pt-1">
-          <Skeleton className="h-3 w-11/12" />
-          <Skeleton className="h-3 w-4/5" />
-          <Skeleton className="h-3 w-1/2" />
-        </div>
+      <div className="space-y-2">
+        <Skeleton className="h-5 w-24" />
+        <Skeleton className="h-3 w-11/12" />
+        <Skeleton className="h-3 w-4/5" />
+        <Skeleton className="h-3 w-1/2" />
       </div>
       <div className="flex justify-end">
         <Skeleton className="h-9 w-1/3 rounded-lg" />
@@ -99,15 +95,11 @@ export function MessagesSkeleton() {
 }
 
 /** Shown while an answer is on its way. */
-export function PendingAnswer() {
+export function PendingAnswer({name, activity}: {name?: string; activity?: ChatMessage['activity']}) {
   return (
-    <div className="flex gap-3" role="status" aria-label="Generating answer">
-      <AssistantAvatar />
-      <div className="min-w-0 flex-1 space-y-2 pt-1">
-        <p className="text-xs text-muted">Generating answer from your documents…</p>
-        <Skeleton className="h-3 w-11/12" />
-        <Skeleton className="h-3 w-3/4" />
-      </div>
+    <div aria-label="Generating answer" role="group">
+      <AssistantHeader name={name} />
+      {activity?.length ? <ToolActivity items={activity} /> : <PendingStatus>Working…</PendingStatus>}
     </div>
   );
 }

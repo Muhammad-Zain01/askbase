@@ -124,6 +124,7 @@ class VisitorPresenceInput(BaseModel):
 
 
 class VisitorAnswer(BaseModel):
+    activity: list[dict] = Field(default_factory=list)
     # Names this answer, so the visitor can rate it.
     id: str
     answer: str

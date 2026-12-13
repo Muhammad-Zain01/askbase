@@ -1,10 +1,15 @@
 import {Copy} from 'lucide-react';
+import {cn} from '@/lib/cn';
+import {SettingsRow} from '@/features/settings/settings-row';
 import {Button} from '@/ui/button';
-import {Field} from '@/ui/input';
+import {Field, controlBox} from '@/ui/input';
 import {toast} from '@/ui/toast';
 
-/** Text to copy: a link, a snippet or a key. It is read-only and selects itself when focused. */
-export function CopyField({label, value, hint, multiline = false}: {label: string; value: string; hint?: string; multiline?: boolean}) {
+/**
+ * Text to copy: a link, a snippet or a key, in a recessed monospace box with a copy button. It is read-only and
+ * selects itself when focused. `row` lays it out as a settings row instead of a stacked field.
+ */
+export function CopyField({label, value, hint, multiline = false, row = false}: {label: string; value: string; hint?: string; multiline?: boolean; row?: boolean}) {
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(value);
@@ -13,21 +18,22 @@ export function CopyField({label, value, hint, multiline = false}: {label: strin
       toast.error('Could not copy. Select the text and copy it instead.');
     }
   };
+  const Item = row ? SettingsRow : Field;
   return (
-    <Field label={label} hint={hint}>
+    <Item label={label} hint={hint}>
       {(props) => (
-        <div className="flex items-start gap-2">
+        <div className={cn(controlBox, 'flex gap-1 pr-1', multiline ? 'items-start py-1 pl-2.5' : 'h-(--control-h) items-center pl-2.5')}>
           {multiline ? (
-            <textarea {...props} readOnly rows={3} value={value} onFocus={(event) => event.target.select()} className="focus-ring min-w-0 flex-1 resize-none rounded-md border border-border bg-surface-alt px-2.5 py-2 font-mono text-xs" />
+            <textarea {...props} readOnly rows={3} value={value} onFocus={(event) => event.target.select()} className="min-w-0 flex-1 resize-none bg-transparent py-0.5 font-mono text-xs outline-none" />
           ) : (
-            <input {...props} readOnly value={value} onFocus={(event) => event.target.select()} className="focus-ring h-(--control-h) min-w-0 flex-1 rounded-md border border-border bg-surface-alt px-2.5 font-mono text-xs" />
+            <input {...props} readOnly value={value} onFocus={(event) => event.target.select()} className="h-full min-w-0 flex-1 bg-transparent font-mono text-xs outline-none" />
           )}
-          <Button variant="outline" onClick={() => void copy()}>
+          <Button variant="ghost" size="sm" onClick={() => void copy()} aria-label={`Copy ${label.toLowerCase()}`}>
             <Copy aria-hidden />
             Copy
           </Button>
         </div>
       )}
-    </Field>
+    </Item>
   );
 }

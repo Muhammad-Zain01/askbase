@@ -35,7 +35,7 @@ export function describeFailure(status: number, body: unknown): string {
   return `The request failed (HTTP ${status}). Try again.`;
 }
 
-async function call(path: string, init: RequestInit, signal?: AbortSignal): Promise<Response> {
+export async function call(path: string, init: RequestInit, signal?: AbortSignal): Promise<Response> {
   let response: Response;
   try {
     response = await fetch(path, {...init, signal});

@@ -1,10 +1,18 @@
-import {Building2, Plus} from 'lucide-react';
+import {Check, ChevronsUpDown, Plus} from 'lucide-react';
 import {createPath, useLocation, useNavigate} from 'react-router';
 import {CREATE_ORGANIZATION_PATH} from '@/app/routes';
-import {Select} from '@/ui/select';
+import {cn} from '@/lib/cn';
+import {Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger} from '@/ui/menu';
 import {useOrganizations} from './organization-context';
 
-const CREATE_ORGANIZATION = 'create-organization';
+/** The organization's initial on a small coloured tile. */
+function OrganizationTile({name, className}: {name: string; className?: string}) {
+  return (
+    <span aria-hidden className={cn('bevel grid size-5 shrink-0 place-items-center rounded-sm bg-primary text-[10px] font-semibold text-primary-text uppercase', className)}>
+      {Array.from(name.trim())[0] ?? '?'}
+    </span>
+  );
+}
 
 export function OrganizationSwitcher({onNavigate}: {onNavigate?: () => void}) {
   const {organizations, current, select} = useOrganizations();
@@ -12,18 +20,33 @@ export function OrganizationSwitcher({onNavigate}: {onNavigate?: () => void}) {
   const location = useLocation();
 
   return (
-    <div className="relative">
-      <span aria-hidden className="pointer-events-none absolute top-1/2 left-3 grid size-8 -translate-y-1/2 place-items-center rounded-sm bg-primary/10 text-primary">
-        <Building2 className="size-4.5" />
-      </span>
-      <Select className="h-14 border-border pl-14 font-semibold" aria-label="Organization" value={current.id} onValueChange={(id) => {
-        if (id === CREATE_ORGANIZATION) void navigate(CREATE_ORGANIZATION_PATH, {state: {from: createPath(location)}});
-        else select(id);
-        onNavigate?.();
-      }} options={[
-        ...organizations.map((organization) => ({value: organization.id, label: organization.name})),
-        {value: CREATE_ORGANIZATION, label: 'Create organization', group: 'Manage', icon: <Plus className="size-4" aria-hidden />},
-      ]} />
-    </div>
+    <Menu>
+      <MenuTrigger aria-label={`Organization: ${current.name}`}
+        className="bevel-neutral pressable focus-ring flex h-8 w-full items-center gap-2 rounded-md px-1.5 text-left text-sm font-semibold">
+        <OrganizationTile name={current.name} />
+        <span className="min-w-0 flex-1 truncate">{current.name}</span>
+        <ChevronsUpDown className="size-3.5 shrink-0 text-muted" aria-hidden />
+      </MenuTrigger>
+      <MenuContent className="w-(--radix-dropdown-menu-trigger-width) min-w-56">
+        <MenuLabel>Organizations</MenuLabel>
+        {organizations.map((organization) => (
+          <MenuItem key={organization.id} onSelect={() => {
+            select(organization.id);
+            onNavigate?.();
+          }}>
+            <OrganizationTile name={organization.name} className="size-4 text-[9px]" />
+            <span className="min-w-0 flex-1 truncate">{organization.name}</span>
+            {organization.id === current.id ? <Check className="text-fg!" aria-label="Current" /> : null}
+          </MenuItem>
+        ))}
+        <MenuSeparator />
+        <MenuItem onSelect={() => {
+          void navigate(CREATE_ORGANIZATION_PATH, {state: {from: createPath(location)}});
+          onNavigate?.();
+        }}>
+          <Plus aria-hidden />Create organization
+        </MenuItem>
+      </MenuContent>
+    </Menu>
   );
 }

@@ -1,51 +1,46 @@
 import type {ReactNode} from 'react';
-import {BookOpen} from 'lucide-react';
 import {Link} from 'react-router';
 import {DOCS_PATH} from '@/app/routes';
-import {APP_TAGLINE} from '@/app/app-info';
 import {BrandLockup} from '@/app/shell/brand';
+import {Card, CardContent} from '@/ui/card';
 
 function DocumentationLink() {
   return (
-    <Link to={DOCS_PATH} target="_blank" rel="noopener"
-      className="focus-ring inline-flex items-center gap-2 rounded-sm text-xs font-medium hover:underline hover:underline-offset-4">
-      <BookOpen className="size-4" aria-hidden /> Documentation
+    <Link to={DOCS_PATH} target="_blank" rel="noopener" className="focus-ring rounded-sm text-xs font-medium text-muted hover:text-fg hover:underline hover:underline-offset-4">
+      Documentation
     </Link>
   );
 }
 
+/** First-run and organization setup: a slim top bar over a centred page for the wizard. */
 export function SetupLayout({children}: {children: ReactNode}) {
   return (
-    <main className="h-full overflow-y-auto bg-linear-to-br from-primary/6 via-background to-accent/8">
-      <div className="mx-auto flex min-h-full max-w-[1120px] flex-col gap-6 px-4 py-6 sm:px-8 sm:py-10">
-        <header className="flex flex-wrap items-center justify-between gap-3">
-          <BrandLockup />
-          <DocumentationLink />
-        </header>
-        <div className="my-auto pb-4">{children}</div>
-      </div>
+    <main className="flex h-full flex-col overflow-y-auto bg-background">
+      <header className="flex h-12 shrink-0 items-center justify-between border-b border-border px-4 sm:px-6">
+        <BrandLockup />
+        <DocumentationLink />
+      </header>
+      <div className="mx-auto flex w-full max-w-[760px] flex-1 flex-col justify-center px-4 py-8">{children}</div>
     </main>
   );
 }
 
-export function AuthLayout({children}: {children: ReactNode}) {
+/** Sign-in: a narrow column on the canvas with the brand above a bordered card. */
+export function AuthLayout({title, description, children}: {title: string; description?: string; children: ReactNode}) {
   return (
-    <main className="h-full overflow-y-auto bg-surface">
-      <div className="grid min-h-full lg:grid-cols-2 lg:p-5">
-        <div className="flex min-w-0 flex-col gap-10 pb-8 lg:py-6 lg:pr-[calc(3rem+20px)] lg:pl-12">
-          <div className="relative isolate flex h-[clamp(7rem,22vh,14rem)] items-start justify-between gap-2 bg-[url(/twilight.webp)] bg-cover bg-[center_60%] p-6 text-white lg:h-auto lg:bg-none lg:p-0 lg:text-fg">
-            <span aria-hidden className="absolute inset-0 -z-10 bg-linear-to-b from-fg/50 to-transparent lg:hidden" />
-            <BrandLockup />
-            <div className="mt-1.5 lg:text-muted"><DocumentationLink /></div>
-          </div>
-          <section className="mx-auto my-auto w-[calc(100%-3rem)] max-w-[420px] pb-6 lg:w-full lg:pb-14">{children}</section>
-        </div>
-        <aside className="hidden rounded-[26px] bg-primary bg-[url(/twilight.webp)] bg-cover bg-center p-[min(5vw,8vh)] text-primary-text lg:block">
-          <p className="max-w-[8em] text-[clamp(2.5rem,min(4.2vw,7vh),5rem)] leading-[1.07] font-semibold tracking-[-0.055em] text-balance">{APP_TAGLINE}.</p>
-          <p className="mt-5 max-w-[24rem] text-base leading-relaxed text-white/90 xl:text-lg">
-            Ask questions across your documents and websites, then follow citations to the source.
-          </p>
-        </aside>
+    <main className="flex h-full flex-col items-center overflow-y-auto bg-background px-4 py-10">
+      <div className="my-auto w-full max-w-[360px] space-y-5">
+        <div className="flex justify-center"><BrandLockup /></div>
+        <Card>
+          <CardContent className="space-y-4">
+            <div>
+              <h1 className="text-base font-semibold tracking-[-0.01em]">{title}</h1>
+              {description ? <p className="mt-0.5 text-sm text-muted">{description}</p> : null}
+            </div>
+            {children}
+          </CardContent>
+        </Card>
+        <p className="text-center text-xs text-muted">Need help? Read the <DocumentationLink />.</p>
       </div>
     </main>
   );

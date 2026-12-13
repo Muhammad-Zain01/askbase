@@ -61,13 +61,16 @@ export function validateAssistant(values: AssistantFormValues): AssistantFormErr
 export function assistantChanges(saved: Assistant, values: AssistantFormValues): AssistantChanges {
   const changes: AssistantChanges = {};
   const instructions = values.instructions.trim();
-  if (instructions !== saved.instructions) changes.instructions = instructions;
+  if (values.instructions !== saved.instructions && instructions !== saved.instructions) changes.instructions = instructions;
   const chatModel = values.chatModel.trim() || null;
   if (chatModel !== saved.chatModel) changes.chatModel = chatModel;
   if (Number(values.topK) !== saved.topK) changes.topK = Number(values.topK);
   if (values.showSources !== saved.showSources) changes.showSources = values.showSources;
-  const origins = parseOrigins(values.allowedOrigins).origins;
-  if (origins.join('\n') !== saved.allowedOrigins.join('\n')) changes.allowedOrigins = origins;
+  const savedSites = saved.allowedOrigins.join('\n');
+  if (values.allowedOrigins !== savedSites) {
+    const origins = parseOrigins(values.allowedOrigins).origins;
+    if (origins.join('\n') !== savedSites) changes.allowedOrigins = origins;
+  }
   if (Number(values.historyRetentionDays) !== saved.historyRetentionDays) changes.historyRetentionDays = Number(values.historyRetentionDays);
   return changes;
 }

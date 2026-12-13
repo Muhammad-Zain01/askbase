@@ -46,8 +46,8 @@ export function AddMemberDrawer({onAdded}: {onAdded: () => void}) {
 
   return (
     <Sheet open={open} onOpenChange={(next) => { if (!busy) changeOpen(next); }}>
-      <SheetTrigger asChild><Button><UserPlus aria-hidden /> Add team member</Button></SheetTrigger>
-      <SheetContent title="Add team member" footer={
+      <SheetTrigger asChild><Button><UserPlus aria-hidden /> Add member</Button></SheetTrigger>
+      <SheetContent title="Add team member" description="They can sign in with this email and the password you set." footer={
         <>
           <Button variant="outline" onClick={() => changeOpen(false)} disabled={busy}>Cancel</Button>
           <Button form={FORM_ID} type="submit" loading={busy} disabled={!email.trim()}>Add member</Button>

@@ -21,7 +21,7 @@ export function RatingButtons({orgId, answerId}: {orgId: string; answerId: strin
 
   return (
     <div className="flex items-center gap-0.5" role="group" aria-label="Was this answer helpful?">
-      <Button variant="ghost" size="icon-sm" aria-label="Helpful" aria-pressed={rating === 'up'} onClick={() => void rate('up')} className={rating === 'up' ? 'text-primary' : undefined}>
+      <Button variant="ghost" size="icon-sm" aria-label="Helpful" aria-pressed={rating === 'up'} onClick={() => void rate('up')} className={rating === 'up' ? 'text-fg' : undefined}>
         <ThumbsUp aria-hidden />
       </Button>
       <Button variant="ghost" size="icon-sm" aria-label="Not helpful" aria-pressed={rating === 'down'} onClick={() => void rate('down')} className={rating === 'down' ? 'text-danger' : undefined}>

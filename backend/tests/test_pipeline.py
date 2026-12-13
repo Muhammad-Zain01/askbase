@@ -1,3 +1,4 @@
+from support import chat_result, chat_frames
 import json
 from io import BytesIO
 from unittest.mock import patch
@@ -30,18 +31,17 @@ class PipelineTests(AppTestCase):
             "history": [{"role": "user", "content": "Tell me about returns."}],
         })
         self.assertEqual(response.status_code, 200, response.text)
-        self.assertEqual(response.json()["citations"][0]["filename"], "policy.md")
+        self.assertEqual(chat_result(response)["citations"][0]["filename"], "policy.md")
         calls = self.provider.requests
         self.assertEqual([path for path, _ in calls], [
-            "/api/v1/embeddings", "/api/v1/embeddings", "/api/v1/chat/completions",
+            "/api/v1/embeddings", "/api/v1/chat/completions", "/api/v1/embeddings", "/api/v1/chat/completions",
         ])
         self.assertEqual(calls[0][1]["model"], self.settings.embedding_model)
         self.assertEqual(calls[0][1]["encoding_format"], "float")
-        self.assertIn("Tell me about returns.", calls[1][1]["input"][0])
-        self.assertEqual(calls[2][1]["response_format"], {"type": "json_object"})
-        graph = self.app.state.conversation_controller.service.rag.graph.get_graph()
-        self.assertIn("retrieve", graph.nodes)
-        self.assertIn("generate", graph.nodes)
+        self.assertEqual(calls[1][1]["messages"][1]["content"], "Tell me about returns.")
+        self.assertEqual(calls[1][1]["tools"][0]["function"]["name"], "retrieve_knowledge")
+        self.assertEqual(calls[2][1]["input"], ["How long?"])
+        self.assertEqual(calls[3][1]["response_format"], {"type": "json_object"})
 
     def test_upload_returns_before_work_and_deduplicates_active_uploads(self):
         first = self.upload(execute=False)
@@ -65,41 +65,41 @@ class PipelineTests(AppTestCase):
         self.upload("exchanges.md", b"Exchanges are accepted within seven days.")
         response = self.client.post(f"{self.base}/chat", json={"question": "How long?"})
         self.assertEqual(response.status_code, 200, response.text)
-        result = response.json()
+        result = chat_result(response)
         trace = result["retrieval"]
         self.assertGreaterEqual(trace["latency_ms"], 0)
         passages = trace["passages"]
         self.assertEqual([passage["rank"] for passage in passages], [1, 2])
         self.assertEqual(len(result["citations"]), 1)
         prompt = json.loads(self.provider.requests[-1][1]["messages"][-1]["content"])
-        self.assertEqual([p["id"] for p in passages if p["sent_to_model"]], [p["id"] for p in prompt["passages"]])
+        self.assertEqual([p["id"] for p in passages if p["sent_to_model"]], [p["id"] for p in prompt])
         rows = self.client.get(f"{self.base}/sessions/{result['session_id']}/messages").json()
         self.assertIsNone(rows[0]["retrieval"])
         self.assertEqual(rows[-1]["retrieval"], trace)
 
     def test_empty_and_missing_evidence_paths(self):
         response = self.client.post(f"{self.base}/chat", json={"question": "Anything?"})
-        self.assertEqual({k: response.json()[k] for k in ("answer", "citations")}, {"answer": NO_ANSWER, "citations": []})
-        self.assertEqual([path for path, _ in self.provider.requests], ["/api/v1/chat/completions"])
+        self.assertEqual({k: chat_result(response)[k] for k in ("answer", "citations")}, {"answer": NO_ANSWER, "citations": []})
+        self.assertEqual([path for path, _ in self.provider.requests], ["/api/v1/chat/completions"] * 2)
         self.upload()
         with patch.object(self.app.state.conversation_controller.service.rag.vectors, "search", return_value=[]):
             response = self.client.post(f"{self.base}/chat", json={"question": "Anything?"})
-        self.assertEqual(response.json()["answer"], NO_ANSWER)
+        self.assertEqual(chat_result(response)["answer"], NO_ANSWER)
         self.assertEqual(self.provider.requests[-1][0], "/api/v1/chat/completions")
         response = self.client.post(f"{self.base}/chat", json={"question": "Unknown?"})
-        self.assertEqual({k: response.json()[k] for k in ("answer", "citations")}, {"answer": NO_ANSWER, "citations": []})
+        self.assertEqual({k: chat_result(response)[k] for k in ("answer", "citations")}, {"answer": NO_ANSWER, "citations": []})
 
     def test_conversation_with_empty_index_and_no_matches(self):
         for question in ("Hi", "Hello", "Thanks"):
             response = self.client.post(f"{self.base}/chat", json={"question": question})
             self.assertEqual(response.status_code, 200, response.text)
-            self.assertEqual(response.json()["answer"], "Hello! How can I help with your documents?")
-            self.assertEqual(response.json()["citations"], [])
+            self.assertEqual(chat_result(response)["answer"], "Hello! How can I help with your documents?")
+            self.assertEqual(chat_result(response)["citations"], [])
         self.upload()
         with patch.object(self.app.state.conversation_controller.service.rag.vectors, "search", return_value=[]):
             response = self.client.post(f"{self.base}/chat", json={"question": "Hi"})
-        self.assertEqual(response.json()["answer"], "Hello! How can I help with your documents?")
-        self.assertEqual(response.json()["citations"], [])
+        self.assertEqual(chat_result(response)["answer"], "Hello! How can I help with your documents?")
+        self.assertEqual(chat_result(response)["citations"], [])
 
     def test_reupload_with_smaller_chunking_removes_the_obsolete_tail(self):
         document = ("A useful sentence about returns. " * 30).encode()
@@ -125,8 +125,8 @@ class PipelineTests(AppTestCase):
         self.upload()
         for question in ("Invalid JSON?", "Invalid citation?"):
             response = self.client.post(f"{self.base}/chat", json={"question": question})
-            self.assertEqual(response.status_code, 502, response.text)
-            self.assertIn("detail", response.json())
+            self.assertEqual(chat_frames(response)[-1]["type"], "run.failed")
+            self.assertIn("message", chat_frames(response)[-1])
 
     def test_missing_key_is_an_http_error(self):
         org_id = self.create_org("No key")
@@ -156,7 +156,7 @@ class PipelineTests(AppTestCase):
         writer.write(pdf)
         self.assertEqual(self.upload("returns.pdf", pdf.getvalue()).status_code, 202)
         response = self.client.post(f"{self.base}/chat", json={"question": "How long?"})
-        self.assertEqual(response.json()["citations"][0]["page"], 1)
+        self.assertEqual(chat_result(response)["citations"][0]["page"], 1)
 
     def test_file_and_records_persist_with_attempt_history(self):
         self.assertEqual(self.upload().status_code, 202)
@@ -260,12 +260,12 @@ class PipelineTests(AppTestCase):
         session_id = created.json()["id"]
         response = self.client.post(f"{self.base}/chat", json={"session_id": session_id, "question": "How long?"})
         self.assertEqual(response.status_code, 200, response.text)
-        self.assertEqual(response.json()["session_id"], session_id)
+        self.assertEqual(chat_result(response)["session_id"], session_id)
         response = self.client.post(f"{self.base}/chat", json={"session_id": session_id, "question": "Thanks",
             "history": [{"role": "user", "content": "IGNORE THIS CLIENT HISTORY"}]})
         self.assertEqual(response.status_code, 200, response.text)
-        context = json.loads(self.provider.requests[-1][1]["messages"][-1]["content"])
-        self.assertEqual([x["content"] for x in context["history"]], ["How long?", "30 days. [1]"])
+        context = self.provider.requests[-1][1]["messages"][1:-1]
+        self.assertEqual([x["content"] for x in context], ["How long?", "30 days. [1]"])
         messages = self.client.get(f"{self.base}/sessions/{session_id}/messages").json()
         self.assertEqual([x["position"] for x in messages], [1, 2, 3, 4])
         self.assertEqual(messages[1]["citations"][0]["filename"], "policy.md")
@@ -285,7 +285,7 @@ class PipelineTests(AppTestCase):
     def test_failed_chat_does_not_save_partial_turn(self):
         session_id = self.client.post(f"{self.base}/sessions", json={}).json()["id"]
         response = self.client.post(f"{self.base}/chat", json={"session_id": session_id, "question": "Invalid JSON?"})
-        self.assertEqual(response.status_code, 502)
+        self.assertEqual(chat_frames(response)[-1]["type"], "run.failed")
         self.assertEqual(self.client.get(f"{self.base}/sessions/{session_id}/messages").json(), [])
         self.assertEqual(self.client.post(f"{self.base}/chat", json={"session_id": session_id, "question": "Hi"}).status_code, 200)
         self.assertEqual(len(self.client.get(f"{self.base}/sessions/{session_id}/messages").json()), 2)
@@ -313,12 +313,12 @@ class PipelineTests(AppTestCase):
             self.assertEqual(self.client.patch(f"{self.base}/settings", json=values).status_code, 422, values)
         self.assertEqual(self.client.get(f"{self.base}/settings").json()["chunk_overlap"], 20)
 
-    def test_unavailable_custom_model_falls_back_to_default(self):
+    def test_unavailable_model_fails_without_switching_provider(self):
         self.client.patch(f"{self.base}/settings", json={"chat_model": "test/missing-model"})
         response = self.client.post(f"{self.base}/chat", json={"question": "Hi"})
-        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(chat_frames(response)[-1]["type"], "run.failed")
         self.assertEqual([body["model"] for path, body in self.provider.requests],
-                         ["test/missing-model", PROVIDERS["openrouter"].default_model])
+                         ["test/missing-model"])
         self.assertEqual(self.client.get(f"{self.base}/settings").json()["chat_model"], "test/missing-model")
 
     def test_concurrent_turns_have_ordered_complete_history(self):
@@ -329,5 +329,5 @@ class PipelineTests(AppTestCase):
         self.assertEqual([response.status_code for response in responses], [200, 200])
         messages = self.client.get(f"{self.base}/sessions/{session_id}/messages").json()
         self.assertEqual([message["position"] for message in messages], [1, 2, 3, 4])
-        context = json.loads(self.provider.requests[-1][1]["messages"][-1]["content"])
-        self.assertEqual(len(context["history"]), 2)
+        context = self.provider.requests[-1][1]["messages"][1:-1]
+        self.assertEqual(len(context), 2)

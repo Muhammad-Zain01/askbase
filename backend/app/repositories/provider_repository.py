@@ -55,6 +55,9 @@ class ProviderRepository(OrgRepository):
             if item is None:
                 raise ServiceError(503, f"Add an API key for {PROVIDERS[provider].name} in organization Settings.")
             encrypted_key = item.encrypted_key
+        return self.decrypt(encrypted_key)
+
+    def decrypt(self, encrypted_key: str) -> str:
         try:
             return self.cipher().decrypt(encrypted_key.encode()).decode()
         except InvalidToken as exc:

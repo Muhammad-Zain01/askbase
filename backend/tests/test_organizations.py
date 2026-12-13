@@ -1,3 +1,4 @@
+from support import chat_result
 import sqlite3
 from dataclasses import replace
 from unittest.mock import patch
@@ -78,9 +79,10 @@ class OrganizationTests(AppTestCase):
             answer = self.client.post(f"{self.base}/chat", json={"question": "How long?", "target": target})
             self.assertEqual(answer.status_code, 200, answer.text)
         self.assertEqual([body["model"] for _, body in self.provider.requests], [
-            "text-embedding-3-small", "gpt-5-mini", "openai/text-embedding-3-small", PROVIDERS["openrouter"].default_model,
+            "gpt-5-mini", "text-embedding-3-small", "gpt-5-mini", PROVIDERS["openrouter"].default_model,
+            "openai/text-embedding-3-small", PROVIDERS["openrouter"].default_model,
         ])
-        self.assertEqual(self.provider.credentials, [f"Bearer {secret}"] * 2 + ["Bearer test-only"] * 2)
+        self.assertEqual(self.provider.credentials, [f"Bearer {secret}"] * 3 + ["Bearer test-only"] * 3)
         other = self.create_org("Other")
         self.assertEqual(self.client.get(f"{self.base_of(other)}/settings").json()["configured_providers"], ["openrouter"])
         self.assertEqual(self.client.patch(f"{self.base_of(other)}/settings", json={"provider": "openai"}).status_code, 422)
@@ -123,7 +125,7 @@ class IsolationTests(AppTestCase):
         self.assertEqual([c.filename for c in mine], ["policy.md"])
         self.assertEqual([c.filename for c in theirs], ["warranty.md"])
         self.assertEqual({p["filename"] for p in vectors.passages(self.org_id, Target.draft())}, {"policy.md"})
-        answer = self.client.post(f"{self.other}/chat", json={"question": "How long?"}).json()
+        answer = chat_result(self.client.post(f"{self.other}/chat", json={"question": "How long?"}))
         self.assertEqual({c["filename"] for c in answer["citations"]}, {"warranty.md"})
         context = self.provider.requests[-1][1]["messages"][-1]["content"]
         self.assertNotIn("Returns are accepted", context)

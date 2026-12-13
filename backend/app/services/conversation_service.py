@@ -1,4 +1,5 @@
 from threading import RLock
+from uuid import uuid4
 
 from app.repositories.conversation_repository import ConversationRepository
 from app.repositories.vector_repository import Target
@@ -34,22 +35,38 @@ class ConversationService:
             self.repository.delete(org_id, session_id)
 
     def messages(self, org_id, session_id, limit, offset):
-        return self.repository.messages(org_id, session_id, limit, offset)
+        rows = self.repository.messages(org_id, session_id, limit, offset)
+        if not self.rag.tools.repository.policy(org_id)["workspace_activity"]:
+            for row in rows:
+                if row["retrieval"]:
+                    row["retrieval"].pop("activity", None)
+        return rows
 
-    def chat(self, org_id: str, request: ChatRequest) -> ChatResponse:
+    def prepare(self, org_id, request):
+        if request.session_id:
+            self.repository.get(org_id, request.session_id)
         target = Target.parse(request.target)
+        resolved = self.rag.pipelines.resolve(org_id, target)
+        return lambda events: self.chat(org_id, request, target, resolved, events)
+
+    def chat(self, org_id, request, target, resolved, events) -> ChatResponse:
+        events.check()
         session_id = request.session_id
         existing = session_id is not None
         if session_id is None:
-            session_id = self.create(org_id, request.question[:80])["id"]
+            session_id = str(uuid4())
         with self.lock(session_id):
-            history = self.repository.messages(org_id, session_id, limit=8, recent=True)
+            history = self.repository.messages(org_id, session_id, limit=8, recent=True) if existing else []
             # Existing sessions always use server-owned history. Clients may supply initial context for a new
             # session, but that context is not imported as messages.
             messages = [ChatMessage(role=row["role"], content=row["content"][:4000]) for row in history]
             body = request.model_copy(update={"history": messages if existing else request.history})
-            response = self.rag.chat(org_id, body, target)
-            self.repository.save_turn(org_id, session_id, request.question, response.answer,
+            response = self.rag.chat(org_id, body, target, release=resolved.release, events=events)
+            events.check()
+            response.retrieval.activity = events.activity
+            response.retrieval.target = str(resolved)
+            response.retrieval.status = response.status
+            message_id = self.repository.save_turn(org_id, session_id, request.question, response.answer,
                                       [citation.model_dump() for citation in response.citations],
-                                      response.retrieval.model_dump() if response.retrieval else None)
-            return response.model_copy(update={"session_id": session_id})
+                                      response.retrieval.model_dump(), new_session=not existing)
+            return response.model_copy(update={"session_id": session_id, "message_id": message_id})

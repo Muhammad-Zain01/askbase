@@ -20,9 +20,9 @@ export function PassageViewSheet({view, onClose}: {view: {passage: Passage; quot
 function PassageText({text, quote}: {text: string; quote: string}) {
   const {before, match, after} = splitAtQuote(text, quote);
   return (
-    <p className="whitespace-pre-wrap break-words rounded-md bg-surface-alt/60 px-4 py-3 text-sm leading-relaxed">
+    <p className="whitespace-pre-wrap break-words rounded-md border border-border bg-surface-alt px-3 py-2.5 text-sm leading-relaxed">
       {before}
-      {match ? <mark className="rounded-sm bg-primary/20 px-0.5 text-fg">{match}</mark> : null}
+      {match ? <mark className="rounded-sm bg-accent/20 px-0.5 text-fg">{match}</mark> : null}
       {after}
     </p>
   );
@@ -37,10 +37,10 @@ export function PassagePickerSheet({open, passages, onPick, onClose}: {open: boo
         description="Choose a passage to use as a supporting quote. You can trim it afterwards: a shorter quote stays valid as long as it is still in the text."
         className="w-[min(34rem,calc(100%-1rem))]"
       >
-        <ul className="space-y-3">
+        <ul className="space-y-2">
           {passages.map((passage) => (
-            <li key={`${passage.chunk}`} className="rounded-md border border-border p-3">
-              <div className="mb-2 flex items-center justify-between gap-2">
+            <li key={`${passage.chunk}`} className="rounded-md border border-border p-2.5">
+              <div className="mb-1.5 flex items-center justify-between gap-2">
                 <p className="text-xs font-medium text-muted">{passageLabel(passage)}</p>
                 <Button
                   size="xs"

@@ -10,7 +10,7 @@ export function Toaster() {
           background: 'var(--surface)',
           color: 'var(--text)',
           border: '1px solid var(--border)',
-          borderRadius: 'var(--r-md)',
+          borderRadius: 'var(--r-lg)',
           fontFamily: 'var(--f-body)',
           fontSize: '13px',
           boxShadow: 'var(--shadow-pop)',

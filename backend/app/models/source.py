@@ -8,6 +8,7 @@ class WebsiteSource(OrgOwned, Base):
     __tablename__ = "website_sources"
     id: Mapped[str] = mapped_column(Text, primary_key=True)
     url: Mapped[str] = mapped_column(Text)
+    extractor: Mapped[str | None] = mapped_column(Text)
     mode: Mapped[str] = mapped_column(Text)
     page_limit: Mapped[int] = mapped_column(Integer)
     status: Mapped[str] = mapped_column(Text)

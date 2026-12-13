@@ -27,16 +27,17 @@ interface WizardProps {
   onClose: () => void;
 }
 
+/** Numbered square steps: the current one is bold, finished ones show a check. */
 function Steps({current}: {current: WizardStep}) {
   const at = WIZARD_STEPS.findIndex((step) => step.id === current);
   return (
-    <ol className="mb-5 flex items-center gap-2" aria-label="Steps">
+    <ol className="flex items-center gap-2 border-b border-border pb-3" aria-label="Steps">
       {WIZARD_STEPS.map((step, index) => (
-        <li key={step.id} aria-current={index === at ? 'step' : undefined} className="flex flex-1 items-center gap-2 text-xs">
-          <span className={cn('grid size-5 shrink-0 place-items-center rounded-full text-2xs font-semibold', index < at ? 'bg-success text-white' : index === at ? 'bg-primary text-primary-text' : 'bg-surface-alt text-muted')}>
+        <li key={step.id} aria-current={index === at ? 'step' : undefined} className="flex flex-1 items-center gap-2 text-xs last:flex-none">
+          <span className={cn('grid size-5 shrink-0 place-items-center rounded-sm text-2xs font-semibold tabular-nums', index < at ? 'bevel-neutral text-fg' : index === at ? 'bg-primary text-primary-text' : 'border border-border text-muted')}>
             {index < at ? <Check className="size-3" aria-hidden /> : index + 1}
           </span>
-          <span className={cn('font-medium', index === at ? 'text-fg' : 'text-muted')}>{step.label}</span>
+          <span className={cn(index === at ? 'font-semibold text-fg' : 'text-muted')}>{step.label}</span>
           {index < WIZARD_STEPS.length - 1 ? <span className="h-px flex-1 bg-border" aria-hidden /> : null}
         </li>
       ))}
@@ -84,7 +85,7 @@ function WizardBody({documents, defaultDocumentId, defaults, savedChunking, onGe
         <DialogTitle>Generate questions</DialogTitle>
         <DialogDescription className="sr-only">The generation request is being submitted.</DialogDescription>
         <div role="status" className="flex items-center gap-2 py-5 text-sm text-muted">
-          <LoaderCircle className="size-5 text-primary motion-safe:animate-spin" aria-hidden />
+          <LoaderCircle className="size-4 text-muted motion-safe:animate-spin" aria-hidden />
           Starting generation…
         </div>
       </DialogContent>
@@ -95,8 +96,9 @@ function WizardBody({documents, defaultDocumentId, defaults, savedChunking, onGe
     <DialogContent className="max-w-xl">
       <DialogTitle>Generate questions</DialogTitle>
       <DialogDescription>A model reads a document and writes test questions with expected answers and supporting quotes. You review them before they count.</DialogDescription>
-      <div className="mt-5">
+      <div className="mt-4">
         <Steps current={step} />
+        <div className="pt-4">
 
         {step === 'document' ? (
           <div className="space-y-4">
@@ -122,7 +124,7 @@ function WizardBody({documents, defaultDocumentId, defaults, savedChunking, onGe
         {step === 'review' ? (
           <div className="space-y-4">
             <DescriptionList
-              className="rounded-lg border border-border px-4"
+              className="rounded-md border border-border px-3"
               items={[
                 {label: 'Document', value: document?.filename ?? '—'},
                 {label: 'Questions', value: draft.count},
@@ -139,6 +141,7 @@ function WizardBody({documents, defaultDocumentId, defaults, savedChunking, onGe
             ) : null}
           </div>
         ) : null}
+        </div>
       </div>
 
       {shownProblems && problems.length ? (
@@ -149,7 +152,7 @@ function WizardBody({documents, defaultDocumentId, defaults, savedChunking, onGe
         </ul>
       ) : null}
 
-      <DialogFooter className="items-center">
+      <DialogFooter>
         {step === 'document' ? (
           <Button variant="ghost" onClick={onClose}>
             Cancel

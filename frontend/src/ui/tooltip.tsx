@@ -10,9 +10,9 @@ export function Tooltip({label, shortcut, children, side = 'top'}: {label: React
     <TooltipPrimitive.Root>
       <TooltipPrimitive.Trigger asChild>{children}</TooltipPrimitive.Trigger>
       <TooltipPrimitive.Portal>
-        <TooltipPrimitive.Content side={side} sideOffset={6} className="animate-pop z-50 flex items-center gap-2 rounded-sm bg-fg px-2 py-1 text-xs font-medium text-background">
+        <TooltipPrimitive.Content side={side} sideOffset={6} className="animate-pop z-50 flex items-center gap-1.5 rounded-sm bg-fg px-1.5 py-1 text-2xs font-medium text-background">
           {label}
-          {shortcut ? <Kbd className="border-background/20 bg-background/10 text-background/80">{shortcut}</Kbd> : null}
+          {shortcut ? <Kbd className="border-background/20 bg-none bg-background/10 text-background/80 shadow-none">{shortcut}</Kbd> : null}
         </TooltipPrimitive.Content>
       </TooltipPrimitive.Portal>
     </TooltipPrimitive.Root>

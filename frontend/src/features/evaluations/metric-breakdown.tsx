@@ -1,6 +1,8 @@
 import type {EvalRun, MetricAggregate} from '@/lib/api/evaluations';
 import {Badge} from '@/ui/badge';
+import {Card} from '@/ui/card';
 import {InfoTip} from '@/ui/info-tip';
+import {Table, TableBody, TableCell, TableHead, TableHeaderCell, TableRow} from '@/ui/table';
 import {delta, trend} from './comparison';
 import {METRIC_INFO, metricInfo, metricLabel, RANKED_METRICS, scoreBand} from './metrics';
 import {ScoreBar} from './score-bar';
@@ -20,17 +22,31 @@ function coverage(aggregate: MetricAggregate) {
   return parts.join(' · ');
 }
 
-/** One row per metric. What it measures, what a low score means and how many questions it covers sit behind "i". */
+/** One table row per metric, grouped. What it measures, what a low score means and how many questions it covers sit behind "i". */
 export function MetricBreakdown({run, baseline, behavior}: {run: EvalRun; baseline: EvalRun | undefined; behavior: {passed: number; total: number}}) {
   const metrics = run.summary.metrics ?? {};
   const groups = GROUPS.map((group) => ({...group, shown: group.metrics.filter((name) => name in metrics)})).filter((group) => group.shown.length);
   if (!groups.length && !behavior.total) return <p className="text-sm text-muted">No scores yet.</p>;
+  const columns = baseline ? 5 : 4;
   return (
-    <div className="divide-y divide-border rounded-lg border border-border bg-surface shadow-xs">
-      {groups.map((group) => (
-        <section key={group.title} aria-label={group.title} className="px-5 py-4">
-          <h3 className="mb-1 text-2xs font-semibold uppercase tracking-wide text-muted">{group.title}</h3>
-          <ul>
+    <Card>
+      <Table>
+        <TableHead>
+          <tr>
+            <TableHeaderCell>Metric</TableHeaderCell>
+            <TableHeaderCell className="hidden sm:table-cell">Coverage</TableHeaderCell>
+            {baseline ? <TableHeaderCell className="text-right">Change</TableHeaderCell> : null}
+            <TableHeaderCell>Score</TableHeaderCell>
+            <TableHeaderCell className="w-20">Reading</TableHeaderCell>
+          </tr>
+        </TableHead>
+        {groups.map((group) => (
+          <TableBody key={group.title} aria-label={group.title}>
+            <tr className="border-b border-border bg-fg/[0.02]">
+              <th colSpan={columns} scope="colgroup" className="h-7 px-4 text-left text-2xs font-semibold uppercase tracking-wide text-muted">
+                {group.title}
+              </th>
+            </tr>
             {group.shown.map((name) => {
               const aggregate = metrics[name]!;
               const info = metricInfo(name);
@@ -39,40 +55,64 @@ export function MetricBreakdown({run, baseline, behavior}: {run: EvalRun; baseli
               const sameCutoff = !group.ranked || baseline?.config.rag.top_k === run.config.rag.top_k;
               const before = sameCutoff ? baseline?.summary.metrics?.[name]?.mean ?? null : null;
               return (
-                <li key={name} className="flex flex-wrap items-center gap-x-4 gap-y-1 py-2.5">
-                  <span className="flex min-w-48 flex-1 items-center gap-1.5">
-                    <span className="font-medium">{label}</span>
-                    <InfoTip label={label}>
-                      <p>{info.question}</p>
-                      {info.lowMeans ? (
-                        <p className="text-muted">
-                          <span className="font-medium text-fg">A low score means:</span> {info.lowMeans}
-                        </p>
+                <TableRow key={name}>
+                  <TableCell>
+                    <span className="flex items-center gap-1.5">
+                      <span className="font-medium">{label}</span>
+                      <InfoTip label={label}>
+                        <p>{info.question}</p>
+                        {info.lowMeans ? (
+                          <p className="text-muted">
+                            <span className="font-medium text-fg">A low score means:</span> {info.lowMeans}
+                          </p>
+                        ) : null}
+                        <p className="text-muted">{coverage(aggregate)}</p>
+                      </InfoTip>
+                      {aggregate.errors ? (
+                        <Badge tone="danger">
+                          {aggregate.errors} {aggregate.errors === 1 ? 'error' : 'errors'}
+                        </Badge>
                       ) : null}
-                      <p className="text-muted">{coverage(aggregate)}</p>
-                    </InfoTip>
-                    {aggregate.errors ? <Badge tone="danger">{aggregate.errors} {aggregate.errors === 1 ? 'error' : 'errors'}</Badge> : null}
-                  </span>
-                  {baseline ? <TrendMark value={trend(aggregate.mean, before)} change={delta(aggregate.mean, before)} /> : null}
-                  <ScoreBar value={aggregate.mean} label={label} className="w-32" />
-                  <span className="w-16 text-right">{band ? <Badge tone={band.tone}>{band.label}</Badge> : null}</span>
-                </li>
+                    </span>
+                  </TableCell>
+                  <TableCell className="hidden whitespace-nowrap text-xs text-muted sm:table-cell">{coverage(aggregate)}</TableCell>
+                  {baseline ? (
+                    <TableCell className="text-right">
+                      <TrendMark compact value={trend(aggregate.mean, before)} change={delta(aggregate.mean, before)} />
+                    </TableCell>
+                  ) : null}
+                  <TableCell>
+                    <ScoreBar value={aggregate.mean} label={label} />
+                  </TableCell>
+                  <TableCell>{band ? <Badge tone={band.tone}>{band.label}</Badge> : null}</TableCell>
+                </TableRow>
               );
             })}
-          </ul>
-        </section>
-      ))}
-      {behavior.total > 0 ? (
-        <div className="flex items-center gap-1.5 px-5 py-4">
-          <span className="font-medium">Behavior tests</span>
-          <InfoTip label="Behavior tests">
-            <p>{METRIC_INFO.expected_behavior.how}</p>
-          </InfoTip>
-          <span className="ml-auto tabular-nums text-muted">
-            {behavior.passed} of {behavior.total} passed
-          </span>
-        </div>
-      ) : null}
-    </div>
+          </TableBody>
+        ))}
+        {behavior.total > 0 ? (
+          <TableBody aria-label="Behavior">
+            <tr className="border-b border-border bg-fg/[0.02]">
+              <th colSpan={columns} scope="colgroup" className="h-7 px-4 text-left text-2xs font-semibold uppercase tracking-wide text-muted">
+                Behavior
+              </th>
+            </tr>
+            <TableRow>
+              <TableCell colSpan={columns - 1}>
+                <span className="flex items-center gap-1.5">
+                  <span className="font-medium">Behavior tests</span>
+                  <InfoTip label="Behavior tests">
+                    <p>{METRIC_INFO.expected_behavior.how}</p>
+                  </InfoTip>
+                </span>
+              </TableCell>
+              <TableCell className="whitespace-nowrap text-right text-muted">
+                {behavior.passed} of {behavior.total} passed
+              </TableCell>
+            </TableRow>
+          </TableBody>
+        ) : null}
+      </Table>
+    </Card>
   );
 }

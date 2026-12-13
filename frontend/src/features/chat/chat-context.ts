@@ -11,6 +11,7 @@ export interface ChatValue {
   load: (key: string, signal: AbortSignal) => Promise<void>;
   setDraft: (key: string, draft: string) => void;
   /** Sends the question. Resolves to the session it now belongs to, or null if it failed. */
+  stop: (key: string) => void;
   send: (key: string, question: string) => Promise<string | null>;
   dismissError: (key: string) => void;
   /** Forgets a conversation (after deleting it, or to load it again). */

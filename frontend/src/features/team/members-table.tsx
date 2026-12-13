@@ -1,11 +1,14 @@
 import {useState} from 'react';
+import {Ellipsis, UserMinus} from 'lucide-react';
 import {changeRole, errorMessage, removeMember, type Member, type Role} from '@/lib/api';
 import {useOrgId} from '@/features/organizations/organization-context';
-import {formatRelative} from '@/lib/format';
+import {formatRelative, pluralize} from '@/lib/format';
 import {Alert} from '@/ui/alert';
 import {Avatar} from '@/ui/avatar';
 import {Badge} from '@/ui/badge';
 import {Button} from '@/ui/button';
+import {Card, CardHeader} from '@/ui/card';
+import {Menu, MenuContent, MenuItem, MenuTrigger} from '@/ui/menu';
 import {Select} from '@/ui/select';
 import {Table, TableBody, TableCell, TableHead, TableHeaderCell, TableRow} from '@/ui/table';
 import {toast} from '@/ui/toast';
@@ -30,47 +33,58 @@ export function MembersTable({members, me, myRole, onChanged}: {members: Member[
   return (
     <div className="space-y-3">
       {error ? <Alert tone="danger" action={<Button variant="ghost" size="xs" onClick={() => setError(null)}>Dismiss</Button>}>{error}</Alert> : null}
-      <div className="rounded-lg border border-border bg-surface">
+      <Card>
+        <CardHeader title="Members" description={pluralize(members.length, 'person', 'people')} />
         <Table stack>
           <TableHead>
             <tr>
               <TableHeaderCell>Person</TableHeaderCell>
               <TableHeaderCell>Role</TableHeaderCell>
               <TableHeaderCell className="hidden sm:table-cell">Joined</TableHeaderCell>
-              <TableHeaderCell className="w-24" aria-label="Actions" />
+              <TableHeaderCell className="w-12" aria-label="Actions" />
             </tr>
           </TableHead>
           <TableBody>
             {members.map((member) => {
               const manageable = !member.isFounder && canManage(myRole, member.role);
               const mine = member.userId === me;
+              const removable = !member.isFounder && (manageable || mine);
               return (
                 <TableRow key={member.userId}>
                   <TableCell className="min-w-48">
-                    <div className="flex items-center gap-3">
-                      <Avatar name={member.name} />
-                      <div className="min-w-0 wrap-anywhere">
-                        <p className="font-medium">{member.name}{mine ? <Badge className="ml-2">You</Badge> : null}</p>
-                        <p className="text-xs text-muted">{member.email}</p>
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <Avatar name={member.name} size="sm" />
+                      <div className="flex min-w-0 items-center gap-2">
+                        <span className="truncate font-medium">{member.name}</span>
+                        <span className="truncate text-xs text-muted">{member.email}</span>
+                        {mine ? <Badge>You</Badge> : null}
                       </div>
                     </div>
                   </TableCell>
                   <TableCell className="w-40">
                     {manageable ? (
                       <Select
+                        className="h-7 w-28 text-xs"
                         aria-label={`Role of ${member.name}`}
                         value={member.role}
                         onValueChange={(role) => void run(() => changeRole(orgId, member.userId, role as Role), `${member.name} is now ${ROLE_LABEL[role as Role].toLowerCase()}`)}
                         options={(myRole === 'owner' ? (['owner', 'admin', 'member'] as const) : (['admin', 'member'] as const)).map((value) => ({value, label: ROLE_LABEL[value]}))}
                       />
-                    ) : ROLE_LABEL[member.role]}
+                    ) : <Badge tone={member.role === 'member' ? 'neutral' : 'outline'}>{ROLE_LABEL[member.role]}</Badge>}
                   </TableCell>
-                  <TableCell className="hidden text-muted sm:table-cell">{formatRelative(member.joinedAt)}</TableCell>
-                  <TableCell>
-                    {!member.isFounder && (manageable || mine) ? (
-                      <Button variant="ghost" size="sm" onClick={() => void run(() => removeMember(orgId, member.userId), mine ? 'You left the organization' : `${member.name} was removed`)}>
-                        {mine ? 'Leave' : 'Remove'}
-                      </Button>
+                  <TableCell className="hidden whitespace-nowrap text-muted sm:table-cell">{formatRelative(member.joinedAt)}</TableCell>
+                  <TableCell className="text-right">
+                    {removable ? (
+                      <Menu>
+                        <MenuTrigger asChild>
+                          <Button variant="ghost" size="icon-sm" aria-label={`Actions for ${member.name}`}><Ellipsis aria-hidden /></Button>
+                        </MenuTrigger>
+                        <MenuContent align="end">
+                          <MenuItem tone="danger" onSelect={() => void run(() => removeMember(orgId, member.userId), mine ? 'You left the organization' : `${member.name} was removed`)}>
+                            <UserMinus aria-hidden />{mine ? 'Leave organization' : 'Remove from organization'}
+                          </MenuItem>
+                        </MenuContent>
+                      </Menu>
                     ) : null}
                   </TableCell>
                 </TableRow>
@@ -78,7 +92,7 @@ export function MembersTable({members, me, myRole, onChanged}: {members: Member[
             })}
           </TableBody>
         </Table>
-      </div>
+      </Card>
     </div>
   );
 }

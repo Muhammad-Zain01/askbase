@@ -1,5 +1,6 @@
 import type {ReactElement} from 'react';
 import {createBrowserRouter, Navigate} from 'react-router';
+import {ToolsPage} from './pages/tools-page';
 import {AssistantPage} from './pages/assistant-page';
 import {ChatPage} from './pages/chat-page';
 import {AccountPage} from './pages/account-page';
@@ -29,6 +30,7 @@ const PAGES: Record<PagePath, ReactElement> = {
   '/ingestion': <IngestionPage />,
   '/chat': <ChatPage />,
   '/releases': <ReleasesPage />,
+  '/tools': <ToolsPage />,
   '/assistant': <AssistantPage />,
   '/visitors': <VisitorsPage />,
   '/account': <AccountPage />,

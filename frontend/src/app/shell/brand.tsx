@@ -18,8 +18,8 @@ export function BrandMark({size = 26}: {size?: number}) {
 
 export function BrandLockup() {
   return (
-    <span className="inline-flex items-center gap-2.5 font-heading text-[22px] font-semibold tracking-[-0.045em]">
-      <BrandMark size={34} />
+    <span className="inline-flex items-center gap-2 font-heading text-[15px] font-semibold tracking-[-0.03em]">
+      <BrandMark size={22} />
       {APP_NAME}
     </span>
   );

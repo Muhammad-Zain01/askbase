@@ -1,3 +1,4 @@
+import {streamFixture} from './stream-fixture';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {askQuestion, deleteSession, listMessages, listSessions, MESSAGES_PAGE_MAX, renameSession} from './conversations';
 
@@ -5,7 +6,7 @@ const ORG = 'org-1';
 const BASE = '/api/v1/orgs/org-1';
 
 const respond = (status: number, body: unknown) =>
-  vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(body === undefined ? null : JSON.stringify(body), {status}));
+  vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(body === undefined ? null : streamFixture(body), {status}));
 
 const sentBody = (fetch: ReturnType<typeof respond>, call = 0): unknown => JSON.parse(fetch.mock.calls[call]![1]!.body as string);
 
@@ -17,14 +18,14 @@ const citation = {id: 1, document_id: 'doc-1', filename: 'a.md', page: null, chu
 
 describe('askQuestion', () => {
   it('starts a new session by sending no session id', async () => {
-    const fetch = respond(200, {session_id: 's-1', answer: 'Thirty days.', citations: [citation]});
+    const fetch = respond(200, {session_id: 's-1', message_id: 'm-2', answer: 'Thirty days.', citations: [citation]});
     const result = await askQuestion(ORG, 'How long?', null, 'draft');
     expect(sentBody(fetch)).toEqual({question: 'How long?', target: 'draft'});
-    expect(result).toEqual({sessionId: 's-1', answer: 'Thirty days.', citations: [{id: 1, filename: 'a.md', page: null, chunk: 0, text: 'Returns: 30 days.', score: 0.8}]});
+    expect(result).toEqual({sessionId: 's-1', messageId: 'm-2', answer: 'Thirty days.', citations: [{id: 1, filename: 'a.md', page: null, chunk: 0, text: 'Returns: 30 days.', score: 0.8}]});
   });
 
   it('continues a session by sending its id', async () => {
-    const fetch = respond(200, {session_id: 's-1', answer: 'Yes.', citations: []});
+    const fetch = respond(200, {session_id: 's-1', message_id: 'm-2', answer: 'Yes.', citations: []});
     await askQuestion(ORG, 'And after?', 's-1', 'r2');
     expect(sentBody(fetch)).toEqual({question: 'And after?', target: 'r2', session_id: 's-1'});
   });

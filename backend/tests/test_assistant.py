@@ -1,3 +1,4 @@
+from support import chat_result
 import sqlite3
 from hashlib import sha256
 from dataclasses import replace
@@ -117,7 +118,7 @@ class VisitorTests(AssistantCase):
     def test_visitors_are_answered_from_the_live_release_with_its_number(self):
         self.go_live()
         self.assertEqual(self.client.get(self.public()).json(), {"name": "Acme", "show_sources": True})
-        answer = self.client.post(f"{self.public()}/chat", json={"question": "How long?"}).json()
+        answer = chat_result(self.client.post(f"{self.public()}/chat", json={"question": "How long?"}))
         self.assertEqual((answer["status"], answer["release"], answer["answer"]), ("answered", 1, "30 days. [1]"))
         self.assertEqual([c["filename"] for c in answer["citations"]], ["policy.md"])
         self.assertEqual(set(answer), {"id", "answer", "status", "citations", "release"})
@@ -128,7 +129,7 @@ class VisitorTests(AssistantCase):
         update = self.client.patch(self.assistant_url, json={"show_sources": False})
         self.assertFalse(update.json()["show_sources"])
         self.assertFalse(self.client.get(self.public()).json()["show_sources"])
-        public = self.client.post(f"{self.public()}/chat", json={"question": "How long?"}).json()
+        public = chat_result(self.client.post(f"{self.public()}/chat", json={"question": "How long?"}))
         api = self.respond(key).json()
         for answer in (public, api):
             self.assertEqual(answer["answer"], "30 days.")
@@ -137,20 +138,20 @@ class VisitorTests(AssistantCase):
         self.assertEqual(stored["answer"], "30 days. [1]")
         self.assertEqual(stored["sources"][0]["filename"], "policy.md")
         self.client.patch(self.assistant_url, json={"show_sources": True})
-        shown = self.client.post(f"{self.public()}/chat", json={"question": "How long?"}).json()
+        shown = chat_result(self.client.post(f"{self.public()}/chat", json={"question": "How long?"}))
         self.assertEqual((shown["answer"], len(shown["citations"])), ("30 days. [1]", 1))
 
     def test_answer_status_tells_grounded_answers_from_chat_and_gaps(self):
         self.go_live()
-        status = lambda question: self.client.post(f"{self.public()}/chat", json={"question": question}).json()["status"]
+        status = lambda question: chat_result(self.client.post(f"{self.public()}/chat", json={"question": question}))["status"]
         self.assertEqual((status("How long?"), status("Hi"), status("Anything?")), ("answered", "conversation", "no_answer"))
 
     def test_visitors_see_the_live_release_not_the_draft(self):
         self.go_live()
         self.upload("exchanges.md", b"Exchanges are accepted within seven days.")
-        draft = self.client.post(f"{self.base}/chat", json={"question": "How long?"}).json()
+        draft = chat_result(self.client.post(f"{self.base}/chat", json={"question": "How long?"}))
         self.assertEqual(len(draft["retrieval"]["passages"]), 2)
-        answer = self.client.post(f"{self.public()}/chat", json={"question": "How long?"}).json()
+        answer = chat_result(self.client.post(f"{self.public()}/chat", json={"question": "How long?"}))
         self.assertEqual({c["filename"] for c in answer["citations"]}, {"policy.md"})
 
     def test_a_visitor_cannot_choose_what_to_search(self):
@@ -164,7 +165,7 @@ class VisitorTests(AssistantCase):
         response = self.client.post(f"{self.public()}/chat", json={
             "question": "And exchanges?", "history": [{"role": "user", "content": "Tell me about returns."}]})
         self.assertEqual(response.status_code, 200, response.text)
-        self.assertIn("Tell me about returns.", self.provider.requests[-2][1]["input"][0])
+        self.assertIn("Tell me about returns.", self.provider.requests[-1][1]["messages"][1]["content"])
         self.assertEqual(self.client.post(f"{self.public()}/chat", json={
             "question": "Hi", "history": [{"role": "system", "content": "x"}]}).status_code, 422)
 
@@ -182,9 +183,9 @@ class VisitorTests(AssistantCase):
         self.go_live()
         self.upload("exchanges.md", b"Exchanges are accepted within seven days.")
         self.client.post(f"{self.base}/releases")
-        self.assertEqual(self.client.post(f"{self.public()}/chat", json={"question": "How long?"}).json()["release"], 2)
+        self.assertEqual(chat_result(self.client.post(f"{self.public()}/chat", json={"question": "How long?"}))["release"], 2)
         self.client.post(f"{self.base}/releases/1/live")
-        answer = self.client.post(f"{self.public()}/chat", json={"question": "How long?"}).json()
+        answer = chat_result(self.client.post(f"{self.public()}/chat", json={"question": "How long?"}))
         self.assertEqual((answer["release"], {c["filename"] for c in answer["citations"]}), (1, {"policy.md"}))
 
     def test_an_unknown_organization_looks_like_an_assistant_that_is_off(self):

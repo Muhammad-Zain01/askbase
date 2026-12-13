@@ -1,5 +1,6 @@
 // What a visitor's browser calls: the hosted page and the widget. No owner sign-in; the backend answers only
 // while the assistant is published, and only from its live release.
+import {ActivitySchema, streamAnswer, type Progress} from './agent-stream';
 import {z} from 'zod';
 import {json, request, requestNoContent} from './http';
 import {CitationSchema} from './conversations';
@@ -13,6 +14,7 @@ const AnswerSchema = z.object({
   /** answered: from the documents; conversation: a greeting or thanks; no_answer: the documents do not say. */
   status: z.enum(['answered', 'conversation', 'no_answer']),
   citations: z.array(CitationSchema),
+  activity: z.array(ActivitySchema).optional(),
   release: z.number().int().positive(),
 });
 
@@ -27,8 +29,8 @@ const base = (orgId: string) => `/api/v1/public/assistants/${encodeURIComponent(
 
 export const getPublicAssistant = (orgId: string, signal?: AbortSignal) => request(base(orgId), {}, AboutSchema, signal);
 
-export const askVisitorQuestion = (orgId: string, question: string, history: VisitorTurn[], options: {previousExchangeId?: string; signal?: AbortSignal} = {}) =>
-  request(`${base(orgId)}/chat`, json('POST', {question, history, previous_exchange_id: options.previousExchangeId}), AnswerSchema, options.signal);
+export const askVisitorQuestion = (orgId: string, question: string, history: VisitorTurn[], options: {previousExchangeId?: string; signal?: AbortSignal; progress?: Progress} = {}) =>
+  streamAnswer(`${base(orgId)}/chat`, {question, ...{history, previous_exchange_id: options.previousExchangeId}}, AnswerSchema, options.signal, options.progress);
 
 export const reportVisitorPresence = (orgId: string, exchangeId: string, opened: boolean, revision: number) =>
   requestNoContent(`${base(orgId)}/answers/${encodeURIComponent(exchangeId)}/presence`, {

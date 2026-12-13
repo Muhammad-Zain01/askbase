@@ -1,5 +1,6 @@
 import re
 
+from app.agent_events.wire import Events
 from app.core.errors import ServiceError
 from app.core.visitor_presence import VisitorPresence
 from app.core.visitor_updates import VisitorUpdates
@@ -50,15 +51,20 @@ class VisitorService:
         assistant, _ = self.open(org_id)
         return PublicAssistant(name=self.organizations.get(org_id)["name"], show_sources=assistant["show_sources"])
 
-    def answer(self, org_id: str, body: VisitorQuestion) -> VisitorAnswer:
+    def answer(self, org_id: str, body: VisitorQuestion, events=None) -> VisitorAnswer:
         assistant, release = self.open(org_id)
+        if events is None:
+            visible = self.rag.tools.repository.policy(org_id)["visitor_activity"]
+            events = Events(lambda _: None, public=True, visible=visible)
         exchange_id = self.history.start(org_id, release, body.question, previous_exchange_id=body.previous_exchange_id)
         self.updates.publish(org_id)
         try:
-            response = self.rag.chat(org_id, ChatRequest(question=body.question, history=body.history), Target.live())
+            response = self.rag.chat(org_id, ChatRequest(question=body.question, history=body.history), Target.live(), release=release, events=events)
+            if events:
+                events.check()
             self.history.finish(org_id, exchange_id, response.answer, response.status,
                                 [source_of(citation) for citation in response.citations])
-        except Exception:
+        except BaseException:
             self.history.discard_pending(org_id, exchange_id)
             raise
         finally:
@@ -66,7 +72,7 @@ class VisitorService:
         self.history.purge(org_id, assistant["history_retention_days"])
         show_sources = assistant["show_sources"]
         answer = response.answer if show_sources else re.sub(r"[ \t]*\[\d+\](?![\[(])", "", response.answer)
-        return VisitorAnswer(id=exchange_id, answer=answer, status=response.status,
+        return VisitorAnswer(id=exchange_id, answer=answer, status=response.status, activity=events.activity,
                              citations=response.citations if show_sources else [], release=release)
 
     def set_presence(self, org_id: str, exchange_id: str, body: VisitorPresenceInput) -> None:

@@ -1,7 +1,7 @@
 import type {EvalResult, EvalRun} from '@/lib/api/evaluations';
 import {Alert} from '@/ui/alert';
+import {Card, CardHeader} from '@/ui/card';
 import {DescriptionList} from '@/ui/description-list';
-import {InfoTip} from '@/ui/info-tip';
 import {pluralize} from '@/lib/format';
 import {targetLabel} from '@/features/releases/target';
 import {describeIndex, runTotals} from './report';
@@ -26,14 +26,19 @@ export function RunConditions({run, results, documentName}: {run: EvalRun; resul
       label: 'Answer model',
       value: (
         <>
-          {rag.chat_model}
+          <span className="font-mono text-xs">{rag.chat_model}</span>
           {fallbacks ? <span className="text-warning"> · fell back to the default model for {pluralize(fallbacks, 'question')}</span> : null}
         </>
       ),
     },
-    {label: 'Judge model', value: run.config.judge_model ?? 'Not recorded'},
+    {label: 'Judge model', value: run.config.judge_model ? <span className="font-mono text-xs">{run.config.judge_model}</span> : 'Not recorded'},
     {label: 'Instructions', value: rag.instructions || 'None'},
-    {label: 'Retrieval', value: `Top ${rag.top_k} passages · embeddings ${rag.embedding_model}`},
+    {label: 'Retrieval', value: (
+        <>
+          Top {rag.top_k} passages · <span className="font-mono text-xs">{rag.embedding_model}</span>
+        </>
+      ),
+    },
     {
       label: 'Document index',
       value: index?.actual.join('; ') || 'Not recorded',
@@ -43,21 +48,49 @@ export function RunConditions({run, results, documentName}: {run: EvalRun; resul
     {label: 'Judging', value: `${seconds(totals.judgeMs)} · ${tokenText(totals.judgeTokens)}`},
   ];
 
+  const half = Math.ceil(items.length / 2);
+  const listClass = 'px-(--pad) [&_dd]:whitespace-normal [&_dd]:break-words';
+
   return (
     <section aria-label="How this report was produced" className="space-y-3">
-      <div className="flex items-center gap-1.5">
-        <h3 className="text-base font-semibold">How this report was produced</h3>
-        <InfoTip label="token counts">
-          <p>Token counts cover the answering and judging calls the provider reported, not embeddings, so they are not a full cost estimate.</p>
-        </InfoTip>
-      </div>
       {index?.mismatch ? (
         <Alert tone="warning" title="The saved chunk settings were not what was tested">
           When this run started, the draft was set to {index.saved}, but this document was still indexed as {index.actual.join(' and ')}, because it had not been indexed again yet.
           These scores describe the index shown.
         </Alert>
       ) : null}
-      <DescriptionList items={items} className="rounded-lg border border-border bg-surface px-4 [&_dd]:whitespace-normal [&_dd]:break-words" />
+      <Card>
+        <CardHeader
+          title="How this report was produced"
+          info={<p>Token counts cover the answering and judging calls the provider reported, not embeddings, so they are not a full cost estimate.</p>}
+        />
+        <div className="grid md:grid-cols-2 md:divide-x md:divide-border">
+          <DescriptionList items={items.slice(0, half)} className={listClass} />
+          <DescriptionList items={items.slice(half)} className={listClass} />
+        </div>
+      </Card>
     </section>
+  );
+}
+
+/** The conditions that matter at a glance, as one divided strip under the title. The full record is under "Run details". */
+export function RunConditionsStrip({run}: {run: EvalRun}) {
+  const rag = run.config.rag;
+  const items = [
+    {label: 'Target', value: targetLabel(run.config.target)},
+    {label: 'Answer model', value: <span className="font-mono text-xs">{rag.chat_model}</span>},
+    {label: 'Judge model', value: run.config.judge_model ? <span className="font-mono text-xs">{run.config.judge_model}</span> : 'Not recorded'},
+    {label: 'Searched', value: run.scope === 'library' ? 'Whole library' : 'This document'},
+    {label: 'Settings', value: `Top ${rag.top_k} · ${rag.chunk_size}/${rag.chunk_overlap} chunks`},
+  ];
+  return (
+    <dl aria-label="Run conditions" className="grid grid-cols-2 divide-border rounded-lg border border-border bg-surface sm:grid-cols-3 lg:grid-flow-col lg:auto-cols-fr lg:divide-x">
+      {items.map((item) => (
+        <div key={item.label} className="min-w-0 px-3 py-2">
+          <dt className="text-2xs text-muted">{item.label}</dt>
+          <dd className="truncate text-sm">{item.value}</dd>
+        </div>
+      ))}
+    </dl>
   );
 }

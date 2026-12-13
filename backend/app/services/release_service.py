@@ -67,14 +67,15 @@ class ReleaseService:
                     raise
             finally:
                 lock.release()
-        self.vectors.set_live(org_id, number)
-        self.prune(org_id)
+            self.vectors.set_live(org_id, number)
+            self.prune(org_id)
         return self.response(item, number)
 
     def make_live(self, org_id: str, number: int) -> ReleaseResponse:
         """Points the live alias at a release: a rollback to an older one, or forward again."""
-        item = self.repository.get(org_id, number)
-        self.vectors.set_live(org_id, number)
+        with self.settings.publication_lock(org_id):
+            item = self.repository.get(org_id, number)
+            self.vectors.set_live(org_id, number)
         return self.response(item, number)
 
     def prune(self, org_id: str) -> None:

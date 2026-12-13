@@ -1,133 +1,285 @@
-import {useProviderModels} from '@/features/settings/use-provider-models';
 import {useState, type FormEvent} from 'react';
-import {RotateCcw} from 'lucide-react';
+import {Link} from 'react-router';
+import {DEFAULT_MODEL_VALUE, modelChoiceOptions} from '@/features/settings/chat-models';
+import {SettingsRow} from '@/features/settings/settings-row';
+import {useProviderModels} from '@/features/settings/use-provider-models';
 import {errorMessage, MAX_INSTRUCTIONS, RETENTION_MAX, RETENTION_MIN, TOP_K_MAX, TOP_K_MIN, type Assistant, type AssistantChanges} from '@/lib/api';
-import {formatDateTime} from '@/lib/format';
 import {Alert} from '@/ui/alert';
 import {Button} from '@/ui/button';
-import {Card, CardContent, CardHeader} from '@/ui/card';
-import {Field, Input} from '@/ui/input';
+import {Card, CardFooter, CardHeader} from '@/ui/card';
+import {Input} from '@/ui/input';
 import {Select} from '@/ui/select';
 import {Textarea} from '@/ui/textarea';
-import {toast} from '@/ui/toast';
-import {DEFAULT_MODEL_VALUE, modelChoiceOptions} from '@/features/settings/chat-models';
 import {assistantChanges, formFromAssistant, validateAssistant, type AssistantFormValues} from './assistant-form';
+import {CopyField} from './copy-field';
+import {widgetSnippet} from './embed';
 
-/**
- * How the assistant answers and where it may be embedded. Render it with `key={saved.updatedAt}` so it starts over
- * from the backend's values after each save.
- */
-export function BehaviourForm({saved, onSave}: {saved: Assistant; onSave: (changes: AssistantChanges) => Promise<void>}) {
-  const providerModels = useProviderModels();
-  const [values, setValues] = useState<AssistantFormValues>(() => formFromAssistant(saved));
-  const [saving, setSaving] = useState(false);
-  const [saveError, setSaveError] = useState<string | null>(null);
-  const [touched, setTouched] = useState<Partial<Record<keyof AssistantFormValues, boolean>>>({});
-  const [submitted, setSubmitted] = useState(false);
+export type FormSection = 'answers' | 'visitors' | 'widget';
 
+const headings = {
+  answers: {
+    title: 'How the assistant answers',
+    description: (
+      <>
+        Try changes in draft chat. Visitors see them after you{' '}
+        <Link to="/releases" className="text-fg underline">
+          publish a release
+        </Link>
+        .
+      </>
+    ),
+  },
+  visitors: {
+    title: 'Visitor settings',
+    description: 'These changes take effect as soon as you save.',
+  },
+  widget: {
+    title: 'Website widget',
+    description: 'Choose where to embed the chat window. The hosted link works on its own.',
+  },
+};
+
+interface FormProps {
+  section: FormSection;
+  orgId: string;
+  saved: Assistant;
+  saving: boolean;
+  disabled: boolean;
+  onSave: (changes: AssistantChanges) => Promise<void>;
+}
+
+export function BehaviourForm({section, orgId, saved, saving, disabled, onSave}: FormProps) {
+  const [edits, setEdits] = useState<Partial<AssistantFormValues>>({});
+  const [saveError, setSaveError] = useState('');
+  const [justSaved, setJustSaved] = useState(false);
+  const values = {...formFromAssistant(saved), ...edits};
   const errors = validateAssistant(values);
   const valid = Object.keys(errors).length === 0;
   const changes = valid ? assistantChanges(saved, values) : {};
-  const dirty = JSON.stringify(values) !== JSON.stringify(formFromAssistant(saved));
-  const errorFor = (field: keyof AssistantFormValues) => (touched[field] || submitted ? errors[field] : undefined);
+  const dirty = !valid || Object.keys(changes).length > 0;
+  const shorterHistory = valid && Number(values.historyRetentionDays) < saved.historyRetentionDays;
 
-  const set = <K extends keyof AssistantFormValues>(field: K) => (value: AssistantFormValues[K]) => {
-    setValues((current) => ({...current, [field]: value}));
-    setTouched((current) => ({...current, [field]: true}));
-    setSaveError(null);
-  };
+  function change(patch: Partial<AssistantFormValues>) {
+    setJustSaved(false);
+    setEdits((current) => ({...current, ...patch}));
+    setSaveError('');
+  }
 
-  const submit = async (event: FormEvent) => {
+  async function submit(event: FormEvent) {
     event.preventDefault();
-    setSubmitted(true);
-    if (!valid || !Object.keys(changes).length) return;
-    setSaving(true);
-    setSaveError(null);
+    if (disabled || !valid || !dirty) return;
+    setSaveError('');
     try {
       await onSave(changes);
-      toast.success('Assistant saved');
+      setEdits({});
+      setJustSaved(true);
     } catch (caught) {
       setSaveError(errorMessage(caught));
-      setSaving(false);
     }
-  };
-
-  const usingOrganizationModel = values.chatModel.trim() === '';
-  const modelOptions = [{value: DEFAULT_MODEL_VALUE, label: 'Same as Settings', detail: 'the organization model'}, ...modelChoiceOptions(saved.chatModel ?? '', providerModels)];
+  }
 
   return (
-    <form onSubmit={(event) => void submit(event)} noValidate className="space-y-6">
+    <form onSubmit={(event) => void submit(event)} noValidate>
       <Card>
-        <CardHeader title="Behavior" info="Instructions and the number of passages apply to the draft straight away, and to visitors from the next release you publish." />
-        <CardContent className="space-y-4">
-          <Field label="Instructions" optional error={errorFor('instructions')} hint="Tone, scope and anything the assistant should or should not do. It still answers only from your documents.">
-            {(props) => <Textarea {...props} rows={5} maxLength={MAX_INSTRUCTIONS} value={values.instructions} onChange={(event) => set('instructions')(event.target.value)} placeholder="Answer in a friendly, concise way. Point people to support@example.com for anything you cannot answer." />}
-          </Field>
-          <Field label="Answer model" error={errorFor('chatModel')} hint={usingOrganizationModel ? `Using ${saved.effectiveChatModel}` : `Pinned to ${values.chatModel}`}>
-            {(props) => (
-              <div className="flex flex-col gap-2 sm:flex-row">
-                <Select {...props} className="sm:min-w-0 sm:flex-1" value={usingOrganizationModel ? DEFAULT_MODEL_VALUE : values.chatModel} onValueChange={(choice) => set('chatModel')(choice === DEFAULT_MODEL_VALUE ? '' : choice)} options={modelOptions} />
-                <Button variant="outline" onClick={() => set('chatModel')('')} disabled={usingOrganizationModel}>
-                  <RotateCcw aria-hidden />
-                  Use Settings model
-                </Button>
-              </div>
-            )}
-          </Field>
-          <label className="flex items-center gap-2 text-sm font-medium">
-            <input type="checkbox" checked={values.showSources} onChange={(event) => set('showSources')(event.target.checked)} />
-            Show sources in visitor chat
-          </label>
-          <Field label="Passages per answer" error={errorFor('topK')} hint={`${TOP_K_MIN} to ${TOP_K_MAX}`} info="How many passages are retrieved and given to the model for each question.">
-            {(props) => <Input {...props} type="number" inputMode="numeric" min={TOP_K_MIN} max={TOP_K_MAX} value={values.topK} onChange={(event) => set('topK')(event.target.value)} className="max-w-40" />}
-          </Field>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader title="Allowed websites" info="The widget is a chat panel inside a frame. Browsers show it only on the websites listed here. The hosted link works everywhere." />
-        <CardContent>
-          <Field label="Websites" optional error={errorFor('allowedOrigins')} hint="One address per line, such as https://example.com or http://localhost:3000.">
-            {(props) => <Textarea {...props} rows={3} value={values.allowedOrigins} onChange={(event) => set('allowedOrigins')(event.target.value)} placeholder="https://example.com" />}
-          </Field>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader title="Visitor history" info="Every question visitors ask, with the answer and the release that gave it, is kept so you can see what people want to know and turn questions into evaluation tests. Older entries are deleted." />
-        <CardContent>
-          <Field label="Keep history for" error={errorFor('historyRetentionDays')} hint={`${RETENTION_MIN} to ${RETENTION_MAX} days`}>
-            {(props) => <Input {...props} type="number" inputMode="numeric" min={RETENTION_MIN} max={RETENTION_MAX} value={values.historyRetentionDays} onChange={(event) => set('historyRetentionDays')(event.target.value)} className="max-w-48" trailing="days" />}
-          </Field>
-        </CardContent>
-      </Card>
-
-      {saveError ? (
-        <Alert tone="danger" title="The assistant was not saved">
-          {saveError}
-        </Alert>
-      ) : null}
-
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-xs text-muted">{dirty ? 'You have unsaved changes.' : `Last saved ${formatDateTime(saved.updatedAt)}.`}</p>
-        <div className="flex flex-wrap gap-2">
-          <Button
-            variant="ghost"
-            onClick={() => {
-              setValues(formFromAssistant(saved));
-              setTouched({});
-              setSubmitted(false);
-              setSaveError(null);
-            }}
-            disabled={!dirty || saving}
-          >
-            Discard changes
+        <CardHeader {...headings[section]} />
+        <fieldset disabled={saving} className="min-w-0 divide-y divide-border">
+          {section === 'answers' && (
+            <>
+              <SettingsRow label="Instructions" optional error={errors.instructions} hint="Describe the tone, scope and level of detail you want.">
+                {(props) => (
+                  <Textarea
+                    {...props}
+                    rows={5}
+                    maxLength={MAX_INSTRUCTIONS}
+                    value={values.instructions}
+                    onChange={(event) => change({instructions: event.target.value})}
+                    placeholder="Keep answers short and friendly. If you can’t find an answer, suggest contacting support."
+                  />
+                )}
+              </SettingsRow>
+              <AnswerModel
+                defaultModel={saved.chatModel === null ? saved.effectiveChatModel : undefined}
+                current={values.chatModel}
+                error={errors.chatModel}
+                onChange={(chatModel) => change({chatModel})}
+              />
+              <SettingsRow
+                label="Passages per search"
+                error={errors.topK}
+                hint={`How many passages each search can return. Choose ${TOP_K_MIN}–${TOP_K_MAX}.`}
+              >
+                {(props) => (
+                  <Input
+                    {...props}
+                    type="number"
+                    inputMode="numeric"
+                    min={TOP_K_MIN}
+                    max={TOP_K_MAX}
+                    value={values.topK}
+                    onChange={(event) => change({topK: event.target.value})}
+                    className="max-w-32"
+                  />
+                )}
+              </SettingsRow>
+            </>
+          )}
+          {section === 'visitors' && (
+            <>
+              <SettingsRow
+                label="Sources"
+                hint={
+                  <>
+                    Show citations in public chat and API responses. Manage tool activity in{' '}
+                    <Link to="/tools" className="text-fg underline">
+                      Tools
+                    </Link>
+                    .
+                  </>
+                }
+              >
+                {(props) => (
+                  <label className="flex min-h-(--control-h) items-center gap-2 text-sm">
+                    <input
+                      {...props}
+                      type="checkbox"
+                      className="size-3.5 accent-primary"
+                      checked={values.showSources}
+                      onChange={(event) => change({showSources: event.target.checked})}
+                    />
+                    Show sources to visitors
+                  </label>
+                )}
+              </SettingsRow>
+              <SettingsRow
+                label="Keep visitor history for"
+                error={errors.historyRetentionDays}
+                hint={`Older questions and answers are deleted. Choose ${RETENTION_MIN}–${RETENTION_MAX} days.`}
+              >
+                {(props) => (
+                  <Input
+                    {...props}
+                    type="number"
+                    inputMode="numeric"
+                    min={RETENTION_MIN}
+                    max={RETENTION_MAX}
+                    value={values.historyRetentionDays}
+                    onChange={(event) => change({historyRetentionDays: event.target.value})}
+                    className="max-w-40"
+                    trailing="days"
+                  />
+                )}
+              </SettingsRow>
+              {shorterHistory && (
+                <div className="p-(--pad)">
+                  <Alert tone="warning">
+                    Saving deletes visitor history older than {values.historyRetentionDays}{' '}
+                    {Number(values.historyRetentionDays) === 1 ? 'day' : 'days'} immediately.
+                  </Alert>
+                </div>
+              )}
+            </>
+          )}
+          {section === 'widget' && (
+            <>
+              <SettingsRow
+                label="Allowed websites"
+                error={errors.allowedOrigins}
+                hint="Enter one website per line. Include https:// and omit page paths."
+              >
+                {(props) => (
+                  <Textarea
+                    {...props}
+                    rows={3}
+                    className="font-mono text-xs"
+                    value={values.allowedOrigins}
+                    onChange={(event) => change({allowedOrigins: event.target.value})}
+                    placeholder="https://example.com"
+                  />
+                )}
+              </SettingsRow>
+              {saved.published && saved.liveRelease !== null ? (
+                <CopyField row label="Embed code" multiline value={widgetSnippet(orgId)} hint="Paste before </body> on each allowed website." />
+              ) : (
+                <p className="p-(--pad) text-sm text-muted">
+                  Turn on public access in{' '}
+                  <Link to="/assistant#sharing" className="text-fg underline">
+                    Sharing
+                  </Link>{' '}
+                  to get the embed code.
+                </p>
+              )}
+            </>
+          )}
+        </fieldset>
+        {saveError && (
+          <div className="border-t border-border p-(--pad)">
+            <Alert tone="danger" title="Changes were not saved">
+              {saveError}
+            </Alert>
+          </div>
+        )}
+        <CardFooter className="flex-wrap justify-end">
+          <span role="status" className="mr-auto text-xs text-muted">
+            {dirty ? 'Unsaved changes' : justSaved ? (section === 'answers' ? 'Saved to draft' : 'Changes saved') : ''}
+          </span>
+          {dirty && (
+            <Button
+              variant="ghost"
+              disabled={saving}
+              onClick={() => {
+                setEdits({});
+                setSaveError('');
+              }}
+            >
+              Discard changes
+            </Button>
+          )}
+          <Button type="submit" variant={dirty ? 'primary' : 'outline'} loading={saving} disabled={!valid || !dirty || disabled}>
+            Save changes
           </Button>
-          <Button type="submit" loading={saving} disabled={!dirty}>
-            Save assistant
-          </Button>
-        </div>
-      </div>
+        </CardFooter>
+      </Card>
     </form>
+  );
+}
+
+function AnswerModel({
+  current,
+  defaultModel,
+  error,
+  onChange,
+}: {
+  current: string;
+  defaultModel?: string;
+  error?: string;
+  onChange: (model: string) => void;
+}) {
+  const models = useProviderModels();
+  const choices = modelChoiceOptions(current, models);
+  const model = choices.find((item) => item.value === defaultModel)?.label ?? defaultModel;
+  const options = [{value: DEFAULT_MODEL_VALUE, label: model ? `Organization default · ${model}` : 'Organization default'}, ...choices];
+  return (
+    <SettingsRow
+      label="Answer model"
+      error={error}
+      hint={
+        <>
+          Use the model from{' '}
+          <Link to="/settings#provider" className="text-fg underline">
+            Settings
+          </Link>{' '}
+          or choose one for this assistant.
+        </>
+      }
+    >
+      {(props) => (
+        <Select
+          {...props}
+          value={current || DEFAULT_MODEL_VALUE}
+          onValueChange={(choice) => onChange(choice === DEFAULT_MODEL_VALUE ? '' : choice)}
+          options={options}
+        />
+      )}
+    </SettingsRow>
   );
 }

@@ -9,9 +9,10 @@ import {ReportsTable} from '@/features/evaluations/reports-table';
 import {useRuns} from '@/features/evaluations/use-evaluation-data';
 import {withParams} from '@/features/evaluations/url-state';
 import {deleteReport, type EvalRun} from '@/lib/api/evaluations';
-import {formatDateTime} from '@/lib/format';
+import {formatDateTime, pluralize} from '@/lib/format';
 import {Alert} from '@/ui/alert';
 import {Button} from '@/ui/button';
+import {Card, CardHeader} from '@/ui/card';
 import {buttonVariants} from '@/ui/button-variants';
 import {EmptyState} from '@/ui/empty-state';
 import {Select} from '@/ui/select';
@@ -41,18 +42,7 @@ function ReportsList() {
       <PageHeader
         title="Reports"
         description="Review scores and individual answers from past evaluation runs."
-        actions={
-          <>
-            <GuideSheet />
-          </>
-        }
-      />
-      <Select
-        className="w-full sm:w-72"
-        aria-label="Document"
-        value={documentId || ALL}
-        onValueChange={(id) => setParams(withParams(params, {document: id === ALL ? undefined : id}), {replace: true})}
-        options={[{value: ALL, label: 'All documents'}, ...(documents ?? []).map((d) => ({value: d.id, label: d.filename}))]}
+        actions={<GuideSheet />}
       />
       {runs.error ? (
         <Alert
@@ -67,20 +57,43 @@ function ReportsList() {
           {runs.error}
         </Alert>
       ) : null}
-      {runs.loading ? (
-        <div className="space-y-2" role="status" aria-label="Loading reports">
-          {Array.from({length: 3}, (_, index) => (
-            <Skeleton key={index} className="h-14" />
-          ))}
-        </div>
+      {runs.loading || list.length ? (
+        <Card>
+          <CardHeader>
+            <Select
+              className="w-full sm:w-64"
+              aria-label="Document"
+              value={documentId || ALL}
+              onValueChange={(id) => setParams(withParams(params, {document: id === ALL ? undefined : id}), {replace: true})}
+              options={[{value: ALL, label: 'All documents'}, ...(documents ?? []).map((d) => ({value: d.id, label: d.filename}))]}
+            />
+            <span className="text-xs tabular-nums text-muted">{runs.loading ? 'Loading…' : pluralize(list.length, 'report')}</span>
+          </CardHeader>
+          {runs.loading ? (
+            <div className="divide-y divide-border" role="status" aria-label="Loading reports">
+              {Array.from({length: 4}, (_, index) => (
+                <div key={index} className="px-4 py-3">
+                  <Skeleton className="h-4" />
+                </div>
+              ))}
+            </div>
+          ) : (
+            <ReportsTable runs={list} documentNames={names} onOpen={(run) => void navigate(`/evaluations/reports/${run.id}`)} onDelete={setDeleting} />
+          )}
+          {list.length === 100 ? <p className="border-t border-border px-4 py-2 text-xs text-muted">Showing the latest 100. Pick a document to narrow the list.</p> : null}
+        </Card>
       ) : null}
-      {list.length ? <ReportsTable runs={list} documentNames={names} onOpen={(run) => void navigate(`/evaluations/reports/${run.id}`)} onDelete={setDeleting} /> : null}
-      {list.length === 100 ? <p className="text-xs text-muted">Showing the latest 100. Pick a document to narrow the list.</p> : null}
       {!runs.loading && !runs.error && !list.length ? (
-        <EmptyState icon={<BarChart3 aria-hidden />} title="No reports yet" description="A report is saved each time you run an evaluation. Approve some questions, then choose Run evaluation on the Questions page.">
-          <Link to="/evaluations/questions" className={buttonVariants({variant: 'outline'})}>
-            Go to Questions
-          </Link>
+        <EmptyState icon={<BarChart3 aria-hidden />} title={documentId ? 'No reports for this document' : 'No reports yet'} description="A report is saved each time you run an evaluation. Approve some questions, then choose Run evaluation on the Questions page.">
+          {documentId ? (
+            <Button variant="outline" onClick={() => setParams(withParams(params, {document: undefined}), {replace: true})}>
+              Show all documents
+            </Button>
+          ) : (
+            <Link to="/evaluations/questions" className={buttonVariants({variant: 'outline'})}>
+              Go to Questions
+            </Link>
+          )}
         </EmptyState>
       ) : null}
       {deleting ? (

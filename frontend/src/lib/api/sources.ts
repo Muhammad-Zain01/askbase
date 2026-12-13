@@ -40,6 +40,7 @@ const discoverySchema = z.object({
 export type WebsiteSource = z.infer<typeof websiteSchema>;
 export type WebsitePage = z.infer<typeof pageSchema>;
 export type WebsiteInput = {
+  extractor?: string;
   url: string;
   mode: WebsiteSource['mode'];
   page_limit: number;
@@ -55,6 +56,8 @@ export const listWebsites = (orgId: string, signal?: AbortSignal) => request(bas
 export const getWebsite = (orgId: string, id: string, signal?: AbortSignal) => request(path(orgId, id), {}, detailSchema, signal);
 export const getWebsitePageContent = (orgId: string, id: string, pageId: string, signal?: AbortSignal) =>
   request(`${path(orgId, id)}/pages/${encodeURIComponent(pageId)}/content`, {}, pageContentSchema, signal);
+export const getExtractor = (orgId: string, signal?: AbortSignal) =>
+  request(`${base(orgId)}/extractor`, {}, z.object({id: z.string(), name: z.string()}).nullable(), signal);
 export const addWebsites = (orgId: string, websites: WebsiteInput[]) =>
   request(base(orgId), json('POST', {websites}), z.object({source_ids: z.array(z.string())}));
 export const discoverWebsite = (orgId: string, url: string, page_limit: number) =>

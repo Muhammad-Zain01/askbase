@@ -19,10 +19,15 @@ class StoredPassage(BaseModel):
 
 class Citation(StoredPassage):
     id: int
-    score: float
+    score: float | None
+    kind: Literal["indexed", "web"] = "indexed"
+    fetched_at: str | None = None
+    truncated: bool = False
+    point_id: str | None = Field(None, exclude=True)
 
 
 class RetrievedPassage(Citation):
+    search: int = 1
     rank: int
     sent_to_model: bool
 
@@ -30,6 +35,9 @@ class RetrievedPassage(Citation):
 class RetrievalTrace(BaseModel):
     latency_ms: float
     passages: list[RetrievedPassage]
+    activity: list[dict] = Field(default_factory=list)
+    target: str | None = None
+    status: str | None = None
 
 
 class UploadAccepted(BaseModel):
@@ -60,6 +68,7 @@ class ChatRequest(BaseModel):
 
 
 class ChatResponse(BaseModel):
+    message_id: str | None = None
     session_id: str | None = None
     answer: str
     # answered: grounded in the documents; conversation: a greeting or thanks; no_answer: the documents do not say.

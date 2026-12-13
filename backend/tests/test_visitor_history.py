@@ -1,3 +1,4 @@
+from support import chat_result, chat_frames
 import sqlite3
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -15,7 +16,7 @@ class HistoryCase(AssistantCase):
     def ask(self, question="How long?", org_id=None, **fields):
         response = self.client.post(f"{self.public(org_id)}/chat", json={"question": question, **fields})
         self.assertEqual(response.status_code, 200, response.text)
-        return response.json()
+        return chat_result(response)
 
     def history(self, org_id=None, **query):
         response = self.client.get(f"{self.base_of(org_id or self.org_id)}/visitors", params=query)
@@ -48,10 +49,10 @@ class RecordingTests(HistoryCase):
         generate = visitor.rag.chat
         observed = []
 
-        def inspect_history(org_id, request, target):
+        def inspect_history(org_id, request, target, **options):
             items, total = visitor.history.search(org_id, status=None, feedback=None, release=None, limit=10, offset=0)
             observed.append((items[0]["id"], items[0]["status"], items[0]["answer"], total))
-            return generate(org_id, request, target)
+            return generate(org_id, request, target, **options)
 
         with patch.object(visitor.rag, "chat", side_effect=inspect_history), patch.object(visitor.updates, "publish") as publish:
             answer = self.ask()
@@ -66,7 +67,7 @@ class RecordingTests(HistoryCase):
             visitor.updates, "publish"
         ) as publish:
             response = self.client.post(f"{self.public()}/chat", json={"question": "How long?"})
-        self.assertEqual(response.status_code, 502)
+        self.assertEqual(chat_frames(response)[-1]["type"], "run.failed")
         self.assertEqual([args.args for args in publish.call_args_list], [(self.org_id,), (self.org_id,)])
         self.assertEqual(self.history()["items"], [])
 

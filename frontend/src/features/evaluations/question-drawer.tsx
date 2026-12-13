@@ -15,8 +15,8 @@ import {PassageViewSheet} from './passage-sheets';
 import {REVIEW_STATUS} from './status';
 import {useDatasetDetail} from './use-evaluation-data';
 
-const heading = 'mb-2 text-2xs font-semibold uppercase tracking-wide text-muted';
-const WIDE = 'w-[min(38rem,calc(100%-1rem))]';
+const heading = 'mb-1.5 text-xs font-medium text-muted';
+const WIDE = 'w-[min(36rem,100%)]';
 
 const bodyOf = (item: EvalQuestion, review_status: CaseInput['review_status']): CaseInput => ({
   question: item.question,
@@ -52,7 +52,7 @@ function DrawerBody({item, onSave, onDelete}: {item: EvalQuestion; onSave: (item
 
   const footer = editing ? undefined : (
     <>
-      <Button variant="ghost" size="icon" className="mr-auto text-danger" aria-label="Delete question" title="Delete question" disabled={busy} onClick={() => setConfirmDelete(true)}>
+      <Button variant="ghost" size="icon-sm" className="mr-auto text-danger" aria-label="Delete question" title="Delete question" disabled={busy} onClick={() => setConfirmDelete(true)}>
         <Trash2 aria-hidden />
       </Button>
       <Button variant="ghost" onClick={() => setEditing(true)}>
@@ -88,7 +88,6 @@ function DrawerBody({item, onSave, onDelete}: {item: EvalQuestion; onSave: (item
     <SheetContent title="Question" description={documentName} footer={footer} className={WIDE}>
       {editing ? (
         <CaseEditor
-          bare
           title="Edit question"
           initial={bodyOf(item, item.review_status)}
           passages={passages}
@@ -99,36 +98,40 @@ function DrawerBody({item, onSave, onDelete}: {item: EvalQuestion; onSave: (item
           }}
         />
       ) : (
-        <div className="space-y-6">
-          <div className="flex flex-wrap items-center gap-2">
-            <Badge tone={tone} dot>
-              {label}
-            </Badge>
-            <Badge tone="outline">{CASE_KIND_LABEL[item.kind]}</Badge>
-          </div>
+        <div className="divide-y divide-border [&>section]:py-4 [&>section:first-child]:pt-0">
           <section>
+            <div className="mb-3 flex flex-wrap items-center gap-1.5">
+              <Badge tone={tone} dot>
+                {label}
+              </Badge>
+              <Badge tone="outline">{CASE_KIND_LABEL[item.kind]}</Badge>
+            </div>
             <h3 className={heading}>Question</h3>
-            <p className="text-base font-semibold leading-relaxed">{item.question}</p>
+            <p className="text-base font-semibold leading-snug">{item.question}</p>
           </section>
           <section>
             <h3 className={heading}>{item.kind === 'answer' ? 'Expected answer' : 'Expected behavior'}</h3>
-            <p className="whitespace-pre-wrap rounded-md border border-border bg-background px-4 py-3 text-sm leading-relaxed">{item.reference_answer}</p>
+            <p className="whitespace-pre-wrap text-sm leading-relaxed">{item.reference_answer}</p>
           </section>
           {item.kind === 'answer' ? (
-            <section className="space-y-2">
+            <section>
               <h3 className={heading}>Supporting quotes</h3>
               {detail.loading ? <Skeleton className="h-20" /> : null}
               {!detail.loading && item.evidence.length ? <EvidenceList evidence={item.evidence} passages={passages} onView={(passage, quote) => setViewing({passage, quote})} /> : null}
               {!detail.loading && !item.evidence.length ? <p className="text-sm text-muted">No supporting quotes yet.</p> : null}
-              {detail.error ? <p className="text-xs text-danger">Could not load the document text to check the quotes: {detail.error}</p> : null}
+              {detail.error ? <p className="mt-2 text-xs text-danger">Could not load the document text to check the quotes: {detail.error}</p> : null}
             </section>
           ) : null}
-          {item.review_status !== 'approved' && problems.length && !detail.loading ? (
-            <Alert tone="info" title="Can’t approve yet">
-              {problems.join(' ')} Use Edit to fix it.
-            </Alert>
+          {(item.review_status !== 'approved' && problems.length && !detail.loading) || error ? (
+            <section className="space-y-2">
+              {item.review_status !== 'approved' && problems.length && !detail.loading ? (
+                <Alert tone="info" title="Can’t approve yet">
+                  {problems.join(' ')} Use Edit to fix it.
+                </Alert>
+              ) : null}
+              {error ? <Alert tone="danger">{error}</Alert> : null}
+            </section>
           ) : null}
-          {error ? <Alert tone="danger">{error}</Alert> : null}
         </div>
       )}
       <PassageViewSheet view={viewing} onClose={() => setViewing(null)} />

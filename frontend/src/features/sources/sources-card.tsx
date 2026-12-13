@@ -3,20 +3,23 @@ import {Library, RefreshCw, Search, SearchX} from 'lucide-react';
 import {useNavigate} from 'react-router';
 import {DocumentSheet} from '@/features/documents/document-sheet';
 import {useDocuments} from '@/features/documents/documents-context';
+import {useOrgId} from '@/features/organizations/organization-context';
 import {deleteWebsite} from '@/lib/api/sources';
+import {pluralize} from '@/lib/format';
 import {Alert} from '@/ui/alert';
 import {Button} from '@/ui/button';
-import {Card} from '@/ui/card';
+import {Card, CardHeader} from '@/ui/card';
 import {EmptyState} from '@/ui/empty-state';
-import {Skeleton} from '@/ui/skeleton';
-import {toast} from '@/ui/toast';
 import {Input} from '@/ui/input';
 import {Segmented} from '@/ui/segmented';
+import {Skeleton} from '@/ui/skeleton';
+import {toast} from '@/ui/toast';
+import {Tooltip} from '@/ui/tooltip';
 import {DeleteSourceDialog} from './delete-source-dialog';
 import {sourceList, sourceName, type SourceFilter, type SourceRow} from './source-list';
 import {SourcesTable} from './sources-table';
-import {useOrgId} from '@/features/organizations/organization-context';
 
+/** The library: every document and website in the draft, with a toolbar to search and filter it. */
 export function SourcesCard({onAdd}: {onAdd: () => void}) {
   const navigate = useNavigate();
   const orgId = useOrgId();
@@ -35,66 +38,83 @@ export function SourcesCard({onAdd}: {onAdd: () => void}) {
   const waiting = loading || websites.loading;
 
   return (
-    <Card className="@container overflow-hidden">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-(--pad) py-5">
-        {counts.all ? (
-          <Segmented<SourceFilter> aria-label="Source type" value={filter} onValueChange={setFilter}
-            className="w-full @2xl:w-auto [&>button]:grow @2xl:[&>button]:grow-0 max-[360px]:[&>button]:px-1"
-            options={[
-              {value: 'all', label: <>All sources <span className="tabular-nums">{counts.all}</span></>},
-              {value: 'document', label: <>Documents <span className="hidden tabular-nums @sm:block">{counts.document}</span></>},
-              {value: 'website', label: <>Websites <span className="hidden tabular-nums @sm:block">{counts.website}</span></>},
-            ]} />
-        ) : <h2 className="text-lg font-semibold tracking-tight">Sources</h2>}
-        <div className="flex flex-auto items-center justify-end gap-2">
-          {counts.all ? <Input leading={<Search aria-hidden />} aria-label="Search sources" placeholder="Search sources"
-            className="min-w-44 flex-auto @2xl:max-w-64" type="search" value={search} onChange={event => setSearch(event.target.value)} /> : null}
-          <Button variant="outline" size="icon" title="Refresh sources" aria-label="Refresh sources" onClick={refreshAll} disabled={waiting}>
-            <RefreshCw aria-hidden />
-          </Button>
+    <Card className="overflow-hidden">
+      <CardHeader
+        actions={
+          <>
+            {counts.all ? (
+              <span role="status" className="mr-1 text-xs tabular-nums text-muted">
+                {pluralize(matches.length, 'source')}
+              </span>
+            ) : null}
+            <Tooltip label="Refresh">
+              <Button variant="ghost" size="icon-sm" aria-label="Refresh sources" onClick={refreshAll} disabled={waiting}>
+                <RefreshCw aria-hidden />
+              </Button>
+            </Tooltip>
+          </>
+        }
+      >
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+          {counts.all ? (
+            <>
+              <Segmented<SourceFilter>
+                size="sm"
+                aria-label="Source type"
+                value={filter}
+                onValueChange={setFilter}
+                options={[
+                  {value: 'all', label: <>All <span className="tabular-nums text-muted">{counts.all}</span></>},
+                  {value: 'document', label: <>Documents <span className="tabular-nums text-muted">{counts.document}</span></>},
+                  {value: 'website', label: <>Websites <span className="tabular-nums text-muted">{counts.website}</span></>},
+                ]}
+              />
+              <Input
+                leading={<Search aria-hidden />}
+                aria-label="Search sources"
+                placeholder="Search sources"
+                className="h-7 w-full min-w-40 sm:w-56"
+                type="search"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+              />
+            </>
+          ) : (
+            <h2 className="text-base font-semibold tracking-[-0.01em]">Sources</h2>
+          )}
         </div>
-      </div>
-      <div>
-        <span role="status" className="sr-only">{matches.length} matching sources</span>
-        {issue ? (
-          <div className="p-(--pad)">
-            <Alert
-              tone="danger"
-              title="Could not load sources"
-              action={
-                <Button size="sm" variant="outline" onClick={refreshAll}>
-                  Try again
-                </Button>
-              }
-            >
-              {issue}
-            </Alert>
-          </div>
-        ) : null}
-        {matches.length ? (
-          <SourcesTable
-            rows={matches}
-            onDelete={setDeleteTarget}
-            onOpen={(row) => {
-              if (row.kind === 'website') void navigate(`/ingestion/sources/${row.value.id}`);
-              else setOpenId(row.value.id);
-            }}
-          />
-        ) : waiting && !issue ? (
-          <div className="space-y-2 p-(--pad)" aria-label="Loading sources" role="status">
-            <Skeleton className="h-10" />
-            <Skeleton className="h-10" />
-          </div>
-        ) : !issue && counts.all ? (
-          <EmptyState icon={<SearchX aria-hidden />} title="No matching sources" description="Try another name, URL or source type.">
-            <Button variant="outline" onClick={() => { setFilter('all'); setSearch(''); }}>Clear filters</Button>
-          </EmptyState>
-        ) : !issue ? (
-          <EmptyState icon={<Library aria-hidden />} title="No sources yet" description="Upload a PDF, Markdown or text file, or add a website. Once indexed, it’s ready to search in Chat.">
-            <Button variant="soft" onClick={onAdd}>Add your first source</Button>
-          </EmptyState>
-        ) : null}
-      </div>
+      </CardHeader>
+      {issue ? (
+        <div className="p-(--pad)">
+          <Alert tone="danger" title="Could not load sources" action={<Button size="sm" variant="outline" onClick={refreshAll}>Try again</Button>}>
+            {issue}
+          </Alert>
+        </div>
+      ) : null}
+      {matches.length ? (
+        <SourcesTable
+          rows={matches}
+          onDelete={setDeleteTarget}
+          onOpen={(row) => {
+            if (row.kind === 'website') void navigate(`/ingestion/sources/${row.value.id}`);
+            else setOpenId(row.value.id);
+          }}
+        />
+      ) : waiting && !issue ? (
+        <div className="space-y-px p-(--pad)" aria-label="Loading sources" role="status">
+          <Skeleton className="h-8" />
+          <Skeleton className="h-8" />
+          <Skeleton className="h-8" />
+        </div>
+      ) : !issue && counts.all ? (
+        <EmptyState icon={<SearchX aria-hidden />} title="No matching sources" description="Try another name, URL or source type.">
+          <Button variant="outline" size="sm" onClick={() => { setFilter('all'); setSearch(''); }}>Clear filters</Button>
+        </EmptyState>
+      ) : !issue ? (
+        <EmptyState icon={<Library aria-hidden />} title="No sources yet" description="Upload a PDF, Markdown or text file, or add a website. Once indexed, it is ready to search in Chat.">
+          <Button size="sm" variant="outline" onClick={onAdd}>Add your first source</Button>
+        </EmptyState>
+      ) : null}
       <DocumentSheet document={open} onClose={() => setOpenId(null)} />
       {deleteTarget ? (
         <DeleteSourceDialog

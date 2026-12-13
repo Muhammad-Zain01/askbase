@@ -66,7 +66,7 @@ export function SessionItem({session, active, answering, onOpen, onRename, onDel
   if (editing) {
     return (
       <li>
-        <form onSubmit={(event) => void save(event)} className="flex h-9 items-center gap-1.5 rounded-md border border-primary bg-surface px-2 shadow-[0_0_0_3px_color-mix(in_srgb,var(--primary)_18%,transparent)]">
+        <form onSubmit={(event) => void save(event)} className="recessed flex h-8 items-center gap-1.5 rounded-md px-2 focus-within:border-accent">
           <label htmlFor={`title-${session.id}`} className="sr-only">
             Conversation title
           </label>
@@ -95,34 +95,34 @@ export function SessionItem({session, active, answering, onOpen, onRename, onDel
         onClick={onOpen}
         aria-current={active ? 'page' : undefined}
         className={cn(
-          'focus-ring flex flex-col rounded-md border px-2.5 py-1.5 pr-16 transition-colors',
-          active ? 'border-border bg-surface shadow-xs' : 'border-transparent hover:bg-fg/5',
+          'focus-ring flex h-8 items-center gap-2 rounded-md px-2 text-sm transition-colors group-focus-within:pr-14 group-hover:pr-14',
+          active ? 'bevel-neutral font-medium text-fg' : 'border border-transparent text-fg/75 hover:bg-fg/5 hover:text-fg',
         )}
       >
-        <span className={cn('truncate text-sm', active ? 'font-medium text-fg' : 'text-fg/85')} title={session.title}>
+        <span className="min-w-0 flex-1 truncate" title={session.title}>
           {session.title}
         </span>
-        <span className="flex items-center gap-1 text-2xs text-muted">
+        <span className="flex shrink-0 items-center gap-1 text-2xs font-normal text-muted">
           {answering ? (
             <>
-              <LoaderCircle className="size-3 animate-spin text-primary" aria-hidden />
-              Generating answer…
+              <LoaderCircle className="size-3 animate-spin text-muted" aria-hidden />
+              <span className="sr-only">Generating answer…</span>
             </>
           ) : (
             formatRelative(session.updatedAt)
           )}
         </span>
       </Link>
-      <div className="absolute right-1 top-1/2 flex -translate-y-1/2 gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
+      <div className="absolute right-1 top-1/2 flex -translate-y-1/2 gap-0 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
         <Tooltip label="Rename">
-          <Button variant="ghost" size="icon-sm" aria-label={`Rename “${session.title}”`} onClick={startEditing}>
+          <Button variant="ghost" size="xs" className="w-6 px-0" aria-label={`Rename “${session.title}”`} onClick={startEditing}>
             <Pencil aria-hidden />
           </Button>
         </Tooltip>
         <Tooltip label={answering ? 'Wait for the answer to finish' : 'Delete'}>
           {/* A disabled button gets no pointer events, so the tooltip sits on a wrapper. */}
           <span>
-            <Button variant="ghost" size="icon-sm" aria-label={`Delete “${session.title}”`} onClick={onDelete} disabled={answering} className="hover:text-danger">
+            <Button variant="ghost" size="xs" aria-label={`Delete “${session.title}”`} onClick={onDelete} disabled={answering} className="w-6 px-0 hover:text-danger">
               <Trash2 aria-hidden />
             </Button>
           </span>

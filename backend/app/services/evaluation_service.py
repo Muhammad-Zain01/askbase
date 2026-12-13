@@ -265,7 +265,7 @@ class EvaluationService:
                 continue
             data = {"case": case}
             try:
-                execution = self.rag.evaluate(org_id, target, case["question"], config["rag"]["chat_model"],
+                execution = self.rag.evaluate(org_id, target, case["question"], config["rag"],
                                               run["document_id"] if run["scope"] == "document" else None)
                 data["execution"] = execution
                 usage = {}

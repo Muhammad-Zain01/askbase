@@ -16,6 +16,7 @@ export interface Conversation {
   draft: string;
   /** True while waiting for an answer. */
   pending: boolean;
+  activity?: ChatMessage['activity'];
   /** Why the last question failed. */
   sendError: string | null;
 }
@@ -28,6 +29,7 @@ export type ConversationAction =
   /** Forgets a conversation, so it is loaded again the next time it is shown. */
   | {type: 'forgotten'; key: string}
   | {type: 'draft-changed'; key: string; draft: string}
+  | {type: 'progress'; key: string; activity: ChatMessage['activity']}
   | {type: 'send-started'; key: string; message: ChatMessage}
   /** `sessionId` is where the conversation lives now: a new conversation moves to the session the backend created. */
   | {type: 'send-succeeded'; key: string; sessionId: string; answer: ChatMessage}
@@ -60,12 +62,15 @@ export function conversationsReducer(conversations: Conversations, action: Conve
     }
     case 'draft-changed':
       return change(conversations, action.key, (current) => ({...current, draft: action.draft}));
+    case 'progress':
+      return change(conversations, action.key, (current) => ({...current, activity: action.activity}));
     case 'send-started':
       return change(conversations, action.key, (current) => ({
         ...current,
         messages: [...current.messages, action.message],
         draft: '',
         pending: true,
+        activity: undefined,
         sendError: null,
       }));
     case 'send-succeeded': {

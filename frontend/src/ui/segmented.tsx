@@ -15,7 +15,7 @@ export function Segmented<T extends string>({value, onValueChange, options, size
     <div
       role="radiogroup"
       aria-label={ariaLabel}
-      className={cn('inline-flex max-w-full items-center gap-0.5 overflow-x-auto rounded-md bg-fg/6 p-1', size === 'sm' ? 'h-7' : 'h-(--control-h)', className)}
+      className={cn('inline-flex max-w-full items-center gap-0.5 overflow-x-auto rounded-md bg-fg/[0.05] p-0.5', size === 'sm' ? 'h-7' : 'h-(--control-h)', className)}
       onKeyDown={(event) => {
         const move = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
         if (!move) return;
@@ -37,8 +37,8 @@ export function Segmented<T extends string>({value, onValueChange, options, size
             tabIndex={active ? 0 : -1}
             onClick={() => onValueChange(option.value)}
             className={cn(
-              'focus-ring inline-flex h-full shrink-0 items-center justify-center whitespace-nowrap gap-1.5 rounded-[calc(var(--r-md)-2px)] px-2.5 text-xs font-medium transition-colors [&_svg]:size-3.5',
-              active ? 'bg-surface text-primary shadow-xs' : 'text-muted hover:text-fg',
+              'focus-ring inline-flex h-full shrink-0 items-center justify-center whitespace-nowrap gap-1.5 rounded-sm border px-2.5 text-xs font-medium transition-colors [&_svg]:size-3.5',
+              active ? 'bevel-neutral text-fg' : 'border-transparent text-muted hover:text-fg',
             )}
           >
             {option.label}

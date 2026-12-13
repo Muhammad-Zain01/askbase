@@ -1,20 +1,24 @@
 import {useState} from 'react';
-import {ListTodo, LoaderCircle, RotateCw} from 'lucide-react';
+import {ListTodo, LoaderCircle, RotateCw, SearchX} from 'lucide-react';
 import {Link} from 'react-router';
 import {isJobActive} from '@/features/evaluations/jobs';
+import {filterJobs, type JobKindFilter, type JobStatusFilter} from '@/features/jobs/job-filter';
 import {useJobs} from '@/features/jobs/jobs-context';
 import {isEvaluationJob, JOB_HISTORY_LIMIT, retryBackgroundJob, type BackgroundJob} from '@/lib/api/jobs';
 import {errorMessage} from '@/lib/api/http';
-import {formatDateTime, pluralize} from '@/lib/format';
+import {formatDateTime, formatDuration, pluralize} from '@/lib/format';
 import {Alert} from '@/ui/alert';
 import {Badge, type BadgeTone} from '@/ui/badge';
 import {Button} from '@/ui/button';
 import {buttonVariants} from '@/ui/button-variants';
+import {Card, CardHeader} from '@/ui/card';
 import {EmptyState} from '@/ui/empty-state';
 import {Progress} from '@/ui/progress';
+import {Select} from '@/ui/select';
 import {Skeleton} from '@/ui/skeleton';
 import {Table, TableBody, TableCell, TableHead, TableHeaderCell, TableRow} from '@/ui/table';
 import {toast} from '@/ui/toast';
+import {Tooltip} from '@/ui/tooltip';
 import {PageHeader} from '../shell/page-header';
 import {ScrollPage} from '../shell/scroll-page';
 import {useOrgId} from '@/features/organizations/organization-context';
@@ -37,46 +41,43 @@ const LABEL: Record<BackgroundJob['kind'], string> = {
 
 const STAGE = {fetching: 'Fetching pages', extracting: 'Extracting and chunking', embedding: 'Generating embeddings', indexing: 'Indexing passages'};
 
-function JobProgress({job}: {job: BackgroundJob}) {
+/** What a job reports about its progress: a sentence, and a 0-100 figure when there is a total to measure against. */
+function progressOf(job: BackgroundJob): {summary: string; percent: number | null} | null {
+  const percent = job.total > 0 ? Math.round(100 * job.completed / job.total) : null;
   if (!isEvaluationJob(job)) {
     if (job.kind === 'discover_website') {
-      if (job.status === 'queued' || job.status === 'failed') return '—';
-      return job.status === 'running' && job.completed === 0 ? 'Finding URLs…' : `${pluralize(job.completed, 'page')} found`;
+      if (job.status === 'queued' || job.status === 'failed') return null;
+      return {summary: job.status === 'running' && job.completed === 0 ? 'Finding URLs…' : `${pluralize(job.completed, 'page')} found`, percent: null};
     }
-    const website = job.kind === 'ingest_website';
-    const documents = job.kind === 'reindex_draft';
-    const progress = website
-      ? `${job.completed} of ${pluralize(job.total, 'discovered page')} processed`
-      : documents
-        ? `${job.completed} of ${pluralize(job.total, 'document')} processed`
-        : `${job.completed} of ${pluralize(job.total, 'stage')} completed`;
-    if (job.completed === 0 && (job.status === 'queued' || (job.status === 'failed' && !job.stage))) return '—';
-    return (
-      <div className="max-w-48 space-y-1.5 whitespace-normal">
-        {job.stage ? <p className="font-medium text-fg">{STAGE[job.stage]}</p> : null}
-        {job.status === 'running' || website || documents ? <p className="tabular-nums">{progress}</p> : null}
-        {job.status === 'running' && job.total > 0 ? <Progress value={100 * job.completed / job.total} label={progress} /> : null}
-        {!website && !documents && job.status === 'completed' ? <p>Indexed</p> : null}
-      </div>
-    );
+    if (job.completed === 0 && (job.status === 'queued' || (job.status === 'failed' && !job.stage))) return null;
+    const unit = job.kind === 'ingest_website' ? 'discovered page' : job.kind === 'reindex_draft' ? 'document' : 'stage';
+    const stage = job.stage ? `${STAGE[job.stage]} · ` : '';
+    return {summary: `${stage}${job.completed} of ${pluralize(job.total, unit)}`, percent};
   }
   if (job.kind === 'generate') {
-    if (job.status === 'running') {
-      return (
-        <span className="inline-flex items-center gap-1.5">
-          <LoaderCircle className="size-3.5 text-primary motion-safe:animate-spin" aria-hidden />
-          Generating questions
-        </span>
-      );
-    }
-    return job.status === 'completed' ? `${pluralize(job.completed, 'question')} generated` : '—';
+    if (job.status === 'running') return {summary: 'Generating questions…', percent: null};
+    return job.status === 'completed' ? {summary: `${pluralize(job.completed, 'question')} generated`, percent: null} : null;
   }
-  if (job.total <= 0 || (job.completed === 0 && job.status !== 'running')) return '—';
-  const progress = `${job.completed} of ${pluralize(job.total, 'question')} processed`;
+  if (job.total <= 0 || (job.completed === 0 && job.status !== 'running')) return null;
+  return {summary: `${job.completed} of ${pluralize(job.total, 'question')}`, percent};
+}
+
+function JobProgress({job}: {job: BackgroundJob}) {
+  const progress = progressOf(job);
+  if (!progress) return <span className="text-muted">—</span>;
+  const {summary, percent} = progress;
   return (
-    <div className="w-40 space-y-1.5">
-      <p className="tabular-nums">{progress}</p>
-      {job.status === 'running' ? <Progress value={100 * job.completed / job.total} label={progress} /> : null}
+    <div className="w-44 max-w-full space-y-1" title={summary}>
+      {percent !== null ? (
+        <div className="flex items-center gap-2">
+          <Progress value={percent} label={summary} className="h-1" tone={job.status === 'failed' ? 'danger' : job.status === 'completed' ? 'success' : 'primary'} />
+          <span className="w-8 shrink-0 text-right text-xs tabular-nums">{percent}%</span>
+        </div>
+      ) : null}
+      <p className="flex items-center gap-1.5 truncate text-2xs text-muted">
+        {job.status === 'running' && percent === null ? <LoaderCircle className="size-3 shrink-0 text-muted motion-safe:animate-spin" aria-hidden /> : null}
+        <span className="truncate">{summary}</span>
+      </p>
     </div>
   );
 }
@@ -91,11 +92,26 @@ function jobLink(job: BackgroundJob) {
   return `/evaluations/questions${query}`;
 }
 
+const STATUS_OPTIONS = [
+  {value: 'all', label: 'All'},
+  {value: 'active', label: 'Active'},
+  {value: 'failed', label: 'Failed'},
+  {value: 'completed', label: 'Completed'},
+];
+const KIND_OPTIONS = [
+  {value: 'all', label: 'All'},
+  {value: 'ingestion', label: 'Ingestion'},
+  {value: 'evaluation', label: 'Evaluation'},
+];
+
 export function JobsPage() {
   const orgId = useOrgId();
   const jobs = useJobs();
   const [retrying, setRetrying] = useState<string | null>(null);
+  const [status, setStatus] = useState<JobStatusFilter>('all');
+  const [kind, setKind] = useState<JobKindFilter>('all');
   const list = jobs.data ?? [];
+  const shown = filterJobs(list, status, kind);
 
   const retry = async (job: BackgroundJob) => {
     if (retrying) return;
@@ -116,7 +132,6 @@ export function JobsPage() {
     <ScrollPage>
       <PageHeader
         title="Jobs"
-        description={jobs.data ? pluralize(jobs.activeCount, 'active job') : undefined}
         info="Background work: ingestion, question generation and evaluation runs. Queued and running jobs appear first."
       />
       {jobs.error ? (
@@ -126,52 +141,74 @@ export function JobsPage() {
       ) : null}
       {jobs.loading ? <Skeleton className="h-36" role="status" aria-label="Loading jobs" /> : null}
       {!jobs.loading && !jobs.error && list.length === 0 ? (
-        <div className="rounded-lg border border-border">
+        <Card>
           <EmptyState icon={<ListTodo aria-hidden />} title="No jobs yet" description="Add a source, generate questions, or run an evaluation to see its status here.">
-            <Link to="/ingestion" className={buttonVariants({variant: 'outline'})}>Go to Ingestion</Link>
+            <Link to="/ingestion" className={buttonVariants({variant: 'outline', size: 'sm'})}>Go to Ingestion</Link>
           </EmptyState>
-        </div>
+        </Card>
       ) : null}
       {list.length > 0 ? (
-        <div className="overflow-hidden rounded-lg border border-border bg-surface shadow-xs [--pad:1rem] sm:[--pad:1.25rem]">
-          <Table stack aria-label="Background jobs">
-            <TableHead>
-              <TableRow>
-                <TableHeaderCell scope="col" className="w-full">Job</TableHeaderCell>
-                <TableHeaderCell scope="col">Status</TableHeaderCell>
-                <TableHeaderCell scope="col">Progress</TableHeaderCell>
-                <TableHeaderCell scope="col">Created</TableHeaderCell>
-                <TableHeaderCell scope="col"><span className="sr-only">Actions</span></TableHeaderCell>
-              </TableRow>
-            </TableHead>
-            <TableBody>
-              {list.map((job) => {
-                const link = jobLink(job);
-                const title = isEvaluationJob(job) ? job.document_name : job.title;
-                return (
-                <TableRow key={job.id}>
-                  <TableCell className="min-w-52 py-3">
-                    {link ? <Link to={link} className="focus-ring rounded-sm font-medium hover:text-primary hover:underline">{LABEL[job.kind]}</Link> :
-                      <span className="font-medium">{LABEL[job.kind]}</span>}
-                    {title ? <p className="mt-0.5 break-all text-xs text-muted">{title}</p> : null}
-                    {job.status === 'failed' ? <p className="mt-1 text-xs text-danger [overflow-wrap:anywhere]">{job.error ?? 'The job failed.'}</p> : null}
-                  </TableCell>
-                  <TableCell><Badge dot tone={STATUS[job.status].tone}>{STATUS[job.status].label}</Badge></TableCell>
-                  <TableCell className="whitespace-nowrap text-xs text-muted"><JobProgress job={job} /></TableCell>
-                  <TableCell className="whitespace-nowrap text-xs text-muted"><time dateTime={job.created_at}>{formatDateTime(job.created_at)}</time></TableCell>
-                  <TableCell>
-                    {job.status === 'failed' && (isEvaluationJob(job) || job.target_available) ? (
-                      <Button size="xs" variant="outline" loading={retrying === job.id} disabled={retrying !== null} onClick={() => void retry(job)}>
-                        {retrying === job.id ? null : <RotateCw aria-hidden />} Retry
-                      </Button>
-                    ) : null}
-                  </TableCell>
+        <Card className="overflow-hidden">
+          <CardHeader
+            actions={<span role="status" className="text-xs tabular-nums text-muted">{shown.length === list.length ? pluralize(list.length, 'job') : `${shown.length} of ${pluralize(list.length, 'job')}`}</span>}
+          >
+            <div className="flex flex-wrap items-center gap-2">
+              <Select aria-label="Filter by status" prefix="Status:" value={status} onValueChange={(value) => setStatus(value as JobStatusFilter)} options={STATUS_OPTIONS} className="h-7 w-40 text-xs" />
+              <Select aria-label="Filter by type" prefix="Type:" value={kind} onValueChange={(value) => setKind(value as JobKindFilter)} options={KIND_OPTIONS} className="h-7 w-40 text-xs" />
+            </div>
+          </CardHeader>
+          {shown.length ? (
+            <Table stack aria-label="Background jobs">
+              <TableHead>
+                <TableRow>
+                  <TableHeaderCell scope="col" className="w-full">Job</TableHeaderCell>
+                  <TableHeaderCell scope="col">Status</TableHeaderCell>
+                  <TableHeaderCell scope="col">Progress</TableHeaderCell>
+                  <TableHeaderCell scope="col">Started</TableHeaderCell>
+                  <TableHeaderCell scope="col" className="text-right">Duration</TableHeaderCell>
+                  <TableHeaderCell scope="col"><span className="sr-only">Actions</span></TableHeaderCell>
                 </TableRow>
-                );
-              })}
-            </TableBody>
-          </Table>
-        </div>
+              </TableHead>
+              <TableBody>
+                {shown.map((job) => {
+                  const link = jobLink(job);
+                  const target = isEvaluationJob(job) ? job.document_name : job.title;
+                  const duration = formatDuration(job.created_at, job.finished_at ?? null);
+                  const failure = job.status === 'failed' ? (job.error ?? 'The job failed.') : null;
+                  return (
+                    <TableRow key={job.id}>
+                      <TableCell className="min-w-52 max-w-0">
+                        {link ? <Link to={link} className="focus-ring rounded-sm font-medium hover:underline">{LABEL[job.kind]}</Link> :
+                          <span className="font-medium">{LABEL[job.kind]}</span>}
+                        {target ? <p className="truncate font-mono text-2xs text-muted" title={target}>{target}</p> : null}
+                        {failure ? (
+                          <Tooltip label={<span className="block max-w-80 whitespace-normal wrap-anywhere">{failure}</span>}>
+                            <p tabIndex={0} className="focus-ring truncate rounded-sm text-xs text-danger">{failure}</p>
+                          </Tooltip>
+                        ) : null}
+                      </TableCell>
+                      <TableCell data-label="Status"><Badge dot tone={STATUS[job.status].tone}>{STATUS[job.status].label}</Badge></TableCell>
+                      <TableCell data-label="Progress"><JobProgress job={job} /></TableCell>
+                      <TableCell data-label="Started" className="whitespace-nowrap text-xs tabular-nums text-muted"><time dateTime={job.created_at}>{formatDateTime(job.created_at)}</time></TableCell>
+                      <TableCell data-label="Duration" className="whitespace-nowrap text-right text-xs tabular-nums text-muted">{duration ?? '—'}</TableCell>
+                      <TableCell>
+                        {job.status === 'failed' && (isEvaluationJob(job) || job.target_available) ? (
+                          <Button size="xs" variant="outline" loading={retrying === job.id} disabled={retrying !== null} onClick={() => void retry(job)}>
+                            {retrying === job.id ? null : <RotateCw aria-hidden />} Retry
+                          </Button>
+                        ) : null}
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
+          ) : (
+            <EmptyState icon={<SearchX aria-hidden />} title="No matching jobs" description="Try another status or type.">
+              <Button variant="outline" size="sm" onClick={() => { setStatus('all'); setKind('all'); }}>Clear filters</Button>
+            </EmptyState>
+          )}
+        </Card>
       ) : null}
       {list.filter((job) => !isJobActive(job)).length >= JOB_HISTORY_LIMIT ? (
         <p className="text-xs text-muted">Showing the {JOB_HISTORY_LIMIT} most recent completed or failed jobs.</p>

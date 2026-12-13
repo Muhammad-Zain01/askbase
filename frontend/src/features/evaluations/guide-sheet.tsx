@@ -2,7 +2,10 @@ import {CircleHelp} from 'lucide-react';
 import {useState} from 'react';
 import {Button} from '@/ui/button';
 import {Sheet, SheetContent} from '@/ui/sheet';
+import {Tooltip} from '@/ui/tooltip';
 import {METRIC_INFO, METRIC_ORDER} from './metrics';
+
+const heading = 'mb-2 text-xs font-medium text-muted';
 
 const STEPS = [
   ['Pick a document', 'Choose a document that has been ingested. Its saved passages are what the questions are written from.'],
@@ -17,18 +20,19 @@ export function GuideSheet({disabled = false}: {disabled?: boolean}) {
   const [open, setOpen] = useState(false);
   return (
     <Sheet open={open && !disabled} onOpenChange={setOpen}>
-      <Button variant="outline" disabled={disabled} onClick={() => setOpen(true)}>
-        <CircleHelp aria-hidden />
-        How it works
-      </Button>
+      <Tooltip label="How it works">
+        <Button variant="ghost" size="icon" disabled={disabled} aria-label="How it works" onClick={() => setOpen(true)}>
+          <CircleHelp aria-hidden />
+        </Button>
+      </Tooltip>
       <SheetContent title="How evaluations work" description="Measure your question-answering pipeline instead of guessing." className="w-[min(34rem,calc(100%-1rem))]">
-        <div className="space-y-6 text-sm">
+        <div className="divide-y divide-border text-sm [&>section]:py-4 [&>section:first-child]:pt-0 [&>section:last-child]:pb-0">
           <section>
-            <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted">The workflow</h3>
-            <ol className="space-y-3">
+            <h3 className={heading}>The workflow</h3>
+            <ol className="space-y-2.5">
               {STEPS.map(([title, body], index) => (
-                <li key={title} className="flex gap-3">
-                  <span className="grid size-5 shrink-0 place-items-center rounded-full bg-primary/10 text-2xs font-semibold text-primary">{index + 1}</span>
+                <li key={title} className="flex gap-2.5">
+                  <span className="mt-px grid size-5 shrink-0 place-items-center rounded-sm bg-fg/6 text-2xs font-semibold tabular-nums text-muted">{index + 1}</span>
                   <p>
                     <span className="font-medium">{title}.</span> <span className="text-muted">{body}</span>
                   </p>
@@ -38,18 +42,18 @@ export function GuideSheet({disabled = false}: {disabled?: boolean}) {
           </section>
 
           <section>
-            <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted">What the scores mean</h3>
-            <p className="mb-3 text-muted">Scores run from 0 to 1, higher is better. They split a problem into the part that found the passages (retrieval) and the part that wrote the answer.</p>
-            <dl className="space-y-3">
+            <h3 className={heading}>What the scores mean</h3>
+            <p className="mb-2.5 text-muted">Scores run from 0 to 1, higher is better. They split a problem into the part that found the passages (retrieval) and the part that wrote the answer.</p>
+            <dl className="divide-y divide-border rounded-md border border-border">
               {METRIC_ORDER.map((name) => {
                 const info = METRIC_INFO[name];
                 return (
-                  <div key={name} className="rounded-md border border-border p-3">
+                  <div key={name} className="px-3 py-2.5">
                     <dt className="font-medium">
                       {info.label} <span className="text-xs font-normal text-muted">· {info.about}</span>
                     </dt>
-                    <dd className="mt-1 text-muted">{info.question}</dd>
-                    <dd className="mt-1 text-xs text-muted">
+                    <dd className="mt-0.5 text-muted">{info.question}</dd>
+                    <dd className="mt-0.5 text-xs text-muted">
                       <span className="font-medium text-fg">Low means:</span> {info.lowMeans}
                     </dd>
                   </div>
@@ -59,8 +63,8 @@ export function GuideSheet({disabled = false}: {disabled?: boolean}) {
           </section>
 
           <section>
-            <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted">Three things that are not a score</h3>
-            <ul className="space-y-2 text-muted">
+            <h3 className={heading}>Three things that are not a score</h3>
+            <ul className="space-y-1.5 text-muted">
               <li>
                 <span className="font-medium text-fg">N/A</span> means the metric does not apply, for example faithfulness for a question the assistant correctly declined.
               </li>
@@ -74,8 +78,8 @@ export function GuideSheet({disabled = false}: {disabled?: boolean}) {
           </section>
 
           <section>
-            <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted">Good to know</h3>
-            <ul className="list-disc space-y-1.5 pl-4 text-muted">
+            <h3 className={heading}>Good to know</h3>
+            <ul className="list-disc space-y-1 pl-4 text-muted">
               <li>Judge scores can vary between runs. Recall@k, MRR@k and nDCG@k use your passage relevance labels and the order of retrieved results.</li>
               <li>Generating and scoring use paid model calls. Start with a handful of questions.</li>
               <li>Reports are saved snapshots. Editing questions later never changes an old report.</li>

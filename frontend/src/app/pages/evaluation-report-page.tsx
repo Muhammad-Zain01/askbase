@@ -1,6 +1,6 @@
 import {useState} from 'react';
 import {Link, useNavigate, useSearchParams} from 'react-router';
-import {ArrowLeft, Lightbulb, RotateCw, Trash2} from 'lucide-react';
+import {ArrowLeft, RotateCw, Trash2} from 'lucide-react';
 import {useDocuments} from '@/features/documents/documents-context';
 import {CompareSection} from '@/features/evaluations/compare-section';
 import {DeleteEvaluationDialog} from '@/features/evaluations/delete-evaluation-dialog';
@@ -11,7 +11,7 @@ import {MetricBreakdown} from '@/features/evaluations/metric-breakdown';
 import {behaviorChecks, filterResults, isRunActive, resultOutcome, type ResultFilter} from '@/features/evaluations/report';
 import {ResultDrawer} from '@/features/evaluations/result-drawer';
 import {ResultsTable} from '@/features/evaluations/results-table';
-import {RunConditions} from '@/features/evaluations/run-conditions';
+import {RunConditions, RunConditionsStrip} from '@/features/evaluations/run-conditions';
 import {diagnose, summarizeRun} from '@/features/evaluations/scores';
 import {ScoreSummary} from '@/features/evaluations/score-summary';
 import {RUN_STATUS} from '@/features/evaluations/status';
@@ -24,6 +24,7 @@ import {formatDateTime, pluralize} from '@/lib/format';
 import {Alert} from '@/ui/alert';
 import {Badge} from '@/ui/badge';
 import {Button} from '@/ui/button';
+import {Card, CardContent} from '@/ui/card';
 import {buttonVariants} from '@/ui/button-variants';
 import {Segmented} from '@/ui/segmented';
 import {Skeleton} from '@/ui/skeleton';
@@ -106,23 +107,23 @@ export function EvaluationReportPage({runId}: {runId: string}) {
 
   return (
     <ScrollPage>
-      <Link to="/evaluations/reports" className="focus-ring -mb-2 inline-flex w-fit items-center gap-1 rounded-sm text-sm text-muted hover:text-fg">
-        <ArrowLeft className="size-4" aria-hidden />
-        All reports
+      <Link to="/evaluations/reports" className={`${buttonVariants({variant: 'ghost', size: 'sm'})} -mb-3 -ml-2 w-fit`}>
+        <ArrowLeft aria-hidden />
+        Reports
       </Link>
       <PageHeader
         title={data ? documentName : 'Report'}
         description={
           data ? (
-            <span className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+            <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
               {status ? (
                 <Badge tone={status.tone} dot>
                   {status.label}
                 </Badge>
               ) : null}
-              <span>{formatDateTime(data.created_at)}</span>
-              <span>{data.scope === 'library' ? 'Whole library' : 'This document only'}</span>
-              <span>{data.summary.total !== undefined ? pluralize(data.summary.total, 'question') : (data.cases ? pluralize(data.cases.length, 'question') : '')}</span>
+              <span className="font-mono text-xs">{data.id.slice(0, 8)}</span>
+              <span className="tabular-nums">{formatDateTime(data.created_at)}</span>
+              <span className="tabular-nums">{data.summary.total !== undefined ? pluralize(data.summary.total, 'question') : (data.cases ? pluralize(data.cases.length, 'question') : '')}</span>
             </span>
           ) : undefined
         }
@@ -145,7 +146,7 @@ export function EvaluationReportPage({runId}: {runId: string}) {
       {error ? <Alert tone="danger">{error}</Alert> : null}
       {run.loading || !data || !scores ? (
         <div className="space-y-3" role="status" aria-label="Loading report">
-          <Skeleton className="h-40" />
+          <Skeleton className="h-20" />
           <Skeleton className="h-56" />
         </div>
       ) : (
@@ -158,18 +159,16 @@ export function EvaluationReportPage({runId}: {runId: string}) {
             </Alert>
           ) : null}
 
+          <RunConditionsStrip run={data} />
+
           <ScoreSummary scores={scores} baseline={comparedScores} judgeModel={data.config.judge_model} active={isRunActive(data)} />
 
           {!isRunActive(data) ? (
-            <section aria-label="What this means" className="flex gap-3 rounded-lg border border-primary/20 bg-primary/5 px-5 py-4">
-              <Lightbulb className="mt-0.5 size-4.5 shrink-0 text-primary" aria-hidden />
-              <div className="space-y-1">
-                <h2 className="text-sm font-semibold">What this means</h2>
-                {diagnose(scores).map((sentence) => (
-                  <p key={sentence} className="text-muted">{sentence}</p>
-                ))}
-              </div>
-            </section>
+            <Alert title="What this means">
+              {diagnose(scores).map((sentence) => (
+                <p key={sentence}>{sentence}</p>
+              ))}
+            </Alert>
           ) : null}
 
           <Tabs
@@ -189,16 +188,19 @@ export function EvaluationReportPage({runId}: {runId: string}) {
             {tab === 'questions' ? (
               <>
                 {all.length > 0 ? (
-                  <Segmented<ResultFilter>
-                    size="sm"
-                    aria-label="Show results"
-                    value={filter}
-                    onValueChange={setFilter}
-                    options={[
-                      {value: 'all', label: `All (${all.length})`},
-                      {value: 'attention', label: `Needs attention (${attention})`},
-                    ]}
-                  />
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <Segmented<ResultFilter>
+                      size="sm"
+                      aria-label="Show results"
+                      value={filter}
+                      onValueChange={setFilter}
+                      options={[
+                        {value: 'all', label: `All (${all.length})`},
+                        {value: 'attention', label: `Needs attention (${attention})`},
+                      ]}
+                    />
+                    <span className="text-xs tabular-nums text-muted">{pluralize(visible.length, 'question')} shown</span>
+                  </div>
                 ) : null}
                 {results.error ? <Alert tone="danger">Could not load the results: {results.error}</Alert> : null}
                 {results.loading ? <Skeleton className="h-24" /> : null}
@@ -224,10 +226,14 @@ export function EvaluationReportPage({runId}: {runId: string}) {
             {tab === 'details' ? (
               <>
                 <RunConditions run={data} results={all} documentName={documentName} />
-                <details className="rounded-lg border border-border bg-surface px-5 py-3 text-xs">
-                  <summary className="focus-ring cursor-pointer rounded-sm text-muted">Saved settings (raw)</summary>
-                  <pre className="mt-3 overflow-x-auto">{JSON.stringify(data.config, null, 2)}</pre>
-                </details>
+                <Card>
+                  <details>
+                    <summary className="focus-ring cursor-pointer rounded-sm px-(--pad) py-2.5 text-xs text-muted">Saved settings (raw)</summary>
+                    <CardContent className="border-t border-border">
+                      <pre className="overflow-x-auto font-mono text-xs">{JSON.stringify(data.config, null, 2)}</pre>
+                    </CardContent>
+                  </details>
+                </Card>
               </>
             ) : null}
           </TabPanel>

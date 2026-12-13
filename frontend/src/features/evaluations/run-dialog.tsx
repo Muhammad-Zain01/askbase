@@ -10,11 +10,12 @@ import {Button} from '@/ui/button';
 import {Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle} from '@/ui/dialog';
 import {InfoTip} from '@/ui/info-tip';
 import {Field} from '@/ui/input';
+import {Segmented} from '@/ui/segmented';
 import {Select} from '@/ui/select';
 
 const SCOPES: {value: EvalRun['scope']; label: string; hint: string}[] = [
-  {value: 'library', label: 'Whole library (like the real chat)', hint: 'Retrieval can pick passages from any document, as it does for your users.'},
-  {value: 'document', label: 'This document only', hint: 'Isolates this document, to separate retrieval problems from clutter in the library.'},
+  {value: 'library', label: 'Whole library', hint: 'Like the real chat: retrieval can pick passages from any document.'},
+  {value: 'document', label: 'This document', hint: 'Isolates this document, to separate retrieval problems from clutter in the library.'},
 ];
 
 interface RunDialogProps {
@@ -50,7 +51,7 @@ function RunBody({documents, defaultDocumentId, answerModel, judgeModel, onRun, 
     <DialogContent>
       <DialogTitle>Run an evaluation</DialogTitle>
       <DialogDescription>Asks the approved questions, then scores the answers.</DialogDescription>
-      <div className="mt-4 space-y-4">
+      <div className="mt-3 space-y-3">
         {!ready.length ? (
           <Alert tone="info" title="No approved questions yet">
             Open a question and approve it first. Only approved questions are run.
@@ -63,8 +64,8 @@ function RunBody({documents, defaultDocumentId, answerModel, judgeModel, onRun, 
             <Field label="Test" hint={target === DRAFT ? 'The working copy, as it is now. Uploads pause until the run finishes.' : 'A published release, exactly as visitors saw it. Uploads are not paused.'}>
               {(props) => <TargetSelect {...props} value={target} onValueChange={setTarget} />}
             </Field>
-            <Field label="Where to search" info={SCOPES.find((option) => option.value === scope)?.hint}>
-              {(props) => <Select {...props} value={scope} onValueChange={(value) => setScope(value as EvalRun['scope'])} options={SCOPES.map(({value, label}) => ({value, label}))} />}
+            <Field label="Where to search" hint={SCOPES.find((option) => option.value === scope)?.hint}>
+              {() => <Segmented aria-label="Where to search" value={scope} onValueChange={setScope} options={SCOPES.map(({value, label}) => ({value, label}))} />}
             </Field>
             <p className="text-xs text-muted">
               Uses paid model calls.{' '}
@@ -77,7 +78,7 @@ function RunBody({documents, defaultDocumentId, answerModel, judgeModel, onRun, 
         {error ? <Alert tone="danger">{error}</Alert> : null}
       </div>
       <DialogFooter>
-        <Button variant="ghost" onClick={onClose} disabled={starting}>
+        <Button variant="outline" onClick={onClose} disabled={starting}>
           Cancel
         </Button>
         <Button loading={starting} disabled={!chosen} onClick={() => void start()}>

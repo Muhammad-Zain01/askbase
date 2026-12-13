@@ -10,6 +10,13 @@ router = APIRouter(prefix=f"{ORG_PREFIX}/sources/websites", tags=["Website sourc
 Controller = Annotated[SourceController, state_dependency("source_controller")]
 
 
+@router.get("/extractor")
+def extractor(org_id: OrgId, controller: Controller):
+    tools = controller.service.tools
+    key = tools.repository.policy(org_id)["scraper"]
+    return {"id": key, "name": tools.provider(key).name} if key else None
+
+
 @router.get("")
 def websites(org_id: OrgId, controller: Controller):
     return controller.list(org_id)

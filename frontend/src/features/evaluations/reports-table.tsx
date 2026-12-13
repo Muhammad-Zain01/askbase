@@ -1,16 +1,23 @@
-import {ChevronRight, FileText, Trash2} from 'lucide-react';
+import {Ellipsis, ExternalLink, Trash2} from 'lucide-react';
 import {targetLabel} from '@/features/releases/target';
 import type {EvalRun} from '@/lib/api/evaluations';
-import {formatDateTime, pluralize} from '@/lib/format';
+import {formatDateTime} from '@/lib/format';
 import {Badge} from '@/ui/badge';
 import {Button} from '@/ui/button';
+import {Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger} from '@/ui/menu';
 import {Table, TableBody, TableCell, TableHead, TableHeaderCell, TableRow} from '@/ui/table';
 import {isRunActive} from './report';
-import {ScoreBar, ScoreNumber} from './score-bar';
+import {ScoreBar} from './score-bar';
 import {summarizeRun} from './scores';
 import {RUN_STATUS} from './status';
 
-/** Every saved report with its headline scores, newest first. Click one to read it. */
+/** A score cell: the bar, a dash while the run is still scoring. */
+function RunScore({run, value, label}: {run: EvalRun; value: number | null; label: string}) {
+  if (isRunActive(run) && value === null) return <span className="text-muted">—</span>;
+  return <ScoreBar value={value} label={label} />;
+}
+
+/** Every saved report with its headline scores, newest first, as the body of a card. Click a row to read it. */
 export function ReportsTable({runs, documentNames, onOpen, onDelete}: {
   runs: EvalRun[];
   documentNames: Map<string, string>;
@@ -18,72 +25,75 @@ export function ReportsTable({runs, documentNames, onOpen, onDelete}: {
   onDelete: (run: EvalRun) => void;
 }) {
   return (
-    <div className="rounded-lg border border-border bg-surface">
-      <Table stack>
-        <TableHead>
-          <tr>
-            <TableHeaderCell>Report</TableHeaderCell>
-            <TableHeaderCell className="hidden xl:table-cell">Document</TableHeaderCell>
-            <TableHeaderCell>Overall</TableHeaderCell>
-            <TableHeaderCell className="hidden lg:table-cell">Retrieval</TableHeaderCell>
-            <TableHeaderCell className="hidden lg:table-cell">Answers</TableHeaderCell>
-            <TableHeaderCell className="hidden xl:table-cell">Questions</TableHeaderCell>
-            <TableHeaderCell>Status</TableHeaderCell>
-            <TableHeaderCell className="w-8" aria-label="Actions" />
-          </tr>
-        </TableHead>
-        <TableBody>
-          {runs.map((run) => {
-            const scores = summarizeRun(run.summary.metrics);
-            const {label, tone} = RUN_STATUS[run.status];
-            return (
-              <TableRow key={run.id} onClick={() => onOpen(run)} className="group">
-                <TableCell className="py-2.5">
-                  <button type="button" onClick={(event) => { event.stopPropagation(); onOpen(run); }} className="focus-ring whitespace-nowrap rounded-sm text-left font-medium">
-                    {formatDateTime(run.created_at)}
-                  </button>
-                  <span className="block max-w-44 truncate text-xs text-muted">
-                    <span className="xl:hidden">{documentNames.get(run.document_id) ?? 'Deleted document'} · </span>
-                    {targetLabel(run.config.target)} · {run.config.rag.chat_model}
-                  </span>
-                </TableCell>
-                <TableCell className="hidden xl:table-cell">
-                  <span className="flex max-w-56 items-center gap-1.5 text-muted">
-                    <FileText className="size-3.5 shrink-0" aria-hidden />
-                    <span className="truncate">{documentNames.get(run.document_id) ?? 'Deleted document'}</span>
-                  </span>
-                </TableCell>
-                <TableCell data-label="Overall" className="whitespace-nowrap">{isRunActive(run) && scores.overall === null ? <span className="text-sm text-muted">Running…</span> : <ScoreBar value={scores.overall} label="Overall score" className="w-12" />}</TableCell>
-                <TableCell data-label="Retrieval" className="hidden whitespace-nowrap lg:table-cell">{isRunActive(run) ? <span className="text-muted">—</span> : <ScoreNumber value={scores.retrieval} />}</TableCell>
-                <TableCell data-label="Answers" className="hidden whitespace-nowrap lg:table-cell">{isRunActive(run) ? <span className="text-muted">—</span> : <ScoreNumber value={scores.answer} />}</TableCell>
-                <TableCell className="hidden whitespace-nowrap tabular-nums xl:table-cell">{run.summary.total !== undefined ? pluralize(run.summary.total, 'question') : '—'}</TableCell>
-                <TableCell className="whitespace-nowrap">
-                  <Badge tone={tone} dot>
-                    {label}
-                  </Badge>
-                </TableCell>
-                <TableCell>
-                  <div className="flex items-center justify-end gap-1">
-                    {!isRunActive(run) ? (
-                      <Button
-                        variant="ghost"
-                        size="icon-sm"
-                        className="hover:text-danger"
-                        aria-label={`Delete report from ${formatDateTime(run.created_at)}`}
-                        title="Delete report"
-                        onClick={(event) => { event.stopPropagation(); onDelete(run); }}
-                      >
-                        <Trash2 aria-hidden />
+    <Table stack>
+      <TableHead>
+        <tr>
+          <TableHeaderCell>Report</TableHeaderCell>
+          <TableHeaderCell>Target</TableHeaderCell>
+          <TableHeaderCell>Status</TableHeaderCell>
+          <TableHeaderCell className="hidden text-right lg:table-cell">Questions</TableHeaderCell>
+          <TableHeaderCell>Overall</TableHeaderCell>
+          <TableHeaderCell className="hidden xl:table-cell">Retrieval</TableHeaderCell>
+          <TableHeaderCell className="hidden xl:table-cell">Answers</TableHeaderCell>
+          <TableHeaderCell className="hidden lg:table-cell">Started</TableHeaderCell>
+          <TableHeaderCell className="w-10" aria-label="Actions" />
+        </tr>
+      </TableHead>
+      <TableBody>
+        {runs.map((run) => {
+          const scores = summarizeRun(run.summary.metrics);
+          const {label, tone} = RUN_STATUS[run.status];
+          const name = documentNames.get(run.document_id) ?? 'Deleted document';
+          const started = formatDateTime(run.created_at);
+          return (
+            <TableRow key={run.id} onClick={() => onOpen(run)}>
+              <TableCell>
+                <button type="button" onClick={(event) => { event.stopPropagation(); onOpen(run); }} className="focus-ring flex max-w-64 items-baseline gap-2 rounded-sm text-left">
+                  <span className="truncate font-medium">{name}</span>
+                  <span className="shrink-0 font-mono text-xs text-muted">{run.id.slice(0, 8)}</span>
+                </button>
+              </TableCell>
+              <TableCell data-label="Target" className="whitespace-nowrap">{targetLabel(run.config.target)}</TableCell>
+              <TableCell data-label="Status" className="whitespace-nowrap">
+                <Badge tone={tone} dot>
+                  {label}
+                </Badge>
+              </TableCell>
+              <TableCell data-label="Questions" className="hidden text-right lg:table-cell">{run.summary.total ?? '—'}</TableCell>
+              <TableCell data-label="Overall" className="whitespace-nowrap"><RunScore run={run} value={scores.overall} label="Overall score" /></TableCell>
+              <TableCell data-label="Retrieval" className="hidden whitespace-nowrap xl:table-cell"><RunScore run={run} value={scores.retrieval} label="Retrieval quality" /></TableCell>
+              <TableCell data-label="Answers" className="hidden whitespace-nowrap xl:table-cell"><RunScore run={run} value={scores.answer} label="Answer quality" /></TableCell>
+              <TableCell data-label="Started" className="hidden whitespace-nowrap text-xs text-muted lg:table-cell">{started}</TableCell>
+              <TableCell>
+                <div className="flex justify-end" onClick={(event) => event.stopPropagation()}>
+                  <Menu>
+                    <MenuTrigger asChild>
+                      <Button variant="ghost" size="icon-sm" aria-label={`Actions for the report from ${started}`}>
+                        <Ellipsis aria-hidden />
                       </Button>
-                    ) : null}
-                    <ChevronRight className="size-4 text-muted/60 transition-colors group-hover:text-fg" aria-hidden />
-                  </div>
-                </TableCell>
-              </TableRow>
-            );
-          })}
-        </TableBody>
-      </Table>
-    </div>
+                    </MenuTrigger>
+                    <MenuContent align="end">
+                      <MenuItem onSelect={() => onOpen(run)}>
+                        <ExternalLink aria-hidden />
+                        Open report
+                      </MenuItem>
+                      {!isRunActive(run) ? (
+                        <>
+                          <MenuSeparator />
+                          <MenuItem tone="danger" onSelect={() => onDelete(run)}>
+                            <Trash2 aria-hidden />
+                            Delete report
+                          </MenuItem>
+                        </>
+                      ) : null}
+                    </MenuContent>
+                  </Menu>
+                </div>
+              </TableCell>
+            </TableRow>
+          );
+        })}
+      </TableBody>
+    </Table>
   );
 }

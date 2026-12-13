@@ -29,6 +29,35 @@ def org_setup(name, **settings):
             "chat_model": PROVIDERS["openrouter"].default_model, **settings}}
 
 
+def agent_message(messages, scripts):
+    """Script the model side of tool calls while exercising the real agent and retriever."""
+    start = max(i for i, message in enumerate(messages) if message["role"] == "user")
+    question = messages[start]["content"]
+    results = [m for m in messages[start:] if m["role"] == "tool"]
+    if question in scripts:
+        return scripts[question][len(results)]
+    if question in ("Hi", "Hello", "Thanks"):
+        return final("Hello! How can I help with your documents?", [], "conversation")
+    if not results:
+        return call("retrieve_knowledge", query=question)
+    if question == "Invalid JSON?":
+        return {"role": "assistant", "content": "broken"}
+    if question == "Invalid citation?":
+        return final("Wrong. [99]", [99])
+    if question in ("Anything?", "Unknown?") or results[-1]["content"] == "[]":
+        return final("No evidence.", [], "insufficient_information")
+    return final("30 days. [1]", [1])
+
+
+def final(answer, ids, kind="answer"):
+    return {"role": "assistant", "content": json.dumps({"kind": kind, "answer": answer, "citation_ids": ids})}
+
+
+def call(name, call_id="call_1", **arguments):
+    return {"role": "assistant", "content": None, "tool_calls": [
+        {"id": call_id, "type": "function", "function": {"name": name, "arguments": json.dumps(arguments)}}]}
+
+
 class ProviderHandler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
@@ -55,24 +84,11 @@ class ProviderHandler(BaseHTTPRequestHandler):
                 "usage": {"prompt_tokens": 10, "total_tokens": 10},
             }
         else:
-            context = json.loads(body["messages"][-1]["content"])
-            question = context["question"]
-            answer = {"answer": "30 days. [1]", "citation_ids": [1]}
-            if question == "Unknown?":
-                answer = {"answer": "Unknown", "citation_ids": []}
-            if question == "Anything?":
-                answer = {"answer": "No evidence.", "citation_ids": [], "kind": "insufficient_information"}
-            if question in ("Hi", "Hello", "Thanks"):
-                answer = {"answer": "Hello! How can I help with your documents?",
-                          "citation_ids": [], "kind": "conversation"}
-            if question == "Invalid citation?":
-                answer["citation_ids"] = [99]
+            message = agent_message(body["messages"], self.server.scripts)
             result = {
                 "id": "test", "object": "chat.completion", "created": 1, "model": body["model"],
-                "choices": [{"index": 0, "finish_reason": "stop", "message": {
-                    "role": "assistant",
-                    "content": "broken" if question == "Invalid JSON?" else json.dumps(answer),
-                }}],
+                "choices": [{"index": 0, "finish_reason": "tool_calls" if message.get("tool_calls") else "stop",
+                             "message": message}],
                 "usage": {"prompt_tokens": 50, "completion_tokens": 10, "total_tokens": 60},
             }
         encoded = json.dumps(result).encode()
@@ -103,6 +119,7 @@ class AppTestCase(unittest.TestCase):
         cls.thread.join()
 
     def setUp(self):
+        self.provider.scripts = {}
         self.provider.requests = []
         self.provider.credentials = []
         self.storage = TemporaryDirectory()
@@ -170,3 +187,20 @@ class AppTestCase(unittest.TestCase):
         if execute and response.status_code == 202:
             self.app.state.jobs_controller.ingestion.execute(org_id, response.json()["job_id"])
         return response
+
+
+def chat_frames(response):
+    assert response.status_code == 200 and response.headers["content-type"].startswith("text/event-stream")
+    frames = [json.loads(line[6:]) for line in response.text.splitlines() if line.startswith("data: ")]
+    assert frames[0]["type"] == "run.started"
+    assert [event["sequence"] for event in frames] == list(range(1, len(frames) + 1))
+    return frames
+
+
+def chat_result(response):
+    frames = chat_frames(response)
+    assert frames[-1]["type"] == "run.completed", frames[-1]
+    assert frames[-2]["type"] == "message.completed"
+    text, meta = frames[-1]["content"]
+    assert meta["name"] == "askbase.answer"
+    return dict(meta["data"], answer=text["text"])

@@ -6,6 +6,7 @@ from kombu.exceptions import OperationalError
 from app.core.errors import ServiceError, safe_error_message
 from app.repositories.ingestion_job_repository import DISCOVERY, FILE, REINDEX, WEBSITE
 from app.schemas.rag import UploadAccepted
+from app.tools.scrapers import approved_url
 from app.services.website_crawler import WebsiteCrawler, normalize_url
 
 logger = logging.getLogger(__name__)
@@ -40,6 +41,10 @@ class IngestionJobsService:
         plans = {}
         for item in body.websites:
             url = normalize_url(item.url)
+            if item.extractor:
+                self.sources.tools.provider(item.extractor)
+                _, origins = self.sources.tools.repository.credentials(org_id, item.extractor)
+                approved_url(item.url, origins)
             key = (url, item.mode)
             limit, selection = item.page_limit if item.mode == "crawl" else 1, None
             if item.mode == "selected":
@@ -54,7 +59,7 @@ class IngestionJobsService:
                     limit = max(limit, previous[2])
                     selection = list(dict.fromkeys([*previous[3], *selection]))
             if key not in plans or selection is not None:
-                plans[key] = (url, item.mode, limit, selection)
+                plans[key] = (url, item.mode, limit, selection, item.extractor)
         with self.ingestion.mutations(org_id):
             ids, job_ids = self.sources.repository.enqueue(org_id, plans.values())
         for job_id in job_ids:

@@ -56,3 +56,9 @@ describe('assistantChanges', () => {
     expect(assistantChanges({...saved, chatModel: 'a/b'}, {...values, chatModel: ''})).toEqual({chatModel: null});
   });
 });
+
+it('does not rewrite the widget origin or instructions while saving visitor preferences', () => {
+  const existing = {...saved, allowedOrigins: ['https://example.com:443'], instructions: 'Be concise. '};
+  const values = {...formFromAssistant(existing), showSources: false};
+  expect(assistantChanges(existing, values)).toEqual({showSources: false});
+});

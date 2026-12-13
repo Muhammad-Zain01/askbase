@@ -4,12 +4,14 @@ import {MessagesSquare} from 'lucide-react';
 import {ConversationsTable} from '@/features/history/conversations-table';
 import {useVisitorUpdates, VISITOR_REFRESH_FALLBACK_MS} from '@/features/history/use-visitor-updates';
 import {ExchangesTable} from '@/features/history/exchanges-table';
+import {Pager} from '@/features/history/pager';
 import {useOrgId} from '@/features/organizations/organization-context';
 import {listExchanges, type ExchangeFilters} from '@/lib/api';
 import {pluralize} from '@/lib/format';
 import {useResource} from '@/lib/use-resource';
 import {Alert} from '@/ui/alert';
 import {Button} from '@/ui/button';
+import {Card, CardHeader} from '@/ui/card';
 import {buttonVariants} from '@/ui/button-variants';
 import {EmptyState} from '@/ui/empty-state';
 import {Segmented} from '@/ui/segmented';
@@ -61,38 +63,44 @@ function VisitorMessages() {
   };
 
   return (
-    <>
-      <div className="flex flex-wrap items-center gap-3">
-        <Segmented<View>
-          aria-label="Show"
-          value={view}
-          onValueChange={choose(setView)}
-          options={[
-            {value: 'all', label: 'All'},
-            {value: 'unanswered', label: 'Unanswered'},
-            {value: 'down', label: 'Not helpful'},
-          ]}
-        />
-        {data && data.releases.length > 0 ? (
-          <Select
-            aria-label="Release"
-            className="w-44"
-            value={release === null ? ALL_RELEASES : String(release)}
-            onValueChange={(value) => choose(setRelease)(value === ALL_RELEASES ? null : Number(value))}
-            options={[{value: ALL_RELEASES, label: 'All releases'}, ...data.releases.map((number) => ({value: String(number), label: `Release ${number}`}))]}
+    <Card>
+      <CardHeader title="Messages">
+        <div className="ml-auto flex flex-wrap items-center gap-2">
+          <Segmented<View>
+            size="sm"
+            aria-label="Show"
+            value={view}
+            onValueChange={choose(setView)}
+            options={[
+              {value: 'all', label: 'All'},
+              {value: 'unanswered', label: 'Unanswered'},
+              {value: 'down', label: 'Not helpful'},
+            ]}
           />
-        ) : null}
-      </div>
+          {data && data.releases.length > 0 ? (
+            <Select
+              aria-label="Release"
+              className="h-7 w-36 text-xs"
+              value={release === null ? ALL_RELEASES : String(release)}
+              onValueChange={(value) => choose(setRelease)(value === ALL_RELEASES ? null : Number(value))}
+              options={[{value: ALL_RELEASES, label: 'All releases'}, ...data.releases.map((number) => ({value: String(number), label: `Release ${number}`}))]}
+            />
+          ) : null}
+          {data ? <span className="text-xs tabular-nums text-muted">{pluralize(data.total, 'message')}</span> : null}
+        </div>
+      </CardHeader>
 
       {list.error ? (
-        <Alert tone="danger" title="Could not load visitor questions" action={<Button variant="outline" size="sm" onClick={list.reload}>Try again</Button>}>
-          {list.error}
-        </Alert>
+        <div className="p-(--pad)">
+          <Alert tone="danger" title="Could not load visitor questions" action={<Button variant="outline" size="sm" onClick={list.reload}>Try again</Button>}>
+            {list.error}
+          </Alert>
+        </div>
       ) : null}
       {list.loading ? (
-        <div className="space-y-2" role="status" aria-label="Loading visitor questions">
+        <div className="space-y-1.5 p-(--pad)" role="status" aria-label="Loading visitor questions">
           {Array.from({length: 5}, (_, index) => (
-            <Skeleton key={index} className="h-12" />
+            <Skeleton key={index} className="h-8" />
           ))}
         </div>
       ) : null}
@@ -100,34 +108,24 @@ function VisitorMessages() {
       {data && data.items.length > 0 ? (
         <>
           <ExchangesTable items={data.items} stale={list.stale} />
-          <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-muted">
-            <span aria-live="polite">
-              {list.stale ? 'Loading messages…' : `${offset + 1}–${offset + data.items.length} of ${pluralize(data.total, 'message')}`}
-            </span>
-            <div className="flex gap-2">
-              <Button variant="outline" size="sm" disabled={list.stale || offset === 0} onClick={() => setOffset(offset - PAGE_SIZE)}>Previous</Button>
-              <Button variant="outline" size="sm" disabled={list.stale || offset + PAGE_SIZE >= data.total} onClick={() => setOffset(offset + PAGE_SIZE)}>Next</Button>
-            </div>
-          </div>
+          <Pager offset={offset} pageSize={PAGE_SIZE} shown={data.items.length} total={data.total} noun="message" busy={list.stale} onPage={setOffset} />
         </>
       ) : null}
       {data && data.items.length === 0 && offset > 0 ? (
-        <Button variant="outline" size="sm" onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}>Previous page</Button>
+        <div className="p-(--pad)"><Button variant="outline" size="sm" onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}>Previous page</Button></div>
       ) : data && data.items.length === 0 ? (
-        <div className="rounded-lg border border-border">
-          <EmptyState
-            icon={<MessagesSquare aria-hidden />}
-            title={filtered ? 'No questions match' : 'No visitor questions yet'}
-            description={filtered ? 'Try another filter.' : 'Questions asked on the hosted page, the widget or the response endpoint appear here.'}
-          >
-            {filtered ? null : (
-              <Link to="/assistant" className={buttonVariants({variant: 'outline'})}>
-                Go to Assistant
-              </Link>
-            )}
-          </EmptyState>
-        </div>
+        <EmptyState
+          icon={<MessagesSquare aria-hidden />}
+          title={filtered ? 'No questions match' : 'No visitor questions yet'}
+          description={filtered ? 'Try another filter.' : 'Questions asked on the hosted page, the widget or the response endpoint appear here.'}
+        >
+          {filtered ? null : (
+            <Link to="/assistant#sharing" className={buttonVariants({variant: 'outline'})}>
+              Go to Assistant
+            </Link>
+          )}
+        </EmptyState>
       ) : null}
-    </>
+    </Card>
   );
 }

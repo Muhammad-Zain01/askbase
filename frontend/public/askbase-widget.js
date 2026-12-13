@@ -9,18 +9,20 @@
     const style = document.createElement('style');
     style.textContent = `
       :host { position: fixed; right: 16px; bottom: 16px; z-index: 2147483000; }
-      button { display: grid; place-items: center; margin-left: auto; border: 0; border-radius: 50%;
-        width: 48px; height: 48px; background: #6941e8; box-shadow: 0 4px 14px #4424a940; color: white; cursor: pointer; }
-      button:hover { background: #5834d4; }
+      button { display: grid; place-items: center; margin-left: auto; border: 1px solid #18181b;
+        border-radius: 6px; width: 40px; height: 40px; background: #18181b; color: white; cursor: pointer;
+        box-shadow: inset 0 1px 0 #ffffff1f, 0 1px 2px #18181b40; }
+      button:hover { background: #2c2c31; }
+      button:active { background: #18181b; }
       @media (prefers-reduced-motion: no-preference) {
-        button { transition: transform .14s, background-color .14s; }
-        button:active { transform: scale(.93); }
+        button { transition: background-color .12s, box-shadow .12s; }
+        button:active { transform: scale(.97); }
       }
-      button svg { width: 22px; height: 22px; }
-      button:focus-visible { outline: 3px solid #a899ff; outline-offset: 3px; }
-      iframe { display: block; width: min(390px, calc(100vw - 32px)); height: min(560px, calc(100dvh - 86px));
-        margin-bottom: 10px; border: 1px solid #e3e4ec; border-radius: 14px;
-        background: white; box-shadow: 0 12px 44px #1a27463d; }
+      button svg { width: 18px; height: 18px; }
+      button:focus-visible { outline: 2px solid #3b6ae080; outline-offset: 2px; }
+      iframe { display: block; width: min(390px, calc(100vw - 32px)); height: min(560px, calc(100dvh - 76px));
+        margin-bottom: 8px; border: 1px solid #ececee; border-radius: 6px;
+        background: white; box-shadow: 0 8px 24px #10122026; }
       iframe[hidden] { display: none; }
     `;
     const frame = document.createElement('iframe');

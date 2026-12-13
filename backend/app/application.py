@@ -46,6 +46,7 @@ from app.routers.history_router import router as history_router
 from app.routers.jobs_router import router as jobs_router
 from app.routers.member_router import router as member_router
 from app.routers.organization_router import router as organization_router
+from app.routers.tool_router import router as tool_router
 from app.routers.rag_router import router as rag_router
 from app.routers.release_router import router as release_router
 from app.routers.session_router import router as session_router
@@ -102,9 +103,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             releases = ReleaseService(ReleaseRepository(records.engine), vectors, settings_service, job_records,
                                       config.release_retention)
             rag = RagService(models, vectors, releases)
+            app.state.tools = rag.tools
             ingestion = IngestionService(DocumentService(config), models, vectors, records, config, settings_service)
             conversations = ConversationService(ConversationRepository(records.engine), rag)
-            sources = SourceService(SourceRepository(records.engine), ingestion)
+            sources = SourceService(SourceRepository(records.engine), ingestion, rag.tools)
             ingestion_jobs = IngestionJobsService(job_records, ingestion, sources, partial(publish_ingestion, queue))
             evaluations = EvaluationService(EvaluationRepository(records.engine), records, rag, RagasService(settings_service.providers),
                                             releases, partial(publish_evaluation, queue))
@@ -137,6 +139,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 records.close()
             database.close()
             queue.close()
+            if hasattr(app.state, "tools"):
+                app.state.tools.limiter.close()
             limiter.close()
             sign_in_limiter.close()
             visitor_presence.close()
@@ -145,7 +149,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app = FastAPI(title="AskBase", lifespan=lifespan)
     register_error_handlers(app)
     install_origin_guard(app, config.public_url)
-    for router in (auth_router, member_router, organization_router, rag_router, session_router, conversation_router, settings_router,
+    for router in (tool_router, auth_router, member_router, organization_router, rag_router, session_router, conversation_router, settings_router,
                    release_router, assistant_router, history_router, evaluation_router, source_router, jobs_router, visitor_router):
         app.include_router(router)
     serve_frontend(app, config.frontend_dir)

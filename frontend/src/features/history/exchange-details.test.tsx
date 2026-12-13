@@ -29,7 +29,7 @@ describe('visitor transcript exchange', () => {
     expect(messages[1]).not.toContain('[1][3][4]');
     expect(messages[1]).toContain('aria-haspopup="dialog"');
     expect(messages[1]).toContain('Trial policy');
-    expect(messages[1]).toContain('· Chunk 1');
+    expect(messages[1]).toContain('Chunk 1');
     expect(messages[1]).toContain('Release 2');
     expect(messages[1]).toContain('Answered');
     expect(messages[1]).toContain('Not helpful');
@@ -44,7 +44,8 @@ describe('visitor transcript exchange', () => {
     );
 
     expect(html).toContain(exchange.question);
-    expect(html).toContain('role="status">Waiting for the assistant’s answer…');
+    expect(html).toContain('role="status"');
+    expect(html).toContain('Waiting for the assistant’s answer…');
     expect(html).toContain('Responding');
     expect(html).not.toContain('Message actions');
   });

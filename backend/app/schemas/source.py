@@ -10,12 +10,15 @@ class WebsiteDiscoveryInput(BaseModel):
 
 
 class WebsiteInput(WebsiteDiscoveryInput):
+    extractor: str | None = Field(default=None, min_length=1, max_length=64)
     mode: Literal["single", "crawl", "selected"] = "single"
     discovery_id: str | None = Field(default=None, max_length=100)
     selected_urls: list[Annotated[str, Field(min_length=1, max_length=2048)]] | None = Field(default=None, max_length=100)
 
     @model_validator(mode="after")
     def validate_selection(self):
+        if self.extractor and self.mode != "single":
+            raise ValueError("External extraction requires a single page.")
         if self.mode == "selected":
             if not self.discovery_id or not self.selected_urls:
                 raise ValueError("Discover the website and select at least one page.")

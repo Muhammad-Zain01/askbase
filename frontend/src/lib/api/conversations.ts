@@ -1,3 +1,4 @@
+import {ActivitySchema, streamAnswer, type Progress} from './agent-stream';
 import {z} from 'zod';
 import {json, orgBase, request, requestNoContent} from './http';
 
@@ -9,22 +10,27 @@ export const CitationSchema = z.object({
   page: z.number().int().nullable(),
   chunk: z.number().int(),
   text: z.string(),
-  score: z.number(),
+  score: z.number().nullable(),
+  kind: z.enum(["indexed","web"]).optional(),
+  fetched_at: z.string().nullish(),
+  truncated: z.boolean().optional(),
 });
 
 const RetrievalTraceSchema = z.object({
+  activity: z.array(ActivitySchema).optional(),
   latency_ms: z.number().nonnegative(),
-  passages: z.array(CitationSchema.extend({rank: z.number().int().positive(), sent_to_model: z.boolean()})),
+  passages: z.array(CitationSchema.extend({search: z.number().int().positive().optional(), rank: z.number().int().positive(), sent_to_model: z.boolean()})),
 });
 
 const ChatResultSchema = z
   .object({
     session_id: z.string(),
+    message_id: z.string(),
     answer: z.string(),
     citations: z.array(CitationSchema),
     retrieval: RetrievalTraceSchema.nullish(),
   })
-  .transform((row) => ({sessionId: row.session_id, answer: row.answer, citations: row.citations, ...(row.retrieval ? {retrieval: row.retrieval} : {})}));
+  .transform((row) => ({sessionId: row.session_id, messageId: row.message_id, answer: row.answer, citations: row.citations, ...(row.retrieval ? {retrieval: row.retrieval} : {})}));
 
 const SessionSchema = z
   .object({
@@ -77,9 +83,9 @@ const sessionPath = (orgId: string, sessionId: string) => `${orgBase(orgId)}/ses
  * the backend adds the turn to it and uses its saved history for follow-ups. `target` is what answers: `draft`
  * (the backend's default), `live`, or a release such as `r2`.
  */
-export function askQuestion(orgId: string, question: string, sessionId: string | null, target: string, signal?: AbortSignal): Promise<ChatResult> {
+export function askQuestion(orgId: string, question: string, sessionId: string | null, target: string, signal?: AbortSignal, progress?: Progress): Promise<ChatResult> {
   const body = {question, target, ...(sessionId ? {session_id: sessionId} : {})};
-  return request(`${orgBase(orgId)}/chat`, json('POST', body), ChatResultSchema, signal);
+  return streamAnswer(`${orgBase(orgId)}/chat`, body, ChatResultSchema, signal, progress);
 }
 
 /** Saved conversations, most recently active first. */

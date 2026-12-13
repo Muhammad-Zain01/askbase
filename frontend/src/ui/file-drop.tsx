@@ -37,16 +37,16 @@ export function FileDrop({accept, multiple = true, title = 'Choose files', hint,
           take(event.dataTransfer.files);
         }}
         className={cn(
-          'focus-ring group flex w-full flex-col items-center rounded-lg border border-dashed border-fg/20 px-6 py-9 text-center transition-colors hover:border-primary/50 hover:bg-primary/[0.03] disabled:pointer-events-none disabled:opacity-55',
-          over && 'border-primary bg-primary/5',
+          'focus-ring group flex w-full flex-col items-center rounded-lg border border-dashed border-fg/20 bg-surface-alt px-6 py-7 text-center transition-colors hover:border-fg/35 disabled:pointer-events-none disabled:opacity-55',
+          over && 'border-accent bg-accent/5',
           className,
         )}
       >
-        <span className={cn('mb-3 grid size-10 place-items-center rounded-lg border border-border bg-surface text-muted shadow-xs transition-colors group-hover:text-primary', over && 'text-primary')}>
-          <UploadCloud className="size-5" aria-hidden />
+        <span className={cn('bevel-neutral mb-2.5 grid size-8 place-items-center rounded-md text-muted transition-colors group-hover:text-fg', over && 'text-accent')}>
+          <UploadCloud className="size-4" aria-hidden />
         </span>
         <span className="text-sm">
-          <span className="font-medium text-primary">{title}</span> or drop them here
+          <span className="font-medium text-fg underline underline-offset-2">{title}</span> or drop them here
         </span>
         {hint ? (
           <span id={hintId} className="mt-1 text-xs text-muted">

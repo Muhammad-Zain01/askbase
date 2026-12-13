@@ -1,8 +1,9 @@
+import {streamFixture} from './stream-fixture';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {askVisitorQuestion, rateVisitorAnswer, reportVisitorPresence} from './visitor';
 
 const respond = (status: number, body?: unknown) =>
-  vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(body === undefined ? null : JSON.stringify(body), {status}));
+  vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(body === undefined ? null : streamFixture(body), {status}));
 
 afterEach(() => {
   vi.restoreAllMocks();

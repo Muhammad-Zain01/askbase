@@ -42,9 +42,10 @@ export function IngestionPage() {
       />
       <SourcesCard onAdd={() => setAdding(true)} />
       {items.length ? (
-        <Card>
+        <Card className="@container overflow-hidden">
           <CardHeader
-            title="File uploads"
+            title="Uploads"
+            description="Files added in this visit"
             actions={
               items.length > summary.pending ? (
                 <Button size="sm" variant="ghost" onClick={clearFinished}>
@@ -53,7 +54,7 @@ export function IngestionPage() {
               ) : null
             }
           />
-          <div className="mt-4 border-t border-border" aria-live="polite">
+          <div aria-live="polite">
             <UploadList items={items} onRetry={retry} onRemove={remove} />
           </div>
         </Card>

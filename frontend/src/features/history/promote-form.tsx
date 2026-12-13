@@ -1,6 +1,5 @@
 import {useState, type FormEvent} from 'react';
 import {Link} from 'react-router';
-import {CheckCircle2} from 'lucide-react';
 import {useDocuments} from '@/features/documents/documents-context';
 import {useOrgId} from '@/features/organizations/organization-context';
 import {errorMessage, promoteExchange, type Exchange} from '@/lib/api';
@@ -35,8 +34,7 @@ export function PromoteForm({exchange, onDone}: {exchange: Exchange; onDone: () 
   if (exchange.promotedCaseId) {
     return (
       <Alert tone="success" title="Added to your evaluation questions">
-        <span className="inline-flex items-center gap-1.5">
-          <CheckCircle2 className="size-3.5" aria-hidden />
+        <span>
           Review and approve it on the{' '}
           <Link to="/evaluations/questions" className="font-medium underline underline-offset-4">
             Questions page
@@ -64,7 +62,7 @@ export function PromoteForm({exchange, onDone}: {exchange: Exchange; onDone: () 
   };
 
   return (
-    <form onSubmit={(event) => void submit(event)} className="space-y-4">
+    <form onSubmit={(event) => void submit(event)} className="space-y-3">
       {error ? <Alert tone="danger">{error}</Alert> : null}
       <Field label="Question">{(props) => <Input {...props} required maxLength={1000} value={question} onChange={(event) => setQuestion(event.target.value)} />}</Field>
       <Field label="Document" hint="The document this question is tested against.">
@@ -72,11 +70,13 @@ export function PromoteForm({exchange, onDone}: {exchange: Exchange; onDone: () 
       </Field>
       <Field label="Expected result">{(props) => <Select {...props} value={kind} onValueChange={(value) => setKind(value === 'unanswerable' ? 'unanswerable' : 'answer')} options={KINDS} />}</Field>
       <Field label="Reference answer" hint={kind === 'unanswerable' ? 'For example: The documents do not say.' : 'What a correct answer says, in your own words.'}>
-        {(props) => <Textarea {...props} required rows={4} maxLength={8000} value={referenceAnswer} onChange={(event) => setReferenceAnswer(event.target.value)} />}
+        {(props) => <Textarea {...props} required rows={3} maxLength={8000} value={referenceAnswer} onChange={(event) => setReferenceAnswer(event.target.value)} />}
       </Field>
-      <Button type="submit" loading={busy} disabled={!question.trim() || !referenceAnswer.trim() || !documentId}>
-        Add to evaluation questions
-      </Button>
+      <div className="flex justify-end">
+        <Button type="submit" loading={busy} disabled={!question.trim() || !referenceAnswer.trim() || !documentId}>
+          Add to evaluation questions
+        </Button>
+      </div>
     </form>
   );
 }

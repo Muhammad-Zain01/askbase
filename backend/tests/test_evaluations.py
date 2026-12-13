@@ -168,7 +168,7 @@ class EvaluationTests(EvaluationHarness):
         self.assertEqual(result['data']['case']['reference_answer'],'30 days.')
         self.assertEqual(result['data']['execution']['answer'],'30 days. [1]')
         self.assertEqual(len(result['data']['execution']['retrieved_contexts']),1)
-        self.assertEqual(result['data']['execution']['usage']['total_tokens'],60)
+        self.assertEqual(result['data']['execution']['usage']['total_tokens'],120)
         self.assertEqual(self.client.get(f'{self.base}/sessions').json(),[])
         from app.repositories.evaluation_repository import EvaluationRepository
         self.assertEqual(EvaluationRepository(self.repo.engine).get(Run,self.org_id,run['run_id'])['summary'],report['summary'])
@@ -289,16 +289,18 @@ class EvaluationTests(EvaluationHarness):
         finally:
             release.set();thread.join()
 
-    def test_run_freezes_model_and_records_fallback(self):
+    def test_run_freezes_model_and_instructions(self):
         ids=self.generate();self.approve(ids['dataset_id'])
-        self.client.patch(f'{self.base}/settings',json={'chat_model':'test/missing-model'})
+        self.client.patch(f'{self.base}/settings',json={'chat_model':'test/saved-model'})
         run=self.run_dataset(ids['dataset_id'])
         self.client.patch(f'{self.base}/settings',json={'chat_model':'test/different-model'})
+        self.client.patch(f'{self.base}/assistant',json={'instructions':'new instructions'})
         with patch.object(self.service.adapter,'score',return_value={}):
             self.service.process(self.claim())
         result=self.client.get(f'{self.base}/evaluations/runs/{run["run_id"]}/results').json()[0]['data']['execution']
-        self.assertEqual(result['requested_model'],'test/missing-model')
-        self.assertTrue(result['fallback']);self.assertEqual(result['model'],PROVIDERS["openrouter"].default_model)
+        self.assertEqual(result['requested_model'],'test/saved-model')
+        self.assertFalse(result['fallback'])
+        self.assertNotIn('new instructions', self.provider.requests[-1][1]['messages'][0]['content'])
 
     def test_behavior_cases_do_not_use_document_metrics(self):
         config=self.client.get(f'{self.base}/evaluations/settings').json()

@@ -22,9 +22,9 @@ export function InfoTip({label, children, side = 'top', className}: {label: stri
             event.stopPropagation();
             setOpen(true);
           }}
-          className={cn('focus-ring inline-flex size-5 shrink-0 items-center justify-center rounded-full align-middle text-muted/70 transition-colors hover:text-primary', className)}
+          className={cn('focus-ring inline-flex size-4 shrink-0 items-center justify-center rounded-sm align-middle text-muted/70 transition-colors hover:text-fg', className)}
         >
-          <Info className="size-3.5" aria-hidden />
+          <Info className="size-3" aria-hidden />
         </button>
       </TooltipPrimitive.Trigger>
       <TooltipPrimitive.Portal>
@@ -33,7 +33,7 @@ export function InfoTip({label, children, side = 'top', className}: {label: stri
           sideOffset={6}
           collisionPadding={12}
           onPointerDownOutside={() => setOpen(false)}
-          className="animate-pop z-[60] max-w-72 space-y-1.5 rounded-md border border-border bg-surface px-3 py-2.5 text-left font-sans text-xs font-normal normal-case tracking-normal text-fg shadow-pop"
+          className="animate-pop z-[60] max-w-72 space-y-1.5 rounded-md border border-border bg-surface px-2.5 py-2 text-left font-sans text-xs font-normal normal-case tracking-normal text-fg shadow-pop"
         >
           {children}
         </TooltipPrimitive.Content>

@@ -11,14 +11,13 @@ export function JobBanner({jobs, retrying, onRetry}: {jobs: EvalJob[]; retrying:
   const now = useNow(shown.some(isJobActive));
   if (!shown.length) return null;
   return (
-    <div className="space-y-2" aria-live="polite">
+    <div className="space-y-1.5" aria-live="polite">
       {shown.map((job) => {
         const view = describeJob(job, now);
         return (
           <Alert
             key={job.id}
             tone={view.tone === 'danger' ? 'danger' : 'info'}
-            title={view.title}
             action={
               view.canRetry ? (
                 <Button size="xs" variant="outline" loading={retrying} onClick={() => onRetry(job)}>
@@ -27,8 +26,11 @@ export function JobBanner({jobs, retrying, onRetry}: {jobs: EvalJob[]; retrying:
               ) : undefined
             }
           >
-            {view.detail}
-            {view.progress !== null ? <Progress className="mt-2" value={view.progress} label={view.title} /> : null}
+            <p>
+              <span className="font-medium">{view.title}</span>
+              {view.detail ? <span className="text-muted"> · {view.detail}</span> : null}
+            </p>
+            {view.progress !== null ? <Progress className="mt-1.5" value={view.progress} label={view.title} /> : null}
           </Alert>
         );
       })}

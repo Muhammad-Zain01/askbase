@@ -33,7 +33,7 @@ export function AnswerText({content, citations = [], onOpen}: {content: string; 
                 type="button"
                 onClick={() => onOpen?.(citation)}
                 aria-label={`Open source ${citation.id}: ${citation.filename}`}
-                className="focus-ring mx-0.5 inline-flex h-4.5 min-w-4.5 -translate-y-px items-center justify-center rounded-sm bg-primary/10 px-1 align-middle font-mono text-2xs font-medium text-primary transition-colors hover:bg-primary/20"
+                className="focus-ring mx-0.5 inline-flex h-4 min-w-4 -translate-y-px items-center justify-center rounded-sm border border-border bg-surface px-1 align-middle font-mono text-2xs text-muted transition-colors hover:border-fg/30 hover:text-fg"
               >
                 {citation.id}
               </button>

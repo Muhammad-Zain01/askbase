@@ -113,7 +113,7 @@ class VectorRepository:
             with_payload=True,
         )
         return [
-            Citation(id=index, score=point.score, **point.payload)
+            Citation(id=index, point_id=str(point.id), score=point.score, **point.payload)
             for index, point in enumerate(result.points, start=1)
             if point.payload
         ]

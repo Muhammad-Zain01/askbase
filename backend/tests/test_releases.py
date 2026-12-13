@@ -1,3 +1,4 @@
+from support import chat_result
 from unittest.mock import patch
 
 from app.core.providers import PROVIDERS
@@ -32,7 +33,7 @@ class ReleaseTests(AppTestCase):
     def chat(self, target, question="How long?"):
         response = self.client.post(f"{self.base}/chat", json={"question": question, "target": target})
         self.assertEqual(response.status_code, 200, response.text)
-        return response.json()
+        return chat_result(response)
 
     def filenames(self, target):
         return sorted({passage["filename"] for passage in self.chat(target)["retrieval"]["passages"]})
@@ -249,7 +250,7 @@ class ReleaseIsolationTests(AppTestCase):
         self.assertEqual(service.vectors.live_collection(other), f"org_{other}_r1")
         for org_id, name in ((self.org_id, "policy.md"), (other, "globex.md")):
             response = self.client.post(f"{self.base_of(org_id)}/chat", json={"question": "Who?", "target": "live"})
-            self.assertEqual({p["filename"] for p in response.json()["retrieval"]["passages"]}, {name})
+            self.assertEqual({p["filename"] for p in chat_result(response)["retrieval"]["passages"]}, {name})
 
     def test_a_release_number_of_another_organization_is_not_found(self):
         other = self.create_org("Globex")

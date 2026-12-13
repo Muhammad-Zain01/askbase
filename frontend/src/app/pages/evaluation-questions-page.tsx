@@ -22,6 +22,7 @@ import {pluralize} from '@/lib/format';
 import {useResource} from '@/lib/use-resource';
 import {Alert} from '@/ui/alert';
 import {Button} from '@/ui/button';
+import {Card, CardFooter, CardHeader} from '@/ui/card';
 import {EmptyState} from '@/ui/empty-state';
 import {Input} from '@/ui/input';
 import {Segmented} from '@/ui/segmented';
@@ -142,8 +143,7 @@ export function EvaluationQuestionsPage() {
   const header = (
     <PageHeader
       title="Questions"
-      actionClassName="max-sm:grid max-sm:w-full max-sm:grid-cols-2 max-sm:[&>button]:gap-1.5 max-sm:[&>button]:px-1 max-sm:[&>button]:text-xs max-[375px]:[&>button_svg]:hidden"
-      info={locked ? undefined : 'The test questions for your documents. Generate them with a model or write your own, and approve the ones you trust. Only approved questions are run.'}
+      description="Generate or write test questions, then approve the ones you trust. Only approved questions are run."
       actions={
         <>
           <GuideSheet key={locked ? 'locked' : 'ready'} disabled={locked} />
@@ -191,29 +191,6 @@ export function EvaluationQuestionsPage() {
       {actionError ? <Alert tone="danger">{actionError}</Alert> : null}
       <JobBanner jobs={failedJobs} retrying={retrying} onRetry={(job) => void retry(job)} />
 
-      <div className="flex flex-wrap items-center gap-3">
-        <Input className="w-full sm:w-72" leading={<Search aria-hidden />} value={search} onChange={(event) => onSearch(event.target.value)} placeholder="Search questions" aria-label="Search questions" type="search" />
-        <Select
-          className="w-full sm:w-64"
-          aria-label="Document"
-          value={filters.documentId || ALL}
-          onValueChange={(id) => change({document: id === ALL ? undefined : id, rows: undefined})}
-          options={[{value: ALL, label: 'All documents'}, ...(data?.documents ?? []).map((d) => ({value: d.document_id, label: d.document_name ?? 'Deleted document', detail: String(d.total)}))]}
-        />
-        <Segmented<StatusChoice>
-          className="max-sm:grid max-sm:h-auto max-sm:w-full max-sm:grid-cols-2 max-sm:[&>button]:h-8"
-          aria-label="Status"
-          value={statusChoice}
-          onValueChange={(status) => change({status: status === ALL ? undefined : status, rows: undefined})}
-          options={[
-            {value: ALL, label: `All ${everything}`},
-            {value: 'pending', label: `To review ${counts.pending}`},
-            {value: 'approved', label: `Approved ${counts.approved}`},
-            {value: 'rejected', label: `Rejected ${counts.rejected}`},
-          ]}
-        />
-      </div>
-
       {list.error ? (
         <Alert
           tone="danger"
@@ -228,44 +205,71 @@ export function EvaluationQuestionsPage() {
         </Alert>
       ) : null}
 
-      {list.loading ? (
-        <div className="space-y-2" role="status" aria-label="Loading questions">
-          {Array.from({length: 5}, (_, index) => (
-            <Skeleton key={index} className="h-12" />
-          ))}
-        </div>
-      ) : null}
-
-      {data && items.length > 0 ? (
-        <>
-          <QuestionsTable items={items} selectedId={questionId} stale={list.stale} onOpen={(item) => change({question: item.id}, false)} />
-          <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-muted">
-            <span aria-live="polite">
-              Showing {items.length} of {pluralize(data.total, 'question')}
-            </span>
-            {items.length < data.total && filters.limit < MAX_ROWS ? (
-              <Button variant="outline" size="sm" loading={list.stale} onClick={() => change({rows: String(filters.limit + PAGE_SIZE)})}>
-                Show more
-              </Button>
-            ) : null}
+      <Card>
+        <CardHeader className="gap-y-2 py-2">
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+            <Input className="h-7 w-full sm:w-56" leading={<Search aria-hidden />} value={search} onChange={(event) => onSearch(event.target.value)} placeholder="Search questions" aria-label="Search questions" type="search" />
+            <Select
+              className="h-7 w-auto min-w-40 max-w-56 text-xs"
+              aria-label="Document"
+              value={filters.documentId || ALL}
+              onValueChange={(id) => change({document: id === ALL ? undefined : id, rows: undefined})}
+              options={[{value: ALL, label: 'All documents'}, ...(data?.documents ?? []).map((d) => ({value: d.document_id, label: d.document_name ?? 'Deleted document', detail: String(d.total)}))]}
+            />
           </div>
-        </>
-      ) : null}
+          <Segmented<StatusChoice>
+            size="sm"
+            aria-label="Status"
+            value={statusChoice}
+            onValueChange={(status) => change({status: status === ALL ? undefined : status, rows: undefined})}
+            options={[
+              {value: ALL, label: <>All <span className="tabular-nums text-muted">{everything}</span></>},
+              {value: 'pending', label: <>To review <span className="tabular-nums text-muted">{counts.pending}</span></>},
+              {value: 'approved', label: <>Approved <span className="tabular-nums text-muted">{counts.approved}</span></>},
+              {value: 'rejected', label: <>Rejected <span className="tabular-nums text-muted">{counts.rejected}</span></>},
+            ]}
+          />
+        </CardHeader>
 
-      {data && items.length === 0 ? (
-        filtered ? (
-          <EmptyState icon={<Search aria-hidden />} title="No questions match" description="Try a different search, document or status.">
-            <Button variant="outline" onClick={() => {
-              setSearch('');
-              setParams(withParams(params, {document: undefined, status: undefined, search: undefined, rows: undefined}), {replace: true});
-            }}>
-              Clear filters
-            </Button>
-          </EmptyState>
-        ) : (
-          <EmptyState icon={<ListChecks aria-hidden />} title="No questions yet" description="Generate questions from a document or write your own. Approve the questions you want to test before running an evaluation." />
-        )
-      ) : null}
+        {list.loading ? (
+          <div className="space-y-px p-2" role="status" aria-label="Loading questions">
+            {Array.from({length: 5}, (_, index) => (
+              <Skeleton key={index} className="h-9" />
+            ))}
+          </div>
+        ) : null}
+
+        {data && items.length > 0 ? (
+          <>
+            <QuestionsTable items={items} selectedId={questionId} stale={list.stale} onOpen={(item) => change({question: item.id}, false)} />
+            <CardFooter className="justify-between text-xs text-muted">
+              <span aria-live="polite" className="tabular-nums">
+                Showing {items.length} of {pluralize(data.total, 'question')}
+              </span>
+              {items.length < data.total && filters.limit < MAX_ROWS ? (
+                <Button variant="outline" size="sm" loading={list.stale} onClick={() => change({rows: String(filters.limit + PAGE_SIZE)})}>
+                  Show more
+                </Button>
+              ) : null}
+            </CardFooter>
+          </>
+        ) : null}
+
+        {data && items.length === 0 ? (
+          filtered ? (
+            <EmptyState icon={<Search aria-hidden />} title="No questions match" description="Try a different search, document or status.">
+              <Button variant="outline" onClick={() => {
+                setSearch('');
+                setParams(withParams(params, {document: undefined, status: undefined, search: undefined, rows: undefined}), {replace: true});
+              }}>
+                Clear filters
+              </Button>
+            </EmptyState>
+          ) : (
+            <EmptyState icon={<ListChecks aria-hidden />} title="No questions yet" description="Generate questions from a document or write your own. Approve the questions you want to test before running an evaluation." />
+          )
+        ) : null}
+      </Card>
 
       <QuestionDrawer item={open} onSave={saveQuestion} onDelete={deleteQuestion} onClose={closeDrawer} />
       <NewQuestionDrawer
@@ -301,8 +305,8 @@ export function EvaluationQuestionsPage() {
     <ScrollPage>
       {header}
       {locked ? (
-        <div role="status" className="flex flex-col items-center gap-3 px-4 py-20 text-sm font-medium text-muted">
-          <LoaderCircle className="size-7 text-primary motion-safe:animate-spin" aria-hidden />
+        <div role="status" className="flex items-center justify-center gap-2 rounded-lg border border-border bg-surface px-4 py-16 text-sm text-muted">
+          <LoaderCircle className="size-4 text-muted motion-safe:animate-spin" aria-hidden />
           {generating ? 'Generating questions…' : 'Checking question generation…'}
         </div>
       ) : (

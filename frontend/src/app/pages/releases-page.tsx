@@ -4,11 +4,13 @@ import {Rocket} from 'lucide-react';
 import {useIsAdmin, useOrgId} from '@/features/organizations/organization-context';
 import {MakeLiveDialog} from '@/features/releases/make-live-dialog';
 import {ReleasesTable} from '@/features/releases/releases-table';
+import {LiveSummary} from '@/features/releases/live-summary';
 import {useReleases} from '@/features/releases/use-releases';
 import {errorMessage, makeReleaseLive, publishRelease, type Release} from '@/lib/api';
 import {Alert} from '@/ui/alert';
 import {Button} from '@/ui/button';
 import {buttonVariants} from '@/ui/button-variants';
+import {Card} from '@/ui/card';
 import {EmptyState} from '@/ui/empty-state';
 import {Skeleton} from '@/ui/skeleton';
 import {toast} from '@/ui/toast';
@@ -23,6 +25,7 @@ export function ReleasesPage() {
   const [publishError, setPublishError] = useState<string | null>(null);
   const [making, setMaking] = useState<Release | null>(null);
   const list = releases.data ?? [];
+  const live = list.find((release) => release.live);
 
   const publish = async () => {
     setPublishing(true);
@@ -65,12 +68,13 @@ export function ReleasesPage() {
       ) : null}
       {releases.loading ? <Skeleton className="h-36" role="status" aria-label="Loading releases" /> : null}
       {!releases.loading && !releases.error && list.length === 0 ? (
-        <div className="rounded-lg border border-border">
+        <Card>
           <EmptyState icon={<Rocket aria-hidden />} title="Nothing published yet" description="Add and index some sources, then publish the draft to create the first release.">
-            <Link to="/ingestion" className={buttonVariants({variant: 'outline'})}>Go to Ingestion</Link>
+            <Link to="/ingestion" className={buttonVariants({variant: 'outline', size: 'sm'})}>Go to Ingestion</Link>
           </EmptyState>
-        </div>
+        </Card>
       ) : null}
+      {live ? <LiveSummary release={live} /> : null}
       {list.length > 0 ? <ReleasesTable releases={list} onMakeLive={isAdmin ? setMaking : undefined} /> : null}
       <MakeLiveDialog
         release={making}

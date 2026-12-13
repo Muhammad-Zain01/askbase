@@ -7,6 +7,7 @@ export interface ChatMessage {
   content: string;
   /** The passages an answer is based on (assistant messages only). */
   citations: Citation[];
+  activity?: import('@/lib/api/agent-stream').Activity[];
   retrieval?: RetrievalTrace;
 }
 

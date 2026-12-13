@@ -1,60 +1,87 @@
-import {getSetupOptions} from '@/lib/api/setup';
-import {useResource} from '@/lib/use-resource';
+import {useState} from 'react';
+import {useJobs} from '@/features/jobs/jobs-context';
 import {useOrganizations} from '@/features/organizations/organization-context';
 import {OrganizationNameForm} from '@/features/organizations/organization-name-form';
-import {Card, CardContent, CardHeader} from '@/ui/card';
-import {useJobs} from '@/features/jobs/jobs-context';
+import {Integrations} from '@/features/settings/integrations';
 import {affectsIndex} from '@/features/settings/settings-form';
 import {SettingsFormView} from '@/features/settings/settings-form-view';
 import {useAppSettings} from '@/features/settings/use-app-settings';
+import {getSetupOptions} from '@/lib/api/setup';
+import {useResource} from '@/lib/use-resource';
 import {Alert} from '@/ui/alert';
 import {Button} from '@/ui/button';
+import {Card, CardHeader} from '@/ui/card';
 import {Skeleton} from '@/ui/skeleton';
+import {SettingsTabs} from '@/features/settings/settings-tabs';
 import {PageHeader} from '../shell/page-header';
 import {ScrollPage} from '../shell/scroll-page';
 
+type Section = 'organization' | 'provider' | 'indexing' | 'integrations';
+const sections = [
+  {value: 'organization', label: 'Organization'},
+  {value: 'provider', label: 'Model provider'},
+  {value: 'indexing', label: 'Indexing'},
+  {value: 'integrations', label: 'Integrations'},
+] satisfies {value: Section; label: string}[];
+
 export function SettingsPage() {
   const {current, rename} = useOrganizations();
+  return (
+    <ScrollPage>
+      <div className="max-w-3xl space-y-5">
+        <PageHeader title="Settings" description="Manage preferences and connected services for your organization." />
+        <SettingsTabs id="settings" label="Settings" items={sections}>
+          {(section) => (
+            <>
+              {/* Keep unfinished edits local to their own form when switching tabs. */}
+              <div hidden={section !== 'organization'}>
+                <Card>
+                  <CardHeader title="Organization" description="The name your team sees across AskBase." />
+                  <OrganizationNameForm key={current.name} initialName={current.name} submitLabel="Save" onSubmit={rename} />
+                </Card>
+              </div>
+              <ModelSettings section={section} />
+              {section === 'integrations' && <Integrations />}
+            </>
+          )}
+        </SettingsTabs>
+      </div>
+    </ScrollPage>
+  );
+}
+
+function ModelSettings({section}: {section: Section}) {
   const options = useResource('setup-options', getSetupOptions);
   const {state, save, retry} = useAppSettings();
   const {reload: reloadJobs} = useJobs();
-  // Changing how documents are indexed queues a job on the backend: show it on the Jobs page right away.
+  const [saving, setSaving] = useState<Section | null>(null);
   const saveAndRefreshJobs: typeof save = async (changes) => {
-    const saved = await save(changes);
-    if (affectsIndex(changes)) reloadJobs();
-    return saved;
+    setSaving(section);
+    try {
+      const saved = await save(changes);
+      if (affectsIndex(changes)) reloadJobs();
+      return saved;
+    } finally {
+      setSaving(null);
+    }
   };
 
-  return (
-    <ScrollPage>
-      <div className="mx-auto max-w-4xl space-y-6">
-        <PageHeader title="Settings" description="Manage your organization, model provider and indexing preferences." />
-        <Card>
-          <CardHeader title="Organization" />
-          <CardContent><OrganizationNameForm key={current.name} initialName={current.name} submitLabel="Save organization name" onSubmit={rename} /></CardContent>
-        </Card>
-
-        {state.status === 'loading' || options.loading ? (
-          <div className="space-y-6" role="status" aria-label="Loading settings">
-            <Skeleton className="h-40 rounded-lg" />
-            <Skeleton className="h-56 rounded-lg" />
-          </div>
-        ) : state.status === 'error' ? (
-          <Alert
-            tone="danger"
-            title="Could not load settings"
-            action={
-              <Button variant="outline" size="sm" onClick={retry}>
-                Try again
-              </Button>
-            }
-          >
-            {state.message}
-          </Alert>
-        ) : options.data ? (
-          <SettingsFormView key={state.settings.updatedAt} saved={state.settings} options={options.data} onSave={saveAndRefreshJobs} />
-        ) : <Alert tone="danger" action={<Button variant="outline" onClick={options.reload}>Try again</Button>}>{options.error}</Alert>}
+  const setup = options.data;
+  if (state.status === 'loaded' && setup) {
+    return (['provider', 'indexing'] as const).map((name) => (
+      <div key={name} hidden={section !== name}>
+        <SettingsFormView section={name} saved={state.settings} options={setup} onSave={saveAndRefreshJobs}
+          saving={saving === name} disabled={saving !== null} />
       </div>
-    </ScrollPage>
+    ));
+  }
+  if (section !== 'provider' && section !== 'indexing') return null;
+  if (state.status === 'loading' || options.loading) return <Skeleton role="status" aria-label="Loading settings" className="h-56 rounded-lg" />;
+  return (
+    <Alert tone="danger" title="Could not load settings" action={
+      <Button variant="outline" size="sm" onClick={state.status === 'error' ? retry : options.reload}>Try again</Button>
+    }>
+      {state.status === 'error' ? state.message : options.error}
+    </Alert>
   );
 }

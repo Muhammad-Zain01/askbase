@@ -32,10 +32,17 @@ const DETAILS = {
   Indexing: ['Set up indexing', 'Choose how to split and search your documents. The defaults work well for most collections.'],
 };
 
+const STEP_SUMMARY: Record<keyof typeof DETAILS, string> = {
+  'Owner account': 'Your sign-in details',
+  Organization: 'The name your team sees',
+  'Model provider': 'Chat and evaluations',
+  Indexing: 'How documents are split',
+};
+
 export function SetupWizard(props: WizardProps) {
   const options = useResource('setup-options', getSetupOptions);
   if (options.error) return <Alert tone="danger" action={<Button variant="outline" onClick={options.reload}>Try again</Button>}>{options.error}</Alert>;
-  if (!options.data) return <p role="status" className="text-sm text-muted">Loading setup…</p>;
+  if (!options.data) return <p role="status" className="py-8 text-center text-sm text-muted">Loading setup…</p>;
   return <WizardForm {...props} options={options.data} />;
 }
 
@@ -92,63 +99,61 @@ function WizardForm({firstRun, onComplete, onCancel, options}: WizardProps & {op
 
   const [title, description] = DETAILS[step];
   return (
-    <div className="@container">
-      <div className="grid overflow-hidden rounded-3xl border border-border bg-surface shadow-pop @3xl:min-h-[580px] @3xl:grid-cols-[32%_1fr]">
-        <aside className="relative isolate bg-primary bg-[url(/twilight.webp)] bg-cover bg-center p-6 text-white @3xl:p-8 @5xl:p-10">
-          <div aria-hidden className="absolute inset-0 -z-10 bg-fg/50 @3xl:bg-linear-to-b @3xl:from-fg/30 @3xl:via-fg/60 @3xl:to-transparent @3xl:bg-transparent" />
-          <h1 className="text-xl font-semibold tracking-tight @3xl:text-2xl">{firstRun ? 'Set up AskBase' : 'Create an organization'}</h1>
-          <ol aria-label="Setup steps" className="mt-4 flex gap-2 @3xl:mt-9 @3xl:flex-col @3xl:gap-6">
-            {steps.map((label, i) => (
-              <li key={label} aria-current={i === index ? 'step' : undefined}
-                className={cn('flex flex-1 items-center gap-3 rounded-full border-t-4 @3xl:border-0',
-                  i <= index ? 'border-white' : 'border-white/35 text-white/80', i === index && 'font-semibold')}>
-                <span aria-hidden className={cn('hidden size-8 shrink-0 place-items-center rounded-full border border-white/50 @3xl:grid',
-                  i <= index && 'bg-white text-primary')}>
-                  {i < index ? <Check className="size-4" /> : i + 1}
-                </span>
-                <span className="sr-only @3xl:not-sr-only">{label}</span>
-              </li>
-            ))}
-          </ol>
-        </aside>
-        <form key={step} onSubmit={(event) => void submit(event)}
-          className="flex min-w-0 flex-col gap-7 p-6 [--control-h:46px] @xl:p-10 @5xl:px-16 @5xl:py-12">
-          <div aria-live="polite">
-            <p className="text-xs font-semibold tracking-wide text-primary uppercase">Step {index + 1} of {steps.length}</p>
-            <h2 className="mt-2 text-2xl font-semibold tracking-[-0.035em] @xl:text-3xl">{title}</h2>
-            <p className="mt-2 text-sm text-muted">{description}</p>
-          </div>
-          <div className="space-y-5">
-            {step === 'Owner account' ? <>
-              <Field label="Your name" error={submitted && !owner.name.trim() ? 'Enter your name.' : undefined}>
-                {(props) => <Input {...props} autoFocus required placeholder="Full name" autoComplete="name" maxLength={80} value={owner.name} onChange={(event) => setOwner({...owner, name: event.target.value})} />}
-              </Field>
-              <Field label="Email" error={submitted && !validEmail ? 'Enter a valid email address.' : undefined}>
-                {(props) => <Input {...props} type="email" required placeholder="you@company.com" autoComplete="email" maxLength={254} value={owner.email} onChange={(event) => setOwner({...owner, email: event.target.value})} />}
-              </Field>
-              <Field label="Password" hint={`At least ${PASSWORD_MIN} characters.`}>
-                {(props) => <PasswordInput {...props} required autoComplete="new-password" minLength={PASSWORD_MIN} maxLength={PASSWORD_MAX} value={owner.password} onChange={(event) => setOwner({...owner, password: event.target.value})} />}
-              </Field>
-            </> : null}
-            {step === 'Organization' ? <Field label="Organization name" error={submitted && !name.trim() ? 'Enter an organization name.' : undefined}>
-              {(props) => <Input {...props} autoFocus required placeholder="Organization name" maxLength={MAX_ORGANIZATION_NAME} value={name} onChange={(event) => setName(event.target.value)} />}
-            </Field> : null}
-            {step === 'Model provider' ? <ProviderFields options={options} values={values} configured={[]} errors={submitted ? errors : undefined} onChange={update} /> : null}
-            {step === 'Indexing' ? <IndexingFields embeddingModels={options.embedding_models} values={values} errors={submitted ? errors : undefined} onChange={update} /> : null}
-            {error ? <Alert tone="danger">{error}</Alert> : null}
-          </div>
-          <div className="mt-auto flex flex-wrap items-center justify-between gap-3 border-t border-border pt-5">
-            {index > 0 || onCancel ? (
-              <Button variant="ghost" onClick={index > 0 ? () => goTo(index - 1) : onCancel} disabled={busy}>
-                {index > 0 ? <><ArrowLeft aria-hidden /> Back</> : 'Cancel'}
-              </Button>
-            ) : null}
-            <Button className="ml-auto px-6" type="submit" loading={busy}>
-              {step === 'Indexing' ? (firstRun ? 'Set up AskBase' : 'Create organization') : <>Continue <ArrowRight aria-hidden /></>}
+    <div className="grid overflow-hidden rounded-lg border border-border bg-surface sm:grid-cols-[210px_1fr]">
+      <aside className="border-b border-border bg-surface-alt p-(--pad) sm:border-r sm:border-b-0">
+        <h1 className="text-base font-semibold tracking-[-0.01em]">{firstRun ? 'Set up AskBase' : 'Create an organization'}</h1>
+        <ol aria-label="Setup steps" className="mt-4 flex gap-3 sm:flex-col sm:gap-4">
+          {steps.map((label, i) => (
+            <li key={label} aria-current={i === index ? 'step' : undefined} className="flex items-start gap-2.5">
+              <span aria-hidden className={cn('grid size-5 shrink-0 place-items-center rounded-sm text-2xs font-semibold tabular-nums',
+                i < index ? 'bevel-neutral text-fg' : i === index ? 'bg-primary text-primary-text' : 'border border-border text-muted')}>
+                {i < index ? <Check className="size-3" /> : i + 1}
+              </span>
+              <span className="hidden min-w-0 sm:block">
+                <span className={cn('block text-sm leading-5', i === index ? 'font-semibold' : i < index ? 'font-medium' : 'text-muted')}>{label}</span>
+                <span className="block text-xs text-muted">{STEP_SUMMARY[label]}</span>
+              </span>
+              <span className="sr-only sm:hidden">{label}</span>
+            </li>
+          ))}
+        </ol>
+      </aside>
+      <form key={step} onSubmit={(event) => void submit(event)} className="flex min-w-0 flex-col">
+        <div aria-live="polite" className="border-b border-border px-(--pad) py-3">
+          <p className="text-xs text-muted">Step {index + 1} of {steps.length}</p>
+          <h2 className="text-base font-semibold tracking-[-0.01em]">{title}</h2>
+          <p className="mt-0.5 text-sm text-muted">{description}</p>
+        </div>
+        <div className="flex-1 space-y-4 p-(--pad)">
+          {step === 'Owner account' ? <>
+            <Field label="Your name" error={submitted && !owner.name.trim() ? 'Enter your name.' : undefined}>
+              {(props) => <Input {...props} autoFocus required placeholder="Full name" autoComplete="name" maxLength={80} value={owner.name} onChange={(event) => setOwner({...owner, name: event.target.value})} />}
+            </Field>
+            <Field label="Email" error={submitted && !validEmail ? 'Enter a valid email address.' : undefined}>
+              {(props) => <Input {...props} type="email" required placeholder="you@company.com" autoComplete="email" maxLength={254} value={owner.email} onChange={(event) => setOwner({...owner, email: event.target.value})} />}
+            </Field>
+            <Field label="Password" hint={`At least ${PASSWORD_MIN} characters.`}>
+              {(props) => <PasswordInput {...props} required autoComplete="new-password" minLength={PASSWORD_MIN} maxLength={PASSWORD_MAX} value={owner.password} onChange={(event) => setOwner({...owner, password: event.target.value})} />}
+            </Field>
+          </> : null}
+          {step === 'Organization' ? <Field label="Organization name" error={submitted && !name.trim() ? 'Enter an organization name.' : undefined}>
+            {(props) => <Input {...props} autoFocus required placeholder="Organization name" maxLength={MAX_ORGANIZATION_NAME} value={name} onChange={(event) => setName(event.target.value)} />}
+          </Field> : null}
+          {step === 'Model provider' ? <ProviderFields options={options} values={values} configured={[]} errors={submitted ? errors : undefined} onChange={update} /> : null}
+          {step === 'Indexing' ? <IndexingFields embeddingModels={options.embedding_models} values={values} errors={submitted ? errors : undefined} onChange={update} /> : null}
+          {error ? <Alert tone="danger">{error}</Alert> : null}
+        </div>
+        <div className="flex items-center justify-between gap-2 border-t border-border bg-surface-alt px-(--pad) py-2.5">
+          {index > 0 || onCancel ? (
+            <Button variant="outline" onClick={index > 0 ? () => goTo(index - 1) : onCancel} disabled={busy}>
+              {index > 0 ? <><ArrowLeft aria-hidden /> Back</> : 'Cancel'}
             </Button>
-          </div>
-        </form>
-      </div>
+          ) : <span />}
+          <Button type="submit" loading={busy}>
+            {step === 'Indexing' ? (firstRun ? 'Set up AskBase' : 'Create organization') : <>Continue <ArrowRight aria-hidden /></>}
+          </Button>
+        </div>
+      </form>
     </div>
   );
 }

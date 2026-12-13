@@ -39,9 +39,9 @@ export function VisitorConversationPage() {
   const back = selectedId ? '/visitors?view=messages' : '/visitors';
   return (
     <ScrollPage>
-      <div className="mx-auto max-w-3xl space-y-5">
-        <Link to={back} className="focus-ring inline-flex items-center gap-1.5 rounded-sm text-sm font-medium text-muted hover:text-fg">
-          <ArrowLeft className="size-4" aria-hidden /> {selectedId ? 'Messages' : 'Conversations'}
+      <div className="mx-auto max-w-[760px] space-y-4">
+        <Link to={back} className="focus-ring inline-flex items-center gap-1.5 rounded-sm text-xs font-medium text-muted hover:text-fg">
+          <ArrowLeft className="size-3.5" aria-hidden /> {selectedId ? 'Messages' : 'Conversations'}
         </Link>
         <div className="flex flex-wrap items-start justify-between gap-3">
           <PageHeader title="Visitor conversation"
@@ -54,13 +54,12 @@ export function VisitorConversationPage() {
             action={<Button variant="outline" size="sm" onClick={conversation.reload}>Try again</Button>}>{conversation.error}</Alert>
         ) : null}
         {exchanges ? (
-          <ol role="list" aria-label="Conversation transcript" className="space-y-5 rounded-lg border border-border bg-surface p-2 sm:p-4">
+          <ol role="list" aria-label="Conversation transcript" className="divide-y divide-border rounded-lg border border-border bg-surface">
             {exchanges.map((turn) => {
               const selected = turn.id === selectedId;
               return (
                 <li key={turn.id} ref={selected ? target : undefined} aria-current={selected ? 'true' : undefined}
-                  className={cn('scroll-m-4 space-y-3 rounded-md border border-transparent px-2 py-3 sm:px-4',
-                    selected && 'border-primary/45 bg-primary/5')}>
+                  className={cn('scroll-m-4 space-y-4 px-4 py-4', selected && 'bg-accent/5 shadow-[inset_2px_0_0_var(--accent)]')}>
                   <ExchangeDetails exchange={turn} onPromoted={conversation.reload} />
                 </li>
               );

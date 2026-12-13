@@ -2,7 +2,6 @@ import * as SelectPrimitive from '@radix-ui/react-select';
 import {Check, ChevronsUpDown} from 'lucide-react';
 import {Fragment, type ReactNode} from 'react';
 import {cn} from '@/lib/cn';
-import {controlBox} from './input';
 
 export interface SelectOption {
   value: string;
@@ -26,7 +25,7 @@ function groupOptions(options: SelectOption[]): {group: string | undefined; opti
 }
 
 /**
- * A drop-down choice: <Select value={x} onValueChange={set} options={[{value, label}]} />. Option values cannot be
+ * A drop-down choice, drawn as a raised key: <Select value={x} onValueChange={set} options={[{value, label}]} />. Option values cannot be
  * empty strings (Radix keeps '' for "nothing chosen"). Takes the props <Field> passes, so it gets its label and help.
  */
 export function Select({
@@ -62,7 +61,7 @@ export function Select({
         aria-label={ariaLabel}
         aria-describedby={ariaDescribedBy}
         aria-invalid={ariaInvalid}
-        className={cn(controlBox, 'focus-ring inline-flex h-(--control-h) disabled:cursor-not-allowed disabled:opacity-55 aria-invalid:border-danger w-full items-center justify-between gap-2 px-3 text-left text-sm data-[placeholder]:text-muted', className)}
+        className={cn('bevel-neutral pressable focus-ring inline-flex h-(--control-h) rounded-md text-fg disabled:cursor-not-allowed disabled:opacity-55 aria-invalid:border-danger w-full items-center justify-between gap-2 px-2.5 text-left text-sm data-[placeholder]:text-muted', className)}
       >
         <span className="flex min-w-0 items-center gap-1.5 [&>span]:truncate">
           {prefix ? <span className="text-muted">{prefix}</span> : null}
@@ -73,24 +72,24 @@ export function Select({
         </SelectPrimitive.Icon>
       </SelectPrimitive.Trigger>
       <SelectPrimitive.Portal>
-        <SelectPrimitive.Content position="popper" sideOffset={6} className="animate-pop z-50 min-w-(--radix-select-trigger-width) max-w-[calc(100vw-1rem)] overflow-hidden rounded-lg border border-border bg-surface text-fg shadow-pop">
+        <SelectPrimitive.Content position="popper" sideOffset={4} className="animate-pop z-50 min-w-(--radix-select-trigger-width) max-w-[calc(100vw-1rem)] overflow-hidden rounded-lg border border-border bg-surface text-fg shadow-pop">
           <SelectPrimitive.Viewport className="max-h-[min(20rem,var(--radix-select-content-available-height))] p-1">
             {groupOptions(options).map(({group, options: items}, index) => (
               <Fragment key={group ?? `ungrouped-${index}`}>
-                {index > 0 ? <SelectPrimitive.Separator className="mx-1 my-1 h-px bg-border" /> : null}
+                {index > 0 ? <SelectPrimitive.Separator className="-mx-1 my-1 h-px bg-border" /> : null}
                 <SelectPrimitive.Group>
                   {group ? <SelectPrimitive.Label className="px-2 pb-1 pt-1.5 text-2xs font-medium text-muted">{group}</SelectPrimitive.Label> : null}
                   {items.map((option) => (
                     <SelectPrimitive.Item
                       key={option.value}
                       value={option.value}
-                      className="relative flex h-9 cursor-pointer select-none items-center gap-2 rounded-sm pl-2 pr-8 text-sm outline-none data-[disabled]:opacity-50 data-[highlighted]:bg-primary/7 data-[state=checked]:text-primary [&>span]:truncate"
+                      className="relative flex h-7 cursor-pointer select-none items-center gap-2 rounded-sm pl-2 pr-7 text-sm outline-none data-[disabled]:opacity-50 data-[highlighted]:bg-fg/6 data-[state=checked]:font-medium [&>span]:truncate"
                     >
                       {option.icon}
                       <SelectPrimitive.ItemText>{option.label}</SelectPrimitive.ItemText>
                       {option.detail ? <span className="ml-auto truncate pl-4 font-mono text-2xs text-muted">{option.detail}</span> : null}
-                      <SelectPrimitive.ItemIndicator className="absolute right-2">
-                        <Check className="size-3.5 text-primary" aria-hidden />
+                      <SelectPrimitive.ItemIndicator className="absolute right-1.5">
+                        <Check className="size-3.5 text-fg" aria-hidden />
                       </SelectPrimitive.ItemIndicator>
                     </SelectPrimitive.Item>
                   ))}

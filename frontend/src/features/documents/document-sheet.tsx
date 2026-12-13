@@ -4,6 +4,7 @@ import {formatBytes, formatDateTime, pluralize} from '@/lib/format';
 import {Alert} from '@/ui/alert';
 import {Badge} from '@/ui/badge';
 import {Button} from '@/ui/button';
+import {buttonVariants} from '@/ui/button-variants';
 import {DescriptionList} from '@/ui/description-list';
 import {Sheet, SheetContent} from '@/ui/sheet';
 import {Skeleton} from '@/ui/skeleton';
@@ -23,9 +24,9 @@ function Attempts({document}: {document: DocumentRecord}) {
   const {state, retry} = useAttempts(document.id, document.updatedAt);
   if (state.status === 'loading') {
     return (
-      <div className="space-y-3" role="status" aria-label="Loading attempts">
-        <Skeleton className="h-10" />
-        <Skeleton className="h-10" />
+      <div className="space-y-2" role="status" aria-label="Loading attempts">
+        <Skeleton className="h-8" />
+        <Skeleton className="h-8" />
       </div>
     );
   }
@@ -52,8 +53,21 @@ export function DocumentSheet({document, onClose}: {document: DocumentRecord | n
   return (
     <Sheet open={document !== null} onOpenChange={(open) => (open ? undefined : onClose())}>
       {document ? (
-        <SheetContent title={document.filename} description={`${formatBytes(document.sizeBytes)} · added ${formatDateTime(document.createdAt)}`}>
-          <div className="space-y-6">
+        <SheetContent
+          title={document.filename}
+          description={`${formatBytes(document.sizeBytes)} · added ${formatDateTime(document.createdAt)}`}
+          footer={
+            <>
+              <Button variant="ghost" size="sm" onClick={onClose}>
+                Close
+              </Button>
+              <Link className={buttonVariants({variant: 'outline', size: 'sm'})} to={`/evaluations/questions?document=${document.id}`} onClick={onClose}>
+                Evaluate this document
+              </Link>
+            </>
+          }
+        >
+          <div className="space-y-5">
             {document.status === 'failed' && document.lastError ? (
               <Alert tone="danger" title="Document error">
                 {document.lastError}
@@ -61,7 +75,7 @@ export function DocumentSheet({document, onClose}: {document: DocumentRecord | n
             ) : null}
 
             <section>
-              <h3 className="mb-1 text-2xs font-medium uppercase tracking-wider text-muted">Details</h3>
+              <h3 className="mb-1 text-xs font-medium text-muted">Details</h3>
               <DescriptionList
                 items={[
                   {
@@ -81,9 +95,8 @@ export function DocumentSheet({document, onClose}: {document: DocumentRecord | n
               />
             </section>
 
-            <Link className="inline-flex text-sm font-medium text-primary underline" to={`/evaluations/questions?document=${document.id}`} onClick={onClose}>Generate evaluation / view reports</Link>
             <section>
-              <h3 className="mb-3 text-2xs font-medium uppercase tracking-wider text-muted">{pluralize(document.attemptCount, 'attempt')}</h3>
+              <h3 className="mb-2 text-xs font-medium text-muted">{pluralize(document.attemptCount, 'attempt')}</h3>
               <Attempts document={document} />
             </section>
           </div>

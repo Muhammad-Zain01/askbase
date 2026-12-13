@@ -62,7 +62,7 @@ def consume_jobs(settings: Settings) -> None:
         rag = RagService(models, vectors, releases)
         ingestion = IngestionService(DocumentService(settings), models, vectors, documents, settings, pipelines)
         ingestion_jobs = IngestionJobsService(
-            job_records, ingestion, SourceService(SourceRepository(documents.engine), ingestion),
+            job_records, ingestion, SourceService(SourceRepository(documents.engine), ingestion, rag.tools),
             partial(publish_ingestion, celery),
         )
         organizations = OrganizationRepository(documents.engine)
@@ -104,6 +104,7 @@ def consume_jobs(settings: Settings) -> None:
             ])
         finally:
             worker_ready.disconnect(recover_queue)
+            rag.tools.limiter.close()
     finally:
         documents.close()
         qdrant.close()

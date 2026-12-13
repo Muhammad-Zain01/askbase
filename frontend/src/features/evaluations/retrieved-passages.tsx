@@ -3,15 +3,17 @@ import type {Evidence, Execution} from '@/lib/api/evaluations';
 import {Badge} from '@/ui/badge';
 import {evidenceRetrieval} from './report';
 
-/** Every passage retrieval returned for a question, not only the ones the answer cited. */
+const GRADE_LABEL = {1: 'Partially relevant', 2: 'Directly relevant'} as const;
+
+/** Every passage retrieval returned for a question, in rank order, not only the ones the answer cited. */
 export function RetrievedPassages({execution, evidence}: {execution: Execution; evidence: Evidence[]}) {
-  const quotes = evidence.map((e) => e.text.trim()).filter(Boolean);
+  const quotes = evidence.map((e) => ({text: e.text.trim(), relevance: e.relevance ?? null})).filter((quote) => quote.text);
   const cited = new Set(execution.citations.map((c) => c.id));
   const retrieval = evidenceRetrieval(evidence, execution.retrieved_contexts);
 
   return (
-    <div className="space-y-2">
-      <h4 className="text-xs font-medium text-muted">Passages retrieved ({execution.retrieved_contexts.length})</h4>
+    <section className="space-y-2 px-(--pad) py-3">
+      <h3 className="text-xs font-medium text-muted">Retrieved passages ({execution.retrieved_contexts.length})</h3>
       {retrieval.status === 'found' ? (
         <p className="inline-flex items-center gap-1 text-xs text-success">
           <CircleCheck className="size-3.5" aria-hidden />
@@ -25,23 +27,31 @@ export function RetrievedPassages({execution, evidence}: {execution: Execution; 
         </p>
       ) : null}
       {execution.retrieved_contexts.length === 0 ? <p className="text-xs text-muted">Nothing was retrieved for this question.</p> : null}
-      <ol className="space-y-2">
-        {execution.retrieved_contexts.map((passage) => (
-          <li key={passage.id} className="rounded-md border border-border p-3">
-            <div className="mb-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
-              <span className="font-mono font-medium text-primary">[{passage.id}]</span>
-              <span>
-                {passage.filename}
-                {passage.page !== null ? ` · page ${passage.page}` : ''}
-              </span>
-              <span>· similarity {passage.score.toFixed(3)}</span>
-              {cited.has(passage.id) ? <Badge tone="primary">Cited in the answer</Badge> : null}
-              {quotes.some((quote) => passage.text.includes(quote)) ? <Badge tone="success">Contains an expected quote</Badge> : null}
-            </div>
-            <p className="line-clamp-6 whitespace-pre-wrap text-xs leading-relaxed">{passage.text}</p>
-          </li>
-        ))}
+      <ol className="divide-y divide-border rounded-md border border-border">
+        {execution.retrieved_contexts.map((passage, index) => {
+          const matched = quotes.filter((quote) => passage.text.includes(quote.text));
+          const grade = matched.reduce<1 | 2 | null>((best, quote) => (quote.relevance !== null && (best === null || quote.relevance > best) ? quote.relevance : best), null);
+          return (
+            <li key={passage.id} className="space-y-1.5 px-3 py-2">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
+                <span className="font-mono text-2xs">#{index + 1}</span>
+                <span className="font-mono font-medium text-fg">[{passage.id}]</span>
+                <span className="min-w-0 truncate">
+                  {passage.filename}
+                  {passage.page !== null ? ` · page ${passage.page}` : ''}
+                </span>
+                <span className="font-mono text-2xs tabular-nums">{passage.score.toFixed(3)}</span>
+                <span className="ml-auto flex flex-wrap items-center gap-1">
+                  {cited.has(passage.id) ? <Badge tone="outline">Cited</Badge> : null}
+                  {matched.length ? <Badge tone="success">Expected quote</Badge> : null}
+                  {grade !== null ? <Badge tone={grade === 2 ? 'success' : 'warning'}>{GRADE_LABEL[grade]}</Badge> : null}
+                </span>
+              </div>
+              <p className="line-clamp-4 whitespace-pre-wrap text-xs leading-relaxed">{passage.text}</p>
+            </li>
+          );
+        })}
       </ol>
-    </div>
+    </section>
   );
 }

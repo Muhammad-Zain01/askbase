@@ -37,18 +37,18 @@ export function MakeLiveDialog({release, onConfirm, onClose}: {release: Release 
           <DialogTitle>Make release {release.number} live?</DialogTitle>
           <DialogDescription>Visitors are answered from this release straight away. Nothing is deleted, so you can switch back at any time.</DialogDescription>
           {error ? (
-            <Alert tone="danger" className="mt-4">
+            <Alert tone="danger" className="mt-3">
               {error}
             </Alert>
           ) : null}
           <DialogFooter>
             <DialogClose asChild>
-              <Button variant="outline" disabled={busy}>
+              <Button variant="outline" size="sm" disabled={busy}>
                 Cancel
               </Button>
             </DialogClose>
-            <Button loading={busy} onClick={() => void confirm()}>
-              Make release {release.number} live
+            <Button size="sm" loading={busy} onClick={() => void confirm()}>
+              Make live
             </Button>
           </DialogFooter>
         </DialogContent>

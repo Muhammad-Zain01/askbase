@@ -1,4 +1,4 @@
 import type {HTMLAttributes} from 'react';
 import {cn} from '@/lib/cn';
 
-export const Skeleton = ({className, ...props}: HTMLAttributes<HTMLDivElement>) => <div className={cn('animate-pulse rounded-md bg-surface-alt', className)} {...props} />;
+export const Skeleton = ({className, ...props}: HTMLAttributes<HTMLDivElement>) => <div className={cn('animate-pulse rounded-sm bg-fg/6', className)} {...props} />;

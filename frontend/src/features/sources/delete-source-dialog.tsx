@@ -39,19 +39,20 @@ export function DeleteSourceDialog({
     >
       <DialogContent>
         <DialogTitle>Delete {kind}?</DialogTitle>
-        <DialogDescription className="break-words">
-          This permanently removes {label} and {kind === 'website' ? 'all its indexed pages' : 'its searchable passages'}.
+        <DialogDescription>
+          This permanently removes the {kind === 'website' ? 'website and all its indexed pages' : kind === 'page' ? 'page and its passages' : 'document and its searchable passages'}. It cannot be undone.
         </DialogDescription>
+        <p className="mt-3 break-all rounded-md border border-border bg-surface-alt px-2.5 py-1.5 font-mono text-xs">{label}</p>
         {error ? (
-          <Alert tone="danger" className="mt-4">
+          <Alert tone="danger" className="mt-3">
             {error}
           </Alert>
         ) : null}
         <DialogFooter>
-          <Button autoFocus variant="outline" disabled={deleting} onClick={onClose}>
+          <Button autoFocus variant="outline" size="sm" disabled={deleting} onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="destructive" loading={deleting} onClick={() => void confirm()}>
+          <Button variant="destructive" size="sm" loading={deleting} onClick={() => void confirm()}>
             Delete {kind}
           </Button>
         </DialogFooter>

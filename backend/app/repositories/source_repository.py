@@ -21,17 +21,19 @@ class SourceRepository(OrgRepository):
         ids = []
         job_ids = []
         with self.write() as session:
-            for url, mode, limit, selection in websites:
+            for url, mode, limit, selection, extractor in websites:
                 existing = session.scalar(select(WebsiteSource).where(
                     WebsiteSource.org_id == org_id, WebsiteSource.url == url, WebsiteSource.mode == mode))
                 if existing is not None:
+                    if extractor != existing.extractor:
+                        raise ServiceError(409, "This page already uses a different extractor.")
                     ids.append(existing.id)
                     if selection is not None:
                         scope = self.append_selection(session, org_id, existing, selection)
                         if scope:
                             job_ids.append(self.queue_job(session, existing, scope))
                     continue
-                source = WebsiteSource(id=str(uuid4()), org_id=org_id, url=url, mode=mode, page_limit=limit,
+                source = WebsiteSource(id=str(uuid4()), org_id=org_id, url=url, mode=mode, page_limit=limit, extractor=extractor,
                                        status="queued", truncated=False, created_at=utc_now())
                 session.add(source)
                 session.flush()

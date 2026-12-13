@@ -23,7 +23,7 @@ function OrganizationPages() {
       <IngestionProvider>
         <DocumentsProvider>
           <SessionsProvider>
-            <ChatProvider><Outlet /></ChatProvider>
+            <ChatProvider key={current.id}><Outlet /></ChatProvider>
           </SessionsProvider>
         </DocumentsProvider>
       </IngestionProvider>

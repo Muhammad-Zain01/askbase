@@ -1,11 +1,17 @@
 from typing import Annotated
 
 from fastapi import APIRouter, Header, Request
+from fastapi.responses import StreamingResponse
 
 from app.controllers.visitor_controller import VisitorController
 from app.core.errors import ServiceError
 from app.dependencies import state_dependency
-from app.schemas.assistant import PublicAssistant, VisitorAnswer, VisitorPresenceInput, VisitorQuestion
+from app.schemas.assistant import (
+    PublicAssistant,
+    VisitorAnswer,
+    VisitorPresenceInput,
+    VisitorQuestion,
+)
 from app.schemas.history import FeedbackInput
 
 # What visitors reach, with no owner sign-in: the hosted page and the widget under /public, and the response endpoint
@@ -23,7 +29,7 @@ def about_assistant(org_id: str, controller: Controller):
     return controller.about(org_id)
 
 
-@router.post("/public/assistants/{org_id}/chat", response_model=VisitorAnswer)
+@router.post("/public/assistants/{org_id}/chat", response_class=StreamingResponse)
 def chat(org_id: str, body: VisitorQuestion, request: Request, controller: Controller):
     return controller.answer(org_id, body, caller_of(request))
 
@@ -45,7 +51,7 @@ def bearer_key(authorization: str | None) -> str:
     return key.strip()
 
 
-@router.post("/responses", response_model=VisitorAnswer)
+@router.post("/responses", response_model=VisitorAnswer, response_model_exclude_defaults=True)
 def respond(body: VisitorQuestion, controller: Controller, authorization: Annotated[str | None, Header()] = None):
     return controller.answer_for_key(bearer_key(authorization), body)
 

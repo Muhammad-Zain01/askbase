@@ -28,12 +28,9 @@ export function AuthGate() {
   }, [user, reload]);
 
   if (error) return (
-    <AuthLayout>
-      <div className="space-y-5">
-        <h1 className="text-3xl font-semibold tracking-tight">Could not open AskBase</h1>
-        <Alert tone="danger">{error}</Alert>
-        <Button variant="outline" onClick={reload}>Try again</Button>
-      </div>
+    <AuthLayout title="Could not open AskBase">
+      <Alert tone="danger">{error}</Alert>
+      <Button variant="outline" className="w-full" onClick={reload}>Try again</Button>
     </AuthLayout>
   );
   if (!data) return <main role="status" className="grid h-full place-items-center text-muted">Opening workspace…</main>;

@@ -8,7 +8,7 @@ export function PasswordInput(props: Omit<InputProps, 'type' | 'trailing'>) {
   const Icon = visible ? EyeOff : Eye;
   return (
     <Input {...props} type={visible ? 'text' : 'password'} trailing={
-      <Button variant="ghost" size="icon-sm" className="-mr-2 size-8" aria-label={visible ? 'Hide password' : 'Show password'}
+      <Button variant="ghost" size="icon-sm" className="-mr-1.5 size-6" aria-label={visible ? 'Hide password' : 'Show password'}
         onClick={() => setVisible(!visible)}>
         <Icon aria-hidden />
       </Button>

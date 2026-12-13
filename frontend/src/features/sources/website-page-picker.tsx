@@ -54,7 +54,7 @@ export function WebsitePagePicker({input, finding, discoveryError, onFind, onSel
     <div className="space-y-3">
       {active ? (
         <p className="flex items-center gap-2 text-xs text-muted" role="status">
-          <LoaderCircle className="size-3.5 text-primary motion-safe:animate-spin" aria-hidden />
+          <LoaderCircle className="size-3.5 text-muted motion-safe:animate-spin" aria-hidden />
           {discovery?.status === 'queued' ? 'Discovery queued' : 'Finding page URLs'}
           {discovery?.found ? ` · ${pluralize(discovery.found, 'page')} found` : null}
         </p>
@@ -68,21 +68,21 @@ export function WebsitePagePicker({input, finding, discoveryError, onFind, onSel
         <fieldset disabled={finding} className="min-w-0 space-y-2">
           <legend className="sr-only">Pages to scrape</legend>
           <div className="flex flex-wrap items-center justify-between gap-x-2">
-            <span className="text-xs text-muted">{selected.length} of {discovery.urls.length} selected</span>
+            <span className="text-xs tabular-nums text-muted">{selected.length} of {discovery.urls.length} selected</span>
             <Button variant="ghost" size="xs" onClick={() => onSelection(selected.length === discovery.urls.length ? [] : discovery.urls)}>
               {selected.length === discovery.urls.length ? 'Clear selection' : 'Select all'}
             </Button>
           </div>
-          <div className="max-h-56 overflow-y-auto rounded-md border border-border">
+          <div className="max-h-56 overflow-y-auto rounded-md border border-border bg-surface">
             {discovery.urls.map((url) => (
-              <label key={url} className="flex cursor-pointer items-start gap-2 border-b border-border px-3 py-2 text-xs last:border-b-0 hover:bg-surface-alt">
+              <label key={url} className="flex min-h-8 cursor-pointer items-start gap-2 border-b border-border px-2.5 py-1.5 last:border-b-0 hover:bg-fg/[0.025]">
                 <input
                   type="checkbox"
                   checked={selected.includes(url)}
                   onChange={(event) => onSelection(event.target.checked ? [...selected, url] : selected.filter((item) => item !== url))}
-                  className="focus-ring mt-0.5 size-4 shrink-0 rounded accent-primary"
+                  className="focus-ring mt-px size-3.5 shrink-0 rounded-sm accent-primary"
                 />
-                <span className="break-all">{url}</span>
+                <span className="break-all font-mono text-xs">{url}</span>
               </label>
             ))}
           </div>

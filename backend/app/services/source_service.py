@@ -10,7 +10,8 @@ logger = logging.getLogger("uvicorn.error")
 class SourceService:
     """Source management and the crawl pipeline invoked by the ingestion worker."""
 
-    def __init__(self, repository, ingestion):
+    def __init__(self, repository, ingestion, tools):
+        self.tools = tools
         self.repository = repository
         self.ingestion = ingestion
 
@@ -111,7 +112,10 @@ class SourceService:
         else:
             self.repository.update_page(org_id, page["id"], status="fetching", error=None)
             report("fetching")
-            result = crawler.scrape(page["url"], lambda: report("extracting"))
+            if source["extractor"]:
+                result = self.tools.scrape(org_id, source["extractor"], page["url"])
+            else:
+                result = crawler.scrape(page["url"], lambda: report("extracting"))
             if source["mode"] == "crawl":
                 links = result.links
                 if page["url"] == source["url"]:

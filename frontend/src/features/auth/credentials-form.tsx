@@ -1,5 +1,4 @@
 import {useState} from 'react';
-import {ArrowRight, LockKeyhole, Mail} from 'lucide-react';
 import {errorMessage, PASSWORD_MAX} from '@/lib/api';
 import {Alert} from '@/ui/alert';
 import {Button} from '@/ui/button';
@@ -25,15 +24,13 @@ export function CredentialsForm({onSubmit}: {onSubmit: (credentials: {email: str
   }
 
   return (
-    <form className="space-y-6 [--control-h:48px]" onSubmit={(event) => {event.preventDefault(); void submit();}}>
+    <form className="space-y-3" onSubmit={(event) => {event.preventDefault(); void submit();}}>
       {error ? <Alert tone="danger">{error}</Alert> : null}
-      <Field label="Email address"><Input leading={<Mail aria-hidden />} placeholder="you@company.com" required type="email" maxLength={254} autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} /></Field>
+      <Field label="Email address"><Input placeholder="you@company.com" required type="email" maxLength={254} autoComplete="email" autoFocus value={email} onChange={(event) => setEmail(event.target.value)} /></Field>
       <Field label="Password">
-        {(props) => <PasswordInput {...props} leading={<LockKeyhole aria-hidden />} placeholder="Enter your password" required autoComplete="current-password" maxLength={PASSWORD_MAX} value={password} onChange={(event) => setPassword(event.target.value)} />}
+        {(props) => <PasswordInput {...props} required autoComplete="current-password" maxLength={PASSWORD_MAX} value={password} onChange={(event) => setPassword(event.target.value)} />}
       </Field>
-      <Button type="submit" className="mt-2 w-full text-[15px] font-semibold" loading={busy}>
-        Sign in {!busy && <ArrowRight aria-hidden />}
-      </Button>
+      <Button type="submit" className="w-full" loading={busy}>Sign in</Button>
     </form>
   );
 }

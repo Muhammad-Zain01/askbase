@@ -18,5 +18,5 @@ export function userMessage(id: string, content: string): ChatMessage {
 
 /** The message for an answer. It takes the answer's id, which is what a rating refers to. */
 export function answerMessage(answer: VisitorAnswer): ChatMessage {
-  return {id: answer.id, role: 'assistant', content: answer.answer, citations: answer.citations};
+  return {id: answer.id, role: 'assistant', content: answer.answer, citations: answer.citations, ...(answer.activity ? {activity: answer.activity} : {})};
 }
