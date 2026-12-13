@@ -110,7 +110,7 @@ function WizardBody({documents, defaultDocumentId, defaults, savedChunking, onGe
 
         {step === 'questions' ? (
           <div className="space-y-4">
-            <Field label={`Number of questions (1–${MAX_QUESTIONS})`} hint="Start with 3 to 5 to check everything works. You may get fewer: duplicates and questions without a matching quote are dropped.">
+            <Field label={`Number of questions (1–${MAX_QUESTIONS})`} hint="You may get fewer questions when candidates are duplicates or their quotes do not support the question and expected answer.">
               {(props) => <Input {...props} type="number" inputMode="numeric" min={1} max={MAX_QUESTIONS} value={draft.count} onChange={(event) => setDraft({...draft, count: event.target.value})} />}
             </Field>
             <Field label="Question writer" hint="The model that reads the document and writes the questions.">

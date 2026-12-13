@@ -12,7 +12,7 @@ import {visitorConversationPath} from './visitor-conversation-path';
 export function ExchangesTable({items, stale}: {items: Exchange[]; stale: boolean}) {
   return (
     <div className={cn('rounded-lg border border-border bg-surface transition-opacity', stale && 'opacity-60')} aria-busy={stale}>
-      <Table>
+      <Table stack>
         <TableHead>
           <tr>
             <TableHeaderCell>Question</TableHeaderCell>

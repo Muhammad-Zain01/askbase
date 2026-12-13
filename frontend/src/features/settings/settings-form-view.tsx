@@ -69,7 +69,7 @@ export function SettingsFormView({saved, options, onSave}: {
       {saveError ? <Alert tone="danger" title="Settings were not saved">{saveError}</Alert> : null}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-xs text-muted">{dirty ? 'You have unsaved changes.' : `Last saved ${formatDateTime(saved.updatedAt)}.`}</p>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Button variant="ghost" disabled={!dirty || saving} onClick={() => {
             setValues(formFromSettings(saved));
             setSubmitted(false);

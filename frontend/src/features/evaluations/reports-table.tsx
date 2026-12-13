@@ -19,7 +19,7 @@ export function ReportsTable({runs, documentNames, onOpen, onDelete}: {
 }) {
   return (
     <div className="rounded-lg border border-border bg-surface">
-      <Table>
+      <Table stack>
         <TableHead>
           <tr>
             <TableHeaderCell>Report</TableHeaderCell>
@@ -53,9 +53,9 @@ export function ReportsTable({runs, documentNames, onOpen, onDelete}: {
                     <span className="truncate">{documentNames.get(run.document_id) ?? 'Deleted document'}</span>
                   </span>
                 </TableCell>
-                <TableCell className="whitespace-nowrap">{isRunActive(run) && scores.overall === null ? <span className="text-sm text-muted">Running…</span> : <ScoreBar value={scores.overall} label="Overall score" className="w-12" />}</TableCell>
-                <TableCell className="hidden whitespace-nowrap lg:table-cell">{isRunActive(run) ? <span className="text-muted">—</span> : <ScoreNumber value={scores.retrieval} />}</TableCell>
-                <TableCell className="hidden whitespace-nowrap lg:table-cell">{isRunActive(run) ? <span className="text-muted">—</span> : <ScoreNumber value={scores.answer} />}</TableCell>
+                <TableCell data-label="Overall" className="whitespace-nowrap">{isRunActive(run) && scores.overall === null ? <span className="text-sm text-muted">Running…</span> : <ScoreBar value={scores.overall} label="Overall score" className="w-12" />}</TableCell>
+                <TableCell data-label="Retrieval" className="hidden whitespace-nowrap lg:table-cell">{isRunActive(run) ? <span className="text-muted">—</span> : <ScoreNumber value={scores.retrieval} />}</TableCell>
+                <TableCell data-label="Answers" className="hidden whitespace-nowrap lg:table-cell">{isRunActive(run) ? <span className="text-muted">—</span> : <ScoreNumber value={scores.answer} />}</TableCell>
                 <TableCell className="hidden whitespace-nowrap tabular-nums xl:table-cell">{run.summary.total !== undefined ? pluralize(run.summary.total, 'question') : '—'}</TableCell>
                 <TableCell className="whitespace-nowrap">
                   <Badge tone={tone} dot>

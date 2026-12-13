@@ -35,7 +35,7 @@ export function ConversationsTable() {
       {sessions.loading ? <Skeleton className="h-32" role="status" aria-label="Loading conversations" /> : null}
       {data?.items.length ? (
         <div className="rounded-lg border border-border bg-surface">
-          <Table>
+          <Table stack>
             <TableHead>
               <tr>
                 <TableHeaderCell>Conversation</TableHeaderCell>

@@ -52,7 +52,7 @@ function JobProgress({job}: {job: BackgroundJob}) {
         : `${job.completed} of ${pluralize(job.total, 'stage')} completed`;
     if (job.completed === 0 && (job.status === 'queued' || (job.status === 'failed' && !job.stage))) return '—';
     return (
-      <div className="w-48 space-y-1.5 whitespace-normal">
+      <div className="max-w-48 space-y-1.5 whitespace-normal">
         {job.stage ? <p className="font-medium text-fg">{STAGE[job.stage]}</p> : null}
         {job.status === 'running' || website || documents ? <p className="tabular-nums">{progress}</p> : null}
         {job.status === 'running' && job.total > 0 ? <Progress value={100 * job.completed / job.total} label={progress} /> : null}
@@ -134,7 +134,7 @@ export function JobsPage() {
       ) : null}
       {list.length > 0 ? (
         <div className="overflow-hidden rounded-lg border border-border bg-surface shadow-xs [--pad:1rem] sm:[--pad:1.25rem]">
-          <Table aria-label="Background jobs" className="min-w-[680px]">
+          <Table stack aria-label="Background jobs">
             <TableHead>
               <TableRow>
                 <TableHeaderCell scope="col" className="w-full">Job</TableHeaderCell>

@@ -25,14 +25,14 @@ export function OrganizationNameForm({initialName = '', submitLabel, onSubmit}: 
 
   return (
     <form
-      className="space-y-3"
+      className="flex flex-wrap items-end gap-4 [&>[role=alert]]:w-full"
       onSubmit={(event) => {
         event.preventDefault();
         void submit();
       }}
     >
       {error ? <Alert tone="danger">{error}</Alert> : null}
-      <Field label="Organization name">
+      <Field label="Organization name" className="min-w-48 flex-1">
         <Input required maxLength={MAX_ORGANIZATION_NAME} value={name} onChange={(event) => setName(event.target.value)} />
       </Field>
       <Button type="submit" loading={busy} disabled={!trimmed || trimmed === initialName}>

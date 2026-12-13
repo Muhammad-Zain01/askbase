@@ -4,7 +4,7 @@ import {InfoTip} from './info-tip';
 
 /** The box every text control shares: border, focus ring, invalid and disabled states. */
 export const controlBox =
-  'rounded-md border border-border bg-surface text-fg shadow-xs transition-[border-color,box-shadow] hover:border-fg/20 focus-within:border-primary focus-within:shadow-[0_0_0_3px_color-mix(in_srgb,var(--primary)_18%,transparent)] has-[[aria-invalid=true]]:border-danger has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-55';
+  'rounded-md border border-fg/15 bg-surface text-fg shadow-xs transition-[border-color,box-shadow] hover:border-fg/30 focus-within:border-primary focus-within:shadow-[0_0_0_3px_color-mix(in_srgb,var(--primary)_18%,transparent)] has-[[aria-invalid=true]]:border-danger has-[:is(input,textarea):disabled]:cursor-not-allowed has-[:is(input,textarea):disabled]:opacity-55';
 
 const bare = 'h-full w-full min-w-0 bg-transparent text-sm outline-none placeholder:text-muted/80 disabled:cursor-not-allowed';
 
@@ -17,7 +17,7 @@ export interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
 
 export function Input({className, leading, trailing, ...props}: InputProps) {
   return (
-    <div className={cn(controlBox, 'flex h-(--control-h) items-center gap-2 px-2.5', className)}>
+    <div className={cn(controlBox, 'flex h-(--control-h) items-center gap-2.5 px-3', className)}>
       {leading ? <span className="flex shrink-0 items-center text-muted [&_svg]:size-4">{leading}</span> : null}
       <input className={bare} {...props} />
       {trailing ? <span className="flex shrink-0 items-center text-xs text-muted [&_svg]:size-4">{trailing}</span> : null}
@@ -41,8 +41,8 @@ export function Field({label, hint, info, error, optional, className, children}:
   const Wrapper = linked ? 'div' : 'label';
   const Name = linked ? 'label' : 'span';
   return (
-    <Wrapper className={cn('block space-y-1.5', className)}>
-      <span className="flex items-center gap-1.5 text-xs font-medium">
+    <Wrapper className={cn('block space-y-2', className)}>
+      <span className="flex items-center gap-1.5 text-sm font-medium">
         <Name {...(linked ? {htmlFor: id} : {})}>{label}</Name>
         {info && linked ? <InfoTip label={label}>{info}</InfoTip> : null}
         {optional ? <span className="ml-auto font-normal text-muted">Optional</span> : null}

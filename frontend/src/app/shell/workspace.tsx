@@ -1,25 +1,32 @@
-import {AuthGate} from '@/features/auth/auth-gate';
+import {Navigate, Outlet, useMatch} from 'react-router';
 import {ChatProvider} from '@/features/chat/chat-provider';
 import {OrganizationProvider} from '@/features/organizations/organization-provider';
+import {useOrganizationSetup} from '@/features/organizations/organization-context';
 import {DocumentsProvider} from '@/features/documents/documents-provider';
 import {IngestionProvider} from '@/features/ingestion/ingestion-provider';
 import {JobsProvider} from '@/features/jobs/jobs-provider';
 import {SessionsProvider} from '@/features/sessions/sessions-provider';
-import {AppShell} from './app-shell';
+import {CREATE_ORGANIZATION_PATH} from '../routes';
 
-/** The signed-in app. Each provider loads one kind of data for the open organization. */
 export function Workspace() {
-  return <AuthGate>
-    <OrganizationProvider>
-      <JobsProvider>
-        <IngestionProvider>
-          <DocumentsProvider>
-            <SessionsProvider>
-              <ChatProvider><AppShell /></ChatProvider>
-            </SessionsProvider>
-          </DocumentsProvider>
-        </IngestionProvider>
-      </JobsProvider>
-    </OrganizationProvider>
-  </AuthGate>;
+  return <OrganizationProvider><OrganizationPages /></OrganizationProvider>;
+}
+
+/** Keep active uploads and chat drafts alive when leaving the sidebar for organization setup. */
+function OrganizationPages() {
+  const {current} = useOrganizationSetup();
+  const creating = useMatch(CREATE_ORGANIZATION_PATH);
+  if (!current) return creating ? <Outlet /> : <Navigate replace to={CREATE_ORGANIZATION_PATH} />;
+
+  return (
+    <JobsProvider>
+      <IngestionProvider>
+        <DocumentsProvider>
+          <SessionsProvider>
+            <ChatProvider><Outlet /></ChatProvider>
+          </SessionsProvider>
+        </DocumentsProvider>
+      </IngestionProvider>
+    </JobsProvider>
+  );
 }

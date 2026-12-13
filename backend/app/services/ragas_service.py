@@ -2,13 +2,14 @@
 import asyncio
 import math
 import os
-import re
 from importlib.metadata import version
 from threading import Lock
 
 from app.core.errors import ServiceError, is_provider_outage, known_cause
 from app.core.providers import PROVIDERS
 from app.repositories.provider_repository import ProviderRepository
+from app.services.evaluation_generation import grounded_cases, question_generator
+from app.services.evaluation_judging import judge_verdicts
 
 # Disable optional Ragas telemetry; document content belongs to this application.
 os.environ.setdefault("RAGAS_DO_NOT_TRACK", "true")
@@ -61,7 +62,6 @@ class RagasService:
         from ragas.llms import llm_factory
         from ragas.embeddings import LangchainEmbeddingsWrapper
         from ragas.run_config import RunConfig
-        from ragas.testset import TestsetGenerator
 
         provider = PROVIDERS[config.get("provider", "openrouter")]
         options = self.options(org_id, config)
@@ -73,35 +73,17 @@ class RagasService:
                 client=client.embeddings, check_embedding_ctx_length=False,
                 model_kwargs={"encoding_format": "float"},
             )
-            generator = TestsetGenerator(llm=llm, embedding_model=LangchainEmbeddingsWrapper(embeddings))
+            generator = question_generator(llm, LangchainEmbeddingsWrapper(embeddings))
             generated = generator.generate_with_chunks(
                 [Document(page_content=p["text"], metadata={k: v for k, v in p.items() if k != "text"}) for p in passages],
                 testset_size=config["question_count"],
                 run_config=RunConfig(timeout=config["timeout"], max_retries=config["retries"], max_workers=config["concurrency"]),
                 raise_exceptions=True,
             )
-        cases, seen = [], set()
-        for sample in generated.samples:
-            data = sample.eval_sample
-            question = (data.user_input or "").strip()
-            reference = (data.reference or "").strip()
-            if not question or len(question) > 1000 or not reference or len(reference) > 8000 or question.casefold() in seen:
-                continue
-            evidence = []
-            for context in data.reference_contexts or []:
-                # Do not approve fabricated evidence or guess its page.
-                context = re.sub(r"^<\d+-hop>\s*", "", context).strip()
-                match = next((p for p in passages if context in p["text"]), None)
-                if match:
-                    evidence.append({"text": context.strip(), "page": match.get("page"), "chunk": match["chunk"]})
-            if not evidence:
-                continue
-            seen.add(question.casefold())
-            cases.append(dict(question=question, reference_answer=reference, evidence=evidence,
-                              kind="answer", review_status="pending"))
+            cases = grounded_cases(generated.samples, passages, llm, config["question_count"])
         if not cases:
-            raise ServiceError(422, "Ragas produced no usable cases with matching evidence. Try a longer document or fewer questions.")
-        return cases[:config["question_count"]]
+            raise ServiceError(422, "No generated question passed the evidence review. Try another document or generate a new batch.")
+        return cases
 
     def score(self, org_id, case, execution, config, usage=None):
         return asyncio.run(self._score(org_id, case, execution, config, usage))
@@ -123,6 +105,15 @@ class RagasService:
         async with AsyncOpenAI(**self.options(org_id, config)) as client:
             llm = llm_factory(provider.model_id(config["judge_model"]), client=client, max_tokens=JUDGE_MAX_TOKENS, max_retries=config["retries"] + 1)
             self.meter(llm, usage if usage is not None else {})
+            responses = []
+            generate = llm.agenerate
+
+            async def record_verdict(prompt, response_model):
+                response = await generate(prompt, response_model)
+                responses.append(response)
+                return response
+
+            llm.agenerate = record_verdict
             common = dict(user_input=case["question"], reference=case["reference_answer"], retrieved_contexts=contexts)
             metrics = {
                 "context_precision": (ContextPrecision(llm=llm), common),
@@ -139,11 +130,14 @@ class RagasService:
                     continue
                 try:
                     metric, arguments = metrics[name]
+                    responses.clear()
                     result = await asyncio.wait_for(metric.ascore(**arguments), timeout=config["timeout"] * 4)
                     value = float(result.value)
                     if not math.isfinite(value):
                         raise ValueError("Non-finite score")
                     scores[name] = {"value": value, "status": "scored", "reason": result.reason}
+                    if verdicts := judge_verdicts(name, responses):
+                        scores[name]["verdicts"] = verdicts
                 except Exception as exc:
                     if is_provider_outage(exc):
                         raise  # every other question would fail the same way: let the job stop and say why

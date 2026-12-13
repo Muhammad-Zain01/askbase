@@ -65,7 +65,7 @@ function SourceTypes({counts, onChoose}: {counts: Record<Kind, number>; onChoose
           <button
             type="button"
             onClick={() => onChoose(value)}
-            className="focus-ring group flex w-full items-center gap-4 rounded-lg border border-border bg-surface p-4 text-left shadow-xs transition-colors hover:border-primary/50 hover:bg-primary/[0.03]"
+            className="pressable focus-ring group flex w-full items-center gap-4 rounded-lg border border-border bg-surface p-4 text-left shadow-xs hover:border-primary/50 hover:bg-primary/[0.03]"
           >
             <span className="grid size-11 shrink-0 place-items-center rounded-md bg-primary/10 text-primary">
               <Icon className="size-5" aria-hidden />

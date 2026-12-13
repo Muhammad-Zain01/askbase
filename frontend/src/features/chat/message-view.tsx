@@ -31,7 +31,7 @@ function Sources({citations, onOpen}: {citations: Citation[]; onOpen: (citation:
             <button
               type="button"
               onClick={() => onOpen(citation)}
-              className="focus-ring inline-flex h-7 max-w-72 items-center gap-1.5 rounded-md border border-border bg-surface px-2 text-xs shadow-xs transition-colors hover:border-primary/40 hover:bg-primary/5"
+              className="pressable focus-ring inline-flex h-8 max-w-full items-center gap-1.5 rounded-md border border-border bg-surface px-2 text-xs shadow-xs transition-colors hover:border-primary/40 hover:bg-primary/5"
             >
               <span className="font-mono text-2xs font-medium text-primary">{citation.id}</span>
               <span className="truncate font-medium">{citation.source_title || citation.filename}</span>
@@ -63,7 +63,7 @@ export function MessageView({message, onOpenCitation, actions}: {message: ChatMe
         <div className="mt-2 flex items-center gap-1">
           {message.retrieval ? <RetrievalInspector retrieval={message.retrieval} citations={message.citations} /> : null}
           {actions}
-          <div className="opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
+          <div className="pointer-fine:opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
             <Tooltip label="Copy answer">
               <Button variant="ghost" size="icon-sm" aria-label="Copy answer" onClick={() => void copy(message.content)}>
                 <Copy aria-hidden />

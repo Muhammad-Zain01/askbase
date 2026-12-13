@@ -12,6 +12,9 @@ export class ApiError extends Error {
   }
 }
 
+// The signed-in layout rechecks its session if a protected request loses authorization.
+export const sessionEvents = new EventTarget();
+
 const UNREACHABLE = 'Cannot reach the API. Check that the backend is running on port 8000.';
 
 /**
@@ -39,6 +42,9 @@ async function call(path: string, init: RequestInit, signal?: AbortSignal): Prom
   } catch (error) {
     if (error instanceof DOMException && error.name === 'AbortError') throw error;
     throw new ApiError(UNREACHABLE);
+  }
+  if (response.status === 401 && !signal?.aborted && (path.startsWith('/api/v1/orgs') || path === '/api/v1/auth/activity' || path === '/api/v1/auth/password')) {
+    sessionEvents.dispatchEvent(new Event('unauthorized'));
   }
   if (!response.ok) {
     const body: unknown = await response.json().catch(() => null);

@@ -1,5 +1,5 @@
 import {afterEach, describe, expect, it, vi} from 'vitest';
-import {describeFailure} from './http';
+import {describeFailure, requestNoContent, sessionEvents} from './http';
 import {listDocuments} from './documents';
 
 const respond = (status: number, body: unknown) =>
@@ -29,6 +29,22 @@ describe('describeFailure', () => {
 
 
 describe('request', () => {
+  it('rechecks the session on private 401s without redirecting rejected logins or public chat', async () => {
+    const expired = vi.fn();
+    sessionEvents.addEventListener('unauthorized', expired);
+    try {
+      vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(null, {status: 401}));
+      for (const path of ['/api/v1/auth/login', '/api/v1/public/assistants/example/chat']) {
+        await expect(requestNoContent(path, {})).rejects.toMatchObject({status: 401});
+      }
+      expect(expired).not.toHaveBeenCalled();
+      await expect(listDocuments('org-1')).rejects.toMatchObject({status: 401});
+      expect(expired).toHaveBeenCalledOnce();
+    } finally {
+      sessionEvents.removeEventListener('unauthorized', expired);
+    }
+  });
+
   it('reports a network failure as an unreachable backend', async () => {
     vi.spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError('Failed to fetch'));
     await expect(listDocuments('org-1')).rejects.toThrow(/Cannot reach the API/);

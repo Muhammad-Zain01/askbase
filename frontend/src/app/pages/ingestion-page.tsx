@@ -28,10 +28,10 @@ export function IngestionPage() {
     <ScrollPage>
       <PageHeader
         title="Ingestion"
-        info="Add documents and websites here. Everything that is Ready can be searched in Chat."
+        description="Manage the documents and websites in your draft knowledge base."
         actions={
           <>
-            <Link to="/jobs" className={buttonVariants({variant: 'ghost'})}>
+            <Link to="/jobs" className={buttonVariants({variant: 'outline'})}>
               <ListTodo aria-hidden /> View jobs
             </Link>
             <Button onClick={() => setAdding(true)}>

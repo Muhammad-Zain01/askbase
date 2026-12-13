@@ -7,7 +7,6 @@ import {Button} from '@/ui/button';
 import {Card, CardContent, CardHeader} from '@/ui/card';
 import {chooseOrganization, STORAGE_KEY} from './current-organization';
 import {OrganizationContext} from './organization-context';
-import {SetupWizard} from './setup-wizard';
 
 /**
  * Loads the organizations and decides which one is open. Everything below it is for that one organization: it is
@@ -47,11 +46,9 @@ export function OrganizationProvider({children}: {children: ReactNode}) {
     },
     [current, reload],
   );
-  const value = useMemo(() => (organizations && current ? {organizations, current, select: setSelectedId, create, rename} : null), [organizations, current, create, rename]);
+  const value = useMemo(() => (organizations ? {organizations, current, select: setSelectedId, create, rename} : null), [organizations, current, create, rename]);
 
-  if (value) return <OrganizationContext.Provider value={value}><div key={value.current.id} className="h-full">{children}</div></OrganizationContext.Provider>;
-
-  if (organizations) return <main className="grid min-h-full place-items-center p-4"><SetupWizard onComplete={create} /></main>;
+  if (value) return <OrganizationContext.Provider value={value}><div key={value.current?.id} className="h-full">{children}</div></OrganizationContext.Provider>;
 
   return (
     <main className="grid h-full place-items-center bg-background p-4">

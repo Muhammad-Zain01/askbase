@@ -2,7 +2,8 @@
 import type {MetricResult} from '@/lib/api/evaluations';
 import type {BadgeTone} from '@/ui/badge';
 
-export type MetricName = 'context_precision' | 'context_recall' | 'faithfulness' | 'factual_correctness' | 'expected_behavior';
+export const RANKED_METRICS = ['recall_at_k', 'mrr_at_k', 'ndcg_at_k'] as const;
+export type MetricName = 'context_precision' | 'context_recall' | 'faithfulness' | 'factual_correctness' | 'expected_behavior' | typeof RANKED_METRICS[number];
 
 export interface MetricInfo {
   label: string;
@@ -27,8 +28,29 @@ export const METRIC_INFO: Record<MetricName, MetricInfo> = {
   context_recall: {
     label: 'Context recall',
     question: 'Did retrieval find everything the answer needs?',
-    lowMeans: 'Part of the reference answer is not in any retrieved passage. The model could not have answered fully, however well it writes.',
+    lowMeans: 'The judge marked some expected claims unsupported. Read the verdicts and retrieved passages to see where it found a gap.',
     how: 'A judge model splits the reference answer into statements and checks that each one can be found in the retrieved passages.',
+    about: 'Retrieval',
+  },
+  recall_at_k: {
+    label: 'Recall@k',
+    question: 'How many of the reviewed relevant passages appeared in the top k results?',
+    lowMeans: 'Some reviewed relevant passages did not appear in the top results.',
+    how: 'Divide the number of reviewed relevant passages retrieved by the total number of reviewed relevant passages.',
+    about: 'Retrieval',
+  },
+  mrr_at_k: {
+    label: 'MRR@k',
+    question: 'How early does the first reviewed relevant passage appear?',
+    lowMeans: 'The first reviewed relevant passage appears late or is missing.',
+    how: 'Each question gets the reciprocal of its first relevant rank within the cutoff, or zero. The report averages these scores.',
+    about: 'Retrieval',
+  },
+  ndcg_at_k: {
+    label: 'nDCG@k',
+    question: 'How close is the ranking to the ideal order of reviewed passages?',
+    lowMeans: 'Relevant passages are missing or ranked lower than less relevant passages.',
+    how: 'Compare the ranked, discounted gains with the ideal ranking. Directly relevant passages contribute more than partially relevant passages.',
     about: 'Retrieval',
   },
   faithfulness: {
@@ -54,7 +76,9 @@ export const METRIC_INFO: Record<MetricName, MetricInfo> = {
   },
 };
 
-export const METRIC_ORDER: MetricName[] = ['context_precision', 'context_recall', 'faithfulness', 'factual_correctness', 'expected_behavior'];
+export const METRIC_ORDER: MetricName[] = ['context_precision', 'context_recall', ...RANKED_METRICS, 'faithfulness', 'factual_correctness', 'expected_behavior'];
+
+export const metricLabel = (name: string, cutoff?: number) => cutoff === undefined ? metricInfo(name).label : metricInfo(name).label.replace('@k', `@${cutoff}`);
 
 export function metricInfo(name: string): MetricInfo {
   return name in METRIC_INFO ? METRIC_INFO[name as MetricName] : {label: name.replaceAll('_', ' '), question: '', lowMeans: '', how: '', about: 'Answer'};

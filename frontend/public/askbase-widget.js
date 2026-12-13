@@ -10,11 +10,16 @@
     style.textContent = `
       :host { position: fixed; right: 16px; bottom: 16px; z-index: 2147483000; }
       button { display: grid; place-items: center; margin-left: auto; border: 0; border-radius: 50%;
-        width: 48px; height: 48px; background: #244f96; color: white; cursor: pointer; }
+        width: 48px; height: 48px; background: #6941e8; box-shadow: 0 4px 14px #4424a940; color: white; cursor: pointer; }
+      button:hover { background: #5834d4; }
+      @media (prefers-reduced-motion: no-preference) {
+        button { transition: transform .14s, background-color .14s; }
+        button:active { transform: scale(.93); }
+      }
       button svg { width: 22px; height: 22px; }
-      button:focus-visible { outline: 3px solid #70aaff; outline-offset: 3px; }
+      button:focus-visible { outline: 3px solid #a899ff; outline-offset: 3px; }
       iframe { display: block; width: min(390px, calc(100vw - 32px)); height: min(560px, calc(100dvh - 86px));
-        margin-bottom: 10px; border: 1px solid #b7c2d3; border-radius: 14px;
+        margin-bottom: 10px; border: 1px solid #e3e4ec; border-radius: 14px;
         background: white; box-shadow: 0 12px 44px #1a27463d; }
       iframe[hidden] { display: none; }
     `;

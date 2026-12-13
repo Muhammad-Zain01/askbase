@@ -66,7 +66,7 @@ export function BehaviourForm({saved, onSave}: {saved: Assistant; onSave: (chang
           <Field label="Answer model" error={errorFor('chatModel')} hint={usingOrganizationModel ? `Using ${saved.effectiveChatModel}` : `Pinned to ${values.chatModel}`}>
             {(props) => (
               <div className="flex flex-col gap-2 sm:flex-row">
-                <Select {...props} className="flex-1" value={usingOrganizationModel ? DEFAULT_MODEL_VALUE : values.chatModel} onValueChange={(choice) => set('chatModel')(choice === DEFAULT_MODEL_VALUE ? '' : choice)} options={modelOptions} />
+                <Select {...props} className="sm:min-w-0 sm:flex-1" value={usingOrganizationModel ? DEFAULT_MODEL_VALUE : values.chatModel} onValueChange={(choice) => set('chatModel')(choice === DEFAULT_MODEL_VALUE ? '' : choice)} options={modelOptions} />
                 <Button variant="outline" onClick={() => set('chatModel')('')} disabled={usingOrganizationModel}>
                   <RotateCcw aria-hidden />
                   Use Settings model
@@ -110,7 +110,7 @@ export function BehaviourForm({saved, onSave}: {saved: Assistant; onSave: (chang
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-xs text-muted">{dirty ? 'You have unsaved changes.' : `Last saved ${formatDateTime(saved.updatedAt)}.`}</p>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Button
             variant="ghost"
             onClick={() => {

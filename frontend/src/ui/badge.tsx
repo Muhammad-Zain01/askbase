@@ -7,9 +7,9 @@ const badgeVariants = cva('inline-flex h-6 items-center gap-1.5 whitespace-nowra
     tone: {
       neutral: 'bg-surface-alt text-muted',
       primary: 'bg-primary/10 text-primary',
-      success: 'bg-success/12 text-success',
-      warning: 'bg-warning/12 text-warning',
-      danger: 'bg-danger/10 text-danger',
+      success: 'bg-success/9 text-success',
+      warning: 'bg-warning/9 text-warning',
+      danger: 'bg-danger/8 text-danger',
       outline: 'border border-border text-muted',
     },
   },

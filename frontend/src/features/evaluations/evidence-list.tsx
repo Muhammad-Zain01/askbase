@@ -43,6 +43,7 @@ export function EvidenceList({evidence, passages, onView}: {evidence: Evidence[]
                   <Button variant="link" size="xs" onClick={() => onView(check.passage, item.text)}>
                     See in context
                   </Button>
+                  {item.relevance ? <span className="text-muted">{item.relevance === 2 ? 'Directly relevant' : 'Partially relevant'}</span> : null}
                 </>
               ) : (
                 <span className="inline-flex items-center gap-1 text-danger">

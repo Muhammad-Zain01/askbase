@@ -47,6 +47,24 @@ single-user prototype and is superseded where the two disagree.
 | Assistant | The organization's single published-facing configuration. |
 | Evaluation target | The draft or a specific release that an evaluation run tests. |
 
+## Workspace interface
+
+- The sidebar groups workspace tools, evaluations and organization management. It can be
+  hidden and opens as a drawer on small screens. The header shows the current location,
+  account menu and a public Documentation link for all roles.
+- Documentation has its own sidebar, mobile menu and shareable topic URLs under
+  `/documentation`. It is available before setup and without a session, including from
+  the setup and login pages. Examples use placeholders and never load organization data.
+- Ingestion searches filenames and website URLs locally within the current organization.
+  Type filters count standalone uploads and websites, excluding scraped pages as separate
+  uploads. Switching organizations clears the search and filters.
+- The login page lives at `/login`. Protected URLs redirect there when sign-in is required.
+  Signing in returns the visitor to the requested workspace address, including filters.
+  First run uses `/setup` and signed-in organization creation uses `/organizations/new`.
+  Both use the same full-page wizard outside the dashboard. A user without memberships
+  goes directly to organization creation. Buttons give visible press feedback and
+  respect reduced motion.
+
 ## Data and storage rules
 
 - The Add Source drawer validates website URL format before review or page discovery and shows errors next to the affected fields.
@@ -87,7 +105,9 @@ single-user prototype and is superseded where the two disagree.
 - The assistant's `show_sources` setting controls public citations and inline source markers. Internal chat and visitor history retain their sources.
 - API keys are scoped to one organization's assistant, shown once, and stored as digests.
 - The response endpoint returns the answer, answer status, citations and the release number.
-- Settings → Documentation covers the widget, endpoint, keys, errors and examples.
+- The public guides cover setup, sources, evaluation, publishing and the widget. The
+  Developer API reference at `/documentation/api` covers keys, responses, feedback and errors.
+  Actual key creation and organization-specific snippets remain in Assistant.
 - Internal chat can target the draft or the live release.
 - The assistant row is created with the organization (off, no instructions, no allowed
   websites). Instructions and top-k are part of the release settings snapshot, so a release
@@ -107,9 +127,20 @@ single-user prototype and is superseded where the two disagree.
 ## Evaluations
 
 - Questions, reference answers and evidence belong to an organization.
+- Generation uses saved passages and AskBase grounding instructions, with most candidates
+  focused on a single passage when possible. An evidence review checks
+  premises in the question, claims in the expected answer, and answer coverage using only those
+  passages. The app verifies every returned quote verbatim. Accepted questions wait for approval,
+  and a batch may return fewer questions than requested.
 - While question generation is queued or running, the Questions page displays a loader and
   disables its actions. The question list and actions return when generation completes or fails.
 - A run records its target, the settings used, and the metrics scored.
+- Reviews can grade an evidence passage as partially or directly relevant. Answerable questions
+  receive Recall@k, reciprocal rank (averaged as MRR@k), and graded nDCG@k using their snapshotted
+  labels and the run's top-k. Unlabeled passages contribute zero gain. If a question has no labels
+  or a labeled quote cannot be matched to the same passage in the target, ranked metrics are N/A.
+- New reports save the actual Ragas judge verdicts and reasons used for scoring. Historical
+  reports retain their recorded metrics and findings.
 - Reports for different targets can be compared, including draft against live. Two reports
   are comparable when they asked the same questions (the same fingerprint), searched the same
   scope and were graded the same way; what was tested (target, model, instructions, top-k,

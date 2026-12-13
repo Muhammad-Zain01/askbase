@@ -1,6 +1,7 @@
 import {useState, type FormEvent} from 'react';
 import {KeyRound, Plus, Trash2} from 'lucide-react';
 import {Link} from 'react-router';
+import {DOCS_PATH} from '@/app/routes';
 import {useOrgId} from '@/features/organizations/organization-context';
 import {createApiKey, deleteApiKey, errorMessage, listApiKeys, MAX_KEY_NAME, type ApiKey, type CreatedApiKey} from '@/lib/api';
 import {formatDateTime} from '@/lib/format';
@@ -29,8 +30,8 @@ export function ApiKeysCard() {
         description={
           <>
             Let your own servers ask the assistant questions. See{' '}
-            <Link to="/settings/documentation" className="font-medium text-primary underline-offset-4 hover:underline">
-              Documentation
+            <Link to={`${DOCS_PATH}/api`} target="_blank" rel="noopener" className="font-medium text-primary underline-offset-4 hover:underline">
+              Developer API
             </Link>
             .
           </>

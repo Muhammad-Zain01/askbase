@@ -18,7 +18,7 @@ export function ProviderFields({options, values, configured, allowDefault, onCha
   if (allowDefault) models.unshift({value: DEFAULT_MODEL_VALUE, label: `Default · ${provider.chat_models[0]}`});
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       <Field label="Model provider">
         {(props) => <Select {...props} value={values.provider} options={options.providers.map(({id, name}) => ({value: id, label: name}))} onValueChange={(id) => {
           const next = options.providers.find((item) => item.id === id);
@@ -44,7 +44,7 @@ export function IndexingFields({embeddingModels, values, onChange, errors}: {
   errors?: SettingsFormErrors;
 }) {
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       <Field label="Embedding model" hint="Turns passages into vectors for search.">
         {(props) => <Select {...props} value={values.embeddingModel} options={embeddingModels.map((model) => ({value: model, label: model}))}
           onValueChange={(embeddingModel) => onChange({embeddingModel})} />}

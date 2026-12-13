@@ -11,7 +11,7 @@ export function Card({className, ...props}: HTMLAttributes<HTMLDivElement>) {
  * goes in `info`, behind an "i" button. */
 export function CardHeader({title, description, info, actions, className, children}: {title?: ReactNode; description?: ReactNode; info?: ReactNode; actions?: ReactNode; className?: string; children?: ReactNode}) {
   return (
-    <div className={cn('flex items-start justify-between gap-3 px-(--pad) pt-[calc(var(--pad)-4px)]', className)}>
+    <div className={cn('flex flex-wrap items-center justify-between gap-3 px-(--pad) pt-[calc(var(--pad)-4px)]', className)}>
       {title !== undefined ? (
         <div className="min-w-0">
           <div className="flex items-center gap-1.5">
@@ -28,11 +28,11 @@ export function CardHeader({title, description, info, actions, className, childr
 }
 
 export function CardTitle({className, ...props}: HTMLAttributes<HTMLHeadingElement>) {
-  return <h3 className={cn('text-base font-semibold tracking-[-0.01em]', className)} {...props} />;
+  return <h3 className={cn('text-lg font-semibold tracking-[-0.025em]', className)} {...props} />;
 }
 
 export function CardDescription({className, ...props}: HTMLAttributes<HTMLParagraphElement>) {
-  return <p className={cn('mt-0.5 text-xs text-muted', className)} {...props} />;
+  return <p className={cn('mt-1 text-sm text-muted', className)} {...props} />;
 }
 
 export function CardContent({className, ...props}: HTMLAttributes<HTMLDivElement>) {
@@ -40,5 +40,5 @@ export function CardContent({className, ...props}: HTMLAttributes<HTMLDivElement
 }
 
 export function CardFooter({className, ...props}: HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn('flex items-center gap-2 border-t border-border bg-surface-alt/40 px-(--pad) py-2.5', className)} {...props} />;
+  return <div className={cn('flex items-center gap-2 border-t border-border bg-surface-alt/40 px-(--pad) py-4', className)} {...props} />;
 }

@@ -9,7 +9,7 @@ import {Table, TableBody, TableCell, TableHead, TableHeaderCell, TableRow} from 
 export function ReleasesTable({releases, onMakeLive}: {releases: Release[]; onMakeLive?: (release: Release) => void}) {
   return (
     <div className="overflow-hidden rounded-lg border border-border bg-surface shadow-xs [--pad:1rem] sm:[--pad:1.25rem]">
-      <Table aria-label="Releases" className="min-w-[680px]">
+      <Table stack aria-label="Releases">
         <TableHead>
           <tr>
             <TableHeaderCell scope="col">Release</TableHeaderCell>
@@ -26,15 +26,15 @@ export function ReleasesTable({releases, onMakeLive}: {releases: Release[]; onMa
           {releases.map((release) => (
             <TableRow key={release.number}>
               <TableCell className="font-medium">Release {release.number}</TableCell>
-              <TableCell className="whitespace-nowrap text-muted">{formatDateTime(release.createdAt)}</TableCell>
-              <TableCell className="tabular-nums">{release.passageCount}</TableCell>
-              <TableCell>
-                <span className="block max-w-64 truncate">{release.settings.chatModel}</span>
-                <span className="block max-w-64 truncate text-xs text-muted">
+              <TableCell data-label="Published" className="whitespace-nowrap text-muted">{formatDateTime(release.createdAt)}</TableCell>
+              <TableCell className="tabular-nums" data-label="Passages">{release.passageCount}</TableCell>
+              <TableCell data-label="Model" className="@max-2xl:basis-full">
+                <span className="block wrap-anywhere @2xl:max-w-64 @2xl:truncate">{release.settings.chatModel}</span>
+                <span className="block wrap-anywhere @2xl:max-w-64 @2xl:truncate text-xs text-muted">
                   {release.settings.embeddingModel} · {release.settings.chunkSize} chars, {release.settings.chunkOverlap} overlap · top {release.settings.topK}
                 </span>
               </TableCell>
-              <TableCell>{release.live ? <Badge tone="success" dot>Live</Badge> : <span className="text-muted">—</span>}</TableCell>
+              <TableCell>{release.live ? <Badge tone="success" dot>Live</Badge> : <span className="text-muted">Inactive</span>}</TableCell>
               <TableCell className="text-right">
                 {release.live || !onMakeLive ? null : (
                   <Button variant="outline" size="sm" onClick={() => onMakeLive(release)}>
@@ -47,7 +47,7 @@ export function ReleasesTable({releases, onMakeLive}: {releases: Release[]; onMa
           ))}
         </TableBody>
       </Table>
-      <p className="border-t border-border px-(--pad) py-2.5 text-xs text-muted">{pluralize(releases.length, 'release')} kept. The newest releases and the live one are kept; older ones are removed when you publish.</p>
+      <p className="border-t border-border px-(--pad) py-2.5 text-xs text-muted">{pluralize(releases.length, 'release')} kept. Publishing keeps the newest releases and the live one.</p>
     </div>
   );
 }

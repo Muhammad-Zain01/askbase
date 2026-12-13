@@ -22,6 +22,17 @@ draft or any release. Visitor history can be promoted into evaluation questions.
   - `tests/`: pytest
 - `frontend/`: React, Vite, TypeScript. Pages in `src/app/pages/`, features in
   `src/features/`, API clients in `src/lib/api/`.
+- Public docs at `/documentation` use `app/pages/documentation-page.tsx` and
+  `features/documentation/` under `frontend/src/`. Keep all topic routes outside
+  `AuthGate` and use placeholders in examples. Never load session or tenant data there.
+- Shared UI tokens live in `frontend/src/design/themes.ts` and `frontend/src/index.css`.
+  Use `src/ui/` for controls, including `buttonVariants` for links styled as buttons.
+  Use `Table stack` for dense tables that need to wrap on narrow screens. Sidebar groups
+  and page access are defined in `src/app/routes.ts`. The header contains the account menu.
+- The sign-in and setup layouts share `frontend/public/twilight.webp`. First-run and
+  organization creation steps share `features/organizations/setup-wizard.tsx`. Keep `/login`,
+  `/setup` and `/organizations/new` outside `AppShell`. `AuthGate` protects the workspace
+  and redirects guests. The public assistant route remains outside that gate.
 - Website source URL format checks live in `frontend/src/features/sources/website-url.ts`.
 - `compose.yaml`: Redis, Qdrant, backend, worker.
 - `run.sh`: local development (Redis and Qdrant in Docker, API, worker and Vite locally).
@@ -80,7 +91,10 @@ additional organizations. Team admins add accounts directly, and the founding ow
 from removal or role changes. Sign-ins are rate limited and audited in `sign_in_events`.
 OpenRouter and OpenAI settings are organization scoped, and releases keep their provider and
 models. Assistant visibility controls public citations. The Questions page disables its actions
-and displays a loader while question generation is queued or running. Earlier phases:
+and displays a loader while question generation is queued or running. Evaluation generation
+instructions and quote validation live in `evaluation_generation.py`. Approved questions can
+carry reviewed relevance grades on evidence passages. New reports save Ragas verdicts and
+score ranked retrieval against snapshotted grades. Earlier phases:
 
 Phase 6 (visitor history) is done. Every visitor answer is stored in `visitor_exchanges`
 (organization, release number, question, answer, status, sources, feedback), kept for the

@@ -9,18 +9,32 @@ AskBase is a self-hosted web app for asking questions about your documents and w
 ## Features
 
 - **Import documents and websites.** Upload text-based PDF, Markdown, or plain text files. For websites, enter a full HTTP or HTTPS URL to import one page or discover pages to scrape. The drawer flags invalid addresses next to the URL field. Review the sources before sending them for indexing.
-- **Manage your sources.** View indexed pages, read the extracted Markdown, inspect file ingestion attempts, and delete sources or individual website pages. Reuploading the same file reuses its document record.
+- **Manage your sources.** Search filenames and URLs on Ingestion, or filter the list to documents or websites. View indexed pages, read the extracted Markdown, inspect file ingestion attempts, and delete sources or individual website pages. Reuploading the same file reuses its document record.
 - **Chat with citations.** Save conversations and open cited passages with their source URL or PDF page number when available.
 - **Inspect retrieval.** See which passages were retrieved, their ranks and similarity scores, what reached the model, and how long retrieval took.
 - **Track background work.** The Jobs page shows progress, errors, and retry options for file ingestion, website discovery and indexing, question generation, and evaluation runs.
-- **Evaluate the pipeline.** Write or generate test questions with reference answers and evidence. The Questions page displays a loader and pauses its actions until generation completes or fails. Review the questions, run Ragas evaluations, and compare saved reports when the runs used the same questions, including the draft against the live release.
-- **Work in organizations.** Each organization has its own sources, documents, conversations, evaluations and settings, and cannot see another organization's data. Switch, create and rename organizations from the sidebar.
+- **Evaluate the pipeline.** Generate questions from the indexed text with an evidence review, or write your own. Rate supporting passages and approve questions before running an evaluation. Reports show Ragas judge verdicts and Recall@k, MRR@k, and nDCG@k for reviewed passage labels. Compare runs that tested the same questions, including draft against a release.
+- **Work in organizations.** Each organization has its own sources, documents, conversations, evaluations and settings, and cannot see another organization's data. Switch or create organizations from the sidebar and rename them in Settings.
 - **Publish releases.** Ingestion works on a draft. Publishing copies the draft into an immutable release and makes it live, and you can switch back to an earlier release. Chat and evaluations can target the draft or any release.
-- **Publish an assistant.** Each organization has one assistant: instructions, model and passages per answer. Turn it on for a hosted chat link, a website widget (for the websites you allow) and an API-key protected response endpoint. All of them answer from the live release. You can hide citations and the Sources list from visitors in Assistant. Integration examples are under Settings → Documentation.
+- **Publish an assistant.** Each organization has one assistant: instructions, model and passages per answer. Turn it on for a hosted chat link, a website widget (for the websites you allow) and an API-key protected response endpoint. All of them answer from the live release. You can hide citations and the Sources list from visitors in Assistant. See the public [widget guide](http://127.0.0.1:5173/documentation/widget) and [Developer API](http://127.0.0.1:5173/documentation/api) for examples.
 - **Review visitor conversations.** Use Conversations to see each session and its activity, or Messages to filter individual questions and feedback. Both views open a transcript with visitor bubbles on the right and assistant bubbles on the left. In a completed exchange, choose **Use as a test** from the three-dot menu to open the evaluation question drawer.
 - **Inspect a visitor reply’s sources.** Click a source below the answer to open the cited passage from the release that answered. The drawer keeps the source location visible if the release has been removed.
 - **Learn from visitors.** Every visitor question is kept for a period you set, with the answer, the release that gave it, and any thumbs up or down. The Visitors page lists them, flags unanswered questions, and turns a question into a draft evaluation question once you write its reference answer.
 - **Adjust the settings.** Each organization chooses its chat model, embedding model, chunk size and overlap. Indexing settings apply the next time a source is indexed.
+
+## Navigation
+
+Use the header to hide or show the sidebar, or open the navigation drawer on a phone.
+The sidebar groups pages under Workspace, Evaluations and Organization. Open your initials to visit **My account**
+or sign out. New installations open guided setup at `/setup`. After setup, private links
+take you to `/login` and return you to the requested page once you sign in. Choose **Create
+organization** in the sidebar to open the full-page wizard at `/organizations/new`.
+
+**Documentation** opens in its own tab from the workspace, login and setup headers. Visit
+`/documentation` directly without signing in, including on a new installation. Use the topic
+sidebar or mobile menu to find [setup instructions](http://127.0.0.1:5173/documentation/setup),
+guides and the Developer API reference. Examples use placeholders. Copy your own widget
+snippet and create server keys under **Assistant** as an owner or administrator.
 
 ## Quickstart
 
@@ -46,6 +60,7 @@ Start Docker before running the app. Enter your model provider key in the setup 
 | Open | URL |
 | --- | --- |
 | AskBase | [127.0.0.1:5173](http://127.0.0.1:5173) |
+| AskBase documentation | [127.0.0.1:5173/documentation](http://127.0.0.1:5173/documentation) |
 | FastAPI docs | [127.0.0.1:8000/docs](http://127.0.0.1:8000/docs) |
 | Qdrant dashboard | [127.0.0.1:6333/dashboard](http://127.0.0.1:6333/dashboard) |
 

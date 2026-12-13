@@ -50,6 +50,7 @@ class Evidence(BaseModel):
     text: str = Field(min_length=1, max_length=16000)
     page: int | None = None
     chunk: int | None = None
+    relevance: Literal[1, 2] | None = None
 
 
 class CaseInput(BaseModel):

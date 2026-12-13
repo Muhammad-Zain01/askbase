@@ -37,12 +37,12 @@ export function SessionList({activeId, newChatActive, onNavigate, className}: {a
 
   return (
     <div className={cn('flex min-h-0 flex-col', className)}>
-      <div className="shrink-0 space-y-3 p-3">
-        <Button variant={newChatActive ? 'soft' : 'outline'} className="w-full justify-start" onClick={startNewChat}>
+      <div className="shrink-0 space-y-5 p-4">
+        <Button variant={newChatActive ? 'primary' : 'outline'} className="w-full" onClick={startNewChat}>
           <SquarePen aria-hidden />
           New chat
         </Button>
-        <p className="px-1 text-2xs font-medium text-muted">Conversations</p>
+        <p className="px-1 text-2xs font-semibold text-muted">Conversations</p>
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-3">

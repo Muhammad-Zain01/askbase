@@ -1,3 +1,4 @@
+import {UserPlus} from 'lucide-react';
 import {useState, type FormEvent} from 'react';
 import {addTeamMember, errorMessage, PASSWORD_MAX, PASSWORD_MIN} from '@/lib/api';
 import {useOrgId} from '@/features/organizations/organization-context';
@@ -45,7 +46,7 @@ export function AddMemberDrawer({onAdded}: {onAdded: () => void}) {
 
   return (
     <Sheet open={open} onOpenChange={(next) => { if (!busy) changeOpen(next); }}>
-      <SheetTrigger asChild><Button>Add team member</Button></SheetTrigger>
+      <SheetTrigger asChild><Button><UserPlus aria-hidden /> Add team member</Button></SheetTrigger>
       <SheetContent title="Add team member" footer={
         <>
           <Button variant="outline" onClick={() => changeOpen(false)} disabled={busy}>Cancel</Button>

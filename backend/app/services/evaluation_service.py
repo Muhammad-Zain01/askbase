@@ -13,6 +13,7 @@ from app.repositories.base import utc_now
 from app.repositories.vector_repository import Target
 from app.schemas.evaluation import EvaluationDefaults, CaseInput
 from app.services.model_service import ANSWER_PROMPT
+from app.services.retrieval_metrics import ranked_retrieval
 
 logger = logging.getLogger("uvicorn.error")
 NO_PASSAGES = "This document has no indexed passages. Add it again on the Ingestion page."
@@ -133,6 +134,10 @@ class EvaluationService:
             passages = dataset["source"].get("passages", [])
             if not body.evidence or any(not any(e.text in p["text"] and (e.page is None or e.page == p.get("page")) for p in passages) for e in body.evidence):
                 raise ServiceError(422, "Approved answer cases need supporting quotes present in the saved document evidence.")
+            for e in body.evidence:
+                if e.relevance is not None and not any(e.text in p["text"] and (e.page, e.chunk) == (p.get("page"), p["chunk"])
+                                                      for p in passages):
+                    raise ServiceError(422, "A relevance label must identify the exact saved passage it grades.")
         return self.repository.edit_case(org_id, dataset_id, values, case_id)
 
     def add_question(self, org_id, body):
@@ -158,7 +163,7 @@ class EvaluationService:
         config = {**self.settings_values(org_id), "target": str(target),
                   "provider": self.releases.settings.get(org_id).provider,
                   "rag": self.releases.pipeline(org_id, target).model_dump(), **self.adapter.grading_info(),
-                  "prompt_hash": hashlib.sha256(ANSWER_PROMPT.encode()).hexdigest()}
+                  "prompt_hash": hashlib.sha256(ANSWER_PROMPT.encode()).hexdigest(), "ranked_retrieval": True}
         self.adapter.options(org_id, config)
         if dataset:
             result = self.repository.create_run(org_id, body.dataset_id, body.scope, config)
@@ -239,8 +244,10 @@ class EvaluationService:
     def _evaluate(self, job, run, target):
         org_id = job["org_id"]
         self.document(org_id, run["document_id"])
+        config = run["config"]
         corpus = self.rag.vectors.passages(org_id, target, run["document_id"] if run["scope"] == "document" else None)
-        if not any(p.get("document_id") == run["document_id"] for p in corpus):
+        document_passages = [p for p in corpus if p.get("document_id") == run["document_id"]]
+        if not document_passages:
             raise ServiceError(409, NO_PASSAGES)
         manifest = [{"point_id": p["point_id"], "document_id": p.get("document_id"),
                      "index_version": p.get("index_version"), "chunk_size": p.get("chunk_size"),
@@ -258,14 +265,17 @@ class EvaluationService:
                 continue
             data = {"case": case}
             try:
-                execution = self.rag.evaluate(org_id, target, case["question"], run["config"]["rag"]["chat_model"],
+                execution = self.rag.evaluate(org_id, target, case["question"], config["rag"]["chat_model"],
                                               run["document_id"] if run["scope"] == "document" else None)
                 data["execution"] = execution
                 usage = {}
                 started = perf_counter()
-                scores = self.adapter.score(org_id, case, execution, run["config"], usage=usage)
+                scores = self.adapter.score(org_id, case, execution, config, usage=usage)
                 data.update(metrics=scores, judge_usage=usage or None,
                             judge_latency_ms=round((perf_counter() - started) * 1000))
+                if config.get("ranked_retrieval") and case["kind"] == "answer":
+                    scores.update(ranked_retrieval(case, document_passages, execution["retrieved_contexts"],
+                                                   run["document_id"], config["rag"]["top_k"]))
                 status = "error" if any(m["status"] == "error" for m in scores.values()) else "completed"
             except Exception as exc:
                 if is_provider_outage(exc):

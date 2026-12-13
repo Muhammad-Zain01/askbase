@@ -1,47 +1,56 @@
 import {useState} from 'react';
-import {Menu} from 'lucide-react';
-import {Outlet, useLocation} from 'react-router';
+import {BookOpen, Menu, PanelLeft} from 'lucide-react';
+import {Link, Outlet, useLocation} from 'react-router';
 import {AccountMenu} from '@/features/auth/account-menu';
-import {OrganizationSwitcher} from '@/features/organizations/organization-switcher';
+import {Breadcrumb} from '@/ui/breadcrumb';
 import {Button} from '@/ui/button';
+import {buttonVariants} from '@/ui/button-variants';
 import {Sheet, SheetContent, SheetTrigger} from '@/ui/sheet';
-import {routeFor} from '../routes';
+import {DOCS_PATH, routeFor} from '../routes';
+import {BrandLockup} from './brand';
 import {Navigation, Sidebar} from './sidebar';
 
-/** On narrow windows the sidebar is hidden: a title bar names the page and opens the same navigation as a drawer. */
-function MobileBar() {
+function MobileNavigation() {
   const [open, setOpen] = useState(false);
-  const current = routeFor(useLocation().pathname);
   return (
-    <header className="flex h-14 shrink-0 items-center gap-3 border-b border-border bg-surface px-3 md:hidden">
-      <Sheet open={open} onOpenChange={setOpen}>
-        <SheetTrigger asChild>
-          <Button variant="ghost" size="icon" aria-label="Open navigation">
-            <Menu aria-hidden />
-          </Button>
-        </SheetTrigger>
-        <SheetContent title="AskBase" className="left-0 right-auto w-[min(17rem,85%)] border-l-0 border-r sm:rounded-l-none sm:rounded-r-lg" bodyClassName="px-3">
-          <div className="mb-6">
-            <OrganizationSwitcher onNavigate={() => setOpen(false)} />
-          </div>
-          <Navigation onNavigate={() => setOpen(false)} />
-          <div className="mt-6">
-            <AccountMenu onNavigate={() => setOpen(false)} />
-          </div>
-        </SheetContent>
-      </Sheet>
-      <p className="truncate font-semibold">{current ? [current.section, current.label].filter(Boolean).join(' · ') : null}</p>
-    </header>
+    <Sheet open={open} onOpenChange={setOpen}>
+      <SheetTrigger asChild>
+        <Button variant="ghost" size="icon" className="md:hidden" aria-label="Open navigation"><Menu aria-hidden /></Button>
+      </SheetTrigger>
+      <SheetContent title={<BrandLockup />} className="right-auto left-0 w-[min(19rem,88%)] border-r border-l-0 sm:rounded-l-none sm:rounded-r-lg">
+        <Navigation onNavigate={() => setOpen(false)} />
+      </SheetContent>
+    </Sheet>
   );
 }
 
-/** The frame around every page: the sidebar, and the page beside it. Pages handle their own scrolling. */
 export function AppShell() {
+  const [expanded, setExpanded] = useState(true);
+  const current = routeFor(useLocation().pathname);
   return (
     <div className="flex h-full bg-background">
-      <Sidebar />
+      {expanded && <Sidebar />}
       <div className="flex min-w-0 flex-1 flex-col">
-        <MobileBar />
+        <header className="flex h-15 shrink-0 items-center gap-2 border-b border-border bg-surface px-3 sm:h-17 sm:gap-4 sm:px-6">
+          <MobileNavigation />
+          <Button variant="ghost" size="icon-sm" className="hidden md:inline-flex [&_svg]:size-4.5"
+            aria-label={expanded ? 'Hide sidebar' : 'Show sidebar'} aria-expanded={expanded} aria-controls={expanded ? 'sidebar' : undefined}
+            onClick={() => setExpanded(!expanded)}>
+            <PanelLeft aria-hidden />
+          </Button>
+          {current && <>
+            <div className="hidden min-w-0 border-l border-border pl-5 sm:block">
+              <Breadcrumb items={[{label: current.group}, {label: current.label}]} />
+            </div>
+            <span className="truncate font-medium sm:hidden">{current.label}</span>
+          </>}
+          <div className="ml-auto flex items-center gap-2 sm:gap-4">
+            <Link to={DOCS_PATH} target="_blank" rel="noopener" aria-label="Documentation" className={buttonVariants({variant: 'ghost', size: 'sm'})}>
+              <BookOpen aria-hidden /><span className="hidden lg:inline">Documentation</span>
+            </Link>
+            <AccountMenu />
+          </div>
+        </header>
         <main className="min-h-0 flex-1">
           <Outlet />
         </main>

@@ -19,6 +19,13 @@ describe('checkEvidence', () => {
     expect(checkEvidence({text: 'within 30 days', page: 1}, passages).state).toBe('not-found');
   });
 
+  it('keeps a relevance grade tied to the chosen passage', () => {
+    const quote = {text: 'within 30 days', page: 2, chunk: 2, relevance: 2 as const};
+    const repeated = [{...passages[1]!, chunk: 3}, ...passages];
+    expect(checkEvidence(quote, repeated)).toEqual({state: 'verified', passage: passages[1]});
+    expect(checkEvidence(quote, [{...passages[1]!, chunk: 3}]).state).toBe('not-found');
+  });
+
   it('tells an invented quote and an empty one apart', () => {
     expect(checkEvidence({text: 'Refunds take 90 days', page: null}, passages).state).toBe('not-found');
     expect(checkEvidence({text: '   ', page: null}, passages).state).toBe('empty');

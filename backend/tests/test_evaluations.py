@@ -2,7 +2,7 @@ import unittest
 from importlib.metadata import version
 from threading import Event, Thread
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import httpx
 from kombu.exceptions import OperationalError
@@ -147,16 +147,24 @@ class EvaluationTests(EvaluationHarness):
         self.assertEqual(len(dataset['source']['passages']),1)
         self.assertEqual(self.client.post(f'{self.base}/evaluations/runs',json={'dataset_id':dataset_id}).status_code,422)
         case,body=self.approve(dataset_id)
+        body['evidence'][0]['relevance'] = 2
+        self.client.patch(f'{self.base}/evaluations/cases/{case["id"]}',json=body).raise_for_status()
         run=self.run_dataset(dataset_id)
         body['reference_answer']='Within 30 days of purchase.'
+        body['evidence'][0]['relevance'] = 1
         self.client.patch(f'{self.base}/evaluations/cases/{case["id"]}',json=body)
-        scores={'faithfulness':{'value':1.0,'status':'scored','reason':'Supported'}}
+        verdict = {'statement': 'Returns are accepted within 30 days.', 'supported': True, 'reason': 'The passage states it.', 'comparison': 'answer_to_passages'}
+        scores={'faithfulness':{'value':1.0,'status':'scored','reason':None,'verdicts':[verdict]}}
         with patch.object(self.service.adapter,'score',return_value=scores):
             self.service.process(self.claim())
         report=self.client.get(f'{self.base}/evaluations/runs/{run["run_id"]}').json()
         result=self.client.get(f'{self.base}/evaluations/runs/{run["run_id"]}/results').json()[0]
         self.assertEqual(report['status'],'completed')
         self.assertEqual(report['summary']['metrics']['faithfulness']['mean'],1)
+        self.assertEqual(result['data']['metrics']['faithfulness']['verdicts'], [verdict])
+        for metric in ('recall_at_k', 'mrr_at_k', 'ndcg_at_k'):
+            self.assertEqual(report['summary']['metrics'][metric]['mean'], 1.0)
+        self.assertEqual(result['data']['case']['evidence'][0]['relevance'], 2)
         self.assertEqual(result['data']['case']['reference_answer'],'30 days.')
         self.assertEqual(result['data']['execution']['answer'],'30 days. [1]')
         self.assertEqual(len(result['data']['execution']['retrieved_contexts']),1)
@@ -357,6 +365,46 @@ class ErrorMessageTests(unittest.TestCase):
 
 
 class EvaluationReviewTests(EvaluationHarness):
+    def test_ragas_metrics_keep_the_verdicts_from_their_original_model_calls(self):
+        from ragas.llms.base import InstructorBaseRagasLLM
+        from ragas.metrics.collections.context_precision.util import ContextPrecisionOutput
+        from ragas.metrics.collections.context_recall.util import ContextRecallOutput
+        from ragas.metrics.collections.factual_correctness import util as correctness
+        from ragas.metrics.collections.faithfulness import util as faithfulness
+
+        statement = {'statement': 'Two years.', 'verdict': 0, 'reason': 'The passage only says one year.'}
+        replies = {
+            ContextPrecisionOutput: {'verdict': 1, 'reason': 'The passage is about the warranty.'},
+            ContextRecallOutput: {'classifications': [{'statement': statement['statement'], 'attributed': 0, 'reason': statement['reason']}]},
+            faithfulness.StatementGeneratorOutput: {'statements': [statement['statement']]},
+            faithfulness.NLIStatementOutput: {'statements': [statement]},
+            correctness.ClaimDecompositionOutput: {'claims': [statement['statement']]},
+            correctness.NLIStatementOutput: {'statements': [statement]},
+        }
+
+        class Judge(InstructorBaseRagasLLM):
+            client = SimpleNamespace(on=lambda *args: None)
+
+            def generate(self, prompt, response_model):
+                return response_model.model_validate(replies[response_model])
+
+            async def agenerate(self, prompt, response_model):
+                return self.generate(prompt, response_model)
+
+        config = self.service.settings_values(self.org_id)
+        case = {'kind': 'answer', 'question': 'How long is the warranty?', 'reference_answer': 'One year.'}
+        execution = {'kind': 'answer', 'answer': 'Two years.', 'citations': [], 'retrieved_contexts': [{'text': 'The warranty lasts one year.'}]}
+        with patch('ragas.llms.llm_factory', return_value=Judge()):
+            scores = self.service.adapter.score(self.org_id, case, execution, config)
+
+        self.assertEqual(scores['context_recall']['value'], 0)
+        self.assertEqual(scores['context_recall']['verdicts'], [{'statement': statement['statement'], 'supported': False,
+                         'reason': statement['reason'], 'comparison': 'reference_to_passages'}])
+        self.assertEqual(scores['context_precision']['verdicts'][0]['statement'], 'Passage at rank 1')
+        self.assertEqual(scores['faithfulness']['verdicts'][0]['comparison'], 'answer_to_passages')
+        self.assertEqual([v['comparison'] for v in scores['factual_correctness']['verdicts']],
+                         ['answer_to_reference', 'reference_to_answer'])
+
     """Bugs found while reviewing the first evaluation release. Each test failed before its fix."""
 
     def add_case(self, dataset_id, question, **changes):
@@ -466,7 +514,8 @@ class EvaluationReviewTests(EvaluationHarness):
         execution = {'kind': 'answer', 'answer': 'A', 'citations': [], 'retrieved_contexts': [{'text': 'T'}]}
         names = ['ContextPrecision', 'ContextRecall', 'Faithfulness', 'FactualCorrectness']
         patches = [patch(f'ragas.metrics.collections.{name}', BrokenMetric) for name in names]
-        patches.append(patch('ragas.llms.llm_factory', return_value=SimpleNamespace(client=SimpleNamespace(on=lambda *args: None))))
+        patches.append(patch('ragas.llms.llm_factory', return_value=SimpleNamespace(
+            client=SimpleNamespace(on=lambda *args: None), agenerate=AsyncMock())))
         for item in patches:
             item.start(); self.addCleanup(item.stop)
         scores = self.service.adapter.score(self.org_id, {'kind': 'answer', 'question': 'Q', 'reference_answer': 'R'}, execution, config)

@@ -142,6 +142,7 @@ export function EvaluationQuestionsPage() {
   const header = (
     <PageHeader
       title="Questions"
+      actionClassName="max-sm:grid max-sm:w-full max-sm:grid-cols-2 max-sm:[&>button]:gap-1.5 max-sm:[&>button]:px-1 max-sm:[&>button]:text-xs max-[375px]:[&>button_svg]:hidden"
       info={locked ? undefined : 'The test questions for your documents. Generate them with a model or write your own, and approve the ones you trust. Only approved questions are run.'}
       actions={
         <>
@@ -200,6 +201,7 @@ export function EvaluationQuestionsPage() {
           options={[{value: ALL, label: 'All documents'}, ...(data?.documents ?? []).map((d) => ({value: d.document_id, label: d.document_name ?? 'Deleted document', detail: String(d.total)}))]}
         />
         <Segmented<StatusChoice>
+          className="max-sm:grid max-sm:h-auto max-sm:w-full max-sm:grid-cols-2 max-sm:[&>button]:h-8"
           aria-label="Status"
           value={statusChoice}
           onValueChange={(status) => change({status: status === ALL ? undefined : status, rows: undefined})}
@@ -261,16 +263,7 @@ export function EvaluationQuestionsPage() {
             </Button>
           </EmptyState>
         ) : (
-          <EmptyState icon={<ListChecks aria-hidden />} title="No questions yet" description="Generate a set from one of your documents, or write the first question yourself.">
-            <Button onClick={() => setWizardOpen(true)}>
-              <Sparkles aria-hidden />
-              Generate questions
-            </Button>
-            <Button variant="outline" onClick={() => setAdding(true)}>
-              <Plus aria-hidden />
-              Add question
-            </Button>
-          </EmptyState>
+          <EmptyState icon={<ListChecks aria-hidden />} title="No questions yet" description="Generate questions from a document or write your own. Approve the questions you want to test before running an evaluation." />
         )
       ) : null}
 

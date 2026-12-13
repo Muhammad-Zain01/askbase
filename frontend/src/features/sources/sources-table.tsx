@@ -1,6 +1,6 @@
 import {ChevronRight, FileText, Globe, Trash2} from 'lucide-react';
-import type {DocumentRecord} from '@/lib/api';
-import {isWebsiteActive, type WebsiteSource} from '@/lib/api/sources';
+import {cn} from '@/lib/cn';
+import {isWebsiteActive} from '@/lib/api/sources';
 import {formatBytes, formatDateTime, pluralize} from '@/lib/format';
 import {Badge} from '@/ui/badge';
 import {Button} from '@/ui/button';
@@ -8,8 +8,7 @@ import {Table, TableBody, TableCell, TableHead, TableHeaderCell, TableRow} from 
 import {Tooltip} from '@/ui/tooltip';
 import {DOCUMENT_STATUS} from '@/features/documents/document-status';
 import {WEBSITE_MODE, WEBSITE_STATUS} from './source-status';
-
-export type SourceRow = {kind: 'document'; value: DocumentRecord} | {kind: 'website'; value: WebsiteSource};
+import {sourceName, type SourceRow} from './source-list';
 
 export function SourcesTable({
   rows,
@@ -21,25 +20,26 @@ export function SourcesTable({
   onDelete: (row: SourceRow) => void;
 }) {
   return (
-    <Table>
+    <Table aria-label="Sources">
       <TableHead>
         <tr>
           <TableHeaderCell>Source</TableHeaderCell>
-          <TableHeaderCell className="hidden sm:table-cell">Type</TableHeaderCell>
-          <TableHeaderCell>Status</TableHeaderCell>
-          <TableHeaderCell className="hidden md:table-cell">Indexed</TableHeaderCell>
-          <TableHeaderCell className="hidden lg:table-cell">Added</TableHeaderCell>
+          <TableHeaderCell className="hidden @xl:table-cell">Status</TableHeaderCell>
+          <TableHeaderCell className="hidden @2xl:table-cell">Indexed</TableHeaderCell>
+          <TableHeaderCell className="hidden @4xl:table-cell">Added</TableHeaderCell>
           <TableHeaderCell className="w-8" aria-label="Actions" />
         </tr>
       </TableHead>
       <TableBody>
         {rows.map((row) => {
           const website = row.kind === 'website';
-          const label = website ? row.value.url : row.value.filename;
+          const label = sourceName(row);
           const status = website ? WEBSITE_STATUS[row.value.status] : DOCUMENT_STATUS[row.value.status];
           const error = website ? row.value.error : row.value.lastError;
           const busy = website ? isWebsiteActive(row.value) : row.value.status === 'processing';
-          const detail = website ? WEBSITE_MODE[row.value.mode] : formatBytes(row.value.sizeBytes);
+          const pdf = !website && /\.pdf$/i.test(label);
+          const format = pdf ? 'PDF' : /\.(md|markdown)$/i.test(label) ? 'Markdown' : 'Text';
+          const detail = website ? WEBSITE_MODE[row.value.mode] : `${format} · ${formatBytes(row.value.sizeBytes)}`;
           const indexed = website
             ? `${row.value.indexed_count} of ${pluralize(row.value.page_count, 'page')}`
             : pluralize(row.value.chunkCount, 'passage');
@@ -51,9 +51,12 @@ export function SourcesTable({
           const Icon = website ? Globe : FileText;
           return (
             <TableRow key={`${row.kind}:${row.value.id}`} onClick={() => onOpen(row)} className="group">
-              <TableCell className="w-full max-w-0 py-2">
-                <div className="flex min-w-0 items-center gap-2.5">
-                  <Icon className="size-4 shrink-0 text-muted" aria-hidden />
+              <TableCell className="w-full max-w-0 py-3.5 pr-0 @xl:pr-4">
+                <div className="flex min-w-0 items-center gap-3">
+                  <span className={cn('grid size-10 shrink-0 place-items-center rounded-md',
+                    website ? 'bg-primary/9 text-primary' : pdf ? 'bg-danger/8 text-danger' : 'bg-surface-alt text-muted')}>
+                    <Icon className="size-5" aria-hidden />
+                  </span>
                   <div className="min-w-0">
                     <button
                       type="button"
@@ -61,20 +64,20 @@ export function SourcesTable({
                         event.stopPropagation();
                         onOpen(row);
                       }}
-                      className="focus-ring block max-w-full truncate rounded-sm text-left font-medium"
+                      className="focus-ring block max-w-full truncate rounded-sm text-left font-medium group-hover:text-primary"
                       title={label}
                     >
                       {label}
                     </button>
                     <p className="truncate text-xs text-muted">
                       {detail}
-                      <span className="md:hidden"> · {indexed}</span>
+                      <span className="@2xl:hidden"> · {indexed}</span>
                     </p>
+                    <div className="mt-1 @xl:hidden">{badge}{error && <p className="mt-1 text-xs wrap-anywhere text-danger">{error}</p>}</div>
                   </div>
                 </div>
               </TableCell>
-              <TableCell className="hidden sm:table-cell">{website ? 'Website' : 'Document'}</TableCell>
-              <TableCell className="whitespace-nowrap">
+              <TableCell className="hidden whitespace-nowrap @xl:table-cell">
                 {error ? (
                   <Tooltip label={error}>
                     <span tabIndex={0} className="focus-ring inline-flex rounded-sm">
@@ -85,8 +88,8 @@ export function SourcesTable({
                   badge
                 )}
               </TableCell>
-              <TableCell className="hidden whitespace-nowrap md:table-cell">{indexed}</TableCell>
-              <TableCell className="hidden whitespace-nowrap text-muted lg:table-cell">
+              <TableCell className="hidden whitespace-nowrap @2xl:table-cell">{indexed}</TableCell>
+              <TableCell className="hidden whitespace-nowrap text-muted @4xl:table-cell">
                 {formatDateTime(website ? row.value.created_at : row.value.createdAt)}
               </TableCell>
               <TableCell>
@@ -105,7 +108,7 @@ export function SourcesTable({
                   >
                     <Trash2 aria-hidden />
                   </Button>
-                  <ChevronRight className="size-4 shrink-0 text-muted/60 transition-colors group-hover:text-fg" aria-hidden />
+                  <ChevronRight className="hidden size-4 shrink-0 text-muted/60 transition-colors group-hover:text-primary @xl:block" aria-hidden />
                 </div>
               </TableCell>
             </TableRow>

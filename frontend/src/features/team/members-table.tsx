@@ -3,6 +3,7 @@ import {changeRole, errorMessage, removeMember, type Member, type Role} from '@/
 import {useOrgId} from '@/features/organizations/organization-context';
 import {formatRelative} from '@/lib/format';
 import {Alert} from '@/ui/alert';
+import {Avatar} from '@/ui/avatar';
 import {Badge} from '@/ui/badge';
 import {Button} from '@/ui/button';
 import {Select} from '@/ui/select';
@@ -30,7 +31,7 @@ export function MembersTable({members, me, myRole, onChanged}: {members: Member[
     <div className="space-y-3">
       {error ? <Alert tone="danger" action={<Button variant="ghost" size="xs" onClick={() => setError(null)}>Dismiss</Button>}>{error}</Alert> : null}
       <div className="rounded-lg border border-border bg-surface">
-        <Table>
+        <Table stack>
           <TableHead>
             <tr>
               <TableHeaderCell>Person</TableHeaderCell>
@@ -45,9 +46,14 @@ export function MembersTable({members, me, myRole, onChanged}: {members: Member[
               const mine = member.userId === me;
               return (
                 <TableRow key={member.userId}>
-                  <TableCell>
-                    <p className="font-medium">{member.name}{mine ? <Badge className="ml-2">You</Badge> : null}</p>
-                    <p className="text-xs text-muted">{member.email}</p>
+                  <TableCell className="min-w-48">
+                    <div className="flex items-center gap-3">
+                      <Avatar name={member.name} />
+                      <div className="min-w-0 wrap-anywhere">
+                        <p className="font-medium">{member.name}{mine ? <Badge className="ml-2">You</Badge> : null}</p>
+                        <p className="text-xs text-muted">{member.email}</p>
+                      </div>
+                    </div>
                   </TableCell>
                   <TableCell className="w-40">
                     {manageable ? (

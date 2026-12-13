@@ -1,12 +1,12 @@
 import {useState, type FormEvent} from 'react';
-import {Check} from 'lucide-react';
+import {ArrowLeft, ArrowRight, Check} from 'lucide-react';
 import {errorMessage, MAX_ORGANIZATION_NAME, PASSWORD_MAX, PASSWORD_MIN} from '@/lib/api';
 import {getSetupOptions, type OrganizationSetup, type SetupOptions} from '@/lib/api/setup';
 import {useResource} from '@/lib/use-resource';
 import {cn} from '@/lib/cn';
 import {Alert} from '@/ui/alert';
 import {Button} from '@/ui/button';
-import {Card, CardContent} from '@/ui/card';
+import {PasswordInput} from '@/ui/password-input';
 import {Field, Input} from '@/ui/input';
 import {IndexingFields, ProviderFields} from '@/features/settings/setup-fields';
 import {validateSettings, type SettingsFormValues} from '@/features/settings/settings-form';
@@ -25,6 +25,13 @@ interface WizardProps {
 
 const WORKSPACE_STEPS = ['Organization', 'Model provider', 'Indexing'] as const;
 
+const DETAILS = {
+  'Owner account': ['Create your owner account', 'You’ll use these details to sign in and manage your organization.'],
+  Organization: ['Name your organization', 'This name appears in the sidebar for everyone on your team. You can change it later.'],
+  'Model provider': ['Connect a model provider', 'Choose the service that will power chat and evaluations.'],
+  Indexing: ['Set up indexing', 'Choose how to split and search your documents. The defaults work well for most collections.'],
+};
+
 export function SetupWizard(props: WizardProps) {
   const options = useResource('setup-options', getSetupOptions);
   if (options.error) return <Alert tone="danger" action={<Button variant="outline" onClick={options.reload}>Try again</Button>}>{options.error}</Alert>;
@@ -35,7 +42,7 @@ export function SetupWizard(props: WizardProps) {
 function WizardForm({firstRun, onComplete, onCancel, options}: WizardProps & {options: SetupOptions}) {
   const steps = firstRun ? ['Owner account', ...WORKSPACE_STEPS] as const : WORKSPACE_STEPS;
   const [index, setIndex] = useState(0);
-  const step = steps[index];
+  const step = steps[index]!;
   const [owner, setOwner] = useState<OwnerDetails>({name: '', email: '', password: ''});
   const [name, setName] = useState('');
   const [values, setValues] = useState<SettingsFormValues>({
@@ -83,48 +90,65 @@ function WizardForm({firstRun, onComplete, onCancel, options}: WizardProps & {op
     }
   }
 
-  const content = (
-    <div className={cn('space-y-6', firstRun && '[--control-h:44px]')}>
-      <h1 className={cn('font-semibold tracking-tight', firstRun ? 'text-3xl' : 'text-lg')}>
-        {firstRun ? 'Set up AskBase' : 'Create an organization'}
-      </h1>
-      <ol aria-label="Setup steps" className="flex gap-2 text-xs sm:gap-3">
-        {steps.map((label, i) => (
-          <li key={label} aria-current={i === index ? 'step' : undefined} className={cn(
-            'flex min-w-0 flex-1 items-start gap-1 border-t-2 pt-2 leading-snug',
-            i === index ? 'border-primary font-semibold text-primary' :
-              i < index ? 'border-primary/40 text-fg' : 'border-border text-muted',
-          )}>
-            {i < index ? <Check className="mt-0.5 size-3 shrink-0" aria-hidden /> : null}{label}
-          </li>
-        ))}
-      </ol>
-      <form key={step} onSubmit={(event) => void submit(event)} className="space-y-4">
-        <h2 className="text-base font-semibold">{step}</h2>
-        {step === 'Owner account' ? <>
-          <Field label="Your name" error={submitted && !owner.name.trim() ? 'Enter your name.' : undefined}>
-            {(props) => <Input {...props} autoFocus required autoComplete="name" maxLength={80} value={owner.name} onChange={(event) => setOwner({...owner, name: event.target.value})} />}
-          </Field>
-          <Field label="Email" error={submitted && !validEmail ? 'Enter a valid email address.' : undefined}>
-            {(props) => <Input {...props} type="email" required autoComplete="email" maxLength={254} value={owner.email} onChange={(event) => setOwner({...owner, email: event.target.value})} />}
-          </Field>
-          <Field label="Password" hint={`At least ${PASSWORD_MIN} characters.`}>
-            <Input type="password" required autoComplete="new-password" minLength={PASSWORD_MIN} maxLength={PASSWORD_MAX} value={owner.password} onChange={(event) => setOwner({...owner, password: event.target.value})} />
-          </Field>
-        </> : null}
-        {step === 'Organization' ? <Field label="Organization name" error={submitted && !name.trim() ? 'Enter an organization name.' : undefined}>
-          {(props) => <Input {...props} autoFocus required maxLength={MAX_ORGANIZATION_NAME} value={name} onChange={(event) => setName(event.target.value)} />}
-        </Field> : null}
-        {step === 'Model provider' ? <ProviderFields options={options} values={values} configured={[]} errors={submitted ? errors : undefined} onChange={update} /> : null}
-        {step === 'Indexing' ? <IndexingFields embeddingModels={options.embedding_models} values={values} errors={submitted ? errors : undefined} onChange={update} /> : null}
-        {error ? <Alert tone="danger">{error}</Alert> : null}
-        <div className="flex justify-end gap-2 border-t border-border pt-4">
-          {index > 0 || onCancel ? <Button variant="outline" onClick={index > 0 ? () => goTo(index - 1) : onCancel} disabled={busy}>{index > 0 ? 'Back' : 'Cancel'}</Button> : null}
-          <Button type="submit" loading={busy}>{step === 'Indexing' ? (firstRun ? 'Set up AskBase' : 'Create organization') : 'Continue'}</Button>
-        </div>
-      </form>
+  const [title, description] = DETAILS[step];
+  return (
+    <div className="@container">
+      <div className="grid overflow-hidden rounded-3xl border border-border bg-surface shadow-pop @3xl:min-h-[580px] @3xl:grid-cols-[32%_1fr]">
+        <aside className="relative isolate bg-primary bg-[url(/twilight.webp)] bg-cover bg-center p-6 text-white @3xl:p-8 @5xl:p-10">
+          <div aria-hidden className="absolute inset-0 -z-10 bg-fg/50 @3xl:bg-linear-to-b @3xl:from-fg/30 @3xl:via-fg/60 @3xl:to-transparent @3xl:bg-transparent" />
+          <h1 className="text-xl font-semibold tracking-tight @3xl:text-2xl">{firstRun ? 'Set up AskBase' : 'Create an organization'}</h1>
+          <ol aria-label="Setup steps" className="mt-4 flex gap-2 @3xl:mt-9 @3xl:flex-col @3xl:gap-6">
+            {steps.map((label, i) => (
+              <li key={label} aria-current={i === index ? 'step' : undefined}
+                className={cn('flex flex-1 items-center gap-3 rounded-full border-t-4 @3xl:border-0',
+                  i <= index ? 'border-white' : 'border-white/35 text-white/80', i === index && 'font-semibold')}>
+                <span aria-hidden className={cn('hidden size-8 shrink-0 place-items-center rounded-full border border-white/50 @3xl:grid',
+                  i <= index && 'bg-white text-primary')}>
+                  {i < index ? <Check className="size-4" /> : i + 1}
+                </span>
+                <span className="sr-only @3xl:not-sr-only">{label}</span>
+              </li>
+            ))}
+          </ol>
+        </aside>
+        <form key={step} onSubmit={(event) => void submit(event)}
+          className="flex min-w-0 flex-col gap-7 p-6 [--control-h:46px] @xl:p-10 @5xl:px-16 @5xl:py-12">
+          <div aria-live="polite">
+            <p className="text-xs font-semibold tracking-wide text-primary uppercase">Step {index + 1} of {steps.length}</p>
+            <h2 className="mt-2 text-2xl font-semibold tracking-[-0.035em] @xl:text-3xl">{title}</h2>
+            <p className="mt-2 text-sm text-muted">{description}</p>
+          </div>
+          <div className="space-y-5">
+            {step === 'Owner account' ? <>
+              <Field label="Your name" error={submitted && !owner.name.trim() ? 'Enter your name.' : undefined}>
+                {(props) => <Input {...props} autoFocus required placeholder="Full name" autoComplete="name" maxLength={80} value={owner.name} onChange={(event) => setOwner({...owner, name: event.target.value})} />}
+              </Field>
+              <Field label="Email" error={submitted && !validEmail ? 'Enter a valid email address.' : undefined}>
+                {(props) => <Input {...props} type="email" required placeholder="you@company.com" autoComplete="email" maxLength={254} value={owner.email} onChange={(event) => setOwner({...owner, email: event.target.value})} />}
+              </Field>
+              <Field label="Password" hint={`At least ${PASSWORD_MIN} characters.`}>
+                {(props) => <PasswordInput {...props} required autoComplete="new-password" minLength={PASSWORD_MIN} maxLength={PASSWORD_MAX} value={owner.password} onChange={(event) => setOwner({...owner, password: event.target.value})} />}
+              </Field>
+            </> : null}
+            {step === 'Organization' ? <Field label="Organization name" error={submitted && !name.trim() ? 'Enter an organization name.' : undefined}>
+              {(props) => <Input {...props} autoFocus required placeholder="Organization name" maxLength={MAX_ORGANIZATION_NAME} value={name} onChange={(event) => setName(event.target.value)} />}
+            </Field> : null}
+            {step === 'Model provider' ? <ProviderFields options={options} values={values} configured={[]} errors={submitted ? errors : undefined} onChange={update} /> : null}
+            {step === 'Indexing' ? <IndexingFields embeddingModels={options.embedding_models} values={values} errors={submitted ? errors : undefined} onChange={update} /> : null}
+            {error ? <Alert tone="danger">{error}</Alert> : null}
+          </div>
+          <div className="mt-auto flex flex-wrap items-center justify-between gap-3 border-t border-border pt-5">
+            {index > 0 || onCancel ? (
+              <Button variant="ghost" onClick={index > 0 ? () => goTo(index - 1) : onCancel} disabled={busy}>
+                {index > 0 ? <><ArrowLeft aria-hidden /> Back</> : 'Cancel'}
+              </Button>
+            ) : null}
+            <Button className="ml-auto px-6" type="submit" loading={busy}>
+              {step === 'Indexing' ? (firstRun ? 'Set up AskBase' : 'Create organization') : <>Continue <ArrowRight aria-hidden /></>}
+            </Button>
+          </div>
+        </form>
+      </div>
     </div>
   );
-
-  return firstRun ? content : <Card className="w-full max-w-xl"><CardContent>{content}</CardContent></Card>;
 }

@@ -1,4 +1,3 @@
-import {Link} from 'react-router';
 import {getSetupOptions} from '@/lib/api/setup';
 import {useResource} from '@/lib/use-resource';
 import {useOrganizations} from '@/features/organizations/organization-context';
@@ -28,8 +27,8 @@ export function SettingsPage() {
 
   return (
     <ScrollPage>
-      <div className="mx-auto max-w-2xl space-y-6">
-        <PageHeader title="Settings" />
+      <div className="mx-auto max-w-4xl space-y-6">
+        <PageHeader title="Settings" description="Manage your organization, model provider and indexing preferences." />
         <Card>
           <CardHeader title="Organization" />
           <CardContent><OrganizationNameForm key={current.name} initialName={current.name} submitLabel="Save organization name" onSubmit={rename} /></CardContent>
@@ -55,10 +54,6 @@ export function SettingsPage() {
         ) : options.data ? (
           <SettingsFormView key={state.settings.updatedAt} saved={state.settings} options={options.data} onSave={saveAndRefreshJobs} />
         ) : <Alert tone="danger" action={<Button variant="outline" onClick={options.reload}>Try again</Button>}>{options.error}</Alert>}
-        <Card>
-          <CardHeader title="Documentation" description="Embed the assistant or connect to its API." />
-          <CardContent><Link to="/settings/documentation" className="text-sm font-medium text-primary hover:underline">Open documentation</Link></CardContent>
-        </Card>
       </div>
     </ScrollPage>
   );

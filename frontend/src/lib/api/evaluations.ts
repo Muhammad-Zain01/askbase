@@ -18,7 +18,10 @@ const ConfigSchema = z.object({
 });
 export type EvalSettings = z.infer<typeof ConfigSchema>;
 
-const EvidenceSchema = z.object({text: z.string(), page: z.number().nullable(), chunk: z.number().nullable()});
+const EvidenceSchema = z.object({
+  text: z.string(), page: z.number().nullable(), chunk: z.number().nullable(),
+  relevance: z.union([z.literal(1), z.literal(2)]).nullable().optional(),
+});
 export type Evidence = z.infer<typeof EvidenceSchema>;
 
 export const CaseSchema = z.object({
@@ -148,6 +151,11 @@ const MetricResultSchema = z.object({
   reason: z.string().nullable(),
   /** The kind of failure, when the judge failed. */
   error_type: z.string().optional(),
+  cutoff: z.number().int().positive().optional(),
+  verdicts: z.array(z.object({
+    statement: z.string(), supported: z.boolean(), reason: z.string(),
+    comparison: z.enum(['reference_to_passages', 'answer_to_passages', 'answer_to_reference', 'reference_to_answer', 'passage_relevance']),
+  })).optional(),
 });
 export type MetricResult = z.infer<typeof MetricResultSchema>;
 

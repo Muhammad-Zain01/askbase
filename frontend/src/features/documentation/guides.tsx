@@ -1,0 +1,131 @@
+import {ArrowUpRight, BookOpen, Braces, Database, ListChecks, MessageSquareCode, Rocket, Terminal} from 'lucide-react';
+import {Link} from 'react-router';
+import {hostedUrl, widgetSnippet} from '@/features/assistant/embed';
+import {CodeSample} from './code-sample';
+import {guidePath, origin, type Guide} from './guide';
+
+const shortcuts = [
+  {slug: 'setup', icon: Terminal, title: 'Set up AskBase', detail: 'Create your first organization.'},
+  {slug: 'sources', icon: Database, title: 'Add sources', detail: 'Index files and web pages for chat.'},
+  {slug: 'widget', icon: MessageSquareCode, title: 'Website widget', detail: 'Embed a chat on your website.'},
+  {slug: 'api', icon: Braces, title: 'Developer API', detail: 'Ask a question from your server.'},
+];
+
+export const guides: Guide[] = [
+  {
+    slug: '', group: 'Getting started', label: 'Introduction', icon: BookOpen,
+    title: 'AskBase documentation',
+    summary: 'AskBase is a self-hosted assistant that answers questions using your documents and websites. You can check the sources behind each answer before sharing it with visitors.',
+    sections: [
+      {id: 'start', title: 'Where to start', body: (
+        <div className="grid gap-3 sm:grid-cols-2">
+          {shortcuts.map(({slug, icon: Icon, title, detail}) => (
+            <Link key={slug} to={guidePath(slug)} className="pressable focus-ring group rounded-lg border border-border p-5 shadow-xs hover:border-primary/40 hover:bg-primary/3">
+              <div className="mb-4 flex justify-between">
+                <span className="rounded-md bg-primary/9 p-2 text-primary"><Icon className="size-5" aria-hidden /></span>
+                <ArrowUpRight aria-hidden className="size-4 text-muted group-hover:text-primary" />
+              </div>
+              <div className="font-semibold text-fg">{title}</div>
+              <div className="mt-1 text-sm leading-relaxed text-muted">{detail}</div>
+            </Link>
+          ))}
+        </div>
+      )},
+      {id: 'workflow', title: 'From draft to live', body: (
+        <ol>
+          <li><strong>Build a draft.</strong> Add sources to your organization and ask questions in Chat. Open a citation to check the original passage.</li>
+          <li><strong>Check the answers.</strong> Use <Link to={guidePath('evaluations')}>evaluations</Link> to compare answers with your team’s reference answers.</li>
+          <li><strong>Publish a release.</strong> <Link to={guidePath('publishing')}>Turn on the assistant</Link> to share the live version. Later edits stay in the draft until you publish again.</li>
+        </ol>
+      )},
+    ],
+  },
+  {
+    slug: 'setup', group: 'Getting started', label: 'Setup', icon: Terminal,
+    title: 'Set up AskBase',
+    summary: 'Run AskBase on your own machine and create the first organization. If your team already runs AskBase, ask an administrator to add you under Team.',
+    sections: [
+      {id: 'requirements', title: 'Before you begin', body: <>
+        <p>Start Docker with Compose and have an OpenRouter or OpenAI key ready. For local development you’ll also need Python 3.12 and Node.js 24 with npm.</p>
+        <p>Keep the installation private until you finish setup. The first person to complete the wizard becomes the owner.</p>
+        <CodeSample label="Terminal">{`git clone https://github.com/Muhammad-Zain01/askbase.git
+cd askbase
+test -f .env || cp .env.example .env`}</CodeSample>
+      </>},
+      {id: 'docker', title: 'Run with Docker', body: <>
+        <p>Run the following command from the project folder, then open <code>http://127.0.0.1:8000</code>. Skip the local development instructions if you use Docker for the whole app.</p>
+        <CodeSample label="Terminal">docker compose up -d --build --wait</CodeSample>
+      </>},
+      {id: 'development', title: 'Run locally for development', body: <>
+        <p>Alternatively, run the application and worker locally. The startup script runs Redis and Qdrant in Docker.</p>
+        <CodeSample label="Terminal">{`python3.12 -m venv backend/.venv
+backend/.venv/bin/python -m pip install -r backend/requirements.txt
+npm --prefix frontend ci
+./run.sh`}</CodeSample>
+        <p>Open <code>http://127.0.0.1:5173</code>. Press <code>Ctrl+C</code> in the terminal to stop the local processes.</p>
+      </>},
+      {id: 'owner', title: 'Create the first organization', body: <>
+        <ol>
+          <li>In the setup wizard, enter your name, email and a password of at least 10 characters.</li>
+          <li>Name the organization and select a model provider. Enter your provider key and choose a chat model.</li>
+          <li>Review the indexing settings. Keep the defaults for your first test and finish setup.</li>
+        </ol>
+        <p>Next, <Link to={guidePath('sources')}>upload a sample document</Link> and check your first answer.</p>
+      </>},
+    ],
+  },
+  {
+    slug: 'sources', group: 'Guides', label: 'Sources & chat', icon: Database,
+    title: 'Add sources and test chat',
+    summary: 'Start with one file you know well. AskBase splits the text into passages and indexes them in your organization’s draft.',
+    sections: [
+      {id: 'files', title: 'Upload a document', body: <>
+        <p>Open <strong>Ingestion → Add source</strong> and choose Documents. Select a text-based PDF, Markdown or plain text file up to 2 MiB. Review the selection and submit the upload.</p>
+        <p>For a first test, use <code>sample-support-handbook.md</code> from the project folder.</p>
+      </>},
+      {id: 'web', title: 'Index web pages', body: <p>Choose the website option in <strong>Add source</strong>. Enter a public HTTP or HTTPS address. Import a single page or select the relevant pages from the site before starting the job.</p>},
+      {id: 'chat', title: 'Check a cited answer', body: <ol>
+        <li>Wait for indexing to finish in <strong>Jobs</strong>. If the job fails, review the error before retrying.</li>
+        <li>Open <strong>Chat</strong> and ask a question about your file. For the sample, ask “How long is the Larkwell trial?” The answer should be 21 days.</li>
+        <li>Open a citation to verify the passage. Choose <strong>Inspect retrieval</strong> to see what other text AskBase found.</li>
+      </ol>},
+    ],
+  },
+  {
+    slug: 'evaluations', group: 'Guides', label: 'Evaluations', icon: ListChecks,
+    title: 'Evaluate answers',
+    summary: 'Keep a set of questions with known answers so you can check the draft before publishing a change.',
+    sections: [
+      {id: 'questions', title: 'Prepare questions', body: <p>In <strong>Evaluations → Questions</strong>, add a question and a reference answer or generate suggestions from your sources. Check each suggestion against the original text, edit it if needed and approve the questions you want to use.</p>},
+      {id: 'run', title: 'Run an evaluation', body: <p>Choose the draft to test your latest edits or a specific release to check a published version. Run the evaluation with approved questions and follow its progress in Jobs.</p>},
+      {id: 'reports', title: 'Read a report', body: <p>In <strong>Reports</strong>, open a run and compare the generated answers with the references. If a detail is missing, check whether the retrieved passages contained it. Update your sources or settings and rerun the same questions to compare results.</p>},
+    ],
+  },
+  {
+    slug: 'publishing', group: 'Guides', label: 'Publishing', icon: Rocket,
+    title: 'Publish an assistant',
+    summary: 'An owner or administrator can make a tested release available through a hosted page, a website widget or the API.',
+    sections: [
+      {id: 'release', title: 'Publish a release', body: <p>Review the draft for content you intend to share. In <strong>Releases</strong>, select <strong>Publish release</strong> and wait for publication to finish. This creates a fixed copy of the draft and makes it the live release.</p>},
+      {id: 'enable', title: 'Turn on public access', body: <p>In <strong>Assistant</strong>, review the instructions and decide whether visitors should see sources. Turn on the assistant and copy the hosted link from Publishing. Anyone with the link can use the published assistant.</p>},
+      {id: 'test', title: 'Test the hosted link', body: <>
+        <p>Open the link in a private browser window and ask a question you tested in Chat. The link has this format.</p>
+        <CodeSample label="Hosted chat">{hostedUrl('YOUR_ORG_ID', origin)}</CodeSample>
+        <p>For an embedded experience, install the <Link to={guidePath('widget')}>website widget</Link>. For a server integration, use the <Link to={guidePath('api')}>Developer API</Link>.</p>
+      </>},
+    ],
+  },
+  {
+    slug: 'widget', group: 'Guides', label: 'Website widget', icon: MessageSquareCode,
+    title: 'Embed the website widget',
+    summary: 'Give visitors a chat window on your site. The widget uses the same live release as your hosted assistant.',
+    sections: [
+      {id: 'origins', title: 'Allow your website', body: <p>First <Link to={guidePath('publishing')}>publish and enable the assistant</Link>. In <strong>Assistant → Allowed websites</strong>, add the exact origin of the website, such as <code>https://www.example.com</code>. Include a nonstandard port if needed. Leave out paths and save the change.</p>},
+      {id: 'snippet', title: 'Install the script', body: <>
+        <p>Copy your organization’s snippet from Publishing and paste it before the closing <code>&lt;/body&gt;</code> tag on your site. Use an AskBase address reachable by visitors. The widget needs no API key.</p>
+        <CodeSample label="HTML">{widgetSnippet('YOUR_ORG_ID', origin)}</CodeSample>
+      </>},
+      {id: 'verify', title: 'Verify the widget', body: <p>Reload the site and send a test question. If the widget fails to connect, compare the browser’s scheme, host and port with the saved origin. The domains <code>example.com</code> and <code>www.example.com</code> need separate entries.</p>},
+    ],
+  },
+];

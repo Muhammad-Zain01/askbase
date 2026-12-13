@@ -30,7 +30,7 @@ function StartHere() {
         title="Ask about your documents"
         description={
           hasDocuments
-            ? 'Ask a question below. The conversation is saved, and follow-up questions keep its context.'
+            ? 'Answers include links to the passages they use. You can return to this conversation later.'
             : 'There are no documents to search yet. Add some on the Ingestion page first.'
         }
       >
@@ -110,20 +110,20 @@ export function ChatPage() {
 
   return (
     <div className="flex h-full min-h-0">
-      <SessionList activeId={sessionId} newChatActive={sessionId === null} className="hidden w-72 shrink-0 border-r border-border bg-surface lg:flex" />
+      <SessionList activeId={sessionId} newChatActive={sessionId === null} className="hidden w-60 shrink-0 border-r border-border bg-background xl:w-68 lg:flex" />
 
       <div className="flex min-w-0 flex-1 flex-col bg-surface">
-        <header className="flex h-14 shrink-0 items-center gap-2 border-b border-border px-4 sm:px-8">
+        <header className="flex h-16 shrink-0 items-center gap-2 border-b border-border px-4 sm:px-8">
           <h1 className="truncate text-base font-semibold">{title}</h1>
           <InfoTip label="chat answers" side="bottom">
             <p>Answers come only from your indexed documents, with the passages they are based on. Choose the draft to ask the working copy, or a release to ask exactly what was published.</p>
           </InfoTip>
-          <div className="ml-auto w-44">
+          <div className="ml-auto w-32 shrink-0 sm:w-44">
             <TargetSelect aria-label="Answer from" value={target} onValueChange={setTarget} />
           </div>
-          <Button variant="outline" size="sm" className="lg:hidden" onClick={() => setListOpen(true)}>
+          <Button variant="outline" size="sm" aria-label="Conversations" className="lg:hidden" onClick={() => setListOpen(true)}>
             <History aria-hidden />
-            Conversations
+            <span className="hidden sm:inline">Conversations</span>
           </Button>
         </header>
         <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto">
@@ -132,7 +132,7 @@ export function ChatPage() {
           </div>
         </div>
 
-        <div className="shrink-0 border-t border-border bg-surface px-4 pb-4 pt-3 sm:px-8">
+        <div className="shrink-0 bg-surface px-4 pb-5 pt-3 sm:px-8">
           <div className="mx-auto max-w-3xl space-y-3">
             {conversation.sendError ? (
               <Alert

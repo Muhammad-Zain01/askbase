@@ -38,10 +38,10 @@ export function Tabs<T extends string>({id, value, onValueChange, items, 'aria-l
             aria-selected={active}
             tabIndex={active ? 0 : -1}
             onClick={() => onValueChange(item.value)}
-            className={cn('focus-ring flex shrink-0 items-center gap-2 border-b-2 px-0.5 pb-2.5 pt-1 text-sm font-medium transition-colors', active ? 'border-primary text-fg' : 'border-transparent text-muted hover:text-fg')}
+            className={cn('focus-ring flex shrink-0 items-center gap-2 border-b-2 px-0.5 pb-2.5 pt-1 text-sm font-medium transition-colors', active ? 'border-primary text-primary' : 'border-transparent text-muted hover:text-fg')}
           >
             {item.label}
-            {item.count !== undefined ? <span className="rounded-full bg-surface-alt px-1.5 text-2xs tabular-nums text-muted">{item.count}</span> : null}
+            {item.count !== undefined ? <span className="rounded-full bg-current/7 px-2 py-0.5 text-2xs tabular-nums">{item.count}</span> : null}
           </button>
         );
       })}

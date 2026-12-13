@@ -40,7 +40,7 @@ function PasswordForm() {
   }
 
   return (
-    <form className="space-y-3" onSubmit={(event) => {event.preventDefault(); void submit();}}>
+    <form className="grid gap-5 sm:grid-cols-2 [&>button]:justify-self-start [&>[role=alert]]:col-span-full" onSubmit={(event) => {event.preventDefault(); void submit();}}>
       {error ? <Alert tone="danger">{error}</Alert> : null}
       <Field label="Current password"><Input required type="password" autoComplete="current-password" maxLength={PASSWORD_MAX} value={current} onChange={(event) => setCurrent(event.target.value)} /></Field>
       <Field label="New password" hint={`At least ${PASSWORD_MIN} characters.`}><Input required type="password" autoComplete="new-password" maxLength={PASSWORD_MAX} value={next} onChange={(event) => setNext(event.target.value)} /></Field>
@@ -57,7 +57,7 @@ function RecentSignIns() {
       {activity.data?.length === 0 ? <p className="text-sm text-muted">Nothing yet.</p> : null}
       <ul className="divide-y divide-border text-sm">
         {activity.data?.map((event) => (
-          <li key={`${event.createdAt}-${event.outcome}`} className="flex items-baseline justify-between gap-3 py-1.5">
+          <li key={`${event.createdAt}-${event.outcome}`} className="flex items-baseline justify-between gap-3 py-3">
             <span className={event.success ? '' : 'text-danger'}>{OUTCOMES[event.outcome]}</span>
             <span className="text-xs text-muted">{event.address} · {formatDateTime(event.createdAt)}</span>
           </li>
@@ -72,8 +72,8 @@ export function AccountPage() {
   const {user} = useAuth();
   return (
     <ScrollPage>
-      <div className="mx-auto max-w-2xl space-y-6">
-        <PageHeader title="My account" />
+      <div className="mx-auto max-w-4xl space-y-6">
+        <PageHeader title="My account" description="Check your sign-in details and manage your password." />
         <Card>
           <CardHeader title="Account information" />
           <CardContent>

@@ -10,7 +10,7 @@ import {REVIEW_STATUS} from './status';
 export function QuestionsTable({items, selectedId, stale, onOpen}: {items: EvalQuestion[]; selectedId: string; stale: boolean; onOpen: (item: EvalQuestion) => void}) {
   return (
     <div className={cn('rounded-lg border border-border bg-surface transition-opacity', stale && 'opacity-60')} aria-busy={stale}>
-      <Table>
+      <Table stack>
         <TableHead>
           <tr>
             <TableHeaderCell>Question</TableHeaderCell>

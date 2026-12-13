@@ -48,7 +48,9 @@ export function VisitorChat({orgId, name, showSources, opened: chatOpened}: {org
     <div className="flex h-full flex-col">
       <div className="min-h-0 flex-1 overflow-y-auto px-4 py-5">
         {messages.length === 0 && !pending ? (
-          <EmptyState icon={<MessagesSquare aria-hidden />} title={`Ask ${name}`} description={showSources ? "Answers come from the published documents, with the sources they used." : "Answers come from the published documents."} />
+          <div className="grid min-h-full place-items-center">
+            <EmptyState icon={<MessagesSquare aria-hidden />} title={`Ask ${name}`} description={showSources ? "Answers come from the published documents, with the sources they used." : "Answers come from the published documents."} />
+          </div>
         ) : (
           <div className="space-y-6" role="log" aria-label="Conversation" aria-live="polite">
             {messages.map((message) => (
@@ -60,7 +62,7 @@ export function VisitorChat({orgId, name, showSources, opened: chatOpened}: {org
         {error ? <Alert className="mt-4" tone="danger">{error}</Alert> : null}
         <div ref={end} />
       </div>
-      <div className="border-t border-border p-3">
+      <div className="p-3 sm:p-5">
         <Composer value={draft} onChange={setDraft} onSubmit={() => void ask()} pending={pending} />
       </div>
       <CitationSheet citation={opened} onClose={() => setOpened(null)} />

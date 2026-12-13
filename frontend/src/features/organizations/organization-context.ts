@@ -5,7 +5,7 @@ import type {Organization} from '@/lib/api';
 export interface OrganizationState {
   organizations: Organization[];
   /** The organization the person is working in. Everything on screen belongs to it. */
-  current: Organization;
+  current: Organization | null;
   select: (orgId: string) => void;
   /** Creates an organization and switches to it. Throws an ApiError the form shows. */
   create: (setup: OrganizationSetup) => Promise<void>;
@@ -15,10 +15,17 @@ export interface OrganizationState {
 
 export const OrganizationContext = createContext<OrganizationState | null>(null);
 
-export function useOrganizations() {
+export function useOrganizationSetup() {
   const state = useContext(OrganizationContext);
-  if (!state) throw new Error('useOrganizations needs an OrganizationProvider.');
+  if (!state) throw new Error('Organization setup needs an OrganizationProvider.');
   return state;
+}
+
+/** All workspace pages except organization setup have a selected organization. */
+export function useOrganizations() {
+  const state = useOrganizationSetup();
+  if (!state.current) throw new Error('The workspace requires an organization.');
+  return {...state, current: state.current};
 }
 
 /** True for owners and admins, who may change settings, publish and manage keys and people. */

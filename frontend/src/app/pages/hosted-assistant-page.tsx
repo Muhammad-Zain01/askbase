@@ -26,13 +26,13 @@ export function HostedAssistantPage() {
     );
   }
   return (
-    <main className="mx-auto flex h-full max-w-3xl flex-col bg-background">
+    <main className="mx-auto flex h-full max-w-4xl flex-col bg-surface shadow-xs">
       {embedded ? null : (
-        <header className="flex items-center gap-2.5 border-b border-border px-4 py-3">
-          <span className="grid size-7 place-items-center rounded-md bg-primary/10 text-primary" aria-hidden>
+        <header className="flex items-center gap-2.5 border-b border-border px-5 py-4">
+          <span className="grid size-9 shrink-0 place-items-center rounded-md bg-primary/10 text-primary" aria-hidden>
             <Sparkles className="size-3.5" />
           </span>
-          <h1 className="text-base font-semibold tracking-[-0.01em]">{assistant.data.name}</h1>
+          <h1 className="truncate text-lg font-semibold tracking-[-0.01em]">{assistant.data.name}</h1>
         </header>
       )}
       <div className="min-h-0 flex-1">

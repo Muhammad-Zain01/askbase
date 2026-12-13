@@ -22,8 +22,8 @@ export function AssistantPage() {
 
   return (
     <ScrollPage>
-      <div className="mx-auto max-w-2xl space-y-6">
-        <PageHeader title="Assistant" info="The one assistant of this organization. It answers visitors from the live release, using the instructions and settings below." />
+      <div className="mx-auto max-w-4xl space-y-6">
+        <PageHeader title="Assistant" description="Manage how your assistant answers visitors and where they can reach it." />
         {assistant.error ? (
           <Alert tone="danger" title="Could not load the assistant" action={<Button variant="outline" size="sm" onClick={assistant.reload}>Try again</Button>}>
             {assistant.error}

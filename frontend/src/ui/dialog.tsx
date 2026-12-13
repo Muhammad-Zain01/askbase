@@ -14,7 +14,7 @@ export function DialogContent({className, children, closeDisabled, ...props}: Di
     <DialogPrimitive.Portal>
       <DialogPrimitive.Overlay className={overlayStyle} />
       <DialogPrimitive.Content
-        className={cn('animate-pop fixed left-1/2 top-1/2 z-50 w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 rounded-lg border border-border bg-surface p-5 text-fg shadow-pop outline-none', className)}
+        className={cn('animate-pop fixed left-1/2 top-1/2 z-50 w-[calc(100%-2rem)] max-h-[90dvh] max-w-lg overflow-y-auto -translate-x-1/2 -translate-y-1/2 rounded-lg border border-border bg-surface p-(--pad) text-fg shadow-pop outline-none', className)}
         {...props}
       >
         {children}
@@ -26,8 +26,8 @@ export function DialogContent({className, children, closeDisabled, ...props}: Di
   );
 }
 
-export const DialogTitle = ({className, ...props}: DialogPrimitive.DialogTitleProps) => <DialogPrimitive.Title className={cn('font-heading text-base font-semibold tracking-tight', className)} {...props} />;
+export const DialogTitle = ({className, ...props}: DialogPrimitive.DialogTitleProps) => <DialogPrimitive.Title className={cn('pr-6 font-heading text-lg font-semibold tracking-tight', className)} {...props} />;
 export const DialogDescription = ({className, ...props}: DialogPrimitive.DialogDescriptionProps) => (
   <DialogPrimitive.Description className={cn('mt-1 text-sm text-muted', className)} {...props} />
 );
-export const DialogFooter = ({className, ...props}: HTMLAttributes<HTMLDivElement>) => <div className={cn('mt-5 flex justify-end gap-2', className)} {...props} />;
+export const DialogFooter = ({className, ...props}: HTMLAttributes<HTMLDivElement>) => <div className={cn('mt-6 flex flex-wrap justify-end gap-2', className)} {...props} />;

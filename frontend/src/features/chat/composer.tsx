@@ -39,7 +39,7 @@ export function Composer({value, onChange, onSubmit, pending, disabled = false}:
 
   return (
     <form onSubmit={submit}>
-      <div className={cn(controlBox, 'flex items-end gap-2 p-2 pl-3')}>
+      <div className={cn(controlBox, 'flex items-end gap-2 rounded-lg p-2.5 pl-4 shadow-xs')}>
         <label htmlFor="question" className="sr-only">
           Your question
         </label>
@@ -52,10 +52,10 @@ export function Composer({value, onChange, onSubmit, pending, disabled = false}:
           value={value}
           onChange={(event) => onChange(event.target.value)}
           onKeyDown={onKeyDown}
-          placeholder="Ask a question about your documents…"
-          className="block max-h-[200px] min-h-8 flex-1 resize-none bg-transparent py-1.5 text-sm leading-5 outline-none placeholder:text-muted/80"
+          placeholder="Ask a question…"
+          className="block max-h-[200px] min-h-10 min-w-0 flex-1 resize-none bg-transparent py-2 text-[15px] leading-6 outline-none placeholder:text-muted/80"
         />
-        <Button type="submit" size="icon" disabled={!canSend} loading={pending} aria-label="Send question">
+        <Button type="submit" size="icon" className="rounded-full" disabled={!canSend} loading={pending} aria-label="Send question">
           {pending ? null : <ArrowUp aria-hidden />}
         </Button>
       </div>

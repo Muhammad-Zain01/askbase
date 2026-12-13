@@ -40,7 +40,7 @@ function ReportsList() {
     <ScrollPage>
       <PageHeader
         title="Reports"
-        info="Every evaluation you have run, saved as it was. Open one to see its scores, what they mean, and how each question did."
+        description="Review scores and individual answers from past evaluation runs."
         actions={
           <>
             <GuideSheet />

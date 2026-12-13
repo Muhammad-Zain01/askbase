@@ -62,9 +62,9 @@ export function Select({
         aria-label={ariaLabel}
         aria-describedby={ariaDescribedBy}
         aria-invalid={ariaInvalid}
-        className={cn(controlBox, 'focus-ring inline-flex h-(--control-h) w-full items-center justify-between gap-2 px-2.5 text-left text-sm data-[placeholder]:text-muted', className)}
+        className={cn(controlBox, 'focus-ring inline-flex h-(--control-h) disabled:cursor-not-allowed disabled:opacity-55 aria-invalid:border-danger w-full items-center justify-between gap-2 px-3 text-left text-sm data-[placeholder]:text-muted', className)}
       >
-        <span className="flex min-w-0 items-center gap-1.5 truncate">
+        <span className="flex min-w-0 items-center gap-1.5 [&>span]:truncate">
           {prefix ? <span className="text-muted">{prefix}</span> : null}
           <SelectPrimitive.Value placeholder={placeholder} />
         </span>
@@ -73,7 +73,7 @@ export function Select({
         </SelectPrimitive.Icon>
       </SelectPrimitive.Trigger>
       <SelectPrimitive.Portal>
-        <SelectPrimitive.Content position="popper" sideOffset={6} className="animate-pop z-50 min-w-(--radix-select-trigger-width) overflow-hidden rounded-lg border border-border bg-surface text-fg shadow-pop">
+        <SelectPrimitive.Content position="popper" sideOffset={6} className="animate-pop z-50 min-w-(--radix-select-trigger-width) max-w-[calc(100vw-1rem)] overflow-hidden rounded-lg border border-border bg-surface text-fg shadow-pop">
           <SelectPrimitive.Viewport className="max-h-[min(20rem,var(--radix-select-content-available-height))] p-1">
             {groupOptions(options).map(({group, options: items}, index) => (
               <Fragment key={group ?? `ungrouped-${index}`}>
@@ -84,7 +84,7 @@ export function Select({
                     <SelectPrimitive.Item
                       key={option.value}
                       value={option.value}
-                      className="relative flex h-8 cursor-default select-none items-center gap-2 rounded-sm pl-2 pr-8 text-sm outline-none data-[disabled]:opacity-50 data-[highlighted]:bg-surface-alt"
+                      className="relative flex h-9 cursor-pointer select-none items-center gap-2 rounded-sm pl-2 pr-8 text-sm outline-none data-[disabled]:opacity-50 data-[highlighted]:bg-primary/7 data-[state=checked]:text-primary [&>span]:truncate"
                     >
                       {option.icon}
                       <SelectPrimitive.ItemText>{option.label}</SelectPrimitive.ItemText>

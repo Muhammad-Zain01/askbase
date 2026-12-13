@@ -1,25 +1,37 @@
-import {LogOut, UserRound} from 'lucide-react';
+import * as Menu from '@radix-ui/react-dropdown-menu';
+import {ChevronDown, LogOut, UserRound} from 'lucide-react';
 import {Link} from 'react-router';
 import {errorMessage} from '@/lib/api';
-import {Button} from '@/ui/button';
+import {Avatar} from '@/ui/avatar';
 import {toast} from '@/ui/toast';
 import {useAuth} from './auth-context';
 
-/** The signed-in person at the foot of the navigation: their account, and a way to sign out. */
-export function AccountMenu({onNavigate}: {onNavigate?: () => void}) {
+const item = 'flex cursor-pointer items-center gap-2.5 rounded-sm px-3 py-2.5 outline-none data-[highlighted]:bg-surface-alt';
+
+export function AccountMenu() {
   const {user, signOut} = useAuth();
   return (
-    <div className="flex items-center gap-1 border-t border-border pt-3">
-      <Link to="/account" onClick={onNavigate} className="focus-ring flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-fg/5">
-        <UserRound className="size-4 shrink-0 text-muted" aria-hidden />
-        <span className="min-w-0">
-          <span className="block truncate text-sm font-medium">{user.name}</span>
-          <span className="block truncate text-xs text-muted">{user.email}</span>
-        </span>
-      </Link>
-      <Button variant="ghost" size="icon" aria-label="Sign out" onClick={() => void signOut().catch((error: unknown) => toast.error(errorMessage(error)))}>
-        <LogOut aria-hidden />
-      </Button>
-    </div>
+    <Menu.Root>
+      <Menu.Trigger aria-label="Account menu" className="pressable focus-ring flex items-center gap-2 rounded-full hover:bg-surface-alt sm:pr-2">
+        <Avatar name={user.name} />
+        <ChevronDown className="hidden size-4 text-muted sm:block" aria-hidden />
+      </Menu.Trigger>
+      <Menu.Portal>
+        <Menu.Content align="end" sideOffset={10} collisionPadding={8}
+          className="animate-pop z-50 w-64 max-w-[95vw] rounded-lg border border-border bg-surface p-1.5 shadow-pop">
+          <Menu.Label className="px-3 py-2">
+            <span className="block truncate font-semibold">{user.name}</span>
+            <span className="block truncate text-xs text-muted">{user.email}</span>
+          </Menu.Label>
+          <Menu.Separator className="my-1 h-px bg-border" />
+          <Menu.Item asChild>
+            <Link to="/account" className={item}><UserRound className="size-4" aria-hidden />My account</Link>
+          </Menu.Item>
+          <Menu.Item className={item} onSelect={() => void signOut().catch((error: unknown) => toast.error(errorMessage(error)))}>
+            <LogOut className="size-4" aria-hidden />Sign out
+          </Menu.Item>
+        </Menu.Content>
+      </Menu.Portal>
+    </Menu.Root>
   );
 }

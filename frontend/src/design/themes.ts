@@ -23,22 +23,22 @@ export interface Theme {
 const SANS = "'Geist Variable', Geist, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
 const MONO = "'Geist Mono Variable', 'Geist Mono', ui-monospace, Menlo, Consolas, monospace";
 
-/** Light: cool white, navy ink, a blue primary. */
+/** Light: violet actions, cool neutral surfaces and dark ink. */
 export const THEME: Theme = {
   colors: {
-    background: '#f7f8fa',
+    background: '#f8f9fc',
     surface: '#ffffff',
-    surfaceAlt: '#eef0f4',
-    border: '#e4e6ec',
-    text: '#0d1126',
-    textMuted: '#555c73',
-    primary: '#3045ff',
+    surfaceAlt: '#f1f2f7',
+    border: '#e3e4ec',
+    text: '#1b1b31',
+    textMuted: '#62647a',
+    primary: '#6941e8',
     primaryText: '#ffffff',
-    accent: '#ff7a45',
-    success: '#15865a',
-    warning: '#b87503',
-    danger: '#d23b43',
+    accent: '#9360ed',
+    success: '#097551',
+    warning: '#985304',
+    danger: '#c32e47',
   },
-  radius: {sm: 6, md: 8, lg: 12},
+  radius: {sm: 7, md: 10, lg: 16},
   fonts: {heading: SANS, body: SANS, mono: MONO},
 };

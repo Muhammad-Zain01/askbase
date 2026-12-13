@@ -11,7 +11,7 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement>, Va
 
 export function Button({className, variant, size, loading, disabled, children, type = 'button', ...props}: ButtonProps) {
   return (
-    <button type={type} className={cn(buttonVariants({variant, size}), variant === 'link' && 'h-auto', className)} disabled={disabled || loading} {...props}>
+    <button type={type} className={cn(buttonVariants({variant, size}), variant === 'link' && 'h-auto', className)} aria-busy={loading || undefined} disabled={disabled || loading} {...props}>
       {loading ? <LoaderCircle className="animate-spin" aria-hidden /> : null}
       {children}
     </button>

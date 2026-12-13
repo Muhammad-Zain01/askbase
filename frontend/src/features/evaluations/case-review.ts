@@ -5,10 +5,12 @@ import type {CaseInput, CaseKind, Evidence, Passage} from '@/lib/api/evaluations
 export type EvidenceCheck = {state: 'verified'; passage: Passage} | {state: 'not-found'} | {state: 'empty'};
 
 /** Is this quote really in the document? The backend ignores spaces around a quote, and so does this. */
-export function checkEvidence(evidence: Pick<Evidence, 'text' | 'page'>, passages: Passage[]): EvidenceCheck {
+export function checkEvidence(evidence: Pick<Evidence, 'text' | 'page'> & Partial<Pick<Evidence, 'chunk' | 'relevance'>>, passages: Passage[]): EvidenceCheck {
   const quote = evidence.text.trim();
   if (!quote) return {state: 'empty'};
-  const passage = passages.find((p) => p.text.includes(quote) && (evidence.page === null || evidence.page === p.page));
+  const matches = passages.filter((p) => p.text.includes(quote) && (evidence.page === null || evidence.page === p.page));
+  const exact = matches.find((p) => p.chunk === evidence.chunk && p.page === evidence.page);
+  const passage = evidence.relevance ? exact : exact ?? matches[0];
   return passage ? {state: 'verified', passage} : {state: 'not-found'};
 }
 

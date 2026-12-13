@@ -26,18 +26,18 @@ export function SheetContent({title, description, footer, children, className, b
     <DialogPrimitive.Portal>
       <DialogPrimitive.Overlay className={overlayStyle} />
       <DialogPrimitive.Content onCloseAutoFocus={onCloseAutoFocus}
-        className={cn('animate-slide fixed inset-y-0 right-0 z-50 flex w-[min(32rem,100%)] flex-col border-l border-border bg-surface text-fg shadow-pop outline-none sm:rounded-l-lg', className)}>
-        <div className="flex items-start justify-between gap-4 border-b border-border px-6 py-5">
+        className={cn('animate-slide fixed inset-y-0 right-0 z-50 flex w-[min(36rem,100%)] flex-col border-l border-border bg-surface text-fg shadow-pop outline-none sm:rounded-l-lg', className)}>
+        <div className="flex items-start justify-between gap-4 border-b border-border px-(--pad) py-6">
           <div className="min-w-0">
-            <DialogPrimitive.Title className="truncate font-heading text-lg font-semibold tracking-[-0.015em]">{title}</DialogPrimitive.Title>
-            {description ? <DialogPrimitive.Description className="mt-1 break-words text-xs text-muted">{description}</DialogPrimitive.Description> : <DialogPrimitive.Description className="sr-only">Details</DialogPrimitive.Description>}
+            <DialogPrimitive.Title className="truncate font-heading text-xl font-semibold tracking-[-0.015em]">{title}</DialogPrimitive.Title>
+            {description ? <DialogPrimitive.Description className="mt-1 break-words text-sm text-muted">{description}</DialogPrimitive.Description> : <DialogPrimitive.Description className="sr-only">Details</DialogPrimitive.Description>}
           </div>
           <DialogPrimitive.Close className="focus-ring -mr-1.5 rounded-md p-1.5 text-muted hover:bg-surface-alt hover:text-fg" aria-label="Close">
             <X className="size-4.5" aria-hidden />
           </DialogPrimitive.Close>
         </div>
-        <div className={cn('min-h-0 flex-1 overflow-y-auto px-6 py-5', bodyClassName)}>{children}</div>
-        {footer ? <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border bg-background px-6 py-3.5">{footer}</div> : null}
+        <div className={cn('min-h-0 flex-1 overflow-y-auto px-(--pad) py-6', bodyClassName)}>{children}</div>
+        {footer ? <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border bg-background px-(--pad) py-4">{footer}</div> : null}
       </DialogPrimitive.Content>
     </DialogPrimitive.Portal>
   );

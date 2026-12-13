@@ -4,7 +4,7 @@ import {Badge} from '@/ui/badge';
 import {InfoTip} from '@/ui/info-tip';
 import {AnswerText} from '@/features/chat/answer-text';
 import {CASE_KIND_LABEL} from './case-review';
-import {formatScore, metricInfo, metricState, scoreBand} from './metrics';
+import {formatScore, metricInfo, metricLabel, metricState, scoreBand} from './metrics';
 import {resultOutcome} from './report';
 import {RetrievedPassages} from './retrieved-passages';
 
@@ -15,6 +15,13 @@ const BEHAVIOR_LABEL = {
 } as const;
 
 const heading = 'text-2xs font-semibold uppercase tracking-wide text-muted';
+const VERDICT_COMPARISON = {
+  reference_to_passages: 'Expected answer against retrieved passages',
+  answer_to_passages: 'Actual answer against retrieved passages',
+  answer_to_reference: 'Actual answer against expected answer',
+  reference_to_answer: 'Expected answer against actual answer',
+  passage_relevance: 'Passage usefulness',
+} as const;
 
 function Scores({result}: {result: EvalResult}) {
   const entries = Object.entries(result.data.metrics ?? {});
@@ -26,11 +33,12 @@ function Scores({result}: {result: EvalResult}) {
         {entries.map(([name, metric]) => {
           const state = metricState(metric);
           const info = metricInfo(name);
+          const label = metricLabel(name, metric.cutoff);
           return (
             <li key={name} className="px-4 py-3">
               <p className="flex flex-wrap items-center gap-2">
-                <span className="font-medium">{info.label}</span>
-                <InfoTip label={info.label}>
+                <span className="font-medium">{label}</span>
+                <InfoTip label={label}>
                   <p>{info.question}</p>
                   {state.kind === 'scored' && metric.reason ? (
                     <p className="text-muted">
@@ -52,6 +60,27 @@ function Scores({result}: {result: EvalResult}) {
               </p>
               {state.kind === 'error' ? <p className="mt-1 text-xs text-danger">{state.message}</p> : null}
               {state.kind === 'not_applicable' && state.reason ? <p className="mt-1 text-xs text-muted">{state.reason}</p> : null}
+              {metric.verdicts?.length ? (
+                <details className="mt-2">
+                  <summary className="focus-ring w-fit cursor-pointer rounded-sm text-xs font-medium text-primary">Judge verdicts</summary>
+                  <ul className="mt-2 divide-y divide-border rounded-md border border-border bg-background">
+                    {metric.verdicts.map((verdict, index) => (
+                      <li key={index} className="space-y-1 px-3 py-2.5">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Badge tone={verdict.supported ? 'success' : 'warning'}>
+                            {verdict.comparison === 'passage_relevance'
+                              ? (verdict.supported ? 'Useful' : 'Not useful')
+                              : (verdict.supported ? 'Supported' : 'Unsupported')}
+                          </Badge>
+                          <span className="text-2xs text-muted">{VERDICT_COMPARISON[verdict.comparison]}</span>
+                        </div>
+                        <p className="text-sm font-medium">{verdict.statement}</p>
+                        <p className="text-xs text-muted">{verdict.reason}</p>
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              ) : null}
             </li>
           );
         })}

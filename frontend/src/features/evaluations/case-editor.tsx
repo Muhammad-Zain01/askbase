@@ -16,6 +16,11 @@ const KIND_HINT: Record<CaseKind, string> = {
   greeting: 'Small talk. Passes if the assistant replies kindly without citing documents.',
   unanswerable: 'The document does not contain the answer. Passes if the assistant says so without citing anything.',
 };
+const RELEVANCE_OPTIONS = [
+  {value: 'unrated', label: 'Unrated'},
+  {value: '1', label: 'Partially relevant'},
+  {value: '2', label: 'Directly relevant'},
+];
 
 interface CaseEditorProps {
   /** The values to start from: a saved question, a template, or nothing for a blank manual question. */
@@ -37,6 +42,9 @@ export function CaseEditor({initial, passages, title, onSave, onCancel, bare = f
   const problems = approvalProblems(draft, passages);
   const isAnswer = draft.kind === 'answer';
   const change = (patch: Partial<CaseInput>) => setDraft((current) => ({...current, ...patch}));
+  const changeQuestion = (patch: Pick<Partial<CaseInput>, 'question' | 'reference_answer'>) => setDraft((current) => ({
+    ...current, ...patch, evidence: current.evidence.map((quote) => ({...quote, relevance: null})),
+  }));
 
   const save = async (review_status: CaseInput['review_status']) => {
     setSaving(review_status);
@@ -52,18 +60,19 @@ export function CaseEditor({initial, passages, title, onSave, onCancel, bare = f
   return (
     <section className={bare ? 'space-y-4' : 'space-y-4 rounded-lg border border-primary/40 bg-surface p-4 shadow-xs'} aria-label={title}>
       {bare ? null : <h3 className="text-sm font-semibold">{title}</h3>}
-      <Field label="Question">{(props) => <Textarea {...props} maxLength={1000} value={draft.question} onChange={(event) => change({question: event.target.value})} className="min-h-0" />}</Field>
+      <Field label="Question">{(props) => <Textarea {...props} maxLength={1000} value={draft.question} onChange={(event) => changeQuestion({question: event.target.value})} className="min-h-0" />}</Field>
       <Field label="Question type" hint={KIND_HINT[draft.kind]}>
         {(props) => <Select {...props} value={draft.kind} onValueChange={(kind) => change({kind: kind as CaseKind, ...behaviorTemplate(kind as CaseKind, draft)})} options={KIND_OPTIONS} />}
       </Field>
       <Field label={isAnswer ? 'Expected answer' : 'Expected behavior'} hint={isAnswer ? 'What a correct answer should say. The judge compares the real answer with this.' : undefined}>
-        {(props) => <Textarea {...props} maxLength={8000} value={draft.reference_answer} onChange={(event) => change({reference_answer: event.target.value})} className="min-h-0" />}
+        {(props) => <Textarea {...props} maxLength={8000} value={draft.reference_answer} onChange={(event) => changeQuestion({reference_answer: event.target.value})} className="min-h-0" />}
       </Field>
 
       {isAnswer ? (
         <div className="space-y-2">
           <p className="text-xs font-medium">Supporting quotes</p>
           <p className="text-xs text-muted">Passages of the document that contain the answer. Each must appear in the document before this question can be approved.</p>
+          {draft.evidence.length ? <p className="text-xs text-muted">Rate the supporting passages for retrieval scores. Include other passages that also support the answer.</p> : null}
           {draft.evidence.map((item, index) => {
             const check = checkEvidence(item, passages);
             return (
@@ -72,22 +81,30 @@ export function CaseEditor({initial, passages, title, onSave, onCancel, bare = f
                   aria-label={`Supporting quote ${index + 1}`}
                   rows={3}
                   value={item.text}
-                  onChange={(event) => change({evidence: draft.evidence.map((value, at) => (at === index ? {...value, text: event.target.value} : value))})}
+                  onChange={(event) => change({evidence: draft.evidence.map((value, at) => (at === index ? {...value, text: event.target.value, relevance: null} : value))})}
                   className="min-h-0"
                 />
-                <div className="flex items-center justify-between gap-2 text-xs">
+                <div className="flex flex-wrap items-center gap-2 text-xs">
                   {check.state === 'verified' ? (
-                    <span className="inline-flex items-center gap-1 text-success">
-                      <CircleCheck className="size-3.5" aria-hidden />
-                      Found in the document
-                    </span>
+                    <>
+                      <span className="inline-flex items-center gap-1 text-success">
+                        <CircleCheck className="size-3.5" aria-hidden />
+                        Found in the document
+                      </span>
+                      <Select aria-label={`Passage relevance for quote ${index + 1}`} className="max-w-48"
+                        value={item.relevance ? String(item.relevance) : 'unrated'} options={RELEVANCE_OPTIONS}
+                        onValueChange={(grade) => change({evidence: draft.evidence.map((value, at) => at === index ? {
+                          ...value, page: check.passage.page, chunk: check.passage.chunk,
+                          relevance: grade === '2' ? 2 : grade === '1' ? 1 : null,
+                        } : value)})} />
+                    </>
                   ) : (
                     <span className="inline-flex items-center gap-1 text-danger">
                       <CircleAlert className="size-3.5" aria-hidden />
                       {check.state === 'empty' ? 'Write or paste a quote' : 'Not found in the document'}
                     </span>
                   )}
-                  <Button size="xs" variant="ghost" onClick={() => change({evidence: draft.evidence.filter((_, at) => at !== index)})}>
+                  <Button size="xs" variant="ghost" className="ml-auto" onClick={() => change({evidence: draft.evidence.filter((_, at) => at !== index)})}>
                     <Trash2 aria-hidden />
                     Remove
                   </Button>

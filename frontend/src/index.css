@@ -32,15 +32,15 @@
   --text-xs--line-height: 1.25rem;
   --text-sm: 0.875rem;
   --text-sm--line-height: 1.375rem;
-  --shadow-xs: 0 1px 1px rgb(0 0 0 / 0.04);
+  --shadow-xs: 0 1px 2px rgb(31 24 72 / 0.05), 0 3px 10px rgb(31 24 72 / 0.02);
   --shadow-pop: 0 1px 2px rgb(0 0 0 / 0.06), 0 12px 32px -8px rgb(0 0 0 / 0.18);
 }
 
 /* Control height and card padding: every control and card reads these, so spacing stays consistent. */
 :root {
   color-scheme: light;
-  --control-h: 36px;
-  --pad: 20px;
+  --control-h: 40px;
+  --pad: clamp(16px, 2vw, 24px);
 }
 
 @layer base {
@@ -57,6 +57,19 @@
   }
   * {
     @apply border-border;
+  }
+  button:enabled, [role="button"]:not([aria-disabled="true"]) {
+    cursor: pointer;
+  }
+  input:is([type=checkbox], [type=radio]) {
+    width: 1rem;
+    height: 1rem;
+    flex-shrink: 0;
+    accent-color: var(--primary);
+    cursor: pointer;
+  }
+  .lucide {
+    stroke-width: 1.8;
   }
   h1,
   h2,
@@ -150,4 +163,75 @@
   .animate-rise {
     animation: none;
   }
+}
+
+/* Shared by buttons and links styled as actions. Keep focus rings above the raised edge. */
+@layer components {
+  .pressable {
+    transition: background-color 150ms, border-color 150ms, color 150ms, box-shadow 150ms,
+      filter 150ms, transform 150ms;
+  }
+  .raised {
+    background-image: linear-gradient(to bottom, #ffffff17, transparent 65%, #00000008);
+    box-shadow: inset 0 0 0 1px #210c5526, inset 0 2px 1px #ffffff36,
+      inset 0 -2px 1px #1c083f26, 0 2px 4px #21124218;
+  }
+  .raised:hover {
+    filter: brightness(1.07);
+    box-shadow: inset 0 0 0 1px #210c5526, inset 0 2px 1px #ffffff36,
+      inset 0 -2px 1px #1c083f26, 0 4px 10px #21124224;
+  }
+  .pressable:active:not(:disabled) {
+    transition-duration: 60ms;
+    filter: brightness(.94);
+  }
+  .raised:active:not(:disabled) {
+    box-shadow: inset 0 2px 4px #1c083f42;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .pressable:active:not(:disabled) {
+      transform: translateY(1px) scale(.975);
+    }
+  }
+}
+
+/* Dense tables wrap into records according to their own width, including beside an open sidebar. */
+@container (width < 42rem) {
+  .stack-table {
+    display: block;
+
+    & thead { @apply sr-only; }
+    & tbody { display: block; }
+    & tbody tr {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: .625rem 1rem;
+      padding: var(--pad);
+    }
+    & tbody td {
+      width: auto;
+      height: auto;
+      max-width: 100%;
+      min-width: 0;
+      padding: 0;
+    }
+    & td:first-child {
+      flex-basis: 100%;
+      overflow-wrap: anywhere;
+    }
+    & td:last-child { margin-left: auto; }
+    & td:empty { display: none; }
+    & [data-label]::before {
+      content: attr(data-label);
+      display: block;
+      margin-bottom: .25rem;
+      color: var(--text-muted);
+      font-size: var(--text-2xs);
+    }
+  }
+}
+
+@media (pointer: coarse) {
+  input, textarea { font-size: 1rem; }
 }

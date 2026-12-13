@@ -2,14 +2,15 @@ import type {EvalRun, MetricAggregate} from '@/lib/api/evaluations';
 import {Badge} from '@/ui/badge';
 import {InfoTip} from '@/ui/info-tip';
 import {delta, trend} from './comparison';
-import {METRIC_INFO, metricInfo, scoreBand} from './metrics';
+import {METRIC_INFO, metricInfo, metricLabel, RANKED_METRICS, scoreBand} from './metrics';
 import {ScoreBar} from './score-bar';
 import {ANSWER_METRICS, RETRIEVAL_METRICS} from './scores';
 import {TrendMark} from './trend-mark';
 
 const GROUPS = [
-  {title: 'Retrieval', metrics: RETRIEVAL_METRICS},
-  {title: 'Answers', metrics: ANSWER_METRICS},
+  {title: 'Retrieval', metrics: RETRIEVAL_METRICS, ranked: false},
+  {title: 'Ranked retrieval', metrics: RANKED_METRICS, ranked: true},
+  {title: 'Answers', metrics: ANSWER_METRICS, ranked: false},
 ] as const;
 
 function coverage(aggregate: MetricAggregate) {
@@ -33,13 +34,15 @@ export function MetricBreakdown({run, baseline, behavior}: {run: EvalRun; baseli
             {group.shown.map((name) => {
               const aggregate = metrics[name]!;
               const info = metricInfo(name);
+              const label = metricLabel(name, group.ranked ? run.config.rag.top_k : undefined);
               const band = scoreBand(aggregate.mean);
-              const before = baseline?.summary.metrics?.[name]?.mean ?? null;
+              const sameCutoff = !group.ranked || baseline?.config.rag.top_k === run.config.rag.top_k;
+              const before = sameCutoff ? baseline?.summary.metrics?.[name]?.mean ?? null : null;
               return (
                 <li key={name} className="flex flex-wrap items-center gap-x-4 gap-y-1 py-2.5">
                   <span className="flex min-w-48 flex-1 items-center gap-1.5">
-                    <span className="font-medium">{info.label}</span>
-                    <InfoTip label={info.label}>
+                    <span className="font-medium">{label}</span>
+                    <InfoTip label={label}>
                       <p>{info.question}</p>
                       {info.lowMeans ? (
                         <p className="text-muted">
@@ -51,7 +54,7 @@ export function MetricBreakdown({run, baseline, behavior}: {run: EvalRun; baseli
                     {aggregate.errors ? <Badge tone="danger">{aggregate.errors} {aggregate.errors === 1 ? 'error' : 'errors'}</Badge> : null}
                   </span>
                   {baseline ? <TrendMark value={trend(aggregate.mean, before)} change={delta(aggregate.mean, before)} /> : null}
-                  <ScoreBar value={aggregate.mean} label={info.label} className="w-32" />
+                  <ScoreBar value={aggregate.mean} label={label} className="w-32" />
                   <span className="w-16 text-right">{band ? <Badge tone={band.tone}>{band.label}</Badge> : null}</span>
                 </li>
               );

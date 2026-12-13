@@ -29,8 +29,13 @@ def questions_fingerprint(cases):
     Two runs with the same fingerprint asked exactly the same thing, even if the dataset's revision number moved
     in between (for example because an unapproved question was edited).
     """
-    payload = [[c["kind"], c["question"], c["reference_answer"],
-                [[e["text"], e.get("page"), e.get("chunk")] for e in c["evidence"]]] for c in cases]
+    def quote_snapshot(quote):
+        fields = [quote["text"], quote.get("page"), quote.get("chunk")]
+        if quote.get("relevance") is not None:
+            fields.append(quote["relevance"])
+        return fields
+
+    payload = [[c["kind"], c["question"], c["reference_answer"], [quote_snapshot(e) for e in c["evidence"]]] for c in cases]
     return hashlib.sha256(json.dumps(payload, ensure_ascii=False).encode()).hexdigest()[:16]
 
 

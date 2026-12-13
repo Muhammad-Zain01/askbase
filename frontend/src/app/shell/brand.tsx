@@ -1,4 +1,4 @@
-import {APP_NAME, APP_TAGLINE} from '../app-info';
+import {APP_NAME} from '../app-info';
 
 // The AskBase mark: a speech bubble (ask) over stacked layers (your knowledge base), drawn on a 1024-unit grid.
 // public/favicon.svg and public/logo.svg are the same drawing in fixed colours; change all three together.
@@ -16,16 +16,11 @@ export function BrandMark({size = 26}: {size?: number}) {
   );
 }
 
-/** The mark with the app's name and tagline, for the top of the sidebar. */
 export function BrandLockup() {
   return (
-    <div className="flex items-center gap-2.5">
-      <BrandMark size={28} />
-      {/* Line heights are set on each line: the text-* sizes bring their own, which would override one on the wrapper. */}
-      <div className="min-w-0">
-        <p className="font-heading text-base/5 font-semibold tracking-[-0.02em]">{APP_NAME}</p>
-        <p className="truncate text-2xs/3.5 text-muted">{APP_TAGLINE}</p>
-      </div>
-    </div>
+    <span className="inline-flex items-center gap-2.5 font-heading text-[22px] font-semibold tracking-[-0.045em]">
+      <BrandMark size={34} />
+      {APP_NAME}
+    </span>
   );
 }

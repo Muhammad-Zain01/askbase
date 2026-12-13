@@ -15,7 +15,7 @@ export function Breadcrumb({items}: {items: Crumb[]}) {
           const last = index === items.length - 1;
           return (
             <Fragment key={`${item.label}-${index}`}>
-              <li>
+              <li className="truncate">
                 {last || !item.onClick ? (
                   <span className={last ? 'font-medium text-fg' : 'text-muted'} aria-current={last ? 'page' : undefined}>
                     {item.label}

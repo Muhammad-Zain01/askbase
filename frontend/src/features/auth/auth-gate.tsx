@@ -1,55 +1,51 @@
-import {useMemo, type ReactNode} from 'react';
-import {getAuthStatus, logIn, logOut, register} from '@/lib/api';
+import {useEffect, useMemo} from 'react';
+import {createPath, Navigate, Outlet, useLocation, useMatch} from 'react-router';
+import {LOGIN_PATH, returnPath, SETUP_PATH} from '@/app/routes';
+import {getAuthStatus, logOut} from '@/lib/api';
+import {sessionEvents} from '@/lib/api/http';
 import {useResource} from '@/lib/use-resource';
 import {Alert} from '@/ui/alert';
 import {Button} from '@/ui/button';
 import {AuthContext} from './auth-context';
 import {AuthLayout} from './auth-layout';
-import {SetupWizard} from '@/features/organizations/setup-wizard';
-import {CredentialsForm} from './credentials-form';
 
-function Screen({title, children}: {title: string; children: ReactNode}) {
-  return (
-    <section className="mx-auto w-full max-w-sm space-y-6">
-      <h1 className="text-3xl font-semibold tracking-tight">{title}</h1>
-      {children}
-    </section>
-  );
-}
-
-/**
- * Shows the workspace only to a signed-in person. A new installation asks for its first account; after that, people
- * sign in to their workspace.
- */
-export function AuthGate({children}: {children: ReactNode}) {
-  const status = useResource('auth', getAuthStatus);
-  const {reload} = status;
-  const user = status.data?.user ?? null;
+/** Shared by the guest pages and private workspace. Documentation and hosted assistants bypass this layout. */
+export function AuthGate() {
+  const location = useLocation();
+  const login = useMatch(LOGIN_PATH);
+  const setup = useMatch(SETUP_PATH);
+  const {data, error, reload} = useResource('auth', getAuthStatus);
+  const user = data?.user;
   const value = useMemo(
     () => (user ? {user, signOut: async () => { await logOut(); reload(); }} : null),
     [user, reload],
   );
 
-  if (value) return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
-  return (
+  useEffect(() => {
+    if (!user) return;
+    sessionEvents.addEventListener('unauthorized', reload);
+    return () => sessionEvents.removeEventListener('unauthorized', reload);
+  }, [user, reload]);
+
+  if (error) return (
     <AuthLayout>
-      {status.error ? (
-        <Screen title="Could not open AskBase">
-          <Alert tone="danger">{status.error}</Alert>
-          <Button variant="outline" onClick={reload}>Try again</Button>
-        </Screen>
-      ) : !status.data ? (
-        <p role="status" className="text-sm text-muted">Opening workspace…</p>
-      ) : status.data.setupRequired ? (
-        <SetupWizard firstRun onComplete={async (organization, owner) => {
-          await register({...owner, organization});
-          reload();
-        }} />
-      ) : (
-        <Screen title="Sign in to AskBase">
-          <CredentialsForm submitLabel="Sign in" onSubmit={async ({email, password}) => { await logIn({email, password}); reload(); }} />
-        </Screen>
-      )}
+      <div className="space-y-5">
+        <h1 className="text-3xl font-semibold tracking-tight">Could not open AskBase</h1>
+        <Alert tone="danger">{error}</Alert>
+        <Button variant="outline" onClick={reload}>Try again</Button>
+      </div>
     </AuthLayout>
   );
+  if (!data) return <main role="status" className="grid h-full place-items-center text-muted">Opening workspace…</main>;
+
+  if (value) {
+    if (login || setup) return <Navigate replace to={returnPath(location.state)} />;
+    return <AuthContext.Provider key={value.user.id} value={value}><Outlet /></AuthContext.Provider>;
+  }
+
+  if (data.setupRequired) {
+    return setup ? <Outlet context={reload} /> : <Navigate replace to={SETUP_PATH} />;
+  }
+  if (login) return <Outlet context={reload} />;
+  return <Navigate replace to={LOGIN_PATH} state={setup ? null : {from: createPath(location)}} />;
 }

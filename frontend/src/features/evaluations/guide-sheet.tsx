@@ -6,8 +6,8 @@ import {METRIC_INFO, METRIC_ORDER} from './metrics';
 
 const STEPS = [
   ['Pick a document', 'Choose a document that has been ingested. Its saved passages are what the questions are written from.'],
-  ['Generate questions', 'A model reads the passages and writes questions, a reference answer for each, and the quotes the answer is based on.'],
-  ['Review them', 'Nothing counts until you approve it. Check each reference answer and make sure its quotes are really in the document. Edit, reject, or add your own.'],
+  ['Generate questions', 'A model writes questions from the passages. An evidence review checks the question and expected answer before saving it for approval.'],
+  ['Review them', 'Check the question, expected answer and quotes before approving. Rate the relevant passages to measure how well they rank in retrieval.'],
   ['Run the approved questions', 'Each question goes through the same pipeline the chat uses: retrieve passages, then write an answer. A judge model then scores what happened.'],
   ['Read the report', 'Scores show where the system is strong or weak. Open any question to see the answer, the passages it retrieved, and why it scored as it did.'],
 ];
@@ -76,7 +76,7 @@ export function GuideSheet({disabled = false}: {disabled?: boolean}) {
           <section>
             <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted">Good to know</h3>
             <ul className="list-disc space-y-1.5 pl-4 text-muted">
-              <li>Scores come from a model, so they vary a little between identical runs. Differences under 0.05 are not worth reading into.</li>
+              <li>Judge scores can vary between runs. Recall@k, MRR@k and nDCG@k use your passage relevance labels and the order of retrieved results.</li>
               <li>Generating and scoring use paid model calls. Start with a handful of questions.</li>
               <li>Reports are saved snapshots. Editing questions later never changes an old report.</li>
               <li>Uploads are paused while a run is in progress, so the document index cannot change underneath it.</li>
