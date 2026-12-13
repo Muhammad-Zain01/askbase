@@ -57,9 +57,6 @@ export const router = createBrowserRouter([
             element: <AppShell />,
             children: [
               {index: true, element: <Navigate to={HOME_PATH} replace />},
-              // The old single Evaluations page now lives at /evaluations/questions.
-              {path: '/evaluations', element: <Navigate to="/evaluations/questions" replace />},
-              {path: '/ingestion/documents', element: <Navigate to="/ingestion" replace />},
               {path: '/ingestion/sources/:sourceId', element: <WebsiteSourcePage />},
               {path: '/visitors/conversations/:conversationId', element: <VisitorConversationPage />},
               ...ROUTES.map((route) => ({path: route.pattern ?? route.path, element: route.admin ? <AdminOnly>{PAGES[route.path]}</AdminOnly> : PAGES[route.path]})),

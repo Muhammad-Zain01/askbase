@@ -1,8 +1,17 @@
 # AskBase Specification
 
-Status: Being built phase by phase. It describes the target
-that the phases in [PROCESS.md](PROCESS.md) build toward. `PLAN.md` describes the earlier
-single-user prototype and is superseded where the two disagree.
+The implementation phases in [PROCESS.md](PROCESS.md) are complete.
+
+## Installation and operations
+
+- `./setup.sh` installs the same Compose stack locally and on a VPS. The application image
+  contains the built frontend and API. A separate worker uses that image. Redis and Qdrant
+  have persistent volumes. The API and worker share installation data under `data/`.
+- Installation preserves configuration and data, checks readiness and reports blocking
+  errors. System package installation requires explicit confirmation. `run.sh` is for development.
+- First-owner setup stays local. After onboarding, an optional Caddy profile provides HTTPS.
+  Backups stop writes while snapshotting data and both volumes. Updates require a clean
+  tracking branch and a successful backup before a fast-forward.
 
 ## Goals
 

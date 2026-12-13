@@ -42,12 +42,24 @@ class Settings:
     @classmethod
     def from_env(cls) -> "Settings":
         load_dotenv(Path(__file__).resolve().parents[3] / ".env")
+
+        def positive_int(name: str, default: int) -> int:
+            value = os.getenv(name)
+            if not value:
+                return default
+            if not value.isascii() or not value.isdigit() or int(value) < 1:
+                raise ValueError(f"{name} must be a positive integer.")
+            return int(value)
+
         return cls(
             qdrant_url=os.getenv("QDRANT_URL") or cls.qdrant_url,
             redis_url=os.getenv("REDIS_URL") or cls.redis_url,
-            release_retention=int(os.getenv("RELEASE_RETENTION") or cls.release_retention),
-            visitor_rate_limit=int(os.getenv("VISITOR_RATE_LIMIT") or cls.visitor_rate_limit),
-            history_retention_days=int(os.getenv("HISTORY_RETENTION_DAYS") or cls.history_retention_days),
+            release_retention=positive_int("RELEASE_RETENTION", cls.release_retention),
+            visitor_rate_limit=positive_int("VISITOR_RATE_LIMIT", cls.visitor_rate_limit),
+            history_retention_days=positive_int("HISTORY_RETENTION_DAYS", cls.history_retention_days),
+            session_days=positive_int("SESSION_DAYS", cls.session_days),
+            login_rate_limit=positive_int("LOGIN_RATE_LIMIT", cls.login_rate_limit),
+            sign_in_audit_days=positive_int("SIGN_IN_AUDIT_DAYS", cls.sign_in_audit_days),
             data_dir=Path(os.getenv("DATA_DIR") or cls.data_dir).resolve(),
             public_url=os.getenv("ASKBASE_PUBLIC_URL", "").strip().rstrip("/"),
         )

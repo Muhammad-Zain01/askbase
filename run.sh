@@ -57,7 +57,10 @@ if ! docker info >/dev/null 2>&1; then
 fi
 
 printf '%s\n' 'Starting Qdrant and Redis for local development…'
-docker compose stop backend worker
+if [[ -n "$(docker compose --profile https ps --status running -q caddy backend worker)" ]]; then
+  echo 'A Docker installation is running. Stop it with ./setup.sh stop before starting development.' >&2
+  exit 1
+fi
 docker compose up -d --wait redis qdrant
 
 "$PYTHON" - <<'PY'

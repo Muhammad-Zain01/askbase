@@ -1,9 +1,9 @@
 # AskBase: Guide for coding agents
 
 AskBase is a self-hosted RAG app: ingest documents and websites, chat with cited answers,
-evaluate retrieval quality, and publish an assistant. It is being rebuilt as a multi-tenant
+evaluate retrieval quality, and publish an assistant. It is a multi-tenant
 system. Read [SPEC.md](SPEC.md) for the goals and [PROCESS.md](PROCESS.md) for the phase you
-are working on. Follow them over `PLAN.md`, which describes the earlier prototype.
+are working on.
 
 ## Target design in one paragraph
 
@@ -34,20 +34,25 @@ draft or any release. Visitor history can be promoted into evaluation questions.
   `/setup` and `/organizations/new` outside `AppShell`. `AuthGate` protects the workspace
   and redirects guests. The public assistant route remains outside that gate.
 - Website source URL format checks live in `frontend/src/features/sources/website-url.ts`.
-- `compose.yaml`: Redis, Qdrant, backend, worker.
+- `setup.sh` manages the same Docker installation locally and on a VPS. Docker bootstrap
+  helpers live in `deploy/docker.sh`. `compose.yaml` runs the API with the built frontend,
+  worker, Redis and Qdrant. Caddy is optional after owner registration.
+- Preserve `.env`, persistent volumes, `data/` and private backups. Use an isolated Compose
+  project, disposable data directory and separate ports for installer tests.
 - `run.sh`: local development (Redis and Qdrant in Docker, API, worker and Vite locally).
 
 ## Commands
 
 ```bash
-./run.sh                                   # run everything locally
+./setup.sh                                 # install or rebuild the Docker stack
+./run.sh                                   # contributor hot reload
 backend/.venv/bin/python -m pytest backend/tests
 npm --prefix frontend run test
 npm --prefix frontend run typecheck
 npm --prefix frontend run lint
 ```
 
-Local URLs: app `127.0.0.1:5173`, API docs `127.0.0.1:8000/docs`, Qdrant dashboard
+Docker app and API: `127.0.0.1:8000`. Development URLs: app `127.0.0.1:5173`, API docs `127.0.0.1:8000/docs`, Qdrant dashboard
 `127.0.0.1:6333/dashboard`.
 
 ## Hard rules

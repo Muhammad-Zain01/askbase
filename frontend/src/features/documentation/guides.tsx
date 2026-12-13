@@ -43,26 +43,19 @@ export const guides: Guide[] = [
   {
     slug: 'setup', group: 'Getting started', label: 'Setup', icon: Terminal,
     title: 'Set up AskBase',
-    summary: 'Run AskBase on your own machine and create the first organization. If your team already runs AskBase, ask an administrator to add you under Team.',
+    summary: 'Use the same Docker installer on a laptop or a VPS. If your team already runs AskBase, ask an administrator to add you under Team.',
     sections: [
-      {id: 'requirements', title: 'Before you begin', body: <>
-        <p>Start Docker with Compose and have an OpenRouter or OpenAI key ready. For local development you’ll also need Python 3.12 and Node.js 24 with npm.</p>
-        <p>Keep the installation private until you finish setup. The first person to complete the wizard becomes the owner.</p>
+      {id: 'docker', title: 'Install with Docker', body: <>
+        <p>Use Git and Bash on macOS or Linux. The installer checks Docker and Compose, and can offer to install them on Ubuntu, Debian or macOS with Homebrew. The containers include Python and Node.js build tools.</p>
         <CodeSample label="Terminal">{`git clone https://github.com/Muhammad-Zain01/askbase.git
 cd askbase
-test -f .env || cp .env.example .env`}</CodeSample>
+./setup.sh`}</CodeSample>
+        <p>Wait for the services to become ready. If setup stops, follow the reported instructions and rerun <code>./setup.sh</code>. It keeps your settings and data.</p>
       </>},
-      {id: 'docker', title: 'Run with Docker', body: <>
-        <p>Run the following command from the project folder, then open <code>http://127.0.0.1:8000</code>. Skip the local development instructions if you use Docker for the whole app.</p>
-        <CodeSample label="Terminal">docker compose up -d --build --wait</CodeSample>
-      </>},
-      {id: 'development', title: 'Run locally for development', body: <>
-        <p>Alternatively, run the application and worker locally. The startup script runs Redis and Qdrant in Docker.</p>
-        <CodeSample label="Terminal">{`python3.12 -m venv backend/.venv
-backend/.venv/bin/python -m pip install -r backend/requirements.txt
-npm --prefix frontend ci
-./run.sh`}</CodeSample>
-        <p>Open <code>http://127.0.0.1:5173</code>. Press <code>Ctrl+C</code> in the terminal to stop the local processes.</p>
+      {id: 'private', title: 'Connect privately', body: <>
+        <p>On your own machine, open <code>http://127.0.0.1:8000</code>. For a VPS, first run this on your computer with your SSH username and server address. Keep the tunnel open and visit the same local address.</p>
+        <CodeSample label="Terminal">ssh -N -L 8000:127.0.0.1:8000 USER@SERVER</CodeSample>
+        <p>Keep the installation private until you finish setup. The first person to complete the wizard becomes the owner.</p>
       </>},
       {id: 'owner', title: 'Create the first organization', body: <>
         <ol>
@@ -71,6 +64,16 @@ npm --prefix frontend ci
           <li>Review the indexing settings. Keep the defaults for your first test and finish setup.</li>
         </ol>
         <p>Next, <Link to={guidePath('sources')}>upload a sample document</Link> and check your first answer.</p>
+      </>},
+      {id: 'https', title: 'Enable HTTPS on a VPS', body: <>
+        <p>After creating the owner, point your domain to the server and allow inbound traffic on ports 80 and 443. Run this on the VPS with your domain if you want AskBase to manage HTTPS through Caddy.</p>
+        <CodeSample label="Terminal">./setup.sh https askbase.example.com</CodeSample>
+        <p>Open your HTTPS address and sign in. If you manage your own proxy, set <code>ASKBASE_PUBLIC_URL</code> in <code>.env</code>, rerun the installer and proxy to port 8000 on loopback instead.</p>
+      </>},
+      {id: 'manage', title: 'Manage your installation', body: <>
+        <p>Run <code>./setup.sh status</code> to check service health or <code>./setup.sh logs</code> to follow the logs. Use <code>stop</code>, <code>start</code> or <code>restart</code> to manage the services.</p>
+        <p>Run <code>./setup.sh backup</code> for a private snapshot. Services stop briefly while it runs. Protect the archive in <code>backups/</code> because it includes your data and encryption key.</p>
+        <p>Use <code>./setup.sh update</code> on a clean Git checkout. When updates are available, it makes a backup before updating and rebuilding.</p>
       </>},
     ],
   },

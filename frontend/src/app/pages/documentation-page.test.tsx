@@ -18,6 +18,8 @@ describe('public documentation', () => {
   it.each([
     ['', 'AskBase documentation'],
     ['/setup', 'Create the first organization'],
+    ['/setup#docker', './setup.sh'],
+    ['/setup#https', './setup.sh https askbase.example.com'],
     ['/sources', 'Check a cited answer'],
     ['/evaluations', 'Prepare questions'],
     ['/publishing', '/a/YOUR_ORG_ID'],

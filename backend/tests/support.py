@@ -1,4 +1,5 @@
 import json
+import os
 import sqlite3
 import threading
 import unittest
@@ -17,7 +18,8 @@ from app.core.config import EMBEDDING_MODELS, Settings
 from app.core.providers import PROVIDERS
 from app.dependencies import SESSION_COOKIE
 
-QDRANT_URL = "http://127.0.0.1:6333"
+QDRANT_URL = os.environ.get("TEST_QDRANT_URL", "http://127.0.0.1:6333")
+REDIS_URL = os.environ.get("TEST_REDIS_URL", "redis://127.0.0.1:6380/15")
 OWNER_EMAIL = "olive@example.com"
 PASSWORD = "correct horse battery"
 
@@ -110,6 +112,7 @@ class AppTestCase(unittest.TestCase):
         self.settings = Settings(
             data_dir=Path(self.storage.name),
             qdrant_url=QDRANT_URL,
+            redis_url=REDIS_URL,
             login_rate_limit=1000,
         )
         self.addCleanup(self.clear_rate_limits)

@@ -1,6 +1,8 @@
 """Run the ingestion and evaluation consumer independently of the web server."""
 import logging
+import os
 from functools import partial
+from pathlib import Path
 
 from celery.signals import worker_ready
 from kombu.exceptions import OperationalError
@@ -89,6 +91,10 @@ def consume_jobs(settings: Settings) -> None:
                     except (OperationalError, OSError):
                         logger.warning("Could not republish queued evaluation %s", job_id)
                         jobs.fail_queued(org_id, job_id, "Could not reach the evaluation queue. Try again when Redis is available.")
+
+            # A solo worker cannot answer a ping while processing a long job.
+            if os.getenv("ASKBASE_WORKER_HEALTH") == "1":
+                Path("/run/askbase/ready").touch()
 
         worker_ready.connect(recover_queue, weak=False)
         try:

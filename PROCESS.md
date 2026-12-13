@@ -1,6 +1,6 @@
 # AskBase Process
 
-Status: Planned. This is how the work in [SPEC.md](SPEC.md) is carried out. Do the phases in
+Status: Phases 0–7 complete. This is how the work in [SPEC.md](SPEC.md) is carried out. Do the phases in
 order. A phase is finished only when its "Done when" list is true and its tests pass.
 
 ## Rules for every phase
@@ -23,19 +23,8 @@ order. A phase is finished only when its "Done when" list is true and its tests 
 
 ## Phase 1: Clean slate
 
-Remove:
-- Models `Assistant`, `AssistantVersion`, `AssistantCheckRun`, `AssistantKey`,
-  `GmailConnection` and `GmailDelivery` (all in `backend/app/models/assistant.py`).
-- Backend: assistant and Gmail routers, services, repositories and schemas, the assistant
-  build task in the worker, and the global `collection` setting.
-- Frontend: the Assistants page, `features/assistants/*`, `lib/api/assistants.ts`, the
-  public assistant page, and any Gmail UI.
-- Gmail documentation, environment variables and the `gmail` Compose profile.
-
-Then reset the database with a fresh initial migration and delete the old Qdrant collections.
-
-Done when the app boots, backend and frontend tests pass, and the UI has no Assistants or
-Gmail pages.
+The single-user prototype, unused integrations and old assistant UI were removed.
+All new installations use the organization-scoped schema.
 
 ## Phase 2: Organizations as the data boundary
 
@@ -109,7 +98,7 @@ any organization's data.
 - Share organization, provider and indexing steps between first run and organization creation.
 - Store provider credentials per organization, and use them from the API and worker.
 - Create members directly from Team and protect the founding owner.
-- Move account details to a page and integration documentation under Settings.
+- Keep account details private and documentation public at `/documentation`.
 - Verify the widget with the published assistant and test both states of the visitor Sources setting.
 
 ## Test strategy

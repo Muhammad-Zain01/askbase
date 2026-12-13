@@ -1,54 +1,72 @@
+x-application: &application
+  image: ${COMPOSE_PROJECT_NAME}-app
+  restart: unless-stopped
+  user: "${ASKBASE_UID:-1000}:${ASKBASE_GID:-1000}"
+  env_file: .env
+  environment:
+    QDRANT_URL: http://qdrant:6333
+    REDIS_URL: redis://redis:6379/0
+    DATA_DIR: /app/data
+    HOME: /tmp
+    USER: askbase
+    PYTHONDONTWRITEBYTECODE: "1"
+  volumes:
+    - ./data:/app/data
+
 services:
   backend:
+    <<: *application
     build:
       context: .
       dockerfile: backend/Dockerfile
-    image: askbase-local
-    env_file: .env
-    environment:
-      QDRANT_URL: http://qdrant:6333
-      REDIS_URL: redis://redis:6379/0
-      DATA_DIR: /app/data
     ports:
-      - "127.0.0.1:8000:8000"
-    volumes:
-      - ./data:/app/data
+      - "127.0.0.1:${ASKBASE_PORT:-8000}:8000"
     depends_on:
       qdrant:
         condition: service_started
       redis:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/openapi.json', timeout=3)"]
+      test:
+        - CMD
+        - python
+        - -c
+        - |
+          from urllib.request import urlopen
+          for url in ('http://qdrant:6333/readyz', 'http://127.0.0.1:8000/api/v1/auth/status', 'http://127.0.0.1:8000/'):
+              urlopen(url, timeout=3).close()
       interval: 10s
-      timeout: 5s
-      retries: 5
-      start_period: 10s
+      timeout: 10s
+      retries: 6
+      start_period: 20s
+
   worker:
-    image: askbase-local
+    <<: *application
     pull_policy: never
-    command: ["python", "-m", "app.workers.worker"]
-    env_file: .env
-    environment:
-      QDRANT_URL: http://qdrant:6333
-      REDIS_URL: redis://redis:6379/0
-      DATA_DIR: /app/data
-    volumes:
-      - ./data:/app/data
+    command: ["env", "ASKBASE_WORKER_HEALTH=1", "python", "-m", "app.workers.worker"]
+    tmpfs:
+      - /run/askbase:mode=1777
     init: true
     stop_grace_period: 5m
     depends_on:
-      qdrant:
-        condition: service_started
-      redis:
-        condition: service_healthy
       backend:
         condition: service_healthy
+      redis:
+        condition: service_healthy
+      qdrant:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "test", "-f", "/run/askbase/ready"]
+      interval: 5s
+      retries: 12
+      start_period: 20s
+
   redis:
     image: redis:8.2.2-alpine
+    restart: unless-stopped
     command: ["redis-server", "--appendonly", "yes"]
     ports:
-      - "127.0.0.1:6380:6379"
+      - "127.0.0.1:${ASKBASE_REDIS_PORT:-6380}:6379"
     volumes:
       - redis_data:/data
     healthcheck:
@@ -56,13 +74,46 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+
   qdrant:
     image: qdrant/qdrant:v1.20.2
+    restart: unless-stopped
     ports:
-      - "127.0.0.1:6333:6333"
+      - "127.0.0.1:${ASKBASE_QDRANT_PORT:-6333}:6333"
     volumes:
       - qdrant_data:/qdrant/storage
+
+  caddy:
+    profiles: [https]
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      ASKBASE_PUBLIC_URL: ${ASKBASE_PUBLIC_URL:-}
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+  # Offline snapshot. Only the backup command runs this read-only helper.
+  snapshot:
+    profiles: [maintenance]
+    image: redis:8.2.2-alpine
+    network_mode: none
+    entrypoint: ["tar", "-czf", "-", "-C", "/snapshot", ".env", "data", "qdrant", "redis"]
+    volumes:
+      - ./.env:/snapshot/.env:ro
+      - ./data:/snapshot/data:ro
+      - qdrant_data:/snapshot/qdrant:ro
+      - redis_data:/snapshot/redis:ro
 
 volumes:
   qdrant_data:
   redis_data:
+  caddy_data:
+  caddy_config:
