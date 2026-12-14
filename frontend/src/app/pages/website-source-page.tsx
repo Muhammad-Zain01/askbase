@@ -38,12 +38,11 @@ export function WebsiteSourcePage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [deleting, setDeleting] = useState<WebsitePage | null>(null);
-  const [previewId, setPreviewId] = useState<string | null>(null);
+  const [preview, setPreview] = useState<{id: string; trigger: HTMLButtonElement} | null>(null);
   const source = detail.data;
   const active = source && isWebsiteActive(source);
   const pages = source?.pages.filter((page) => page.status !== 'excluded') ?? [];
-  // The first page is shown until another is chosen, so the right pane is never empty when there is something to read.
-  const shownId = previewId && pages.some((page) => page.id === previewId) ? previewId : (pages[0]?.id ?? null);
+  const selectedPage = preview && pages.find((page) => page.id === preview.id);
   const canRetry = source && !active && (source.status === 'failed' || source.status === 'partial');
 
   const retry = async () => {
@@ -117,94 +116,85 @@ export function WebsiteSourcePage() {
           </dl>
           {source.truncated ? <Alert tone="warning">The crawl reached its {source.page_limit}-page limit.</Alert> : null}
           {source.error ? <Alert tone="warning">{source.error}</Alert> : null}
-          <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]">
-            <Card className="overflow-hidden">
-              <CardHeader
-                title="Pages"
-                actions={<span className="text-xs tabular-nums text-muted">{source.finished_count} of {pluralize(source.page_count, 'page')} finished</span>}
-              />
-              {pages.length ? (
-                <Table aria-label="Pages">
-                  <TableHead>
-                    <tr>
-                      <TableHeaderCell>Page</TableHeaderCell>
-                      <TableHeaderCell>Status</TableHeaderCell>
-                      <TableHeaderCell className="hidden text-right @md:table-cell">Passages</TableHeaderCell>
-                      <TableHeaderCell className="w-16" aria-label="Actions" />
-                    </tr>
-                  </TableHead>
-                  <TableBody>
-                    {pages.map((page) => {
-                      const {label, tone} = PAGE_STATUS[page.status];
-                      const url = page.resolved_url || page.url;
-                      return (
-                        <TableRow key={page.id} selected={page.id === shownId} onClick={() => setPreviewId(page.id)}>
-                          <TableCell className="w-full max-w-0">
-                            <button
-                              type="button"
-                              className="focus-ring block max-w-full truncate rounded-sm text-left font-medium"
-                              title="View saved page content"
-                              aria-pressed={page.id === shownId}
-                              onClick={(event) => {
-                                event.stopPropagation();
-                                setPreviewId(page.id);
-                              }}
-                            >
-                              {page.title || url}
-                            </button>
-                            {page.title ? <p className="truncate font-mono text-2xs text-muted">{url}</p> : null}
-                            {page.error ? <p className="truncate text-xs text-danger" title={page.error}>{page.error}</p> : null}
-                          </TableCell>
-                          <TableCell className="whitespace-nowrap">
-                            <Badge tone={tone} dot>
-                              {label}
-                            </Badge>
-                          </TableCell>
-                          <TableCell className="hidden text-right tabular-nums @md:table-cell">{page.chunks}</TableCell>
-                          <TableCell>
-                            <div className="flex items-center justify-end">
-                              <Tooltip label="Open original page">
-                                <a
-                                  href={url}
-                                  target="_blank"
-                                  rel="noreferrer"
-                                  className={buttonVariants({variant: 'ghost', size: 'icon-sm'})}
-                                  aria-label={`Open original page ${url}`}
-                                  onClick={(event) => event.stopPropagation()}
-                                >
-                                  <ExternalLink aria-hidden />
-                                </a>
-                              </Tooltip>
-                              <Tooltip label="Delete page">
-                                <Button
-                                  variant="ghost"
-                                  size="icon-sm"
-                                  disabled={!!active}
-                                  className="hover:text-danger"
-                                  aria-label={`Delete page ${url}`}
-                                  onClick={(event) => {
-                                    event.stopPropagation();
-                                    setDeleting(page);
-                                  }}
-                                >
-                                  <Trash2 aria-hidden />
-                                </Button>
-                              </Tooltip>
-                            </div>
-                          </TableCell>
-                        </TableRow>
-                      );
-                    })}
-                  </TableBody>
-                </Table>
-              ) : (
-                <EmptyState icon={<Globe aria-hidden />} title="No pages in this source" />
-              )}
-            </Card>
-            <div className="lg:sticky lg:top-0">
-              <WebsitePagePreview sourceId={sourceId} page={pages.find((page) => page.id === shownId) ?? null} />
-            </div>
-          </div>
+          <Card className="overflow-hidden">
+            <CardHeader
+              title="Pages"
+              actions={<span className="text-xs tabular-nums text-muted">{source.finished_count} of {pluralize(source.page_count, 'page')} finished</span>}
+            />
+            {pages.length ? (
+              <Table stack aria-label="Pages">
+                <TableHead>
+                  <tr>
+                    <TableHeaderCell>Page</TableHeaderCell>
+                    <TableHeaderCell>Status</TableHeaderCell>
+                    <TableHeaderCell className="text-right">Passages</TableHeaderCell>
+                    <TableHeaderCell className="w-16" aria-label="Actions" />
+                  </tr>
+                </TableHead>
+                <TableBody>
+                  {pages.map((page) => {
+                    const {label, tone} = PAGE_STATUS[page.status];
+                    const url = page.resolved_url || page.url;
+                    return (
+                      <TableRow key={page.id} selected={page.id === selectedPage?.id} className="relative hover:bg-fg/[0.02] focus-within:bg-fg/[0.02]">
+                        <TableCell className="w-full max-w-0">
+                          <button
+                            type="button"
+                            className="focus-ring block max-w-full cursor-pointer truncate rounded-sm text-left font-medium after:absolute after:inset-0"
+                            title="View saved page content"
+                            aria-haspopup="dialog"
+                            onClick={(event) => setPreview({id: page.id, trigger: event.currentTarget})}
+                          >
+                            {page.title || url}
+                          </button>
+                          {page.title ? <p className="truncate font-mono text-2xs text-muted">{url}</p> : null}
+                          {page.error ? <p className="truncate text-xs text-danger" title={page.error}>{page.error}</p> : null}
+                        </TableCell>
+                        <TableCell className="whitespace-nowrap">
+                          <Badge tone={tone} dot>
+                            {label}
+                          </Badge>
+                        </TableCell>
+                        <TableCell data-label="Passages" className="text-right tabular-nums">{page.chunks}</TableCell>
+                        <TableCell>
+                          <div className="relative flex items-center justify-end">
+                            <Tooltip label="Open original page">
+                              <a
+                                href={url}
+                                target="_blank"
+                                rel="noreferrer"
+                                className={buttonVariants({variant: 'ghost', size: 'icon-sm'})}
+                                aria-label={`Open original page ${url}`}
+                              >
+                                <ExternalLink aria-hidden />
+                              </a>
+                            </Tooltip>
+                            <Tooltip label="Delete page">
+                              <Button
+                                variant="ghost"
+                                size="icon-sm"
+                                disabled={!!active}
+                                className="hover:text-danger"
+                                aria-label={`Delete page ${url}`}
+                                onClick={() => setDeleting(page)}
+                              >
+                                <Trash2 aria-hidden />
+                              </Button>
+                            </Tooltip>
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
+                </TableBody>
+              </Table>
+            ) : (
+              <EmptyState icon={<Globe aria-hidden />} title="No pages in this source" />
+            )}
+          </Card>
+          {preview && selectedPage ? (
+            <WebsitePagePreview sourceId={sourceId} page={selectedPage} trigger={preview.trigger} onClose={() => setPreview(null)} />
+          ) : null}
         </>
       ) : null}
       {deleting ? (

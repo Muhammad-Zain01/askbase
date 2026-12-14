@@ -2,8 +2,8 @@
 
 AskBase is a self-hosted RAG app: ingest documents and websites, chat with cited answers,
 evaluate retrieval quality, and publish an assistant. It is a multi-tenant
-system. Read [SPEC.md](SPEC.md) for the goals and [PROCESS.md](PROCESS.md) for the phase you
-are working on.
+system. Read [SPEC.md](docs/SPEC.md) for product requirements and follow the
+[engineering checklist](docs/PROCESS.md) for every change.
 
 ## Target design in one paragraph
 
@@ -41,7 +41,7 @@ draft or any release. Visitor history can be promoted into evaluation questions.
   reader mounted when switching between the drawer and full-page view.
 - `setup.sh` manages the same Docker installation locally and on a VPS. Docker bootstrap
   helpers live in `deploy/docker.sh`. `compose.yaml` runs the API with the built frontend,
-  worker, Redis and Qdrant. Caddy is optional after owner registration.
+  worker, Redis and Qdrant.
 - Preserve `.env`, persistent volumes, `data/` and private backups. Use an isolated Compose
   project, disposable data directory and separate ports for installer tests.
 - `run.sh`: local development (Redis and Qdrant in Docker, API, worker and Vite locally).
@@ -120,16 +120,21 @@ Docker app and API: `127.0.0.1:8000`. Development URLs: app `127.0.0.1:5173`, AP
 
 ## Working method
 
-- Work one phase at a time, in the order in `PROCESS.md`. Do not start the next phase until
-  the current phase's "Done when" list is true.
-- Add or update tests in the same change. Isolation tests are required from Phase 2 onward.
-- Update `SPEC.md`, `AGENTS.md` and `README.md` when behavior or structure changes.
-- Prefer small, focused commits. Do not commit unless asked.
-- Before closing a phase, run the review checklist in `PROCESS.md`.
+- Keep all [implementation plans](docs/PROCESS.md#planning) local to `docs/plans/`.
+  Create the directory when needed. Never stage plans or link to them from tracked files.
+- Define measurable success criteria before implementation. Follow the [code review](docs/PROCESS.md#code-review)
+  and [testing](docs/PROCESS.md#testing) checklists during each phase. Include two-organization
+  isolation tests for tenant data. [Verify each phase](docs/PROCESS.md#phase-completion) before
+  starting the next. Remove the local plan after final verification.
+- Update `docs/SPEC.md` and `AGENTS.md` when behavior or structure changes. Keep setup,
+  usage and development instructions in [the guide](docs/GUIDE.md). Update the root
+  `README.md` only when the introduction or feature summary changes.
+- Review each commit against [pre-commit](docs/PROCESS.md#pre-commit) and the full outgoing
+  diff against [pre-push](docs/PROCESS.md#pre-push). Record evidence and stop on failed or
+  unverified required checks. Keep commits focused. Commit or push only when explicitly asked.
 
 ## Current status
 
-The agentic chat implementation and verification record are in [AGENTIC_RAG_PLAN.mdx](AGENTIC_RAG_PLAN.mdx). Phase 17 and the proposed connector work are tracked in [MCP_CUSTOM_API_PLAN.md](MCP_CUSTOM_API_PLAN.md).
 Use LangChain `create_agent` on LangGraph for all chat and evaluation turns. Draft chat uses one verified web provider at a time. Firecrawl and Context.dev each support search, news, reading, mapping, crawling and research. Register only assigned tools and let the agent choose by intent. Never add paid web reads to published chat or evaluations.
 
 Phase 7 (real login) is complete. Users sign in with an email and

@@ -36,7 +36,7 @@ for command in docker node; do
 done
 
 if [[ ! -x "$PYTHON" ]]; then
-  printf '%s\n' 'Create backend/.venv and install backend/requirements.txt first. See README.md.' >&2
+  printf '%s\n' 'Create backend/.venv and install backend/requirements.txt first. See docs/GUIDE.md for setup instructions.' >&2
   exit 1
 fi
 if ! "$PYTHON" -c 'import celery' >/dev/null 2>&1; then

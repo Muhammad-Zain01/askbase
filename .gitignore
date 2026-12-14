@@ -6,6 +6,7 @@
 *.sqlite3*
 /data/
 /backups/
+/docs/plans/
 .pytest_cache/
 .DS_Store
 .playwright-mcp/

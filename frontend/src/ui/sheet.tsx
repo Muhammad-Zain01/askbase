@@ -13,9 +13,10 @@ export const SheetClose = DialogPrimitive.Close;
  * fixed header, a scrolling body and, with `footer`, a fixed row of actions. `bodyClassName` styles the scrolling body
  * (pass 'p-0' when the content brings its own padding).
  */
-export function SheetContent({title, description, footer, children, className, bodyClassName, onCloseAutoFocus}: {
+export function SheetContent({title, description, actions, footer, children, className, bodyClassName, onCloseAutoFocus}: {
   title: ReactNode;
   description?: ReactNode;
+  actions?: ReactNode;
   footer?: ReactNode;
   children: ReactNode;
   className?: string;
@@ -32,9 +33,12 @@ export function SheetContent({title, description, footer, children, className, b
             <DialogPrimitive.Title className="truncate font-heading text-base font-semibold tracking-[-0.01em]">{title}</DialogPrimitive.Title>
             {description ? <DialogPrimitive.Description className="mt-0.5 break-words text-xs text-muted">{description}</DialogPrimitive.Description> : <DialogPrimitive.Description className="sr-only">Details</DialogPrimitive.Description>}
           </div>
-          <DialogPrimitive.Close className="focus-ring -mr-1 rounded-sm p-1 text-muted hover:bg-fg/6 hover:text-fg" aria-label="Close">
-            <X className="size-4" aria-hidden />
-          </DialogPrimitive.Close>
+          <div className="flex shrink-0 items-center gap-1">
+            {actions}
+            <DialogPrimitive.Close className="focus-ring -mr-1 rounded-sm p-1 text-muted hover:bg-fg/6 hover:text-fg" aria-label="Close">
+              <X className="size-4" aria-hidden />
+            </DialogPrimitive.Close>
+          </div>
         </div>
         <div className={cn('min-h-0 flex-1 overflow-y-auto p-(--pad)', bodyClassName)}>{children}</div>
         {footer ? <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border bg-surface-alt px-(--pad) py-2.5">{footer}</div> : null}

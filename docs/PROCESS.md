@@ -13,6 +13,10 @@ A required check that was skipped, failed or lacks evidence blocks completion an
 
 ## Planning
 
+All implementation plans stay local to this checkout in `docs/plans/`. Git ignores the
+directory, so create it when needed with `mkdir -p docs/plans`. Never force-add plans or
+link to them from committed files. Keep shared requirements and decisions in [SPEC.md](SPEC.md).
+
 1. **Find the work.** Look in `docs/plans/` by feature, issue and affected modules.
    Open the matching plan, read the last verification record and compare it with the
    current code and [specification](SPEC.md). Resume at the first unmet criterion.
@@ -235,7 +239,7 @@ npm --prefix frontend run test -- src/lib/api/releases.test.ts
       when all criteria pass. Start the next phase from this verified state.
 - [ ] After the final phase, verify the integrated change across all phases. Transfer
       lasting decisions to the appropriate docs and regression tests. Preserve the verification
-      summary, delete the completed plan and remove its links. Keep unfinished plans in place.
+      summary, delete the completed local plan and keep unfinished plans in place.
 
 ## Pre-commit
 
@@ -248,6 +252,8 @@ These checks are manual. Review exactly what will enter the commit, including ne
       [README](../README.md) only when the introduction or feature summary changes.
 - [ ] Stage only the intended files or hunks. Exclude secrets, local configuration, data,
       backups, debug output and generated artifacts. Inspect tracked and untracked files.
+- [ ] Confirm `git ls-files -- docs/plans/` prints nothing. A tracked plan remains tracked
+      even when its directory is ignored.
 - [ ] Check the staged diff for accidental deletions, unrelated edits and whitespace errors.
       If unstaged changes overlap, verify the staged snapshot independently.
 

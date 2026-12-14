@@ -81,10 +81,14 @@ cd askbase
       {id: 'tools', title: 'Connect a web tool', body: <>
         <p>Chat can search again when it needs more evidence. A greeting can skip retrieval. Choose a chat model that supports tool calls and JSON output.</p>
         <ol>
-          <li>An owner or admin opens <strong>Settings → Integrations</strong>, chooses Firecrawl or Context.dev and saves a key with allowed HTTPS origins such as <code>https://docs.example.org</code>.</li>
-          <li>Test a direct public page on an allowed site. Tests and page reads can cost credits. Open <strong>Tools → Add tool</strong>, select the verified integration under <strong>Web page reader</strong> and confirm. Use <strong>Activity settings</strong> to choose who sees tool calls.</li>
-          <li>Include the full page URL in a draft chat question. Use a direct link without a query or fragment. The provider receives the URL and the chat model receives the excerpt.</li>
+          <li>An owner or admin opens <strong>Settings → Integrations</strong>, chooses Firecrawl or Context.dev and enters the API key.</li>
+          <li>By default, a new connection can read any public HTTPS website. To limit it, turn on <strong>Allowed websites</strong>. Enter an address such as <code>https://docs.example.org</code> and use <strong>Add website</strong> for each additional site. Turning the switch off keeps the saved list.</li>
+          <li>Open <strong>Tools → Add tool → Web search</strong> or choose <strong>Capabilities</strong> beside a service in Settings. Both providers appear in the picker. Save the connection and test a public HTTPS page. Choose <strong>Continue to capabilities</strong> and review the switches. Select <strong>Add web search</strong>. To edit an existing tool, choose <strong>Configure</strong> and then <strong>Save changes</strong>. The next Draft message uses the updated capabilities. Tests and web calls can use credits.</li>
+          <li>Enable <strong>News search</strong> and ask “Find today’s AI news” in Draft chat. Enable <strong>Page reading</strong> to follow up with “Read the second result”. Use <strong>General search</strong> for other topics.</li>
+          <li>For mapping or crawling, include a direct public HTTPS URL without a query or fragment. For in-depth research, enable <strong>Web research</strong> and ask the assistant to research a topic.</li>
         </ol>
+        <p>Providers receive search terms or URLs. Each provider remembers its own capabilities and limits. You can adjust search results, mapped links, crawl pages and depth, research sources, and the Firecrawl research credit cap. Use <strong>Edit</strong> beside <strong>Allowed websites</strong> to update the list. Save and test again before activation. You can set one to four web calls per turn. The default is three. A turn can include one crawl or research request. Use <strong>Activity settings</strong> to choose who sees tool calls.</p>
+
         <p>Chat leaves the index unchanged. To share a page with visitors, import it through <strong>Add source</strong>, select the provider for a single page and publish the draft. Visitors only search the live release.</p>
       </>},
       {id: 'chat', title: 'Check a cited answer', body: <ol>
@@ -109,7 +113,7 @@ cd askbase
     title: 'Publish an assistant',
     summary: 'An owner or administrator can make a tested release available through a hosted page, a website widget or the API.',
     sections: [
-      {id: 'release', title: 'Publish a release', body: <p>Review the draft and the instructions in <strong>Assistant → Answers</strong>. In <strong>Releases</strong>, select <strong>Publish release</strong> and wait for publication to finish. This creates a fixed copy of the draft and makes it the live release.</p>},
+      {id: 'release', title: 'Publish a release', body: <p>Review the draft and the instructions in <strong>Assistant → Answers</strong>. In <strong>Releases</strong>, select <strong>Publish release</strong>, optionally name the release, then confirm to make the draft live. Open an older release’s menu to choose <strong>Make live</strong> or <strong>Delete release</strong>. You can only delete a release when it is neither live nor in use by an evaluation.</p>},
       {id: 'enable', title: 'Turn on public access', body: <p>In <strong>Assistant → Visitors</strong>, choose whether to show sources. Open <strong>Sharing</strong>, select <strong>Turn on</strong> and copy the hosted link. Anyone with the link can use the published assistant.</p>},
       {id: 'test', title: 'Test the hosted link', body: <>
         <p>Open the link in a private browser window and ask a question you tested in Chat. The link has this format.</p>
@@ -123,7 +127,7 @@ cd askbase
     title: 'Embed the website widget',
     summary: 'Give visitors a chat window on your site. The widget uses the same live release as your hosted assistant.',
     sections: [
-      {id: 'origins', title: 'Allow your website', body: <p>First <Link to={guidePath('publishing')}>publish and enable the assistant</Link>. In <strong>Assistant → Widget → Allowed websites</strong>, add the exact origin of the website, such as <code>https://www.example.com</code>. Include a nonstandard port if needed. Leave out paths and save the change.</p>},
+      {id: 'origins', title: 'Allow your website', body: <p>First <Link to={guidePath('publishing')}>publish and enable the assistant</Link>. In <strong>Assistant → Widget → Allowed websites</strong>, add the exact origin of the website, such as <code>https://www.example.com</code>. Include the port for local addresses such as <code>http://localhost:3000</code>. Leave out paths. Use <strong>Add website</strong> for each additional address, then save.</p>},
       {id: 'snippet', title: 'Install the script', body: <>
         <p>Copy the embed code from <strong>Assistant → Widget</strong> and paste it before the closing <code>&lt;/body&gt;</code> tag on your site. Use an AskBase address reachable by visitors. The widget needs no API key.</p>
         <CodeBlock samples={[{label: 'HTML', language: 'text', code: widgetSnippet('YOUR_ORG_ID', BASE_URL)}]} />
