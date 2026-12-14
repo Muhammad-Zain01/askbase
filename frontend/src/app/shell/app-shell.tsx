@@ -1,13 +1,12 @@
 import {useState} from 'react';
-import {BookOpen, Menu, PanelLeft} from 'lucide-react';
-import {Link, Outlet, useLocation} from 'react-router';
+import {Menu, PanelLeft} from 'lucide-react';
+import {Outlet, useLocation} from 'react-router';
 import {AccountMenu} from '@/features/auth/account-menu';
 import {cn} from '@/lib/cn';
 import {Breadcrumb} from '@/ui/breadcrumb';
 import {Button} from '@/ui/button';
-import {buttonVariants} from '@/ui/button-variants';
 import {Sheet, SheetContent, SheetTrigger} from '@/ui/sheet';
-import {DOCS_PATH, routeFor} from '../routes';
+import {routeFor} from '../routes';
 import {BrandLockup} from './brand';
 import {Navigation, Sidebar} from './sidebar';
 
@@ -48,10 +47,7 @@ export function AppShell() {
               </div>
               <span className="truncate text-sm font-medium sm:hidden">{current.label}</span>
             </>}
-            <div className="ml-auto flex items-center gap-1">
-              <Link to={DOCS_PATH} target="_blank" rel="noopener" aria-label="Documentation" className={buttonVariants({variant: 'ghost', size: 'sm'})}>
-                <BookOpen aria-hidden /><span className="hidden lg:inline">Docs</span>
-              </Link>
+            <div className="ml-auto">
               <AccountMenu />
             </div>
           </header>

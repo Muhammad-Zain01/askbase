@@ -76,8 +76,6 @@ export const METRIC_INFO: Record<MetricName, MetricInfo> = {
   },
 };
 
-export const METRIC_ORDER: MetricName[] = ['context_precision', 'context_recall', ...RANKED_METRICS, 'faithfulness', 'factual_correctness', 'expected_behavior'];
-
 export const metricLabel = (name: string, cutoff?: number) => cutoff === undefined ? metricInfo(name).label : metricInfo(name).label.replace('@k', `@${cutoff}`);
 
 export function metricInfo(name: string): MetricInfo {

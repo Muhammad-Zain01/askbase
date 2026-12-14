@@ -9,6 +9,7 @@ from qdrant_client import QdrantClient
 from app.core.config import Settings
 from app.core.process_lock import OrgLocks, ProcessLock
 from app.composition import build_services
+from app.db.database import application_engine
 from app.repositories.document_repository import DocumentRepository
 from app.repositories.organization_repository import OrganizationRepository
 from app.workers.celery_queue import (
@@ -29,7 +30,7 @@ def run_worker(settings: Settings) -> None:
 def consume_jobs(settings: Settings) -> None:
     celery = create_celery(settings.redis_url)
     publish = partial(publish_evaluation, celery)
-    documents = DocumentRepository(settings.data_dir / "rag.sqlite3")
+    documents = DocumentRepository(application_engine(settings.database_url))
     qdrant = QdrantClient(url=settings.qdrant_url, timeout=5, check_compatibility=False)
     try:
         services = build_services(settings, documents, qdrant, partial(publish_ingestion, celery), publish)

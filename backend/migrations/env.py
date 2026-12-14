@@ -1,34 +1,32 @@
 from alembic import context
+from sqlalchemy import inspect, text
 
 from app.core.config import Settings
 from app.db.database import create_database_engine
 from app.models import Base
 
-config = context.config
-
 
 def run_migrations(connection):
-    context.configure(
-        connection=connection,
-        target_metadata=Base.metadata,
-        render_as_batch=True,
-        compare_type=True,
-        compare_server_default=True,
-    )
+    # Serialize the version check and all DDL, even before the version table exists.
+    connection.execute(text("SELECT pg_advisory_xact_lock(hashtext('askbase.migrations'), hashtext(current_schema()))"))
+    tables = set(inspect(connection).get_table_names())
+    if tables - {"alembic_version"} and (
+        "alembic_version" not in tables or not connection.scalar(text("SELECT version_num FROM alembic_version"))
+    ):
+        raise RuntimeError("Refusing to initialize a non-empty database. Choose a dedicated AskBase database.")
+    context.configure(connection=connection, target_metadata=Base.metadata, compare_type=True)
     with context.begin_transaction():
         context.run_migrations()
 
 
 if context.is_offline_mode():
-    raise RuntimeError("Run migrations online so existing SQLite tables can be validated.")
-elif config.attributes.get("connection") is not None:
-    run_migrations(config.attributes["connection"])
+    raise RuntimeError("Run migrations online against PostgreSQL.")
+elif context.config.attributes.get("connection") is not None:
+    run_migrations(context.config.attributes["connection"])
 else:
-    settings = Settings.from_env()
-    engine = create_database_engine(settings.data_dir / "rag.sqlite3")
+    engine = create_database_engine(Settings.from_env().database_url)
     try:
-        with engine.connect().execution_options(sqlite_immediate=True) as connection:
-            with connection.begin():
-                run_migrations(connection)
+        with engine.begin() as connection:
+            run_migrations(connection)
     finally:
         engine.dispose()

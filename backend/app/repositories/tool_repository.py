@@ -35,7 +35,7 @@ class ToolRepository(OrgRepository):
     def set_policy(self, org_id, changes):
         changes = changes.copy()
         limits = changes.pop("limits", None)
-        with self.write() as db:
+        with self.write(org_id) as db:
             item = db.get(ToolSettings, org_id) or ToolSettings(org_id=org_id)
             if not changes.keys().isdisjoint(WEB_FIELDS) or limits is not None:
                 # Remember outgoing choices even for connections created before preferences existed.
@@ -66,7 +66,7 @@ class ToolRepository(OrgRepository):
             db.add(item)
 
     def configure(self, org_id, provider, changes, encrypted=None):
-        with self.write() as db:
+        with self.write(org_id) as db:
             connection = db.get(ToolConnection, (org_id, provider))
             settings = db.get(ToolSettings, org_id)
             if settings and connection:
@@ -121,7 +121,7 @@ class ToolRepository(OrgRepository):
             return item.credentials
 
     def verify(self, org_id, provider, snapshot):
-        with self.write() as db:
+        with self.write(org_id) as db:
             item = db.get(ToolConnection, (org_id, provider))
             if not item or item.credentials != snapshot:
                 raise ServiceError(409, "The integration changed. Test it again.")

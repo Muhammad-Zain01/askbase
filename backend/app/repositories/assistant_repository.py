@@ -17,7 +17,7 @@ class AssistantRepository(OrgRepository):
             return row(item)
 
     def update(self, org_id: str, changes: dict) -> dict:
-        with self.write() as session:
+        with self.write(org_id) as session:
             item = session.get(Assistant, org_id)
             if item is None:
                 raise ServiceError(404, "Organization not found.")

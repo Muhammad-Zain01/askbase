@@ -10,8 +10,8 @@ class IngestionJob(OrgOwned, Base):
         CheckConstraint("kind IN ('ingest_file', 'ingest_website', 'discover_website', 'reindex_draft')", name="ck_ingestion_jobs_kind"),
         CheckConstraint("status IN ('queued', 'running', 'completed', 'failed')", name="ck_ingestion_jobs_status"),
         Index("ix_ingestion_jobs_status", "status"),
-        Index("uq_active_ingestion_job", "kind", "target_id", unique=True,
-              sqlite_where=text("status IN ('queued', 'running')")),
+        Index("uq_active_ingestion_job", "org_id", "kind", "target_id", unique=True,
+              postgresql_where=text("status IN ('queued', 'running')")),
     )
     id: Mapped[str] = mapped_column(Text, primary_key=True)
     kind: Mapped[str] = mapped_column(Text)

@@ -1,38 +1,39 @@
 from pathlib import Path
 
-from alembic import command
 from alembic.config import Config
-from sqlalchemy import URL, Engine, create_engine, event
+from alembic.runtime.migration import MigrationContext
+from alembic.script import ScriptDirectory
+from sqlalchemy import Engine, URL, create_engine, make_url
+from sqlalchemy.exc import ArgumentError
 
 
-def create_database_engine(database_path: Path) -> Engine:
-    database_path.parent.mkdir(parents=True, exist_ok=True)
-    engine = create_engine(
-        URL.create("sqlite", database=str(database_path.resolve())),
-        connect_args={"check_same_thread": False, "timeout": 10},
+def postgres_url(value: str) -> URL:
+    try:
+        url = make_url(value)
+    except (ArgumentError, ValueError):
+        raise ValueError("Invalid DATABASE_URL. Provide a PostgreSQL connection URL.") from None
+    if url.drivername not in {"postgresql", "postgresql+psycopg"} or not url.database:
+        raise ValueError("DATABASE_URL must specify a PostgreSQL database.")
+    return url.set(drivername="postgresql+psycopg")
+
+
+def create_database_engine(database_url: str) -> Engine:
+    return create_engine(
+        postgres_url(database_url), pool_pre_ping=True, pool_size=5, max_overflow=10,
+        connect_args={"connect_timeout": 10}, hide_parameters=True,
     )
 
-    @event.listens_for(engine, "connect")
-    def configure_sqlite(connection, record):
-        connection.isolation_level = None
-        cursor = connection.cursor()
-        cursor.execute("PRAGMA foreign_keys=ON")
-        cursor.execute("PRAGMA journal_mode=WAL")
-        cursor.close()
 
-    @event.listens_for(engine, "begin")
-    def begin_transaction(connection):
-        immediate = connection.get_execution_options().get("sqlite_immediate", False)
-        connection.exec_driver_sql("BEGIN IMMEDIATE" if immediate else "BEGIN")
-
+def application_engine(database_url: str) -> Engine:
+    """Refuse to serve an uninitialized or out-of-date database. Only Alembic writes DDL."""
+    engine = create_database_engine(database_url)
+    try:
+        config = Config(str(Path(__file__).resolve().parents[2] / "alembic.ini"))
+        head = ScriptDirectory.from_config(config).get_current_head()
+        with engine.connect() as connection:
+            if MigrationContext.configure(connection).get_current_revision() != head:
+                raise RuntimeError("AskBase database is not up to date. Run alembic upgrade head.")
+    except Exception:
+        engine.dispose()
+        raise
     return engine
-
-
-def upgrade_database(engine: Engine) -> None:
-    root = Path(__file__).resolve().parents[2]
-    config = Config(str(root / "alembic.ini"))
-    config.set_main_option("script_location", str(root / "migrations"))
-    with engine.connect().execution_options(sqlite_immediate=True) as connection:
-        with connection.begin():
-            config.attributes["connection"] = connection
-            command.upgrade(config, "head")

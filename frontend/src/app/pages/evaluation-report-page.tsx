@@ -4,7 +4,6 @@ import {ArrowLeft, RotateCw, Trash2} from 'lucide-react';
 import {useDocuments} from '@/features/documents/documents-context';
 import {CompareSection} from '@/features/evaluations/compare-section';
 import {DeleteEvaluationDialog} from '@/features/evaluations/delete-evaluation-dialog';
-import {GuideSheet} from '@/features/evaluations/guide-sheet';
 import {JobBanner} from '@/features/evaluations/job-banner';
 import {useJobs} from '@/features/jobs/jobs-context';
 import {MetricBreakdown} from '@/features/evaluations/metric-breakdown';
@@ -129,7 +128,6 @@ export function EvaluationReportPage({runId}: {runId: string}) {
         }
         actions={
           <>
-            <GuideSheet />
             <Button variant="outline" onClick={() => void runAgain()} loading={busy} disabled={!data || isRunActive(data)} title="Runs this document’s approved questions again as a new report">
               <RotateCw aria-hidden />
               Run again

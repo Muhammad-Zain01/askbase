@@ -1,10 +1,8 @@
-from pathlib import Path
 from uuid import uuid4
 
 from sqlalchemy import func, select, update
 
 from app.core.errors import ServiceError
-from app.db.database import create_database_engine, upgrade_database
 from app.models.document import Document, IngestionAttempt
 from app.models.ingestion_job import IngestionJob
 from app.models.source import WebsitePage
@@ -12,17 +10,6 @@ from app.repositories.base import OrgRepository, row, utc_now
 
 
 class DocumentRepository(OrgRepository):
-    """Owns the database connection: opening it also brings the schema up to date."""
-
-    def __init__(self, database_path: Path):
-        engine = create_database_engine(database_path)
-        try:
-            upgrade_database(engine)
-        except Exception:
-            engine.dispose()
-            raise
-        super().__init__(engine)
-
     def close(self) -> None:
         self.engine.dispose()
 
@@ -40,8 +27,7 @@ class DocumentRepository(OrgRepository):
     def begin(self, org_id: str, document_id: str, filename: str, fingerprint: str, storage_path: str, size: int) -> str:
         now = utc_now()
         attempt_id = str(uuid4())
-        # Reserve SQLite's writer before checking state to serialize competing uploads.
-        with self.write() as session:
+        with self.write(org_id) as session:
             document = self.find(session, Document, org_id, document_id)
             if document and document.status == "processing":
                 raise ServiceError(409, "This document is already being ingested.")

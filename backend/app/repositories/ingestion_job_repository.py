@@ -39,7 +39,7 @@ class IngestionJobRepository(OrgRepository):
             return job_row(job) if job else None
 
     def submit_discovery(self, org_id, url, limit):
-        with self.write() as session:
+        with self.write(org_id) as session:
             active = session.scalar(select(Job).where(
                 Job.org_id == org_id, Job.kind == DISCOVERY, Job.title == url, Job.status.in_(ACTIVE),
                 Job.details["page_limit"].as_integer() == limit,
@@ -72,7 +72,7 @@ class IngestionJobRepository(OrgRepository):
             return status is not None and status != "completed"
 
     def retry_failed(self, org_id, job_id):
-        with self.write() as session:
+        with self.write(org_id) as session:
             job = self.require(session, Job, org_id, job_id, "Job not found.")
             if job.status != "failed":
                 raise ServiceError(409, "Only failed jobs can be retried.")
@@ -85,7 +85,7 @@ class IngestionJobRepository(OrgRepository):
 
     def submit_file(self, org_id, document_id, filename, fingerprint, path, size):
         now = utc_now()
-        with self.write() as session:
+        with self.write(org_id) as session:
             active = session.scalar(select(Job).where(
                 Job.org_id == org_id, Job.kind == FILE, Job.target_id == document_id, Job.status.in_(ACTIVE),
             ))
@@ -106,7 +106,7 @@ class IngestionJobRepository(OrgRepository):
             return job_row(job), True
 
     def retry_file(self, org_id, job_id):
-        with self.write() as session:
+        with self.write(org_id) as session:
             job = self.find(session, Job, org_id, job_id)
             if job is None or job.kind != FILE:
                 raise ServiceError(404, "Ingestion job not found.")
@@ -125,7 +125,7 @@ class IngestionJobRepository(OrgRepository):
             requeue_job(job)
 
     def claim(self, org_id, job_id):
-        with self.write() as session:
+        with self.write(org_id) as session:
             job = self.find(session, Job, org_id, job_id)
             if job is None or job.status != "queued":
                 return None
@@ -152,7 +152,7 @@ class IngestionJobRepository(OrgRepository):
             job.stage = None
 
     def finish(self, org_id, job_id, *, error=None, source_status=None, source_error=None, discovery=None) -> bool:
-        with self.write() as session:
+        with self.write(org_id) as session:
             job = self.require(session, Job, org_id, job_id, "Job not found.")
             if job.kind == REINDEX and (job.details or {}).get("reindex_again"):
                 requeue_job(job)
@@ -173,7 +173,7 @@ class IngestionJobRepository(OrgRepository):
             return False
 
     def fail_queued(self, org_id, job_id, error):
-        with self.write() as session:
+        with self.write(org_id) as session:
             job = self.find(session, Job, org_id, job_id)
             if job is None or job.status != "queued":
                 return
@@ -189,7 +189,7 @@ class IngestionJobRepository(OrgRepository):
 
     def recover(self, org_id):
         """Only the worker recovers abandoned work. Saved website pages can resume without a fetch."""
-        with self.write() as session:
+        with self.write(org_id) as session:
             for job in session.scalars(select(Job).where(Job.org_id == org_id, Job.status == "running")):
                 if job.kind == FILE:
                     self.set_finished(job, "failed", INTERRUPTED)

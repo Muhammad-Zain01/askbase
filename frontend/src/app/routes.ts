@@ -32,7 +32,6 @@ export const ROUTES: readonly AppRoute[] = [
   {path: '/account', label: 'My account', icon: UserRound, group: 'Organization', hidden: true},
 ];
 
-export const DOCS_PATH = '/documentation';
 export const LOGIN_PATH = '/login';
 export const SETUP_PATH = '/setup';
 export const CREATE_ORGANIZATION_PATH = '/organizations/new';

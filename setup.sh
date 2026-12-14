@@ -32,6 +32,7 @@ esac
 
 # shellcheck source=deploy/docker.sh
 source ./deploy/docker.sh
+source ./deploy/database.sh
 stage="Checking Docker"
 ensure_docker
 ASKBASE_UID=$(id -u)
@@ -51,6 +52,7 @@ if [[ "$action" == install ]]; then
     (set -C; cat .env.example >.env) || die "Cannot create .env. Check write access."
     echo "Created a private .env from .env.example."
   fi
+  ensure_database_password "${docker_cli[@]}"
   mkdir -p data
 fi
 [[ -f .env && -r .env ]] || die "Missing or unreadable .env. Run ./setup.sh to initialize a new installation."
@@ -72,9 +74,10 @@ check_installation() {
       die "HISTORY_RETENTION_DAYS must be between 1 and 3650."
     fi
   done
-  for service in backend redis qdrant; do
+  for service in backend postgres redis qdrant; do
     case "$service" in
       backend) value=$port ;;
+      postgres) value=${ASKBASE_POSTGRES_PORT:-$(setting ASKBASE_POSTGRES_PORT)}; value=${value:-5433} ;;
       redis) value=${ASKBASE_REDIS_PORT:-$(setting ASKBASE_REDIS_PORT)}; value=${value:-6380} ;;
       qdrant) value=${ASKBASE_QDRANT_PORT:-$(setting ASKBASE_QDRANT_PORT)}; value=${value:-6333} ;;
     esac
@@ -99,16 +102,18 @@ start_stack() {
 backup() {
   local archive service
   stage="Preparing backup"
-  for service in backend worker qdrant redis; do
+  for service in backend worker postgres qdrant redis; do
     [[ -n "$(compose ps --status running -q "$service")" ]] ||
       die "Backup requires the running Docker installation. Check ./setup.sh status ($service is missing)."
   done
-  [[ -s data/rag.sqlite3 ]] || die "No AskBase database found in ./data. Check the installation directory."
+  if [[ -n "${DATABASE_URL:-}" ]] || grep -q '^DATABASE_URL=.' .env; then
+    die "The Compose snapshot only covers bundled PostgreSQL. Back up the configured database separately before updating."
+  fi
   mkdir -p backups
   archive="backups/askbase-$(date -u +%Y%m%dT%H%M%SZ).tar.gz"
   [[ ! -e "$archive" ]] || die "A backup with this timestamp already exists."
   stage="Stopping services for a consistent backup"
-  trap 'compose start >&2 || echo "Could not restart services. Run ./setup.sh start." >&2' EXIT
+  trap 'compose start postgres redis qdrant backend worker >&2 || echo "Could not restart services. Run ./setup.sh start." >&2' EXIT
   compose stop
   stage="Writing backup. Check disk space and permissions."
   if ! compose run --rm --no-deps -T snapshot >"$archive.partial" ||

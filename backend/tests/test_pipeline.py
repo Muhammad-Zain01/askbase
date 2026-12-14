@@ -14,7 +14,9 @@ from qdrant_client import QdrantClient, models
 from app.core.providers import PROVIDERS
 from app.application import create_app
 from app.core.config import Settings
+from app.db.database import application_engine
 from app.repositories.conversation_repository import ConversationRepository
+from app.repositories.document_repository import DocumentRepository
 from app.repositories.settings_repository import SettingsRepository
 from app.schemas.rag import ChatRequest
 from support import AppTestCase
@@ -136,9 +138,8 @@ class PipelineTests(AppTestCase):
 
     def test_missing_key_is_an_http_error(self):
         org_id = self.create_org("No key")
-        import sqlite3
-        with sqlite3.connect(self.settings.data_dir / "rag.sqlite3") as connection:
-            connection.execute("DELETE FROM provider_credentials WHERE org_id = ?", (org_id,))
+        with self.database() as connection:
+            connection.execute("DELETE FROM provider_credentials WHERE org_id = %s", (org_id,))
         response = self.client.post(f"/api/v1/orgs/{org_id}/ingest", files={"file": ("a.txt", b"Some text.")})
         self.assertEqual(response.status_code, 503)
         self.assertIn("API key", response.json()["detail"])
@@ -178,8 +179,7 @@ class PipelineTests(AppTestCase):
         self.assertEqual([attempt["status"] for attempt in attempts], ["succeeded", "succeeded"])
         points, _ = self.db.scroll(self.draft)
         self.assertEqual(points[0].payload["document_id"], document["id"])
-        from app.repositories.document_repository import DocumentRepository
-        reopened = DocumentRepository(self.settings.data_dir / "rag.sqlite3")
+        reopened = DocumentRepository(application_engine(self.settings.database_url))
         self.addCleanup(reopened.close)
         self.assertEqual(reopened.list_documents(self.org_id)[0]["id"], document["id"])
 
@@ -197,7 +197,7 @@ class PipelineTests(AppTestCase):
         engine = self.app.state.rag_controller.ingestion.records.engine
         with engine.connect() as connection:
             self.assertEqual(connection.exec_driver_sql(
-                "SELECT COUNT(*) FROM ingestion_attempts WHERE document_id = ?", (target["id"],),
+                "SELECT COUNT(*) FROM ingestion_attempts WHERE document_id = %s", (target["id"],),
             ).scalar(), 0)
         remaining, = self.client.get(f"{self.base}/documents").json()
         self.assertTrue((self.stored_file(remaining)).is_file())
@@ -244,14 +244,13 @@ class PipelineTests(AppTestCase):
 
     def test_busy_document_and_interrupted_attempt_recovery(self):
         from app.core.errors import ServiceError
-        from app.repositories.document_repository import DocumentRepository
         records = self.app.state.rag_controller.ingestion.records
         attempt_id = records.begin(self.org_id, "document-test", "a.txt", "hash", "uploads/a.txt", 3)
         with self.assertRaises(ServiceError) as error:
             records.begin(self.org_id, "document-test", "a.txt", "hash", "uploads/a.txt", 3)
         self.assertEqual(error.exception.status_code, 409)
         self.assertEqual(len(records.list_attempts(self.org_id, "document-test")), 1)
-        reopened = DocumentRepository(self.settings.data_dir / "rag.sqlite3")
+        reopened = DocumentRepository(application_engine(self.settings.database_url))
         self.addCleanup(reopened.close)
         reopened.recover_interrupted(self.org_id)
         attempt = reopened.list_attempts(self.org_id, "document-test")[0]

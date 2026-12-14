@@ -1,7 +1,5 @@
 from support import chat_result, chat_frames
-import sqlite3
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
 from unittest.mock import patch
 
 from app.core.errors import ServiceError
@@ -25,8 +23,8 @@ class HistoryCase(AssistantCase):
 
     def age(self, exchange_id, days):
         """Moves an exchange back in time, as if it had been asked `days` ago."""
-        with sqlite3.connect(Path(self.storage.name) / "rag.sqlite3") as db:
-            db.execute("update visitor_exchanges set created_at = ? where id = ?",
+        with self.database() as db:
+            db.execute("update visitor_exchanges set created_at = %s where id = %s",
                        ((datetime.now(timezone.utc) - timedelta(days=days)).isoformat(), exchange_id))
 
 

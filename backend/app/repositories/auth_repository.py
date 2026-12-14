@@ -2,6 +2,7 @@ from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
 from sqlalchemy import delete, func, select
+from sqlalchemy.dialects.postgresql import insert
 
 from app.core.errors import ServiceError
 from app.core.roles import at_least
@@ -100,7 +101,7 @@ class MemberRepository(OrgRepository):
             return [self.member(user, membership) for user, membership in session.execute(query)]
 
     def add_account(self, org_id: str, actor_id: str, email: str, password_hash: str | None) -> dict:
-        with self.write() as session:
+        with self.write(org_id) as session:
             actor = session.get(Membership, (org_id, actor_id))
             if actor is None:
                 raise ServiceError(404, "Organization not found.")
@@ -115,17 +116,20 @@ class MemberRepository(OrgRepository):
             else:
                 if not password_hash:
                     raise ServiceError(422, "Enter a password for the new account.")
-                account = User(id=uuid4().hex, email=email, name=email.split("@", 1)[0][:80],
-                               password_hash=password_hash, created_at=utc_now())
-                session.add(account)
-                session.flush()
+                # Admins in different organizations can invite the same email concurrently.
+                account = session.scalar(insert(User).values(
+                    id=uuid4().hex, email=email, name=email.split("@", 1)[0][:80],
+                    password_hash=password_hash, created_at=utc_now(),
+                ).on_conflict_do_nothing(index_elements=[User.email]).returning(User))
+                if account is None:
+                    raise ServiceError(409, "This account already exists. Leave the password blank to add it.")
             membership = Membership(org_id=org_id, user_id=account.id, role="member", is_founder=False,
                                     created_at=utc_now())
             session.add(membership)
             return self.member(account, membership)
 
     def change_membership(self, org_id: str, actor_id: str, user_id: str, role: str | None) -> None:
-        with self.write() as session:
+        with self.write(org_id) as session:
             actor = session.get(Membership, (org_id, actor_id))
             member = session.get(Membership, (org_id, user_id))
             if actor is None or member is None:

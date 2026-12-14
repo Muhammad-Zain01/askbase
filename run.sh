@@ -39,7 +39,7 @@ if [[ ! -x "$PYTHON" ]]; then
   printf '%s\n' 'Create backend/.venv and install backend/requirements.txt first. See docs/GUIDE.md for setup instructions.' >&2
   exit 1
 fi
-if ! "$PYTHON" -c 'import celery' >/dev/null 2>&1; then
+if ! "$PYTHON" -c 'import celery, psycopg' >/dev/null 2>&1; then
   printf '%s\n' 'Install the updated backend dependencies with backend/.venv/bin/python -m pip install -r backend/requirements.txt.' >&2
   exit 1
 fi
@@ -56,12 +56,17 @@ if ! docker info >/dev/null 2>&1; then
   exit 1
 fi
 
-printf '%s\n' 'Starting Qdrant and Redis for local development…'
+source ./deploy/database.sh
+if [[ ! -f .env ]]; then
+  (umask 077; set -C; cat .env.example >.env)
+fi
+ensure_database_password docker
+printf '%s\n' 'Starting PostgreSQL, Qdrant and Redis for local development…'
 if [[ -n "$(docker compose ps --status running -q backend worker)" ]]; then
   echo 'A Docker installation is running. Stop it with ./setup.sh stop before starting development.' >&2
   exit 1
 fi
-docker compose up -d --wait redis qdrant
+docker compose up -d --wait postgres redis qdrant
 
 "$PYTHON" - <<'PY'
 import socket
@@ -94,6 +99,9 @@ export QDRANT_URL="http://127.0.0.1:6333"
 export REDIS_URL="redis://127.0.0.1:6380/0"
 export DATA_DIR="$PROJECT_DIR/data"
 
+printf '%s\n' 'Applying PostgreSQL migrations…'
+(cd "$PROJECT_DIR/backend" && "$PYTHON" -m alembic upgrade head)
+
 (
   cd "$PROJECT_DIR/backend"
   exec "$PYTHON" -m uvicorn main:app --host 127.0.0.1 --port 8000 --reload
@@ -116,7 +124,7 @@ printf '\n%s\n' \
   'Frontend: http://127.0.0.1:5173' \
   'API docs: http://127.0.0.1:8000/docs' \
   'Qdrant: http://127.0.0.1:6333/dashboard' \
-  'Press Ctrl+C to stop the frontend, API and worker. Redis and Qdrant stay running.'
+  'Press Ctrl+C to stop the frontend, API and worker. PostgreSQL, Redis and Qdrant stay running.'
 
 # Bash 3.2 on macOS does not support wait -n.
 while kill -0 "$backend_pid" 2>/dev/null && kill -0 "$frontend_pid" 2>/dev/null && kill -0 "$worker_pid" 2>/dev/null; do

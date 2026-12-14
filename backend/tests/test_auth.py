@@ -1,5 +1,4 @@
 import re
-import sqlite3
 from dataclasses import replace
 
 from fastapi.testclient import TestClient
@@ -28,9 +27,6 @@ class AuthCase(AppTestCase):
         self.assertEqual(client.post("/api/v1/auth/login", json={"email": email, "password": PASSWORD}).status_code, 200)
         return client
 
-    def database(self):
-        return sqlite3.connect(self.settings.data_dir / "rag.sqlite3")
-
 
 class AccountTests(AuthCase):
     def test_the_first_account_is_created_by_whoever_opens_a_new_installation_and_nobody_else_can(self):
@@ -41,8 +37,9 @@ class AccountTests(AuthCase):
 
     def test_passwords_and_session_tokens_are_stored_only_as_digests(self):
         token = self.client.cookies.get(SESSION_COOKIE)
-        users = self.database().execute("select password_hash from users").fetchall()
-        sessions = [row[0] for row in self.database().execute("select digest from auth_sessions")]
+        with self.database() as db:
+            users = db.execute("select password_hash from users").fetchall()
+            sessions = [row[0] for row in db.execute("select digest from auth_sessions")]
         self.assertTrue(users[0][0].startswith("scrypt$") and PASSWORD not in users[0][0])
         self.assertEqual(sessions, [digest_of(token)])
         self.assertTrue(verify_password(PASSWORD, hash_password(PASSWORD)))
@@ -76,7 +73,8 @@ class AccountTests(AuthCase):
         client.post("/api/v1/auth/login", json={"email": OWNER_EMAIL, "password": PASSWORD})
         outcomes = [item["outcome"] for item in client.get("/api/v1/auth/activity").json()]
         self.assertEqual(sorted(outcomes), ["bad_password", "signed_in", "signed_in"])
-        everything = " ".join(str(value) for event in self.database().execute("select * from sign_in_events") for value in event)
+        with self.database() as db:
+            everything = " ".join(str(value) for event in db.execute("select * from sign_in_events") for value in event)
         self.assertNotIn(PASSWORD, everything)
         self.assertNotIn("not the password", everything)
         self.assertIn("unknown_email", everything)

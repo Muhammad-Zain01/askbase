@@ -46,7 +46,7 @@ class ConversationRepository(OrgRepository):
 
     def save_turn(self, org_id, session_id, question, answer, citations, retrieval, *, new_session):
         # The service serializes turns; commit both messages together after generation succeeds.
-        with self.write() as db:
+        with self.write(org_id) as db:
             if new_session:
                 now = utc_now()
                 item = ChatSession(id=session_id, org_id=org_id, title=question[:80], created_at=now, updated_at=now)

@@ -292,7 +292,7 @@ function AddSourceForm({
                                 {...props}
                                 leading={<Globe aria-hidden />}
                                 type="url"
-                                placeholder="https://example.com/docs"
+                                placeholder="https://example.com/pricing"
                                 maxLength={2048}
                                 value={input.url}
                                 disabled={busy}

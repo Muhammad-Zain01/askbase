@@ -1,4 +1,3 @@
-import sqlite3
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
@@ -18,7 +17,7 @@ class ToolTests(AssistantCase):
             body = {"api_key": secret, "origins": ["https://example.org"]}
             assert self.client.post(path, json=body).status_code == 204
             assert secret not in self.client.get(settings).text
-            with sqlite3.connect(self.settings.data_dir / "rag.sqlite3") as db:
+            with self.database() as db:
                 assert secret not in str(db.execute("select encrypted_key from tool_connections").fetchall())
             assert not self.client.get(other + "/tools").json()["integrations"][0]["connected"]
             assert self.client.patch(settings, json={"scraper": "example"}).status_code == 409

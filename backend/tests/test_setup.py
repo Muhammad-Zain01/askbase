@@ -28,11 +28,16 @@ def test_compose_only_exposes_local_application_services(tmp_path):
     )
     config = json.loads(result.stdout)
     services = config["services"]
-    assert set(services) == {"backend", "worker", "redis", "qdrant", "snapshot"}
+    assert set(services) == {"backend", "worker", "postgres", "migrate", "redis", "qdrant", "snapshot"}
     assert services["snapshot"]["profiles"] == ["maintenance"]
     assert set(config["networks"]) == {"default"}
-    assert set(config["volumes"]) == {"redis_data", "qdrant_data"}
+    assert set(config["volumes"]) == {"postgres_data", "redis_data", "qdrant_data"}
     assert services["backend"]["environment"]["FORWARDED_ALLOW_IPS"] == "192.0.2.1"
+    assert services["migrate"]["depends_on"]["postgres"]["condition"] == "service_healthy"
+    assert services["backend"]["depends_on"]["migrate"]["condition"] == "service_completed_successfully"
+    assert services["worker"]["depends_on"]["backend"]["condition"] == "service_healthy"
+    assert services["migrate"]["command"] == ["python", "-m", "alembic", "upgrade", "head"]
+    assert len({services[key]["environment"]["DATABASE_URL"] for key in ("migrate", "backend", "worker")}) == 1
     for service in services.values():
         assert all(port["host_ip"] == "127.0.0.1" for port in service.get("ports", []))
 
@@ -48,6 +53,7 @@ def checkout(tmp_path):
     docker.write_text("""#!/usr/bin/env bash
 echo "$*" >> calls
 case "$*" in
+  "volume ls "*) echo "${EXISTING_VOLUME:-}" ;;
   "compose up --help") echo --wait-timeout ;;
   *"build backend") exit "${BUILD_ERROR:-0}" ;;
   *"up -d"*) exit "${UP_ERROR:-0}" ;;
@@ -73,7 +79,9 @@ def test_repeat_install_preserves_data_and_settings(checkout):
     assert env.stat().st_mode & 0o077 == 0
     assert (checkout / "data").is_dir()
     (checkout / "data/keep").write_text("keep")
-    text = "COMPOSE_PROJECT_NAME=my_existing_volumes\nCUSTOM=$(touch unsafe)\n"
+    password, = [line for line in env.read_text().splitlines() if line.startswith("ASKBASE_DB_PASSWORD=")]
+    assert len(password.split("=")[1]) == 64
+    text = password + "\nCOMPOSE_PROJECT_NAME=my_existing_volumes\nCUSTOM=$(touch unsafe)\n"
     env.write_text(text)
     assert run(checkout).returncode == 0
     assert env.read_text() == text
@@ -113,7 +121,7 @@ def test_installer_does_not_manage_public_endpoints(checkout):
     assert not (checkout / "calls").exists()
     assert not (checkout / ".env").exists()
 
-    config = "ASKBASE_PUBLIC_URL=https://docs.example.org\nFORWARDED_ALLOW_IPS=192.0.2.1\n"
+    config = "ASKBASE_DB_PASSWORD=example\nASKBASE_PUBLIC_URL=https://docs.example.org\nFORWARDED_ALLOW_IPS=192.0.2.1\n"
     (checkout / ".env").write_text(config)
     curl = checkout / "curl"
     curl.write_text("#!/bin/sh\ntouch contacted-host\nexit 1\n")
@@ -125,19 +133,35 @@ def test_installer_does_not_manage_public_endpoints(checkout):
     assert "--profile" not in (checkout / "calls").read_text()
 
 
+def test_missing_password_for_initialized_volume_is_not_replaced(checkout):
+    (checkout / ".env").write_text("COMPOSE_PROJECT_NAME=previous\n")
+    result = run(checkout, EXISTING_VOLUME="previous_postgres_data")
+    assert result.returncode != 0 and "Restore ASKBASE_DB_PASSWORD" in result.stderr
+    assert "ASKBASE_DB_PASSWORD" not in (checkout / ".env").read_text()
+    assert "build backend" not in (checkout / "calls").read_text()
+
+
+def test_backup_refuses_to_omit_external_database(checkout):
+    assert run(checkout).returncode == 0
+    result = run(checkout, "backup", DATABASE_URL="postgresql://db/other")
+    assert result.returncode != 0 and "separately" in result.stderr
+    assert "compose.yaml stop" not in (checkout / "calls").read_text()
+
+
 def test_failed_backup_restarts_previous_stack(checkout):
     assert run(checkout).returncode == 0
-    (checkout / "data/rag.sqlite3").write_text("fixture")
     assert run(checkout, "backup").returncode != 0
-    assert (checkout / "calls").read_text().rstrip().endswith("compose -f compose.yaml start")
+    assert (checkout / "calls").read_text().rstrip().endswith("compose -f compose.yaml start postgres redis qdrant backend worker")
     assert not list((checkout / "backups").iterdir())
 
 
 def test_login_settings_are_applied_without_printing_invalid_values():
     with patch("app.core.config.load_dotenv"), patch.dict(os.environ, {
+        "DATABASE_URL": "postgresql://example:private@localhost/test",
         "SESSION_DAYS": "7", "SIGN_IN_AUDIT_DAYS": "14", "LOGIN_RATE_LIMIT": "3",
     }, clear=True):
         settings = Settings.from_env()
+        assert "private" not in repr(settings)
         assert (settings.session_days, settings.sign_in_audit_days, settings.login_rate_limit) == (7, 14, 3)
         os.environ["LOGIN_RATE_LIMIT"] = "bad-input"
         with pytest.raises(ValueError, match=r"^LOGIN_RATE_LIMIT must be a positive integer\.$"):

@@ -1,7 +1,5 @@
 import {useState, type FormEvent} from 'react';
 import {Ellipsis, Plus, Trash2} from 'lucide-react';
-import {Link} from 'react-router';
-import {DOCS_PATH} from '@/app/routes';
 import {useOrgId} from '@/features/organizations/organization-context';
 import {createApiKey, deleteApiKey, errorMessage, listApiKeys, MAX_KEY_NAME, type ApiKey, type CreatedApiKey} from '@/lib/api';
 import {formatDateTime} from '@/lib/format';
@@ -30,15 +28,7 @@ export function ApiKeysCard() {
     <Card>
       <CardHeader
         title="API keys"
-        description={
-          <>
-            Use these keys on your server to ask the live assistant questions. See{' '}
-            <Link to={`${DOCS_PATH}/api`} target="_blank" rel="noopener" className="font-medium text-fg underline decoration-fg/30 underline-offset-2 hover:decoration-fg">
-              Developer API
-            </Link>
-            .
-          </>
-        }
+        description="Use these keys on your server to ask the live assistant questions."
         actions={
           <Button size="sm" onClick={() => setCreating(true)}>
             <Plus aria-hidden />

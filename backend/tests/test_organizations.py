@@ -1,5 +1,4 @@
 from support import chat_result, chat_frames
-import sqlite3
 from dataclasses import replace
 from unittest.mock import patch
 
@@ -71,8 +70,8 @@ class OrganizationTests(AppTestCase):
         self.assertEqual(response.json()["configured_providers"], ["openai", "openrouter"])
         self.assertNotIn(secret, response.text)
         self.assertIn("openai/gpt-5-mini", response.json()["chat_models"])
-        with sqlite3.connect(self.settings.data_dir / "rag.sqlite3") as db:
-            keys = db.execute("SELECT provider, encrypted_key FROM provider_credentials WHERE org_id = ?", (self.org_id,)).fetchall()
+        with self.database() as db:
+            keys = db.execute("SELECT provider, encrypted_key FROM provider_credentials WHERE org_id = %s", (self.org_id,)).fetchall()
         self.assertEqual(len(keys), 2)
         self.assertNotIn(secret, str(keys))
         jobs = self.app.state.jobs_controller.ingestion

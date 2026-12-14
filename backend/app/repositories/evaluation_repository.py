@@ -86,7 +86,7 @@ class EvaluationRepository(OrgRepository):
         if kind:
             query = query.where(Case.kind == kind)
         if search:
-            query = query.where(Case.question.contains(search, autoescape=True))
+            query = query.where(Case.question.icontains(search, autoescape=True))
         return query
 
     def questions(self, org_id, document_id=None, review_status=None, kind=None, search=None, limit=50, offset=0):
@@ -144,7 +144,7 @@ class EvaluationRepository(OrgRepository):
             item = session.get(EvaluationSettings, org_id)
             if item:
                 return item.values
-        with self.write() as session:
+        with self.write(org_id) as session:
             item = session.get(EvaluationSettings, org_id)
             if item is None:
                 item = EvaluationSettings(org_id=org_id, values=defaults)
@@ -152,7 +152,7 @@ class EvaluationRepository(OrgRepository):
             return item.values
 
     def save_settings(self, org_id, values):
-        with self.write() as session:
+        with self.write(org_id) as session:
             session.merge(EvaluationSettings(org_id=org_id, values=values))
         return values
 
@@ -165,7 +165,7 @@ class EvaluationRepository(OrgRepository):
         dataset = Dataset(id=str(uuid4()), org_id=org_id, document_id=document["id"], name=body.name,
                           revision=1, status="queued", source=document, config=config, created_at=utc_now())
         job = self.job(org_id, "generate", dataset.id, config["question_count"])
-        with self.write() as session:
+        with self.write(org_id) as session:
             session.add_all([dataset, job])
             session.flush()
             return {"dataset_id": dataset.id, "job_id": job.id}
@@ -175,7 +175,7 @@ class EvaluationRepository(OrgRepository):
         return (session.scalar(select(func.max(Case.position)).where(Case.org_id == org_id, Case.dataset_id == dataset_id)) or 0) + 1
 
     def save_cases(self, org_id, dataset_id, cases):
-        with self.write() as session:
+        with self.write(org_id) as session:
             dataset = self.require(session, Dataset, org_id, dataset_id, "Evaluation resource not found.")
             position = self.next_position(session, org_id, dataset_id)
             for offset, case in enumerate(cases):
@@ -183,7 +183,7 @@ class EvaluationRepository(OrgRepository):
             dataset.status = "ready"
 
     def edit_case(self, org_id, dataset_id, values, case_id=None, *, exchange_id=None, manual=None):
-        with self.write() as session:
+        with self.write(org_id) as session:
             if manual is None:
                 dataset = self.require(session, Dataset, org_id, dataset_id, "Evaluation resource not found.")
             else:
@@ -222,7 +222,7 @@ class EvaluationRepository(OrgRepository):
             return row(item)
 
     def delete_case(self, org_id, case_id):
-        with self.write() as session:
+        with self.write(org_id) as session:
             case = self.require(session, Case, org_id, case_id, "Evaluation resource not found.")
             dataset = self.require(session, Dataset, org_id, case.dataset_id, "Evaluation resource not found.")
             if dataset.status != "ready":
@@ -250,7 +250,7 @@ class EvaluationRepository(OrgRepository):
             .order_by(Case.position, Case.id))]
 
     def create_run(self, org_id, dataset_id, scope, config):
-        with self.write() as session:
+        with self.write(org_id) as session:
             dataset = self.require(session, Dataset, org_id, dataset_id, "Evaluation resource not found.")
             if dataset.status != "ready":
                 raise ServiceError(409, "Dataset is not ready.")
@@ -261,7 +261,7 @@ class EvaluationRepository(OrgRepository):
 
         The run is filed under the newest set that contributed a question; the fingerprint, not that set, is what
         identifies the questions asked, so later runs on the same questions stay comparable."""
-        with self.write() as session:
+        with self.write(org_id) as session:
             datasets = session.scalars(select(Dataset).where(
                 Dataset.org_id == org_id, Dataset.document_id == document_id, Dataset.status == "ready")
                 .order_by(Dataset.created_at, Dataset.id)).all()
@@ -276,28 +276,28 @@ class EvaluationRepository(OrgRepository):
             return self._queue_run(session, org_id, anchor, cases, scope, config)
 
     def delete_run(self, org_id, run_id):
-        with self.write() as session:
+        with self.write(org_id) as session:
             run = self.require(session, Run, org_id, run_id, "Evaluation resource not found.")
             jobs = (Job.org_id == org_id, Job.kind == "evaluate", Job.target_id == run_id)
             active_job = session.scalar(select(Job.id).where(*jobs, Job.status.in_(ACTIVE_JOB_STATUSES)).limit(1))
             if run.status in ACTIVE_JOB_STATUSES or active_job is not None:
                 raise ServiceError(409, "Wait for the evaluation to finish before deleting this report.")
             session.execute(delete(Job).where(*jobs))
-            session.delete(run)  # SQLite cascades to the report's question results.
+            session.delete(run)  # The database cascades to the report's question results.
 
     def update(self, model, org_id, identifier, **values):
-        with self.write() as session:
+        with self.write(org_id) as session:
             item = self.require(session, model, org_id, identifier, "Evaluation resource not found.")
             for key, value in values.items():
                 setattr(item, key, value)
 
     def save_result(self, org_id, run_id, case_id, status, data):
-        with self.write() as session:
+        with self.write(org_id) as session:
             self.require(session, Run, org_id, run_id, "Evaluation resource not found.")
             session.add(Result(id=str(uuid4()), org_id=org_id, run_id=run_id, case_id=case_id, status=status, data=data))
 
     def claim(self, org_id, job_id):
-        with self.write() as session:
+        with self.write(org_id) as session:
             job = self.find(session, Job, org_id, job_id)
             if job is None or job.status != "queued":
                 return None
@@ -311,7 +311,7 @@ class EvaluationRepository(OrgRepository):
                                    .order_by(Job.created_at, Job.id)).all()
 
     def fail_queued(self, org_id, job_id, error):
-        with self.write() as session:
+        with self.write(org_id) as session:
             job = self.find(session, Job, org_id, job_id)
             # A lost broker reply can mean the worker already picked up the message.
             if job is None or job.status != "queued":
@@ -328,12 +328,12 @@ class EvaluationRepository(OrgRepository):
             target.status = "failed"
 
     def recover(self, org_id):
-        with self.write() as session:
+        with self.write(org_id) as session:
             for job in session.scalars(select(Job).where(Job.org_id == org_id, Job.status == "running")):
                 self._fail_job(session, org_id, job, "Interrupted by a worker restart. Retry this job; completed results are preserved.")
 
     def retry(self, org_id, job_id):
-        with self.write() as session:
+        with self.write(org_id) as session:
             job = self.require(session, Job, org_id, job_id, "Evaluation resource not found.")
             if job.status != "failed":
                 raise ServiceError(409, "Only failed jobs can be retried.")

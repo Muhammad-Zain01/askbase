@@ -5,6 +5,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.errors import ServiceError
+from app.models.organization import Organization
 
 
 def utc_now() -> str:
@@ -29,11 +30,15 @@ class OrgRepository:
         return Session(self.engine)
 
     @contextmanager
-    def write(self):
-        # BEGIN IMMEDIATE reserves SQLite's writer first, which serializes competing writers.
-        with self.engine.connect().execution_options(sqlite_immediate=True) as connection:
-            with Session(connection) as session, session.begin():
-                yield session
+    def write(self, org_id: str | None = None):
+        """Lock one tenant for multi-row checks, including rows that do not exist yet."""
+        with Session(self.engine) as session, session.begin():
+            if org_id is not None:
+                # FOR NO KEY UPDATE serializes these mutations but permits foreign-key checks.
+                session.execute(
+                    select(Organization.id).where(Organization.id == org_id).with_for_update(key_share=True)
+                )
+            yield session
 
     @staticmethod
     def find(session, model, org_id, identifier):

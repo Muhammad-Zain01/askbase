@@ -31,6 +31,7 @@ from app.frontend import serve_frontend
 from app.repositories.assistant_repository import ApiKeyRepository
 from app.repositories.auth_repository import UserRepository
 from app.repositories.conversation_repository import ConversationRepository
+from app.db.database import application_engine
 from app.repositories.document_repository import DocumentRepository
 from app.repositories.organization_repository import OrganizationRepository
 from app.repositories.visitor_repository import VisitorRepository
@@ -79,7 +80,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         sign_in_limiter = RateLimiter(config.redis_url, config.login_rate_limit, 900,
                                       "Too many attempts. Wait a few minutes and try again.")
         try:
-            records = DocumentRepository(config.data_dir / "rag.sqlite3")
+            records = DocumentRepository(application_engine(config.database_url))
             services = build_services(config, records, database, partial(publish_ingestion, queue),
                                       partial(publish_evaluation, queue))
             settings_service, vectors, releases = services.settings, services.vectors, services.releases

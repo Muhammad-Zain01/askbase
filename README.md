@@ -4,10 +4,10 @@
 
 # AskBase
 
-**Ask your documents. Check every answer.**
+**Open-source AI agent with your knowledge, your tools and built-in evaluations.**
 
-A self-hosted AI assistant that answers questions about your documents and websites,<br>
-and links each answer back to the passages it used.
+Add your documents and websites, extend the agent with your own tools in code,<br>
+and check its answers before you publish. Run it on your computer or your server.
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 ![Self-hosted](https://img.shields.io/badge/self--hosted-Docker-2496ED?logo=docker&logoColor=white)
@@ -18,9 +18,9 @@ and links each answer back to the passages it used.
 ![Qdrant](https://img.shields.io/badge/Qdrant-DC244C?logo=qdrant&logoColor=white)
 
 [🚀 Quick start](#-quick-start) •
-[✨ Features](#-features) •
+[✨ What you get](#-what-you-get) •
+[🧩 Your own tools](#-add-your-own-tools) •
 [📸 Screenshots](#-screenshots) •
-[🧠 How it works](#-how-it-works) •
 [📖 Guide](docs/GUIDE.md)
 
 <br>
@@ -31,20 +31,43 @@ and links each answer back to the passages it used.
 
 ---
 
-## ✨ Features
+## 💡 Why AskBase
+
+Getting an agent to work on your own data takes a lot of setup before you can tell whether its answers are any good.
+You need ingestion, search, an agent loop, citations, testing and somewhere to host it. AskBase comes with those
+already connected.
+
+## ✨ What you get
+
+### 📚 Your knowledge
+
+- Upload PDF, Markdown and text files, or import pages from a website.
+- Answers link to the exact passages they used, and say so when the documents do not cover a question.
+- Inspect what was retrieved, how it ranked and what reached the model.
+
+### 🧩 Your tools
+
+- Web search, news, page reading, site mapping, crawling and research through Firecrawl or Context.dev.
+- Developers can add their own tools in Python.
+- Each reply runs within a fixed budget of tool calls, model calls and time.
+
+Tools run in the workspace's draft chat today. Published assistants answer from your knowledge only.
+
+### 🧪 Built-in evaluations
+
+- Generate test questions from your sources, or write your own, and approve the ones you trust.
+- Score answers with Ragas, and measure retrieval against passages you label.
+- Compare your draft with a published release before visitors see a change.
+
+### 🚢 And everything around it
 
 | | |
 | --- | --- |
-| 📚 **Build a knowledge base** | Upload PDF, Markdown and text files, or import pages from a website. |
-| 💬 **Chat with citations** | Ask follow-up questions and open the exact passage behind an answer. |
-| 🔎 **Inspect retrieval** | See which passages were found, their ranks and scores, and what reached the model. |
-| 🌐 **Search the web** | Connect Firecrawl or Context.dev in draft chat to find news, read pages, map sites and research topics. |
-| 🧪 **Evaluate answers** | Generate or write test questions, score answers with Ragas and compare releases. |
-| 🚢 **Publish releases** | Work on a private draft, then publish a fixed copy when it is ready. |
-| 🤖 **Share your assistant** | Offer a hosted chat page, a website widget or an API. |
-| 👀 **Learn from visitors** | Review conversations and feedback, and turn questions into test cases. |
-| 👥 **Work across teams** | Give each organization its own sources, settings and member roles. |
-| 🔐 **Keep control** | Run it on your own machine or server, with provider keys encrypted per organization. |
+| **Releases** | Work on a private draft, publish a fixed copy and roll back when needed. |
+| **Sharing** | A hosted chat page, a website widget and an HTTP API. |
+| **Visitor history** | Review conversations and feedback, and turn questions into test cases. |
+| **Teams** | Each organization has its own sources, settings and member roles. |
+| **Control** | Self-hosted, with model provider keys encrypted per organization. |
 
 ## 📸 Screenshots
 
@@ -109,11 +132,66 @@ The same installer works on a VPS. It only listens on the server's loopback addr
 | `./setup.sh backup` | Take a snapshot of the installation |
 | `./setup.sh update` | Back up, pull the latest code and rebuild |
 
+## 🧩 Add your own tools
+
+A tool is an `Operation`: a name, a description, a typed input and a function that returns evidence the agent can
+cite. This one looks up an order.
+
+<details>
+<summary><b>Example: <code>backend/app/tools/orders.py</code></b></summary>
+
+```python
+from pydantic import BaseModel, ConfigDict
+
+from app.schemas.rag import Citation
+from app.tools.runtime import Operation, ToolGroup
+
+
+class Order(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    number: int
+
+
+def orders_group(turn, service, question):
+    async def look_up(args):
+        status = "Shipped"  # call your own system here
+        return [Citation(
+            id=1, kind="tool", point_id=str(args.number), filename=f"Order {args.number}",
+            text=status, page=None, chunk=1, chunk_size=len(status), chunk_overlap=0, score=None,
+        )]
+
+    return ToolGroup([Operation(
+        operation_id="shop.order",
+        name="look_up_order",
+        description="Read the current status of an order.",
+        schema=Order,
+        kind="tool",
+        connection_id="shop",
+        check_access=lambda: None,  # raise here to revoke access
+        identity=lambda args: args.number,
+        execute=look_up,
+    )])
+```
+
+Register it in `backend/app/tools/registry.py`:
+
+```python
+from app.tools.orders import orders_group
+
+DRAFT_GROUPS = (web_group, orders_group)
+```
+
+</details>
+
+Check the organization and the signed-in user before returning private data: `turn.org_id` and `turn.user_id` are
+bound by the server. [`test_tool_registry.py`](backend/tests/test_tool_registry.py) shows a fuller adapter with call
+limits and revocation.
+
 ## 🧠 How it works
 
 1. **Add sources.** Upload files or import web pages into a private draft.
-2. **Ask a question.** AskBase searches your sources and links to the passages behind its answer.
-3. **Test your assistant.** Run a set of questions to check how well it answers.
+2. **Ask a question.** The agent searches your sources, uses the tools you enabled and cites what it found.
+3. **Evaluate.** Run your approved questions and read the report.
 4. **Publish when ready.** Visitors see the published version while you keep working on the draft.
 
 ## 🧱 Tech stack
@@ -121,7 +199,7 @@ The same installer works on a VPS. It only listens on the server's loopback addr
 | Layer | Tools |
 | --- | --- |
 | 🖥️ Frontend | React, TypeScript, Vite, Tailwind CSS |
-| ⚡ Backend | FastAPI, SQLAlchemy, Alembic, SQLite |
+| ⚡ Backend | FastAPI, SQLAlchemy, Alembic, PostgreSQL |
 | 🧠 AI | LangChain, LangGraph, Ragas |
 | 🗄️ Data and jobs | Qdrant, Redis, Celery |
 | 📦 Deployment | Docker Compose |
@@ -149,7 +227,7 @@ Issues and pull requests are welcome. Run the checks before opening a pull reque
 
 ## 📄 License
 
-Released under the [MIT License](LICENSE). © 2026 Muhammad Zain.
+Released under the [MIT License](LICENSE). Authored by [Muhammad Zain](https://muhammad-zain.com). © 2026.
 
 <div align="center">
 <br>

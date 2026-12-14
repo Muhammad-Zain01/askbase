@@ -24,9 +24,8 @@ draft or any release. Visitor history can be promoted into evaluation questions.
   - `tests/`: pytest
 - `frontend/`: React, Vite, TypeScript. Pages in `src/app/pages/`, features in
   `src/features/`, API clients in `src/lib/api/`.
-- Public docs at `/documentation` use `app/pages/documentation-page.tsx` and
-  `features/documentation/` under `frontend/src/`. Keep all topic routes outside
-  `AuthGate` and use placeholders in examples. Never load session or tenant data there.
+- Public guides and API examples live in the separate `askbase-landing` repository under
+  `src/content/docs/docs/`. Keep the app free of guide routes and links. Use placeholders in examples.
 - Shared UI tokens live in `frontend/src/design/themes.ts` and `frontend/src/index.css`.
   Use `src/ui/` for controls, including `buttonVariants` for links styled as buttons.
   Use `Table stack` for dense tables that need to wrap on narrow screens. Sidebar groups
@@ -41,10 +40,13 @@ draft or any release. Visitor history can be promoted into evaluation questions.
   reader mounted when switching between the drawer and full-page view.
 - `setup.sh` manages the same Docker installation locally and on a VPS. Docker bootstrap
   helpers live in `deploy/docker.sh`. `compose.yaml` runs the API with the built frontend,
-  worker, Redis and Qdrant.
+  worker, PostgreSQL, Redis and Qdrant. Both launchers run Alembic before starting
+  application processes. Use PostgreSQL through SQLAlchemy and Psycopg. Keep schema
+  changes in Alembic and out of repository constructors. Set `TEST_DATABASE_URL` to a
+  disposable PostgreSQL database for tests. Each test creates its own temporary schema.
 - Preserve `.env`, persistent volumes, `data/` and private backups. Use an isolated Compose
   project, disposable data directory and separate ports for installer tests.
-- `run.sh`: local development (Redis and Qdrant in Docker, API, worker and Vite locally).
+- `run.sh`: local development (PostgreSQL, Redis and Qdrant in Docker, API, worker and Vite locally).
 
 ## Design rules
 

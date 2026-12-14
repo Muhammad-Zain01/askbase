@@ -35,6 +35,7 @@ class WorkerTests(AppTestCase):
 
         repository = self.app.state.jobs_controller.ingestion.repository
         child = """
+import os
 import sys
 from pathlib import Path
 from dataclasses import replace
@@ -42,12 +43,13 @@ from app.core.config import Settings
 from app.core.providers import PROVIDERS
 from app.workers.worker import run_worker
 PROVIDERS['openrouter'] = replace(PROVIDERS['openrouter'], url=sys.argv[4])
-run_worker(Settings(data_dir=Path(sys.argv[1]), redis_url=sys.argv[2], qdrant_url=sys.argv[3], worker_concurrency=3))
+run_worker(Settings(database_url=os.environ["DATABASE_URL"], data_dir=Path(sys.argv[1]), redis_url=sys.argv[2], qdrant_url=sys.argv[3], worker_concurrency=3))
 """
         with patch.object(ProviderHandler, "do_POST", pause):
             worker = subprocess.Popen(
                 [sys.executable, "-c", child, str(self.settings.data_dir), BROKER, self.settings.qdrant_url,
                  f"http://127.0.0.1:{self.provider.server_port}/api/v1"],
+                env={**os.environ, "DATABASE_URL": self.settings.database_url},
                 cwd=Path(__file__).resolve().parents[1],
             )
             try:

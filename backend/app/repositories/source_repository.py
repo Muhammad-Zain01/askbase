@@ -20,7 +20,7 @@ class SourceRepository(OrgRepository):
     def enqueue(self, org_id, websites):
         ids = []
         job_ids = []
-        with self.write() as session:
+        with self.write(org_id) as session:
             for url, mode, limit, selection, extractor in websites:
                 existing = session.scalar(select(WebsiteSource).where(
                     WebsiteSource.org_id == org_id, WebsiteSource.url == url, WebsiteSource.mode == mode))
@@ -116,7 +116,7 @@ class SourceRepository(OrgRepository):
                 setattr(page, key, value)
 
     def discover(self, org_id, source, urls):
-        with self.write() as session:
+        with self.write(org_id) as session:
             record = self.require_source(session, org_id, source["id"])
             existing = set(session.scalars(select(WebsitePage.url).where(
                 WebsitePage.org_id == org_id, WebsitePage.source_id == record.id)))
@@ -130,7 +130,7 @@ class SourceRepository(OrgRepository):
                 existing.add(url)
 
     def retry(self, org_id, source_id, job_id=None):
-        with self.write() as session:
+        with self.write(org_id) as session:
             source = self.require_source(session, org_id, source_id)
             if source.status not in ("failed", "partial"):
                 raise ServiceError(409, "You can retry a site after it finishes with errors.")
@@ -167,5 +167,5 @@ class SourceRepository(OrgRepository):
             return job.id
 
     def delete(self, org_id, source_id):
-        with self.write() as session:
+        with self.write(org_id) as session:
             session.delete(self.require_source(session, org_id, source_id))

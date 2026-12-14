@@ -9,7 +9,7 @@ import {Button} from '@/ui/button';
 import {AuthContext} from './auth-context';
 import {AuthLayout} from './auth-layout';
 
-/** Shared by the guest pages and private workspace. Documentation and hosted assistants bypass this layout. */
+/** Shared by the guest pages and private workspace. Hosted assistants bypass this layout. */
 export function AuthGate() {
   const location = useLocation();
   const login = useMatch(LOGIN_PATH);

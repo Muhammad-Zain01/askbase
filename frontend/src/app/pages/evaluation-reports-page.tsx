@@ -3,7 +3,6 @@ import {Link, useNavigate, useParams, useSearchParams} from 'react-router';
 import {BarChart3} from 'lucide-react';
 import {useDocuments} from '@/features/documents/documents-context';
 import {DeleteEvaluationDialog} from '@/features/evaluations/delete-evaluation-dialog';
-import {GuideSheet} from '@/features/evaluations/guide-sheet';
 import {useJobs} from '@/features/jobs/jobs-context';
 import {ReportsTable} from '@/features/evaluations/reports-table';
 import {useRuns} from '@/features/evaluations/use-evaluation-data';
@@ -42,7 +41,6 @@ function ReportsList() {
       <PageHeader
         title="Reports"
         description="Review scores and individual answers from past evaluation runs."
-        actions={<GuideSheet />}
       />
       {runs.error ? (
         <Alert

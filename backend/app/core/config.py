@@ -3,6 +3,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from dotenv import load_dotenv
+from sqlalchemy import URL
 
 
 # The embedding models an organization can choose, with the length of the vectors each one returns. The draft
@@ -15,6 +16,7 @@ EMBEDDING_MODELS = {
 
 @dataclass(frozen=True)
 class Settings:
+    database_url: str = field(repr=False)
     qdrant_url: str = "http://127.0.0.1:6333"
     redis_url: str = field(default="redis://127.0.0.1:6380/0", repr=False)
     embedding_model: str = "openai/text-embedding-3-small"
@@ -54,7 +56,18 @@ class Settings:
                 raise ValueError(f"{name} must be a positive integer.")
             return int(value)
 
+        database_url = os.getenv("DATABASE_URL")
+        if not database_url:
+            password = os.getenv("ASKBASE_DB_PASSWORD")
+            if not password:
+                raise ValueError("Configure DATABASE_URL or run setup.sh or run.sh to initialize PostgreSQL.")
+            database_url = URL.create(
+                "postgresql", username="askbase", password=password, host="127.0.0.1",
+                port=positive_int("ASKBASE_POSTGRES_PORT", 5433), database="askbase",
+            ).render_as_string(hide_password=False)
+
         return cls(
+            database_url=database_url,
             qdrant_url=os.getenv("QDRANT_URL") or cls.qdrant_url,
             redis_url=os.getenv("REDIS_URL") or cls.redis_url,
             release_retention=positive_int("RELEASE_RETENTION", cls.release_retention),

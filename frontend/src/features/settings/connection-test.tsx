@@ -89,7 +89,7 @@ export function ConnectionTest({item, edited, state, url, onChange, onTest, inli
               className="min-w-0 min-[440px]:flex-1"
               type={query ? 'text' : 'url'}
               disabled={testing}
-              placeholder={query ? 'Open source software' : 'https://docs.example.org'}
+              placeholder={query ? 'Open source software' : 'https://example.org'}
               value={url}
               onChange={(event) => onChange(event.target.value)}
             />

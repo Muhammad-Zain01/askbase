@@ -1,5 +1,4 @@
 from support import chat_result
-import sqlite3
 from hashlib import sha256
 from dataclasses import replace
 from pathlib import Path
@@ -203,7 +202,7 @@ class ApiKeyTests(AssistantCase):
         listed = self.client.get(f"{self.assistant_url}/keys").json()
         self.assertEqual([{k: v for k, v in item.items() if k != "created_at"} for item in listed],
                          [{"id": created["id"], "name": "Server", "prefix": key[:10]}])
-        with sqlite3.connect(Path(self.storage.name) / "rag.sqlite3") as db:
+        with self.database() as db:
             stored = db.execute("select * from api_keys").fetchall()
         self.assertEqual(len(stored), 1)
         self.assertNotIn(key, " ".join(str(value) for value in stored[0]))
@@ -342,4 +341,4 @@ class HostedPageTests(AssistantCase):
     def test_the_widget_script_is_served_and_other_files_are_not(self):
         with self.make_client() as client:
             self.assertEqual(client.get("/askbase-widget.js").text, "// widget")
-            self.assertEqual(client.get("/..%2Frag.sqlite3").text, "<html>app</html>")
+            self.assertEqual(client.get("/..%2Fprovider-encryption.key").text, "<html>app</html>")

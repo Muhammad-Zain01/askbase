@@ -19,14 +19,13 @@ installation, install [Docker and Compose](https://docs.docker.com/engine/instal
 If Docker Desktop prompts you to finish setup, complete that step and rerun the command.
 
 The first build downloads dependencies. The script creates a private `.env` if missing,
-builds React and FastAPI into one image, and runs the API, worker, Redis and Qdrant.
+builds React and FastAPI into one image, and runs the API, worker, PostgreSQL, Redis and Qdrant.
 It checks readiness and keeps existing data and configuration on subsequent runs.
 Stop any active `./run.sh` session before using the installer.
 
 Open [AskBase](http://127.0.0.1:8000) and create the first owner and organization.
 Choose a model provider, enter its key and review indexing settings. Keep the installation
-private until the wizard finishes. [Documentation](http://127.0.0.1:8000/documentation)
-works before sign-in.
+private until the wizard finishes.
 
 ### VPS access
 
@@ -54,15 +53,15 @@ Run these commands from the checkout as the installation owner.
 Running services restart with the Docker daemon. Keep the checkout name or preserve its
 Compose project name in `COMPOSE_PROJECT_NAME` when moving it so the same volumes are used.
 For a port conflict, stop the conflicting process or change the corresponding
-`ASKBASE_PORT`, `ASKBASE_REDIS_PORT` or `ASKBASE_QDRANT_PORT` in `.env` and rerun
+`ASKBASE_PORT`, `ASKBASE_POSTGRES_PORT`, `ASKBASE_REDIS_PORT` or `ASKBASE_QDRANT_PORT` in `.env` and rerun
 `./setup.sh`. Never run two installations against the same data directory.
 
 **Backups contain secrets.** The private archive under `backups/` includes `.env`,
-SQLite, uploads, the provider encryption key when present, and the Redis and Qdrant volumes.
+uploads, the provider encryption key when present, and the PostgreSQL, Redis and Qdrant volumes.
 Keep an encrypted copy off the server. Do not commit or share the archive.
 Before restoring, stop all services. Restore the matching
-`.env` and `data/` together with the archived `redis/` and `qdrant/` contents in their respective
-empty Compose volumes. Do not mix versions of the database, encryption key or vector index.
+`.env` and `data/` together with the archived `postgres/`, `redis/` and `qdrant/` contents in their respective
+empty Compose volumes using the same PostgreSQL major version. Do not mix versions of the database, encryption key or vector index.
 
 ## Features
 
@@ -74,7 +73,7 @@ empty Compose volumes. Do not mix versions of the database, encryption key or ve
 - **Evaluate the pipeline.** Generate questions from the indexed text with an evidence review, or write your own. Rate supporting passages and approve questions before running an evaluation. Reports show Ragas judge verdicts and Recall@k, MRR@k, and nDCG@k for reviewed passage labels. Compare runs that tested the same questions, including draft against a release.
 - **Work in organizations.** Each organization has its own sources, documents, conversations, evaluations and settings, and cannot see another organization's data. Switch or create organizations from the sidebar and rename them in Settings.
 - **Publish releases.** Ingestion works on a draft. Choose **Publish release**, enter an optional name and confirm to make a fixed copy of the draft live. Owners and admins can use another release’s menu to make it live or permanently delete it once any evaluations using it finish. Chat and evaluations can target the draft or any release.
-- **Publish an assistant.** Each organization has one assistant: instructions, model and passages per search. Turn it on for a hosted chat link, a website widget (for the websites you allow) and an API-key protected response endpoint. All of them answer from the live release. Choose whether to show citations under **Assistant → Visitors**. See the public [widget guide](http://127.0.0.1:8000/documentation/widget) and [Developer API](http://127.0.0.1:8000/documentation/api) for examples.
+- **Publish an assistant.** Each organization has one assistant: instructions, model and passages per search. Turn it on for a hosted chat link, a website widget (for the websites you allow) and an API-key protected response endpoint. All of them answer from the live release. Choose whether to show citations under **Assistant → Visitors**.
 - **Review visitor conversations.** Use Conversations to see each session and its activity, or Messages to filter individual questions and feedback. Both views open a transcript with visitor bubbles on the right and assistant bubbles on the left. In a completed exchange, choose **Use as a test** from the three-dot menu to open the evaluation question drawer.
 - **Inspect a visitor reply’s sources.** Click a source below the answer to open the cited passage from the release that answered. The drawer keeps the source location visible if the release has been removed.
 - **Learn from visitors.** Every visitor question is kept for a period you set, with the answer, the release that gave it, and any thumbs up or down. The Visitors page lists them, flags unanswered questions, and turns a question into a draft evaluation question once you write its reference answer.
@@ -88,11 +87,7 @@ or sign out. New installations open guided setup at `/setup`. After setup, priva
 take you to `/login` and return you to the requested page once you sign in. Choose **Create
 organization** in the sidebar to open the full-page wizard at `/organizations/new`.
 
-**Documentation** opens in its own tab from the workspace, login and setup headers. Visit
-`/documentation` directly without signing in, including on a new installation. Use the topic
-sidebar or mobile menu to find [setup instructions](http://127.0.0.1:8000/documentation/setup),
-guides and the Developer API reference. Examples use placeholders. Copy your own widget
-snippet and create server keys under **Assistant** as an owner or administrator.
+Owners and admins can copy the widget snippet and create server keys under **Assistant**.
 
 ### Try a website
 
@@ -156,14 +151,17 @@ To keep a page, choose **Ingestion → Add source → Web pages** and opt into t
 | Tool definitions and shared evidence | [Tool runtime](../backend/app/tools/runtime.py) |
 | AgentDock event contract | [Event mapper](../backend/app/agent_events/wire.py) |
 | Celery job execution | [`backend/app/workers`](../backend/app/workers) |
-| SQLite schema and Alembic migrations | [SQLAlchemy models](../backend/app/models) and [Alembic migrations](../backend/migrations) |
+| PostgreSQL schema and Alembic migrations | [SQLAlchemy models](../backend/app/models) and [Alembic migrations](../backend/migrations) |
 
 ## Configuration and storage
 
 - `CHAT_CONCURRENCY` defaults to 16 simultaneous browser turns. Excess turns receive a busy response. `WORKER_CONCURRENCY` defaults to 4 background threads. Jobs within an organization run one at a time. `WEB_RATE_LIMIT` defaults to 20 web attempts per organization per minute.
 - `.env.example` lists the environment settings. `RELEASE_RETENTION` (default 5) is how many of the newest releases are kept; the live release is always kept. The default embedding model is `openai/text-embedding-3-small`; each organization can choose another supported one in Settings. Every organization's vectors live in Qdrant collections named `org_<id>_...`.
-- SQLite and the saved source files are stored under `data/`. Docker volumes persist the Qdrant index and Redis queue.
-- Each organization stores its model provider credentials encrypted in SQLite. The API and worker read the same credentials from the shared data directory. Switching providers rebuilds the draft. Existing releases keep their original provider and models.
+- The launchers generate `ASKBASE_DB_PASSWORD` once in the private root `.env`. Keep it with your volumes. PostgreSQL 17 stores the application data in `postgres_data`. The API and worker use the `askbase` role and database. Local development connects on `127.0.0.1:5433` by default. Containers use `postgres:5432`.
+- Both launchers run `alembic upgrade head` before starting AskBase. The initial PostgreSQL schema starts empty. Any previous SQLite files stay untouched. Create a new owner and enter your provider key again.
+- To override the database connection, set `DATABASE_URL` to a dedicated PostgreSQL database reachable from the runtime. The Compose stack still starts its own PostgreSQL service. The snapshot and automatic update commands require the bundled database.
+- Uploaded files and the installation encryption key stay under `data/`. Docker volumes persist the Qdrant index and Redis queue.
+- Each organization stores its model provider credentials encrypted in PostgreSQL. The API and worker share the installation encryption key. Switching providers rebuilds the draft. Existing releases keep their original provider and models.
 - The selected provider receives text for embeddings, chat, and evaluations. Chat requests can include retrieved passages and recent conversation history.
 - Website ingestion uses public server-rendered pages and respects `robots.txt`. Scanned pages or sites that require client-side JavaScript may yield little searchable text.
 
@@ -180,11 +178,13 @@ npm --prefix frontend ci
 ```
 
 Vite serves [the app](http://127.0.0.1:5173). FastAPI serves [API docs](http://127.0.0.1:8000/docs).
-Ctrl+C stops local processes and leaves Redis and Qdrant running.
+Ctrl+C stops local processes and leaves PostgreSQL, Redis and Qdrant running.
 
 ## Run the checks
 
-Use disposable test services. Override `TEST_QDRANT_URL` and `TEST_REDIS_URL` to isolate
+Set `TEST_DATABASE_URL` to a disposable PostgreSQL database where the test role can create
+schemas. Each test creates and removes a unique schema. The tests never use the application's
+database URL as a fallback. Override `TEST_QDRANT_URL` and `TEST_REDIS_URL` to isolate
 tests from an existing installation. The defaults use local port 6333 and Redis database 15
 on port 6380. Install pytest in the development environment first.
 

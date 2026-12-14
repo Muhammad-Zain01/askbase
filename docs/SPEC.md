@@ -5,12 +5,15 @@ See the [engineering checklist](PROCESS.md) for code review, testing and verific
 ## Installation and operations
 
 - `./setup.sh` installs the same Compose stack locally and on a VPS. The application image
-  contains the built frontend and API. A separate worker uses that image. Redis and Qdrant
+  contains the built frontend and API. A separate worker uses that image. PostgreSQL, Redis and Qdrant
   have persistent volumes. The API and worker share installation data under `data/`.
 - Installation preserves configuration and data, checks readiness and reports blocking
   errors. System package installation requires explicit confirmation. `run.sh` is for development.
+- PostgreSQL is the only relational store. One Alembic upgrade must succeed before the API
+  and worker start. A fresh schema opens first-owner setup even if there are old SQLite files.
+  The application leaves those files untouched and does not import their contents.
 - First-owner setup stays local.
-  Backups stop writes while snapshotting data and both volumes. Updates require a clean
+  Backups stop writes while snapshotting data and all three volumes. Updates require a clean
   tracking branch and a successful backup before a fast-forward.
 
 ## Goals
@@ -20,7 +23,7 @@ See the [engineering checklist](PROCESS.md) for code review, testing and verific
    conversations and Qdrant data. Organizations are fully isolated from one another.
 2. **One assistant per organization.** The assistant is settings only: instructions, chat
    model, top-k, and an on/off publish state. It has a hosted chat link, a website widget,
-   API keys, a response endpoint, and developer documentation. It does not own knowledge.
+   API keys and a response endpoint. It does not own knowledge.
 3. **Draft and releases.** Ingestion and experiments happen on the draft. Publishing creates
    an immutable release. A live alias points at one release. Rolling back switches the alias
    to an earlier release.
@@ -35,8 +38,8 @@ See the [engineering checklist](PROCESS.md) for code review, testing and verific
 ## Non-goals
 
 - No legacy support. The app is not in production, so old assistants, assistant versions,
-  answer checks and existing data are removed, not migrated. The database and Qdrant data
-  are reset.
+  and answer checks are outside the supported schema. Switching to PostgreSQL starts a new
+  workspace without deleting old files or resetting Qdrant.
 - No Gmail integration for now. It is removed entirely and is not shown in the UI. It may
   return later as an organization-level integration.
 - No multiple assistants per organization.
@@ -59,11 +62,8 @@ See the [engineering checklist](PROCESS.md) for code review, testing and verific
 ## Workspace interface
 
 - The sidebar groups workspace tools, evaluations and organization management. It can be
-  hidden and opens as a drawer on small screens. The header shows the current location,
-  account menu and a public Documentation link for all roles.
-- Documentation has its own sidebar, mobile menu and shareable topic URLs under
-  `/documentation`. It is available before setup and without a session, including from
-  the setup and login pages. Examples use placeholders and never load organization data.
+  hidden and opens as a drawer on small screens. The header shows the current location
+  and account menu.
 - Ingestion searches filenames and website URLs locally within the current organization.
   Type filters count standalone uploads and websites, excluding scraped pages as separate
   uploads. Switching organizations clears the search and filters.
@@ -129,9 +129,8 @@ One LangChain `create_agent` loop on LangGraph serves every channel and evaluati
 - The assistant's `show_sources` setting controls public citations and inline source markers. Internal chat and visitor history retain their sources.
 - API keys are scoped to one organization's assistant, shown once, and stored as digests.
 - The response endpoint returns the answer, answer status, citations and the release number.
-- The public guides cover setup, sources, evaluation, publishing and the widget. The
-  Developer API reference at `/documentation/api` covers keys, responses, feedback and errors.
-  Actual key creation and organization-specific snippets remain in Assistant.
+- The separate AskBase website hosts public guides and API examples. Key creation and
+  organization-specific snippets remain in Assistant.
 - Internal chat can target the draft or the live release.
 - The assistant row is created with the organization (off, no instructions, no allowed
   websites). Instructions and top-k are part of the release settings snapshot, so a release
@@ -247,7 +246,7 @@ history retention to every exchange.
   same organization, provider and indexing steps. **Settings** has separate Organization, Model provider, Indexing and Integrations tabs.
   Switching tabs preserves unfinished form edits. Each tab saves independently. Changing providers or indexing preferences still queues a draft rebuild.
 - **Provider settings.** OpenRouter and OpenAI each offer their own model choices. Credentials are
-  encrypted per organization and provider in SQLite using the installation key in the data directory.
+  encrypted per organization and provider in PostgreSQL using the installation key in the data directory.
   The API and worker use those credentials for chat, embeddings and evaluations. Releases keep their
   provider and model settings when the draft changes.
 - **My account.** A dedicated page shows account information, password change, and recent sign-ins.

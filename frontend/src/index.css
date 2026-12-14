@@ -106,7 +106,7 @@
   }
 }
 
-/* Formatted model answers and documentation prose: spaced paragraphs and lists. */
+/* Formatted model answers: spaced paragraphs and lists. */
 .answer-text {
   line-height: 1.65;
   overflow-wrap: anywhere;

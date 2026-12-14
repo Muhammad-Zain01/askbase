@@ -21,7 +21,7 @@ import {AuthGate} from '@/features/auth/auth-gate';
 import {LoginPage} from './pages/login-page';
 import {SetupPage} from './pages/setup-page';
 import {AppShell} from './shell/app-shell';
-import {CREATE_ORGANIZATION_PATH, DOCS_PATH, HOME_PATH, LOGIN_PATH, ROUTES, SETUP_PATH, type PagePath} from './routes';
+import {CREATE_ORGANIZATION_PATH, HOME_PATH, LOGIN_PATH, ROUTES, SETUP_PATH, type PagePath} from './routes';
 import {AdminOnly} from './shell/admin-only';
 import {Workspace} from './shell/workspace';
 
@@ -43,8 +43,7 @@ const PAGES: Record<PagePath, ReactElement> = {
 };
 
 export const router = createBrowserRouter([
-  // These routes don't load the account or organization, even on a fresh installation.
-  {path: `${DOCS_PATH}/*`, lazy: () => import('./pages/documentation-page')},
+  // The hosted assistant is public and never loads a workspace session.
   {path: '/a/:orgId', element: <HostedAssistantPage />},
   {
     element: <AuthGate />,

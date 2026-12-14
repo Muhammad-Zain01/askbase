@@ -1,90 +1,127 @@
-import unittest
+"""The PostgreSQL baseline, startup gate, and state changes with competing writers."""
+import os
+import subprocess
+import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from tempfile import TemporaryDirectory
+from threading import Barrier
 
-from alembic import command
+import pytest
 from alembic.autogenerate import compare_metadata
-from alembic.config import Config
 from alembic.runtime.migration import MigrationContext
-from sqlalchemy import inspect
+from sqlalchemy import inspect, select
+from sqlalchemy.orm import Session
 
-from app.db.database import create_database_engine, upgrade_database
-from app.models import Base
+from app.core.errors import ServiceError
+from app.db.database import application_engine, postgres_url
+from app.models import Base, Organization, User
+from app.repositories.auth_repository import MemberRepository
+from app.repositories.evaluation_repository import EvaluationRepository
+from app.repositories.ingestion_job_repository import IngestionJobRepository
+from app.repositories.organization_repository import OrganizationRepository
+from app.repositories.release_repository import ReleaseRepository
+from tests.postgres import migrate, test_schema as isolated_schema
 
-ROOT = Path(__file__).resolve().parents[1]
+
+def test_baseline_matches_models_and_round_trips():
+    with isolated_schema(initialize=False) as engine:
+        url = engine.url.render_as_string(hide_password=False)
+        with pytest.raises(RuntimeError, match="upgrade head"):
+            application_engine(url)
+        migrate(engine)
+        migrate(engine)
+        with engine.connect() as db:
+            assert compare_metadata(MigrationContext.configure(db), Base.metadata) == []
+            assert {c["name"] for c in inspect(db).get_check_constraints("visitor_exchanges")} == {
+                "ck_visitor_exchange_status", "ck_visitor_exchange_feedback",
+            }
+            index = next(i for i in inspect(db).get_indexes("ingestion_jobs") if i["name"] == "uq_active_ingestion_job")
+            assert index["unique"] and index["column_names"] == ["org_id", "kind", "target_id"]
+            assert "postgresql_where" in index["dialect_options"]
+        migrate(engine, downgrade=True)
+        with engine.connect() as db:
+            assert inspect(db).get_table_names() == ["alembic_version"]
+        migrate(engine)
+        application_engine(url).dispose()
 
 
-class MigrationTests(unittest.TestCase):
-    def test_existing_scraper_keeps_its_websites_and_restrictions(self):
-        with TemporaryDirectory() as directory:
-            engine = create_database_engine(Path(directory) / "rag.sqlite3")
-            self.addCleanup(engine.dispose)
-            config = Config(str(ROOT / "alembic.ini"))
-            with engine.begin() as db:
-                config.attributes["connection"] = db
-                command.upgrade(config, "0006")
-                db.exec_driver_sql("INSERT INTO organizations VALUES ('org', 'Org', 't', 't')")
-                db.exec_driver_sql(
-                    "INSERT INTO tool_connections VALUES ('org', 'firecrawl', 'encrypted', ?, 't', 1)",
-                    ('["https://one.org", "https://two.org"]',),
-                )
-                db.exec_driver_sql("INSERT INTO tool_settings VALUES ('org', 1, 0, 'firecrawl')")
-                command.upgrade(config, "head")
-                policy = db.exec_driver_sql(
-                    "SELECT scraper, search_web, search_news, map_site, crawl_site, research_web, web_call_limit "
-                    "FROM tool_settings WHERE org_id = 'org'"
-                ).one()
-                self.assertEqual(tuple(policy), ("firecrawl", None, None, None, None, None, 3))
-                row = db.exec_driver_sql(
-                    "SELECT origins, restrict_websites, verified FROM tool_connections WHERE org_id = 'org'"
-                ).one()
-                self.assertEqual(tuple(row), ("https://one.org,https://two.org", 1, 1))
-                command.downgrade(config, "0006")
-                self.assertEqual(db.exec_driver_sql(
-                    "SELECT origins FROM tool_connections WHERE org_id = 'org'"
-                ).scalar(), '["https://one.org", "https://two.org"]')
+def test_unrelated_schema_is_unchanged():
+    with isolated_schema(initialize=False) as engine:
+        with engine.begin() as db:
+            db.exec_driver_sql("CREATE TABLE unrelated (id integer)")
+        with pytest.raises(RuntimeError, match="non-empty"):
+            migrate(engine)
+        assert inspect(engine).get_table_names() == ["unrelated"]
 
-    def test_fresh_database_matches_models_and_downgrade_round_trips(self):
-        with TemporaryDirectory() as directory:
-            engine = create_database_engine(Path(directory) / "rag.sqlite3")
-            try:
-                upgrade_database(engine)
-                upgrade_database(engine)
-                with engine.connect() as connection:
-                    self.assertEqual(compare_metadata(MigrationContext.configure(connection), Base.metadata), [])
-                    checks = inspect(connection).get_check_constraints("visitor_exchanges")
-                    self.assertEqual({check["name"] for check in checks},
-                                     {"ck_visitor_exchange_status", "ck_visitor_exchange_feedback"})
-                config = Config(str(ROOT / "alembic.ini"))
-                with engine.begin() as connection:
-                    config.attributes["connection"] = connection
-                    command.downgrade(config, "base")
-                upgrade_database(engine)
-                with engine.connect() as connection:
-                    self.assertEqual(compare_metadata(MigrationContext.configure(connection), Base.metadata), [])
-            finally:
-                engine.dispose()
 
-    def test_existing_release_numbers_are_preserved_per_organization(self):
-        with TemporaryDirectory() as directory:
-            engine = create_database_engine(Path(directory) / "rag.sqlite3")
-            self.addCleanup(engine.dispose)
-            config = Config(str(ROOT / "alembic.ini"))
-            with engine.begin() as db:
-                config.attributes["connection"] = db
-                command.upgrade(config, "0007")
-                for org in ("one", "two", "empty"):
-                    db.exec_driver_sql("INSERT INTO organizations (id, name, created_at, updated_at) VALUES (?, ?, 't', 't')", (org, org))
-                for org, number in (("one", 4), ("one", 6), ("two", 3)):
-                    db.exec_driver_sql(
-                        "INSERT INTO releases (id, org_id, number, settings, point_count, created_at) VALUES (?, ?, ?, '{}', 1, 't')",
-                        (f"{org}-{number}", org, number),
-                    )
-                command.upgrade(config, "head")
-                for org, expected in (("one", 6), ("two", 3), ("empty", 0)):
-                    self.assertEqual(db.exec_driver_sql(
-                        "SELECT last_release_number FROM organizations WHERE id = ?", (org,),
-                    ).scalar(), expected)
-                self.assertIsNone(db.exec_driver_sql(
-                    "SELECT name FROM releases WHERE org_id = 'one' AND number = 6"
-                ).scalar_one())
+def test_two_migration_processes_can_start_together():
+    with isolated_schema(initialize=False) as engine:
+        env = dict(os.environ, DATABASE_URL=engine.url.render_as_string(hide_password=False))
+        processes = [subprocess.Popen(
+            [sys.executable, "-m", "alembic", "upgrade", "head"],
+            cwd=Path(__file__).resolve().parents[1], env=env,
+        ) for _ in range(2)]
+        assert [p.wait(timeout=45) for p in processes] == [0, 0]
+        with engine.connect() as db:
+            assert compare_metadata(MigrationContext.configure(db), Base.metadata) == []
+
+
+@pytest.mark.parametrize("url", ["sqlite:///foo", "postgresql://user:private@host", "postgresql://host:bad/db"])
+def test_invalid_urls_do_not_echo_credentials(url):
+    with pytest.raises(ValueError) as error:
+        postgres_url(url)
+    assert "private" not in str(error.value)
+
+
+def race(operation):
+    barrier = Barrier(2)
+
+    def run(index):
+        barrier.wait(timeout=10)
+        try:
+            return operation(index)
+        except ServiceError as error:
+            return error.status_code
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        return list(pool.map(run, [0, 1]))
+
+
+def test_first_owner_job_claims_and_release_numbers_are_serialized():
+    with isolated_schema() as engine:
+        organizations = OrganizationRepository(engine)
+        results = race(lambda i: organizations.bootstrap(
+            name="Owner", email=f"owner{i}@example.org", password_hash="test",
+            organization_name="Example", encrypted_key="test",
+            settings=dict(provider="openai", embedding_model="test", chunk_size=500, chunk_overlap=10),
+            assistant=dict(instructions="", top_k=5, published=False, allowed_origins=[], history_retention_days=90),
+        ))
+        assert results.count(403) == 1
+        org, = organizations.ids()
+        jobs = IngestionJobRepository(engine)
+        job_id, _ = jobs.submit_discovery(org, "https://example.org", 5)
+        assert race(lambda _: jobs.claim(org, job_id)).count(None) == 1
+        evaluations = EvaluationRepository(engine)
+        job = evaluations.job(org, "generate", "target", 2)
+        job_id = job.id
+        with Session(engine) as session, session.begin():
+            session.add(job)
+        assert race(lambda _: evaluations.claim(org, job_id)).count(None) == 1
+
+        releases = ReleaseRepository(engine)
+        assert race(lambda _: releases.add(org, 1, {}, 1, None)).count(409) == 1
+        migrate(engine)
+        with Session(engine) as session:
+            owner, = session.scalars(select(User.id)).all()
+            assert session.get(Organization, org).last_release_number == 1
+        assert releases.next_number(org) == 2
+
+        other = organizations.create("Second", owner, dict(provider="openai", embedding_model="test",
+                                     chunk_size=500, chunk_overlap=10), dict(instructions="", top_k=5,
+                                     published=False, allowed_origins=[], history_retention_days=90), "test")
+        members = MemberRepository(engine)
+        invitations = race(lambda i: members.add_account(
+            [org, other["id"]][i], owner, "invite@example.org", "test",
+        ))
+        assert invitations.count(409) == 1
+        assert sorted(len(members.members(key)) for key in (org, other["id"])) == [1, 2]

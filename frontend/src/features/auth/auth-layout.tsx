@@ -1,24 +1,13 @@
 import type {ReactNode} from 'react';
-import {Link} from 'react-router';
-import {DOCS_PATH} from '@/app/routes';
 import {BrandLockup} from '@/app/shell/brand';
 import {Card, CardContent} from '@/ui/card';
-
-function DocumentationLink() {
-  return (
-    <Link to={DOCS_PATH} target="_blank" rel="noopener" className="focus-ring rounded-sm text-xs font-medium text-muted hover:text-fg hover:underline hover:underline-offset-4">
-      Documentation
-    </Link>
-  );
-}
 
 /** First-run and organization setup: a slim top bar over a centred page for the wizard. */
 export function SetupLayout({children}: {children: ReactNode}) {
   return (
     <main className="flex h-full flex-col overflow-y-auto bg-background">
-      <header className="flex h-12 shrink-0 items-center justify-between border-b border-border px-4 sm:px-6">
+      <header className="flex h-12 shrink-0 items-center border-b border-border px-4 sm:px-6">
         <BrandLockup />
-        <DocumentationLink />
       </header>
       <div className="mx-auto flex w-full max-w-[760px] flex-1 flex-col justify-center px-4 py-8">{children}</div>
     </main>
@@ -40,7 +29,6 @@ export function AuthLayout({title, description, children}: {title: string; descr
             {children}
           </CardContent>
         </Card>
-        <p className="text-center text-xs text-muted">Need help? Read the <DocumentationLink />.</p>
       </div>
     </main>
   );

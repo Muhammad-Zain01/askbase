@@ -31,7 +31,11 @@ describe('Questions page generation', () => {
     const html = renderQuestions(status);
 
     expect(html).toContain('Generating questions…');
-    expect(html.match(/<button\b[^>]*\bdisabled=""/g)).toHaveLength(4);
+    const actions = html.match(/<button\b[^>]*>.*?<\/button>/gs) ?? [];
+    expect(actions.map(action => action.replace(/<[^>]*>/g, '').trim())).toEqual([
+      'Add question', 'Run evaluation', 'Generate questions',
+    ]);
+    for (const action of actions) expect(action).toMatch(/^<button\b[^>]*\bdisabled=""/);
     expect(html).not.toContain('Search questions');
     expect(html).not.toContain('No questions yet');
   });

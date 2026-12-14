@@ -3,7 +3,6 @@ import {useNavigate, useSearchParams} from 'react-router';
 import {ListChecks, LoaderCircle, Play, Plus, Search, Sparkles} from 'lucide-react';
 import {useDocuments} from '@/features/documents/documents-context';
 import {GenerateWizard} from '@/features/evaluations/generate-wizard';
-import {GuideSheet} from '@/features/evaluations/guide-sheet';
 import {isJobActive} from '@/features/evaluations/jobs';
 import {JobBanner} from '@/features/evaluations/job-banner';
 import {useJobs} from '@/features/jobs/jobs-context';
@@ -146,7 +145,6 @@ export function EvaluationQuestionsPage() {
       description="Generate or write test questions, then approve the ones you trust. Only approved questions are run."
       actions={
         <>
-          <GuideSheet key={locked ? 'locked' : 'ready'} disabled={locked} />
           <Button variant="outline" disabled={locked} onClick={() => setAdding(true)}>
             <Plus aria-hidden />
             Add question

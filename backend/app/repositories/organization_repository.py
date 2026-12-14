@@ -31,6 +31,8 @@ class OrganizationRepository(OrgRepository):
     def bootstrap(self, *, name: str, email: str, password_hash: str, organization_name: str,
                   settings: dict, assistant: dict, encrypted_key: str) -> dict:
         with self.write() as session:
+            # No owner row exists to lock during first-run registration.
+            session.execute(select(func.pg_advisory_xact_lock(func.hashtext("askbase.bootstrap"))))
             if session.scalar(select(func.count()).select_from(User)):
                 raise ServiceError(403, "Setup is complete. Sign in to continue.")
             now = utc_now()

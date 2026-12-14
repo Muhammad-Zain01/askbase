@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest';
-import {DOCS_PATH, GROUPS, pagesFor, ROUTES, routeFor} from './routes';
+import {GROUPS, pagesFor, ROUTES, routeFor} from './routes';
 
 describe('routeFor', () => {
   it('matches a page and the addresses under it, but not lookalikes', () => {
@@ -11,11 +11,9 @@ describe('routeFor', () => {
     expect(routeFor('/ingestion/sources/source-1')?.path).toBe('/ingestion');
   });
 
-  it('distinguishes evaluation defaults, organization settings and documentation', () => {
+  it('distinguishes evaluation defaults from organization settings', () => {
     expect(routeFor('/settings')?.group).toBe('Organization');
     expect(routeFor('/evaluations/settings')?.group).toBe('Evaluations');
-    expect(routeFor(DOCS_PATH)).toBeUndefined();
-    expect(routeFor(`${DOCS_PATH}/api`)).toBeUndefined();
   });
 });
 

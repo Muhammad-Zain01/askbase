@@ -1,6 +1,5 @@
 import json
 import os
-import sqlite3
 import threading
 import unittest
 from dataclasses import replace
@@ -9,10 +8,12 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
+import psycopg
 from fastapi.testclient import TestClient
 from qdrant_client import QdrantClient
 from redis import Redis
 
+from tests.postgres import test_schema
 from app.application import create_app
 from app.core.config import EMBEDDING_MODELS, Settings
 from app.core.providers import PROVIDERS
@@ -126,7 +127,9 @@ class AppTestCase(unittest.TestCase):
         self.addCleanup(self.storage.cleanup)
         url = f"http://127.0.0.1:{self.provider.server_port}/api/v1"
         self.enterContext(patch.dict(PROVIDERS, {key: replace(provider, url=url) for key, provider in PROVIDERS.items()}))
+        self.engine = self.enterContext(test_schema())
         self.settings = Settings(
+            database_url=self.engine.url.set(drivername="postgresql").render_as_string(hide_password=False),
             data_dir=Path(self.storage.name),
             qdrant_url=QDRANT_URL,
             redis_url=REDIS_URL,
@@ -158,8 +161,11 @@ class AppTestCase(unittest.TestCase):
         client.cookies.set(SESSION_COOKIE, self.client.cookies.get(SESSION_COOKIE))
         return client
 
+    def database(self):
+        return psycopg.connect(self.settings.database_url)
+
     def drop_collections(self):
-        with sqlite3.connect(self.settings.data_dir / "rag.sqlite3") as records:
+        with self.database() as records:
             org_ids = [org_id for (org_id,) in records.execute("select id from organizations")]
         for collection in self.db.get_collections().collections:
             if any(collection.name.startswith(f"org_{org_id}_") for org_id in org_ids):

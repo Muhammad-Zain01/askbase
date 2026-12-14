@@ -1,4 +1,4 @@
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from app.core.errors import ServiceError
 from app.core.ids import new_id
@@ -35,7 +35,11 @@ class ReleaseRepository(OrgRepository):
 
     def add(self, org_id: str, number: int, settings: dict, point_count: int, name: str | None) -> dict:
         with self.write() as session:
-            session.get(Organization, org_id).last_release_number = number
+            assigned = session.scalar(update(Organization).where(
+                Organization.id == org_id, Organization.last_release_number == number - 1,
+            ).values(last_release_number=number).returning(Organization.id))
+            if assigned is None:
+                raise ServiceError(409, "Release numbering changed. Retry publication.")
             item = Release(id=new_id(), org_id=org_id, number=number, name=name, settings=settings,
                            point_count=point_count, created_at=utc_now())
             session.add(item)
