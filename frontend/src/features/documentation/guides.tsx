@@ -61,11 +61,6 @@ cd askbase
         </ol>
         <p>Next, <Link to={guidePath('sources')}>upload a sample document</Link> and check your first answer.</p>
       </>},
-      {id: 'https', title: 'Enable HTTPS on a VPS', body: <>
-        <p>After creating the owner, point your domain to the server and allow inbound traffic on ports 80 and 443. Run this on the VPS with your domain if you want AskBase to manage HTTPS through Caddy.</p>
-        <CodeBlock samples={[{label: 'Terminal', language: 'bash', code: './setup.sh https askbase.example.com'}]} />
-        <p>Open your HTTPS address and sign in. If you manage your own proxy, set <code>ASKBASE_PUBLIC_URL</code> in <code>.env</code>, rerun the installer and proxy to port 8000 on loopback instead.</p>
-      </>},
       {id: 'manage', title: 'Manage your installation', body: <>
         <p>Run <code>./setup.sh status</code> to check service health or <code>./setup.sh logs</code> to follow the logs. Use <code>stop</code>, <code>start</code> or <code>restart</code> to manage the services.</p>
         <p>Run <code>./setup.sh backup</code> for a private snapshot. Services stop briefly while it runs. Protect the archive in <code>backups/</code> because it includes your data and encryption key.</p>

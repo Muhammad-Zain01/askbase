@@ -57,7 +57,7 @@ if ! docker info >/dev/null 2>&1; then
 fi
 
 printf '%s\n' 'Starting Qdrant and Redis for local development…'
-if [[ -n "$(docker compose --profile https ps --status running -q caddy backend worker)" ]]; then
+if [[ -n "$(docker compose ps --status running -q backend worker)" ]]; then
   echo 'A Docker installation is running. Stop it with ./setup.sh stop before starting development.' >&2
   exit 1
 fi

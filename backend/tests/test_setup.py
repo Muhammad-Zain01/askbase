@@ -1,4 +1,5 @@
-"""Installer tests run in a throwaway checkout and never access the user's Docker daemon."""
+"""Installer tests run in a throwaway checkout and never start containers."""
+import json
 import os
 from pathlib import Path
 import shutil
@@ -12,6 +13,28 @@ from app.core.config import Settings
 
 
 ROOT = Path(__file__).resolve().parents[2]
+
+
+@pytest.mark.skipif(not shutil.which("docker"), reason="Docker Compose is unavailable")
+def test_compose_only_exposes_local_application_services(tmp_path):
+    shutil.copy(ROOT / "compose.yaml", tmp_path)
+    shutil.copy(ROOT / ".env.example", tmp_path / ".env")
+    with (tmp_path / ".env").open("a") as env:
+        env.write("\nFORWARDED_ALLOW_IPS=192.0.2.1\n")
+    result = subprocess.run(
+        ["docker", "compose", "-p", "askbase-test", "-f", "compose.yaml", "--profile", "*",
+         "config", "--format", "json"],
+        cwd=tmp_path, capture_output=True, text=True, check=True, timeout=15,
+    )
+    config = json.loads(result.stdout)
+    services = config["services"]
+    assert set(services) == {"backend", "worker", "redis", "qdrant", "snapshot"}
+    assert services["snapshot"]["profiles"] == ["maintenance"]
+    assert set(config["networks"]) == {"default"}
+    assert set(config["volumes"]) == {"redis_data", "qdrant_data"}
+    assert services["backend"]["environment"]["FORWARDED_ALLOW_IPS"] == "192.0.2.1"
+    for service in services.values():
+        assert all(port["host_ip"] == "127.0.0.1" for port in service.get("ports", []))
 
 
 @pytest.fixture
@@ -29,14 +52,10 @@ case "$*" in
   *"build backend") exit "${BUILD_ERROR:-0}" ;;
   *"up -d"*) exit "${UP_ERROR:-0}" ;;
   *"ps --status running -q"*) echo active ;;
-  *"exec -T backend"*) exit "${OWNER_MISSING:-0}" ;;
   *"run --rm"*) echo invalid-archive ;;
 esac
 """)
     docker.chmod(0o700)
-    curl = tmp_path / "curl"
-    curl.write_text("#!/bin/sh\nexit 0\n")
-    curl.chmod(0o700)
     return tmp_path
 
 
@@ -88,17 +107,22 @@ def test_occupied_port_and_bad_settings_stop_before_build(checkout):
     assert "build backend" not in (checkout / "calls").read_text()
 
 
-def test_https_is_explicit_and_requires_an_owner(checkout):
-    assert run(checkout, "https", "host/path").returncode != 0
+def test_installer_does_not_manage_public_endpoints(checkout):
+    assert "https" not in run(checkout, "help").stdout
+    assert run(checkout, "https", "docs.example.org").returncode != 0
     assert not (checkout / "calls").exists()
-    assert run(checkout).returncode == 0
-    args = ("https", "docs.example.org")
-    assert run(checkout, *args, OWNER_MISSING="1").returncode != 0
-    assert "pull caddy" not in (checkout / "calls").read_text()
-    assert run(checkout, *args).returncode == 0
-    config = (checkout / ".env").read_text()
-    assert "COMPOSE_PROFILES=https" in config
-    assert "ASKBASE_PUBLIC_URL=https://docs.example.org" in config
+    assert not (checkout / ".env").exists()
+
+    config = "ASKBASE_PUBLIC_URL=https://docs.example.org\nFORWARDED_ALLOW_IPS=192.0.2.1\n"
+    (checkout / ".env").write_text(config)
+    curl = checkout / "curl"
+    curl.write_text("#!/bin/sh\ntouch contacted-host\nexit 1\n")
+    curl.chmod(0o700)
+    result = run(checkout)
+    assert result.returncode == 0, result.stderr
+    assert not (checkout / "contacted-host").exists()
+    assert (checkout / ".env").read_text() == config
+    assert "--profile" not in (checkout / "calls").read_text()
 
 
 def test_failed_backup_restarts_previous_stack(checkout):

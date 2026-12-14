@@ -19,7 +19,7 @@ describe('public documentation', () => {
     ['', 'AskBase documentation'],
     ['/setup', 'Create the first organization'],
     ['/setup#docker', './setup.sh'],
-    ['/setup#https', './setup.sh https askbase.example.com'],
+    ['/setup#manage', './setup.sh status'],
     ['/sources', 'Check a cited answer'],
     ['/evaluations', 'Prepare questions'],
     ['/publishing', '/a/YOUR_ORG_ID'],

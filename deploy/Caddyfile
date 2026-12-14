@@ -1,5 +1,0 @@
-{$ASKBASE_PUBLIC_URL} {
-    # First-owner registration happens privately, before public access is enabled.
-    respond /api/v1/auth/register* 403
-    reverse_proxy backend:8000
-}
