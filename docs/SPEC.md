@@ -1,6 +1,6 @@
 # AskBase Specification
 
-The implementation phases in [PROCESS.md](PROCESS.md) are complete.
+See the [engineering checklist](PROCESS.md) for code review, testing and verification.
 
 ## Installation and operations
 
@@ -9,7 +9,7 @@ The implementation phases in [PROCESS.md](PROCESS.md) are complete.
   have persistent volumes. The API and worker share installation data under `data/`.
 - Installation preserves configuration and data, checks readiness and reports blocking
   errors. System package installation requires explicit confirmation. `run.sh` is for development.
-- First-owner setup stays local. After onboarding, an optional Caddy profile provides HTTPS.
+- First-owner setup stays local.
   Backups stop writes while snapshotting data and both volumes. Updates require a clean
   tracking branch and a successful backup before a fast-forward.
 
