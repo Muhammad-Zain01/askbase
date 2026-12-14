@@ -38,29 +38,29 @@ const answerFields: Param[] = [
 
 const answerJson = `{
   "id": "${EXCHANGE}",
-  "answer": "The Larkwell trial lasts 21 days. [1]",
+  "answer": "The free plan includes three seats. [1]",
   "status": "answered",
   "citations": [
     {
       "id": 1,
       "score": 0.83,
       "document_id": "d_5c1e0a",
-      "source_id": null,
-      "source_url": null,
-      "source_title": null,
+      "source_id": "s_4bfe82",
+      "source_url": "https://example.org/pricing",
+      "source_title": "Pricing",
       "index_version": "v1",
       "chunk_size": 800,
       "chunk_overlap": 100,
-      "filename": "sample-support-handbook.md",
+      "filename": "Pricing",
       "page": null,
       "chunk": 3,
-      "text": "The Larkwell trial lasts 21 days from sign-up."
+      "text": "The free plan includes three seats."
     }
   ],
   "release": 2
 }`;
 
-const question = {question: 'How long is the Larkwell trial?'};
+const question = {question: 'What does the free plan include?'};
 
 export const apiGuides: Guide[] = [
   {

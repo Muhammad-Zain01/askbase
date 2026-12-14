@@ -1,6 +1,6 @@
 # AskBase guide
 
-[Installation](#install-on-a-laptop-or-vps) · [Sample project](#try-the-sample) · [Chat and tools](#agentic-chat-and-tools) · [Development](#contributor-development) · [Testing](#run-the-checks)
+[Installation](#install-on-a-laptop-or-vps) · [Try a website](#try-a-website) · [Chat and tools](#agentic-chat-and-tools) · [Development](#contributor-development) · [Testing](#run-the-checks)
 
 ## Install on a laptop or VPS
 
@@ -94,10 +94,10 @@ sidebar or mobile menu to find [setup instructions](http://127.0.0.1:8000/docume
 guides and the Developer API reference. Examples use placeholders. Copy your own widget
 snippet and create server keys under **Assistant** as an owner or administrator.
 
-### Try the sample
+### Try a website
 
-1. Open **Ingestion → Add source** and upload [sample-support-handbook.md](../sample-support-handbook.md). Review and submit the upload.
-2. When indexing completes in **Jobs**, open **Chat** and ask “How long is the Larkwell trial?” The handbook says **21 days**.
+1. Open **Ingestion → Add source → Web pages** and paste a public URL. Select **Single page** or **Choose pages from website**, review the pages and start indexing.
+2. When indexing finishes in **Jobs**, open **Chat** and ask a question the page answers. For example, if you added a pricing page, ask “What does the free plan include?”
 3. Open the citation to read the supporting passage, or select **Inspect retrieval** to see the other passages retrieved for that answer.
 4. In **Evaluations → Questions**, add or generate questions, approve them, and run an evaluation. Open **Reports** to inspect the results.
 

@@ -95,8 +95,7 @@ cd askbase
 
 Then open **http://127.0.0.1:8000**, create your organization and add your provider key.
 
-> [!TIP]
-> No documents handy? Upload [`sample-support-handbook.md`](sample-support-handbook.md) and ask *“How long is the Larkwell trial?”*
+To try AskBase, open **Ingestion → Add source → Web pages** and paste a public URL. Once indexing finishes, open **Chat**, ask a question about the page and check the citation.
 
 The same installer works on a VPS. It only listens on the server's loopback address, so see [VPS access](docs/GUIDE.md#vps-access) for how to reach it.
 
@@ -112,19 +111,10 @@ The same installer works on a VPS. It only listens on the server's loopback addr
 
 ## 🧠 How it works
 
-```mermaid
-flowchart LR
-    A[📄 Documents<br>and websites] --> B[⚙️ Celery worker<br>chunk and embed]
-    B --> C[(🗂️ Draft<br>collection)]
-    C -- publish --> D[(🔒 Release<br>collection)]
-    C --> E[🤖 LangGraph agent]
-    D --> E
-    E --> F[💬 Answer<br>with citations]
-```
-
-1. **📥 Ingest.** A background worker extracts text, splits it into chunks and stores embeddings in Qdrant.
-2. **💡 Answer.** One agent searches the knowledge base, refines the search when needed and cites its sources.
-3. **📏 Evaluate.** Approved questions run through the same pipeline, and Ragas scores the results.
+1. **Add sources.** Upload files or import web pages into a private draft.
+2. **Ask a question.** AskBase searches your sources and links to the passages behind its answer.
+3. **Test your assistant.** Run a set of questions to check how well it answers.
+4. **Publish when ready.** Visitors see the published version while you keep working on the draft.
 
 ## 🧱 Tech stack
 

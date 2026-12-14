@@ -71,13 +71,10 @@ cd askbase
   {
     slug: 'sources', group: 'Guides', label: 'Sources & chat',
     title: 'Add sources and test chat',
-    summary: 'Start with one file you know well. AskBase splits the text into passages and indexes them in your organization’s draft.',
+    summary: 'Start with a public web page or a file you know well. AskBase splits the text into passages and indexes them in your organization’s draft.',
     sections: [
-      {id: 'files', title: 'Upload a document', body: <>
-        <p>Open <strong>Ingestion → Add source</strong> and choose Documents. Select a text-based PDF, Markdown or plain text file up to 2 MiB. Review the selection and submit the upload.</p>
-        <p>For a first test, use <code>sample-support-handbook.md</code> from the project folder.</p>
-      </>},
-      {id: 'web', title: 'Index web pages', body: <p>Choose the website option in <strong>Add source</strong>. Enter a public HTTP or HTTPS address. Import a single page or select the relevant pages from the site before starting the job.</p>},
+      {id: 'files', title: 'Upload a document', body: <p>Open <strong>Ingestion → Add source</strong> and choose Documents. Select a text-based PDF, Markdown or plain text file up to 2 MiB. Review the selection and submit the upload.</p>},
+      {id: 'web', title: 'Index web pages', body: <p>Open <strong>Ingestion → Add source → Web pages</strong> and paste a public HTTP or HTTPS address. Import a single page or select the relevant pages from the site before starting the job.</p>},
       {id: 'tools', title: 'Connect a web tool', body: <>
         <p>Chat can search again when it needs more evidence. A greeting can skip retrieval. Choose a chat model that supports tool calls and JSON output.</p>
         <ol>
@@ -93,7 +90,7 @@ cd askbase
       </>},
       {id: 'chat', title: 'Check a cited answer', body: <ol>
         <li>Wait for indexing to finish in <strong>Jobs</strong>. If the job fails, review the error before retrying.</li>
-        <li>Open <strong>Chat</strong> and ask a question about your file. For the sample, ask “How long is the Larkwell trial?” The answer should be 21 days.</li>
+        <li>Open <strong>Chat</strong> and ask a question your source answers. For example, if you added a pricing page, ask “What does the free plan include?”</li>
         <li>Open a citation to verify the passage. Choose <strong>Inspect retrieval</strong> to see what other text AskBase found.</li>
       </ol>},
     ],
