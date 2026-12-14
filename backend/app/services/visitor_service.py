@@ -54,12 +54,15 @@ class VisitorService:
     def answer(self, org_id: str, body: VisitorQuestion, events=None) -> VisitorAnswer:
         assistant, release = self.open(org_id)
         if events is None:
-            visible = self.rag.tools.repository.policy(org_id)["visitor_activity"]
+            visible = self.rag.tools.activity_visible(org_id, public=True)
             events = Events(lambda _: None, public=True, visible=visible)
-        exchange_id = self.history.start(org_id, release, body.question, previous_exchange_id=body.previous_exchange_id)
+        exchange_id, history = self.history.start(
+            org_id, release, body.question, previous_exchange_id=body.previous_exchange_id,
+            retention_days=assistant["history_retention_days"],
+        )
         self.updates.publish(org_id)
         try:
-            response = self.rag.chat(org_id, ChatRequest(question=body.question, history=body.history), Target.live(), release=release, events=events)
+            response = self.rag.chat(org_id, ChatRequest(question=body.question, history=history), Target.live(), release=release, events=events)
             if events:
                 events.check()
             self.history.finish(org_id, exchange_id, response.answer, response.status,
@@ -71,7 +74,10 @@ class VisitorService:
             self.updates.publish(org_id)
         self.history.purge(org_id, assistant["history_retention_days"])
         show_sources = assistant["show_sources"]
-        answer = response.answer if show_sources else re.sub(r"[ \t]*\[\d+\](?![\[(])", "", response.answer)
+        answer = response.answer
+        if not show_sources:
+            for citation in response.citations:
+                answer = re.sub(rf"[ \t]*\[{citation.id}\](?!\()", "", answer)
         return VisitorAnswer(id=exchange_id, answer=answer, status=response.status, activity=events.activity,
                              citations=response.citations if show_sources else [], release=release)
 

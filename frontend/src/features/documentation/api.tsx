@@ -9,8 +9,7 @@ const EXCHANGE = '7f021630438d4abc91293127594a506a';
 
 const questionBody: Param[] = [
   {name: 'question', type: 'string', required: true, description: <>The visitor’s question. Whitespace is trimmed, and the result must be 1–1,000 characters.</>},
-  {name: 'history', type: 'array of message', description: <>Up to 8 earlier messages in chronological order, used to resolve follow-ups such as “and for annual plans?”. Each message has a <code>role</code> of <code>user</code> or <code>assistant</code> and <code>content</code> of 1–4,000 characters. Defaults to an empty list.</>},
-  {name: 'previous_exchange_id', type: 'string', description: <>The <code>id</code> of the answer this question follows: 32 lowercase hexadecimal characters. It groups the two into one conversation in Visitors. It does not replace <code>history</code>.</>},
+  {name: 'previous_exchange_id', type: 'string', description: <>The <code>id</code> of the answer this question follows: 32 lowercase hexadecimal characters. It groups the two into one conversation in Visitors. AskBase loads the earlier messages for you.</>},
 ];
 
 const citation: Param[] = [
@@ -142,13 +141,9 @@ export const apiGuides: Guide[] = [
       </Split>},
       {id: 'follow-ups', title: 'Follow-up questions', body: <Split aside={<CodeBlock samples={[{label: 'JSON', language: 'json', code: `{
   "question": "And for annual plans?",
-  "history": [
-    { "role": "user", "content": "How long is the Larkwell trial?" },
-    { "role": "assistant", "content": "The Larkwell trial lasts 21 days. [1]" }
-  ],
   "previous_exchange_id": "${EXCHANGE}"
 }`}]} title="Request body" />}>
-        <p>AskBase does not keep a conversation for you. Send the earlier messages in <code>history</code> so the assistant can resolve references, and set <code>previous_exchange_id</code> to the <code>id</code> of the last answer so Visitors shows the exchanges as one conversation.</p>
+        <p>Pass the last answer’s <code>id</code> as <code>previous_exchange_id</code>. AskBase loads up to four retained exchanges from that branch. Treat the ID as private. Omit it to start a new conversation.</p>
       </Split>},
     ],
   },

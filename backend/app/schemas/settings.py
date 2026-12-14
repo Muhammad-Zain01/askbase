@@ -1,14 +1,7 @@
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator, model_validator
 
 from app.core.config import EMBEDDING_MODELS
-from app.core.providers import PROVIDERS, ProviderId, accepts_chat_model
-
-
-def provider_model(value: str) -> str:
-    vendor, _, model = value.partition("/")
-    if not vendor or not model or any(char.isspace() for char in value):
-        raise ValueError("Use a provider/model identifier, for example openai/gpt-6-luna.")
-    return value
+from app.core.providers import PROVIDERS, ProviderId, accepts_chat_model, provider_model
 
 
 class SettingsUpdate(BaseModel):
@@ -109,7 +102,7 @@ INDEXING_FIELDS = {"provider", "embedding_model", "chunk_size", "chunk_overlap"}
 
 class PipelineSettings(BaseModel):
     """What shapes an answer: the settings a draft is using now, or the snapshot a release was published with."""
-    provider: ProviderId = "openrouter"
+    provider: ProviderId
     chat_model: str
     embedding_model: str
     chunk_size: int

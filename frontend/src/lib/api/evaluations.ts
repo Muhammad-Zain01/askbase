@@ -76,6 +76,10 @@ export type MetricAggregate = z.infer<typeof AggregateSchema>;
 
 /** Everything that shaped a run's scores, frozen when it was queued. */
 const RunConfigSchema = z.object({
+    provider: z.string().optional(),
+    ranking: z.string().optional(),
+    evidence_bytes: z.number().optional(),
+    max_calls: z.number().optional(),
     judge_model: z.string(),
     metrics: z.array(z.string()),
     timeout: z.number(),
@@ -89,6 +93,7 @@ const RunConfigSchema = z.object({
     target: z.string(),
     /** What the tested target answered with, frozen when the run started. */
     rag: z.object({
+      provider: z.string().optional(),
       chat_model: z.string(),
       embedding_model: z.string(),
       chunk_size: z.number(),
@@ -175,8 +180,6 @@ const ExecutionSchema = z.object({
   /** What the assistant decided to do: answer, chat, or say the documents do not cover it. */
   kind: z.enum(['answer', 'conversation', 'insufficient_information']).optional(),
   model: z.string(),
-  requested_model: z.string(),
-  fallback: z.boolean(),
   latency_ms: z.number(),
   usage: z.record(z.string(), z.unknown()).nullable(),
   citations: z.array(z.object({id: z.number(), text: z.string(), filename: z.string()})),
@@ -256,7 +259,16 @@ export const deleteQuestion = (orgId: string, id: string) => requestNoContent(`$
 export const listRuns = (orgId: string, documentId = '', signal?: AbortSignal) => request(`${base(orgId)}/runs${documentQuery(documentId)}`, {}, z.array(RunSchema), signal);
 export const getRun = (orgId: string, id: string, signal?: AbortSignal) => request(`${base(orgId)}/runs/${path(id)}`, {}, RunSchema, signal);
 export const deleteReport = (orgId: string, id: string) => requestNoContent(`${base(orgId)}/runs/${path(id)}`, {method: 'DELETE'});
-export const listResults = (orgId: string, runId: string, signal?: AbortSignal) => request(`${base(orgId)}/runs/${path(runId)}/results`, {}, z.array(ResultSchema), signal);
+export async function listResults(orgId: string, runId: string, signal?: AbortSignal) {
+  const rows: EvalResult[] = [];
+  const limit = 100;
+  for (;;) {
+    const query = new URLSearchParams({limit: String(limit), offset: String(rows.length)});
+    const page = await request(`${base(orgId)}/runs/${path(runId)}/results?${query}`, {}, z.array(ResultSchema), signal);
+    rows.push(...page);
+    if (page.length < limit) return rows;
+  }
+}
 export const getIndexInfo = (orgId: string, documentId: string, signal?: AbortSignal) =>
   request(`${base(orgId)}/index?document_id=${encodeURIComponent(documentId)}`, {}, IndexInfoSchema, signal);
 export const getEvalSettings = (orgId: string, signal?: AbortSignal) => request(`${base(orgId)}/settings`, {}, ConfigSchema, signal);
@@ -277,4 +289,3 @@ export const saveCase = (orgId: string, item: EvalCase) => {
 export const addCase = (orgId: string, datasetId: string, body: CaseInput) => request(`${base(orgId)}/datasets/${path(datasetId)}/cases`, json('POST', body), CaseSchema);
 export const getJob = (orgId: string, id: string, signal?: AbortSignal) =>
   request(`${base(orgId)}/jobs/${path(id)}`, {}, JobSchema, signal);
-export const retryJob = (orgId: string, id: string) => request(`${base(orgId)}/jobs/${path(id)}/retry`, json('POST', {}), JobSchema);

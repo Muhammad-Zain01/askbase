@@ -76,7 +76,7 @@ class EvaluationTests(EvaluationHarness):
         self.assertEqual(self.repo.get(Dataset, self.org_id, queued['dataset_id'])['status'], 'failed')
 
         self.publish.side_effect = None
-        retried = self.client.post(f"{self.base}/evaluations/jobs/{queued['job_id']}/retry")
+        retried = self.client.post(f"{self.base}/jobs/{queued['job_id']}/retry")
         self.assertEqual(retried.json()['status'], 'queued')
         self.assertEqual(self.publish.call_args.args[2], queued['job_id'])
 
@@ -210,7 +210,7 @@ class EvaluationTests(EvaluationHarness):
             self.service.process(self.claim())
         data=self.client.get(f'{self.base}/evaluations/runs/{run_id}/results').json()[0]['data']
         self.assertEqual({c['filename'] for c in data['execution']['retrieved_contexts']},{'policy.md'})
-        self.assertEqual(data['execution']['requested_model'],PROVIDERS["openrouter"].default_model)
+        self.assertEqual(data['execution']['model'],PROVIDERS["openrouter"].default_model)
         draft=self.run_dataset(dataset_id)
         with patch.object(self.service.adapter,'score',return_value={}):
             self.service.process(self.claim())
@@ -231,6 +231,36 @@ class EvaluationTests(EvaluationHarness):
         self.assertEqual([(configs[t]['rag']['instructions'],configs[t]['rag']['top_k']) for t in ('draft','live')],
                          [('Be thorough.',4),('Be brief.',2)])
 
+    def test_document_report_includes_errors_beyond_the_first_page(self):
+        for n in (60, 41):
+            dataset = self.generate()["dataset_id"]
+            _, body = self.approve(dataset)
+            self.repo.save_cases(self.org_id, dataset, [dict(body, question=f"Question {i}?") for i in range(n - 1)])
+        url = self.base + "/evaluations/runs"
+        ids = self.client.post(url, json={"document_id": self.doc["id"]}).json()
+        case = dict(kind="answer", ranked_passages=[], retrieved_contexts=[], answer="OK")
+        with patch.object(self.service.rag, "evaluate", return_value=case), patch.object(
+            self.service.adapter, "score", side_effect=[{} for _ in range(100)] + [ValueError()]
+        ):
+            self.service.process(self.claim())
+        report = self.client.get(url + "/" + ids["run_id"]).json()
+        assert report["status"] == "completed_with_errors"
+        assert report["summary"]["total"] == 101
+        assert report["summary"]["errors"] == 1
+        assert len(self.repo.results(self.org_id, ids["run_id"])) == 101
+        assert len(self.client.get(url + "/" + ids["run_id"] + "/results?offset=100").json()) == 1
+
+    def test_release_evaluation_survives_draft_deletion(self):
+        dataset = self.generate()["dataset_id"]
+        self.approve(dataset)
+        self.client.post(self.base + "/releases")
+        assert self.client.delete(self.base + "/documents/" + self.doc["id"]).status_code == 204
+        url = self.base + "/evaluations/runs"
+        run = self.client.post(url, json={"dataset_id": dataset, "target": "live"}).json()
+        with patch.object(self.service.adapter, "score", return_value={}):
+            self.service.process(self.claim())
+        assert self.client.get(url + "/" + run["run_id"]).json()["status"] == "completed"
+
     def test_a_release_run_does_not_hold_the_draft(self):
         dataset_id=self.generate()['dataset_id']; self.approve(dataset_id)
         self.client.post(f'{self.base}/releases')
@@ -238,7 +268,7 @@ class EvaluationTests(EvaluationHarness):
         acquired=[]
         def score(*args,**kwargs):
             # Uploads and deletes are refused while the draft is held; a release run leaves the draft free.
-            lock=self.service.rag.vectors.corpus_lock(self.org_id)
+            lock=self.service.rag.retrieval.vectors.corpus_lock(self.org_id)
             acquired.append(lock.acquire(blocking=False))
             if acquired[-1]: lock.release()
             return {}
@@ -286,7 +316,7 @@ class EvaluationTests(EvaluationHarness):
             self.service.process(self.claim())
         job=self.client.get(f'{self.base}/evaluations/jobs/{ids["job_id"]}').json()
         self.assertEqual(job['status'],'failed');self.assertNotIn('private',job['error'])
-        self.assertEqual(self.client.post(f'{self.base}/evaluations/jobs/{job["id"]}/retry').status_code,202)
+        self.assertEqual(self.client.post(f'{self.base}/jobs/{job["id"]}/retry').status_code,202)
         self.claim();self.repo.recover(self.org_id)
         self.assertEqual(self.repo.get(Job, self.org_id, job['id'])['status'],'failed')
         self.assertEqual(self.repo.get(Job, self.org_id, job['id'])['attempts'],2)
@@ -294,7 +324,7 @@ class EvaluationTests(EvaluationHarness):
     def test_upload_is_queued_while_evaluation_holds_corpus(self):
         acquired, release=Event(), Event()
         def hold():
-            with self.service.rag.vectors.corpus_lock(self.org_id):
+            with self.service.rag.retrieval.vectors.corpus_lock(self.org_id):
                 acquired.set();release.wait(5)
         thread=Thread(target=hold);thread.start();acquired.wait(5)
         try:
@@ -314,8 +344,8 @@ class EvaluationTests(EvaluationHarness):
         with patch.object(self.service.adapter,'score',return_value={}):
             self.service.process(self.claim())
         result=self.client.get(f'{self.base}/evaluations/runs/{run["run_id"]}/results').json()[0]['data']['execution']
-        self.assertEqual(result['requested_model'],'test/saved-model')
-        self.assertFalse(result['fallback'])
+        self.assertEqual(result['model'],'test/saved-model')
+        self.assertNotIn('fallback', result)
         self.assertNotIn('new instructions', self.provider.requests[-1][1]['messages'][0]['content'])
 
     def test_behavior_cases_do_not_use_document_metrics(self):
@@ -337,7 +367,7 @@ class EvaluationTests(EvaluationHarness):
         self.assertEqual(self.repo.get(Job, self.org_id, run['job_id'])['status'],'failed')
         self.assertEqual(len(self.client.get(f'{self.base}/evaluations/runs/{run["run_id"]}/results').json()),1)
         self.service.stop_event.clear()
-        self.client.post(f'{self.base}/evaluations/jobs/{run["job_id"]}/retry')
+        self.client.post(f'{self.base}/jobs/{run["job_id"]}/retry')
         with patch.object(self.service.adapter,'score',return_value={}) as score:
             self.service.process(self.claim())
             self.assertEqual(score.call_count,1)
@@ -350,7 +380,7 @@ class EvaluationTests(EvaluationHarness):
         self.service.process(self.claim())
         self.service.stop_event.clear()
         self.upload()
-        self.client.post(f'{self.base}/evaluations/jobs/{run["job_id"]}/retry')
+        self.client.post(f'{self.base}/jobs/{run["job_id"]}/retry')
         with patch.object(self.service.adapter,'score') as score:
             self.service.process(self.claim())
             score.assert_not_called()
@@ -409,7 +439,7 @@ class EvaluationReviewTests(EvaluationHarness):
             async def agenerate(self, prompt, response_model):
                 return self.generate(prompt, response_model)
 
-        config = self.service.settings_values(self.org_id)
+        config = {**self.service.settings_values(self.org_id), 'provider': 'openrouter'}
         case = {'kind': 'answer', 'question': 'How long is the warranty?', 'reference_answer': 'One year.'}
         execution = {'kind': 'answer', 'answer': 'Two years.', 'citations': [], 'retrieved_contexts': [{'text': 'The warranty lasts one year.'}]}
         with patch('ragas.llms.llm_factory', return_value=Judge()):
@@ -503,7 +533,7 @@ class EvaluationReviewTests(EvaluationHarness):
         self.assertIn('credits', job['error'])
         self.assertNotIn('secret', job['error'])
         self.assertEqual(self.client.get(f'{self.base}/evaluations/runs/{run["run_id"]}/results').json(), [])
-        self.client.post(f'{self.base}/evaluations/jobs/{run["job_id"]}/retry')
+        self.client.post(f'{self.base}/jobs/{run["job_id"]}/retry')
         with patch.object(self.service.adapter, 'score', return_value={}):
             self.service.process(self.claim())
         self.assertEqual(self.repo.get(Run, self.org_id, run['run_id'])['status'], 'completed')
@@ -528,7 +558,7 @@ class EvaluationReviewTests(EvaluationHarness):
             async def ascore(self, **kwargs):
                 raise Boom('private text')
 
-        config = self.client.get(f'{self.base}/evaluations/settings').json(); config['metrics'] = ['faithfulness']
+        config = self.client.get(f'{self.base}/evaluations/settings').json(); config.update(metrics=['faithfulness'], provider='openrouter')
         execution = {'kind': 'answer', 'answer': 'A', 'citations': [], 'retrieved_contexts': [{'text': 'T'}]}
         names = ['ContextPrecision', 'ContextRecall', 'Faithfulness', 'FactualCorrectness']
         patches = [patch(f'ragas.metrics.collections.{name}', BrokenMetric) for name in names]
@@ -549,7 +579,7 @@ class EvaluationReviewTests(EvaluationHarness):
             def generate_with_chunks(self, *args, **kwargs):
                 raise RuntimeError('private model reply')
 
-        config = {**self.client.get(f'{self.base}/evaluations/settings').json(), 'embedding_model': self.settings.embedding_model}
+        config = {**self.client.get(f'{self.base}/evaluations/settings').json(), 'embedding_model': self.settings.embedding_model, 'provider': 'openrouter'}
         with patch('ragas.testset.TestsetGenerator', BrokenGenerator):
             with self.assertRaises(ServiceError) as caught:
                 self.service.adapter.generate(self.org_id, [{'text': 'T', 'chunk': 1}], config)

@@ -83,7 +83,7 @@ class DocumentRepository(OrgRepository):
 
     def list_documents(self, org_id: str) -> list[dict]:
         count = select(func.count(IngestionAttempt.id)).where(
-            IngestionAttempt.document_id == Document.id,
+            IngestionAttempt.org_id == org_id, IngestionAttempt.document_id == Document.id,
         ).correlate(Document).scalar_subquery()
         with self.read() as session:
             rows = session.execute(select(Document, count, WebsitePage).outerjoin(

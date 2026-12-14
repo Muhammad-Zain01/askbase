@@ -1,38 +1,29 @@
 import hashlib
 import logging
 from contextlib import nullcontext
-from threading import Event
 from time import perf_counter
-
-from kombu.exceptions import OperationalError
+from uuid import uuid4
 
 from app.core.providers import PROVIDERS, accepts_chat_model
 from app.core.errors import ServiceError, is_provider_outage, safe_error_message
 from app.models.evaluation import EvaluationCase as Case, EvaluationDataset as Dataset, EvaluationJob as Job, EvaluationRun as Run
 from app.repositories.base import utc_now
 from app.repositories.vector_repository import Target
+from app.schemas.settings import PipelineSettings
 from app.schemas.evaluation import EvaluationDefaults, CaseInput
-from app.services.model_service import ANSWER_PROMPT
+from app.services.background_jobs import BackgroundJobs
 from app.services.retrieval_metrics import ranked_retrieval
 
 logger = logging.getLogger("uvicorn.error")
 NO_PASSAGES = "This document has no indexed passages. Add it again on the Ingestion page."
 
 
-class EvaluationService:
+class EvaluationService(BackgroundJobs):
     """Evaluation lifecycle and progress shared by the API and Celery worker."""
     def __init__(self, repository, documents, rag, adapter, releases, publish):
-        self.repository, self.documents, self.rag = repository, documents, rag
+        self.documents, self.rag = documents, rag
         self.adapter, self.releases = adapter, releases
-        self.publish = publish
-        self.stop_event = Event()
-
-    def dispatch(self, org_id, job_id):
-        try:
-            self.publish(org_id, job_id)
-        except (OperationalError, OSError):
-            logger.warning("Could not publish evaluation job %s", job_id)
-            self.repository.fail_queued(org_id, job_id, "Could not reach the evaluation queue. Try again when Redis is available.")
+        super().__init__(repository, publish, "evaluation")
 
     # --- Reading -----------------------------------------------------------------------------------------------
 
@@ -95,7 +86,7 @@ class EvaluationService:
         """How a document is really indexed right now. This can differ from the saved chunk settings, which only
         apply to the next ingestion."""
         self.documents.get(org_id, document_id)
-        passages = self.rag.vectors.passages(org_id, Target.draft(), document_id)
+        passages = self.rag.retrieval.inspect_draft(org_id, document_id)
         groups = {}
         for passage in passages:
             key = (passage.get("chunk_size"), passage.get("chunk_overlap"))
@@ -127,26 +118,33 @@ class EvaluationService:
         self.dispatch(org_id, result["job_id"])
         return result
 
-    def edit_case(self, org_id, dataset_id, body, case_id=None):
-        dataset = self.repository.get(Dataset, org_id, dataset_id)
-        values = body.model_dump()
+    @staticmethod
+    def validate_case(body, source):
         if body.kind == "answer" and body.review_status == "approved":
-            passages = dataset["source"].get("passages", [])
+            passages = source.get("passages", [])
             if not body.evidence or any(not any(e.text in p["text"] and (e.page is None or e.page == p.get("page")) for p in passages) for e in body.evidence):
                 raise ServiceError(422, "Approved answer cases need supporting quotes present in the saved document evidence.")
             for e in body.evidence:
                 if e.relevance is not None and not any(e.text in p["text"] and (e.page, e.chunk) == (p.get("page"), p["chunk"])
                                                       for p in passages):
                     raise ServiceError(422, "A relevance label must identify the exact saved passage it grades.")
-        return self.repository.edit_case(org_id, dataset_id, values, case_id)
 
-    def add_question(self, org_id, body):
+    def edit_case(self, org_id, dataset_id, body, case_id=None):
+        dataset = self.repository.get(Dataset, org_id, dataset_id)
+        self.validate_case(body, dataset["source"])
+        return self.repository.edit_case(org_id, dataset_id, body.model_dump(), case_id)
+
+    def add_question(self, org_id, body, *, exchange_id=None):
         """Adds a hand-written question to the document's newest question set (starting one if there is none)."""
         document = self.document(org_id, body.document_id)
         dataset = self.repository.latest_ready_dataset(org_id, document["id"])
-        dataset_id = dataset["id"] if dataset else self.repository.create_manual_dataset(
-            org_id, document, self._index_passages(org_id, document), self.settings_values(org_id))
-        return self.edit_case(org_id, dataset_id, CaseInput.model_validate(body.model_dump(exclude={"document_id"})))
+        case = CaseInput.model_validate(body.model_dump(exclude={"document_id"}))
+        source = dataset["source"] if dataset else {**document, "passages": self._index_passages(org_id, document)}
+        self.validate_case(case, source)
+        return self.repository.edit_case(
+            org_id, dataset["id"] if dataset else str(uuid4()), case.model_dump(), exchange_id=exchange_id,
+            manual=None if dataset else (source, self.settings_values(org_id)),
+        )
 
     def dataset_of_case(self, org_id, case_id):
         """The dataset a case belongs to (cases are addressed by their own id)."""
@@ -157,16 +155,19 @@ class EvaluationService:
 
     def create_run(self, org_id, body):
         dataset = self.repository.get(Dataset, org_id, body.dataset_id) if body.dataset_id else None
-        self.document(org_id, dataset["document_id"] if dataset else body.document_id)
         # Everything that shapes the scores is frozen into the run, so the report stays explainable later.
         # A release must stay available until the queued run protects it from deletion.
         requested = Target.parse(body.target)
+        if requested.kind == "draft":
+            self.document(org_id, dataset["document_id"] if dataset else body.document_id)
+            self.releases.require_current_draft(org_id)
         with self.releases.settings.publication_lock(org_id) if requested.kind != "draft" else nullcontext():
             target = self.releases.resolve(org_id, requested)
+            pipeline = self.releases.pipeline(org_id, target)
             config = {**self.settings_values(org_id), "target": str(target),
                       "provider": self.releases.settings.get(org_id).provider,
-                      "rag": self.releases.pipeline(org_id, target).model_dump(), **self.adapter.grading_info(),
-                      "prompt_hash": hashlib.sha256(ANSWER_PROMPT.encode()).hexdigest(), "ranked_retrieval": True}
+                      "rag": pipeline.model_dump(), **self.adapter.grading_info(),
+                      **self.rag.evaluation_conditions(org_id, target, pipeline)}
             self.adapter.options(org_id, config)
             if dataset:
                 result = self.repository.create_run(org_id, body.dataset_id, body.scope, config)
@@ -180,7 +181,8 @@ class EvaluationService:
             job = self.repository.get(Job, org_id, job_id)
             if job["kind"] != "generate" and job["status"] == "failed":
                 run = self.repository.get(Run, org_id, job["target_id"])
-                self.releases.resolve(org_id, Target.parse(run["config"]["target"]))
+                target = self.releases.resolve(org_id, Target.parse(run["config"]["target"]))
+                self.check_conditions(org_id, run["config"], target)
             self.repository.retry(org_id, job_id)
         self.dispatch(org_id, job_id)
         return self.repository.get(Job, org_id, job_id)
@@ -200,9 +202,8 @@ class EvaluationService:
             else:
                 run = self.repository.get(Run, org_id, job["target_id"])
                 knowledge = Target.parse(run["config"]["target"])
-                # Ingestion shares this lock and is refused while it is held, so nothing can change the draft
-                # between the corpus snapshot and the last answer of the run. A release never changes: no lock.
-                with self.rag.vectors.corpus_lock(org_id) if knowledge.kind == "draft" else nullcontext():
+                # Hold a shared snapshot across cases. Concurrent readers are safe.
+                with self.rag.retrieval.snapshot(org_id, knowledge):
                     self._evaluate(job, run, knowledge)
             self.repository.update(Job, org_id, job["id"], status="completed", finished_at=utc_now())
         except Exception as exc:
@@ -212,8 +213,7 @@ class EvaluationService:
 
     def _index_passages(self, org_id, document):
         """The document's chunks as indexed right now. Holding the index lock keeps ingestion from changing them mid-read."""
-        with self.rag.vectors.corpus_lock(org_id):
-            passages = self.rag.vectors.passages(org_id, Target.draft(), document["id"])
+        passages = self.rag.retrieval.passages(org_id, Target.draft(), document["id"])
         if not passages:
             raise ServiceError(422, NO_PASSAGES)
         return passages
@@ -222,9 +222,9 @@ class EvaluationService:
         """Saves the document's chunks into the dataset. Only this short step needs the index to stand still: once the
         chunks are saved, the model can take as long as it likes without blocking uploads."""
         org_id = dataset["org_id"]
-        with self.rag.vectors.corpus_lock(org_id):
+        with self.rag.retrieval.snapshot(org_id, Target.draft()):
             self.document(org_id, dataset["document_id"])
-            passages = dataset["source"].get("passages") or self.rag.vectors.passages(org_id, Target.draft(), dataset["document_id"])
+            passages = dataset["source"].get("passages") or self.rag.retrieval.passages(org_id, Target.draft(), dataset["document_id"])
             if not passages:
                 raise ServiceError(422, NO_PASSAGES)
             self.repository.update(Dataset, org_id, dataset["id"], source={**dataset["source"], "passages": passages})
@@ -249,11 +249,22 @@ class EvaluationService:
         self.repository.save_cases(org_id, dataset["id"], cases)
         self.repository.update(Job, org_id, job["id"], completed=len(cases))
 
+    def check_conditions(self, org_id, config, target):
+        if not config.get("provider") or not config["rag"].get("provider"):
+            raise ServiceError(409, "Missing evaluation provider. Create a new run.")
+        pipeline = PipelineSettings.model_validate(config["rag"])
+        expected = self.rag.evaluation_conditions(org_id, target, pipeline)
+        if any(config.get(key) != value for key, value in expected.items()):
+            raise ServiceError(409, "Evaluation conditions changed. Create a new run.")
+
     def _evaluate(self, job, run, target):
         org_id = job["org_id"]
-        self.document(org_id, run["document_id"])
         config = run["config"]
-        corpus = self.rag.vectors.passages(org_id, target, run["document_id"] if run["scope"] == "document" else None)
+        self.check_conditions(org_id, config, target)
+        if target.kind == "draft":
+            self.document(org_id, run["document_id"])
+            self.releases.require_current_draft(org_id, PipelineSettings.model_validate(config["rag"]))
+        corpus = self.rag.retrieval.passages(org_id, target, run["document_id"] if run["scope"] == "document" else None)
         document_passages = [p for p in corpus if p.get("document_id") == run["document_id"]]
         if not document_passages:
             raise ServiceError(409, NO_PASSAGES)
@@ -281,8 +292,8 @@ class EvaluationService:
                 scores = self.adapter.score(org_id, case, execution, config, usage=usage)
                 data.update(metrics=scores, judge_usage=usage or None,
                             judge_latency_ms=round((perf_counter() - started) * 1000))
-                if config.get("ranked_retrieval") and case["kind"] == "answer":
-                    scores.update(ranked_retrieval(case, document_passages, execution["retrieved_contexts"],
+                if case["kind"] == "answer":
+                    scores.update(ranked_retrieval(case, document_passages, execution["ranked_passages"],
                                                    run["document_id"], config["rag"]["top_k"]))
                 status = "error" if any(m["status"] == "error" for m in scores.values()) else "completed"
             except Exception as exc:

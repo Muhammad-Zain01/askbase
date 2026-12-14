@@ -134,3 +134,7 @@ The workspace saves a user and assistant message together. Visitor chat and resp
 save one exchange per completed turn and share publication and rate checks. A failed turn
 must leave neither partial messages nor a pending exchange. The worker uses the run's saved
 settings, document filter and existing result fields.
+
+## Reliability verification
+
+Use isolated Redis and Qdrant instances. Exercise concurrent live reads during publication, crash recovery before release allocation, draft rebuild failures, report pagination past 100 cases, concurrent visitor promotions and the real Celery consumer. Check the browser chat, cancellation, saved sources, tool tests and provider selection. Keep paid contract checks separate from the default suite.

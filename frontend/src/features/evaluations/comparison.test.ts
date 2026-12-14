@@ -81,3 +81,9 @@ describe('compareQuestions', () => {
     expect(rows[0]).toMatchObject({question: 'Question 1', metrics: {faithfulness: {current: 0.9, baseline: 0.4}}});
   });
 });
+
+it('blocks a different judge or ranking protocol and shows answer provider changes', () => {
+  expect(canCompare(run(), other({}, {provider: 'openai'}))).toBe(false);
+  expect(canCompare(run(), other({}, {ranking: 'different'}))).toBe(false);
+  expect(differences(run(), other({}, {rag: {provider: 'openai'}})).map((row) => row.label)).toContain('Answer provider');
+});

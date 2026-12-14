@@ -324,6 +324,22 @@ class PromotionTests(HistoryCase):
     def doc_id(self):
         return self.client.get(f"{self.base}/documents").json()[0]["id"]
 
+    def test_racing_promotions_insert_only_one_case(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+
+        self.go_live()
+        exchange = self.ask()["id"]
+        barrier = Barrier(2)
+        def attempt():
+            barrier.wait(timeout=5)
+            return self.promote(exchange).status_code
+        with ThreadPoolExecutor(2) as pool:
+            futures = [pool.submit(attempt) for _ in range(2)]
+        self.assertEqual(sorted(f.result() for f in futures), [200, 409])
+        cases = self.client.get(f"{self.base}/evaluations/cases", params={"review_status": "pending"}).json()
+        self.assertEqual([c["id"] for c in cases["items"]], [self.history()["items"][0]["promoted_case_id"]])
+
     def test_a_person_turns_a_visitor_question_into_a_draft_evaluation_question(self):
         self.go_live()
         exchange = self.ask("How long?")["id"]

@@ -11,10 +11,10 @@ from app.schemas.settings import OrganizationSetup, PipelineSettings, SettingsRe
 class SettingsService:
     """Organization settings and provider credentials used by the API and worker."""
 
-    def __init__(self, repository: SettingsRepository, assistants: AssistantRepository, defaults: Settings):
+    def __init__(self, repository: SettingsRepository, assistants: AssistantRepository, defaults: Settings, providers: ProviderRepository):
         self.repository = repository
         self.assistants = assistants
-        self.providers = ProviderRepository(repository.engine, defaults.data_dir)
+        self.providers = providers
         self.publication_lock = OrgLocks(defaults.data_dir / 'locks', 'publication-settings')
 
     def prepare_setup(self, setup: OrganizationSetup) -> tuple[dict, str]:

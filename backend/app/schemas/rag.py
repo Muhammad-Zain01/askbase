@@ -43,6 +43,21 @@ class RetrievalTrace(BaseModel):
     status: str | None = None
 
 
+class DocumentResponse(BaseModel):
+    id: str
+    filename: str
+    content_hash: str
+    size_bytes: int
+    status: Literal["pending", "processing", "ready", "failed"]
+    chunk_count: int
+    last_error: str | None
+    created_at: str
+    updated_at: str
+    attempt_count: int
+    source_id: str | None = None
+    source_url: str | None = None
+
+
 class UploadAccepted(BaseModel):
     filename: str
     document_id: str
@@ -81,6 +96,7 @@ class ChatResponse(BaseModel):
 
 
 class ModelAnswer(BaseModel):
+    intent: Literal["greeting", "thanks", "farewell", "capabilities", "clarification"] = "greeting"
     answer: str
     citation_ids: list[int]
     kind: Literal["answer", "conversation", "insufficient_information"] = "answer"

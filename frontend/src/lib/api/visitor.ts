@@ -20,17 +20,12 @@ const AnswerSchema = z.object({
 
 export type VisitorAnswer = z.infer<typeof AnswerSchema>;
 
-export interface VisitorTurn {
-  role: 'user' | 'assistant';
-  content: string;
-}
-
 const base = (orgId: string) => `/api/v1/public/assistants/${encodeURIComponent(orgId)}`;
 
 export const getPublicAssistant = (orgId: string, signal?: AbortSignal) => request(base(orgId), {}, AboutSchema, signal);
 
-export const askVisitorQuestion = (orgId: string, question: string, history: VisitorTurn[], options: {previousExchangeId?: string; signal?: AbortSignal; progress?: Progress} = {}) =>
-  streamAnswer(`${base(orgId)}/chat`, {question, ...{history, previous_exchange_id: options.previousExchangeId}}, AnswerSchema, options.signal, options.progress);
+export const askVisitorQuestion = (orgId: string, question: string, options: {previousExchangeId?: string; signal?: AbortSignal; progress?: Progress} = {}) =>
+  streamAnswer(`${base(orgId)}/chat`, {question, previous_exchange_id: options.previousExchangeId}, AnswerSchema, options.signal, options.progress);
 
 export const reportVisitorPresence = (orgId: string, exchangeId: string, opened: boolean, revision: number) =>
   requestNoContent(`${base(orgId)}/answers/${encodeURIComponent(exchangeId)}/presence`, {

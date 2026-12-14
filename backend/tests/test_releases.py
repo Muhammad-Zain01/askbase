@@ -38,6 +38,57 @@ class ReleaseTests(AppTestCase):
     def filenames(self, target):
         return sorted({passage["filename"] for passage in self.chat(target)["retrieval"]["passages"]})
 
+    def test_crash_left_unrecorded_collection_can_be_republished(self):
+        self.upload()
+        self.publish()
+        self.service.vectors.publish(self.org_id, 2)
+        self.upload("another.md", EXCHANGES)
+        self.assertEqual(self.publish()["number"], 2)
+        self.assertEqual(self.filenames("live"), ["another.md", "policy.md"])
+        self.assertEqual(self.filenames("r1"), ["policy.md"])
+
+    def test_live_chat_remains_available_while_copying(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Event
+        self.upload()
+        self.publish()
+        self.client.patch(self.base + "/assistant", json={"published": True})
+        entered, resume = Event(), Event()
+        original = self.service.vectors.publish
+
+        def pause(*args):
+            entered.set()
+            resume.wait(10)
+            return original(*args)
+
+        with patch.object(self.service.vectors, "publish", side_effect=pause), ThreadPoolExecutor(6) as pool:
+            publishing = pool.submit(self.service.publish, self.org_id)
+            try:
+                assert entered.wait(3)
+                url = f"/api/v1/public/assistants/{self.org_id}/chat"
+                calls = [pool.submit(self.client.post, url, json={"question": "How long?"}) for _ in range(5)]
+                assert all(chat_result(c.result(6))["release"] == 1 for c in calls)
+                assert not publishing.done()
+            finally:
+                resume.set()
+            assert publishing.result().number == 2
+
+    def test_superseded_failed_rebuild_cannot_reset_the_draft(self):
+        self.upload()
+        jobs = self.app.state.jobs_controller.ingestion
+        for size in (600, 700):
+            self.client.patch(self.base + "/settings", json={"chunk_size": size})
+            job = jobs.repository.queued_ids(self.org_id)[0]
+            if size == 600:
+                older = job
+                jobs.repository.fail_queued(self.org_id, job, "unavailable")
+            else:
+                jobs.execute(self.org_id, job)
+        overview = self.client.get(self.base + "/jobs").json()
+        assert not next(row["target_available"] for row in overview if row["id"] == older)
+        assert self.client.post(f"{self.base}/jobs/{older}/retry").status_code == 409
+        assert self.publish()["settings"]["chunk_size"] == 700
+
     def test_publish_copies_the_draft_without_embedding_and_goes_live(self):
         self.upload()
         self.provider.requests.clear()
@@ -152,9 +203,10 @@ class ReleaseTests(AppTestCase):
 
     def test_a_failed_copy_leaves_no_release_behind(self):
         self.upload()
-        self.service.vectors.client.create_collection(
-            self.collection(1), vectors_config=self.db.get_collection(self.draft).config.params.vectors)
-        response = self.client.post(self.releases_url)
+        from app.core.errors import ServiceError
+        with patch.object(self.service.vectors.client, "scroll", side_effect=ServiceError(409, "Copy failed")):
+            response = self.client.post(self.releases_url)
+        self.assertFalse(self.service.vectors.release_exists(self.org_id, 1))
         self.assertEqual(response.status_code, 409, response.text)
         self.assertEqual(self.client.get(self.releases_url).json(), [])
         self.assertIsNone(self.alias_target())

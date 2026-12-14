@@ -16,5 +16,7 @@ class JobsController:
 
     def retry(self, org_id, job_id):
         if self.ingestion.repository.get(org_id, job_id) is not None:
-            return self.ingestion.retry(org_id, job_id)
-        return self.evaluations.retry(org_id, job_id)
+            job = self.ingestion.retry(org_id, job_id)
+            return {k: v for k, v in job.items() if k not in ("details", "org_id")}
+        job = self.evaluations.retry(org_id, job_id)
+        return {k: v for k, v in job.items() if k != "org_id"}

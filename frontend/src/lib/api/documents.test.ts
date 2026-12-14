@@ -52,7 +52,6 @@ describe('listDocuments', () => {
       id: 'doc-1',
       filename: 'handbook.md',
       contentHash: 'abc',
-      storagePath: 'uploads/doc-1.md',
       sizeBytes: 5023,
       status: 'ready',
       chunkCount: 7,

@@ -31,7 +31,7 @@ class RagasService:
         return {"ragas_version": version("ragas"), "judge_max_tokens": JUDGE_MAX_TOKENS}
 
     def options(self, org_id, config):
-        return self.providers.options(org_id, config.get("provider", "openrouter"),
+        return self.providers.options(org_id, config["provider"],
                                       timeout=config["timeout"], max_retries=config["retries"])
 
     @staticmethod
@@ -63,7 +63,7 @@ class RagasService:
         from ragas.embeddings import LangchainEmbeddingsWrapper
         from ragas.run_config import RunConfig
 
-        provider = PROVIDERS[config.get("provider", "openrouter")]
+        provider = PROVIDERS[config["provider"]]
         options = self.options(org_id, config)
         with OpenAI(**options) as client:
             llm = llm_factory(provider.model_id(config["generator_model"]), client=client, max_tokens=GENERATOR_MAX_TOKENS, max_retries=config["retries"] + 1)
@@ -101,7 +101,7 @@ class RagasService:
             scores["expected_behavior"] = {"value": float(passed), "status": "scored", "reason": "Checks response kind and absence of citations; review wording manually."}
             return scores
         contexts = [p["text"] for p in execution["retrieved_contexts"]]
-        provider = PROVIDERS[config.get("provider", "openrouter")]
+        provider = PROVIDERS[config["provider"]]
         async with AsyncOpenAI(**self.options(org_id, config)) as client:
             llm = llm_factory(provider.model_id(config["judge_model"]), client=client, max_tokens=JUDGE_MAX_TOKENS, max_retries=config["retries"] + 1)
             self.meter(llm, usage if usage is not None else {})

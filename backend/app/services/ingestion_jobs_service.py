@@ -1,24 +1,20 @@
 import logging
-from functools import partial
-
-from kombu.exceptions import OperationalError
 
 from app.core.errors import ServiceError, safe_error_message
 from app.repositories.ingestion_job_repository import DISCOVERY, FILE, REINDEX, WEBSITE
 from app.schemas.rag import UploadAccepted
+from app.services.background_jobs import BackgroundJobs
 from app.tools.web_results import approved_url
 from app.services.website_crawler import WebsiteCrawler, normalize_url
 
 logger = logging.getLogger(__name__)
-QUEUE_UNAVAILABLE = "Could not reach the ingestion queue. Retry this job when Redis is available."
 
 
-class IngestionJobsService:
+class IngestionJobsService(BackgroundJobs):
     def __init__(self, repository, ingestion, sources, publish):
-        self.repository = repository
+        super().__init__(repository, publish, "ingestion")
         self.ingestion = ingestion
         self.sources = sources
-        self.publish = publish
 
     def upload(self, org_id, filename, content):
         document_id, fingerprint, path = self.ingestion.upload_metadata(org_id, filename, content)
@@ -101,18 +97,14 @@ class IngestionJobsService:
         self.dispatch(org_id, job_id)
         return self.repository.get(org_id, job_id)
 
-    def dispatch(self, org_id, job_id):
-        try:
-            self.publish(org_id, job_id)
-        except (OperationalError, OSError):
-            logger.warning("Could not publish ingestion job %s", job_id)
-            self.repository.fail_queued(org_id, job_id, QUEUE_UNAVAILABLE)
+    def process(self, job):
+        org_id, job_id = job["org_id"], job["id"]
 
-    def execute(self, org_id, job_id):
-        job = self.repository.claim(org_id, job_id)
-        if not job:
-            return
-        progress = partial(self.repository.progress, org_id, job_id)
+        def progress(*args):
+            if self.stop_event.is_set():
+                raise ServiceError(503, "Interrupted by shutdown. Retry to continue indexing.")
+            self.repository.progress(org_id, job_id, *args)
+
         source_status = None
         source_error = None
         error = None
@@ -120,7 +112,7 @@ class IngestionJobsService:
         try:
             if job["kind"] == FILE:
                 self.ingestion.index_upload(org_id, job["target_id"], lambda stage, done: progress(stage, done, 3))
-                progress(None, 3, 3)
+                self.repository.progress(org_id, job_id, None, 3, 3)
             elif job["kind"] == REINDEX:
                 self.reindex(org_id, progress)
             elif job["kind"] == WEBSITE:
@@ -145,7 +137,7 @@ class IngestionJobsService:
         if not lock.acquire(blocking=False):
             raise ServiceError(409, "An evaluation is using the draft. Retry this job when it finishes.")
         try:
-            pipeline = self.ingestion.pipelines.draft_pipeline(org_id)
+            pipeline = self.ingestion.settings_service.draft_pipeline(org_id)
             self.ingestion.vectors.reset_draft(org_id)
             documents = [document for document in self.ingestion.records.list_documents(org_id)
                          if document["status"] == "ready" or document["chunk_count"] > 0]

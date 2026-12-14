@@ -42,10 +42,10 @@ class HistoryService:
                             releases=self.exchanges.releases(org_id))
 
     def get(self, org_id: str, exchange_id: str) -> ExchangeResponse:
+        self.exchanges.purge(org_id, self.assistants.get(org_id)["history_retention_days"])
         return self.response(self.exchanges.get(org_id, exchange_id))
 
     def source_passage(self, org_id: str, exchange_id: str, source_index: int) -> ExchangePassage:
-        self.exchanges.purge(org_id, self.assistants.get(org_id)["history_retention_days"])
         exchange = self.get(org_id, exchange_id)
         if not 0 <= source_index < len(exchange.sources):
             raise ServiceError(404, "Source not found for this exchange.")
@@ -79,13 +79,13 @@ class HistoryService:
         return ConversationResponse(status=status, exchanges=[self.response(item) for item in items])
 
     def promote(self, org_id: str, exchange_id: str, body: PromoteInput) -> ExchangeResponse:
+        self.exchanges.purge(org_id, self.assistants.get(org_id)["history_retention_days"])
         exchange = self.exchanges.get(org_id, exchange_id)
         if exchange["status"] == "pending":
             raise ServiceError(409, "Wait for the answer before promoting this question.")
         if exchange["promoted_case_id"]:
             raise ServiceError(409, "This question is already in your evaluation questions.")
-        case = self.evaluations.add_question(org_id, ManualCaseCreate(
+        self.evaluations.add_question(org_id, ManualCaseCreate(
             document_id=body.document_id, question=body.question, reference_answer=body.reference_answer,
-            kind=body.kind, review_status="pending"))
-        self.exchanges.set_promoted(org_id, exchange_id, case["id"])
+            kind=body.kind, review_status="pending"), exchange_id=exchange_id)
         return self.get(org_id, exchange_id)

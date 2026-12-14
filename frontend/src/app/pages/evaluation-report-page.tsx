@@ -19,7 +19,7 @@ import {useResults, useRuns, useRunDetail} from '@/features/evaluations/use-eval
 import {withParams} from '@/features/evaluations/url-state';
 import {errorMessage} from '@/lib/api/http';
 import * as api from '@/lib/api/evaluations';
-import {isEvaluationJob} from '@/lib/api/jobs';
+import {isEvaluationJob, retryBackgroundJob} from '@/lib/api/jobs';
 import {formatDateTime, pluralize} from '@/lib/format';
 import {Alert} from '@/ui/alert';
 import {Badge} from '@/ui/badge';
@@ -80,7 +80,7 @@ export function EvaluationReportPage({runId}: {runId: string}) {
     setBusy(true);
     setError('');
     try {
-      await api.retryJob(orgId, job.id);
+      await retryBackgroundJob(orgId, job.id);
       jobs.reload();
       run.reload();
     } catch (caught) {

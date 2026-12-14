@@ -3,7 +3,7 @@ x-application: &application
   restart: unless-stopped
   user: "${ASKBASE_UID:-1000}:${ASKBASE_GID:-1000}"
   env_file: .env
-  environment:
+  environment: &app-env
     QDRANT_URL: http://qdrant:6333
     REDIS_URL: redis://redis:6379/0
     DATA_DIR: /app/data
@@ -16,6 +16,10 @@ x-application: &application
 services:
   backend:
     <<: *application
+    environment:
+      <<: *app-env
+      FORWARDED_ALLOW_IPS: "${ASKBASE_PROXY_IP:-172.29.240.2}"
+    networks: [default, proxy]
     build:
       context: .
       dockerfile: backend/Dockerfile
@@ -86,6 +90,9 @@ services:
   caddy:
     profiles: [https]
     image: caddy:2-alpine
+    networks:
+      proxy:
+        ipv4_address: ${ASKBASE_PROXY_IP:-172.29.240.2}
     restart: unless-stopped
     environment:
       ASKBASE_PUBLIC_URL: ${ASKBASE_PUBLIC_URL:-}
@@ -111,6 +118,12 @@ services:
       - ./data:/snapshot/data:ro
       - qdrant_data:/snapshot/qdrant:ro
       - redis_data:/snapshot/redis:ro
+
+networks:
+  proxy:
+    ipam:
+      config:
+        - subnet: ${ASKBASE_PROXY_SUBNET:-172.29.240.0/29}
 
 volumes:
   qdrant_data:

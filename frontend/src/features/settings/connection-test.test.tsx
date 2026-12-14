@@ -6,7 +6,7 @@ import {ConnectionTest, type TestState} from './connection-test';
 
 const item: Integration = {
   id: 'firecrawl',
-  saved_capabilities: [],
+  max_calls: 4, maxima: {search_results: 5, news_results: 5, map_links: 10, crawl_pages: 3, crawl_depth: 2, research_sources: 5, firecrawl_credits: 50}, saved_capabilities: [],
   limits: {search_results: 5, news_results: 5, map_links: 10, crawl_pages: 3, crawl_depth: 1, research_sources: 5, firecrawl_credits: 50},
   name: 'Firecrawl',
   connected: true,
@@ -19,7 +19,7 @@ const item: Integration = {
 function render(state: TestState, edited = false, provider = item) {
   return renderToStaticMarkup(
     <MemoryRouter>
-      <ConnectionTest item={provider} edited={edited} state={state} url="https://example.org" onChange={() => {}} onTest={() => {}} />
+      <ConnectionTest capability="scraper" onSelect={() => {}} item={provider} edited={edited} state={state} url="https://example.org" onChange={() => {}} onTest={() => {}} />
     </MemoryRouter>,
   );
 }

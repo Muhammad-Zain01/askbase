@@ -6,7 +6,6 @@ const document = (status: DocumentRecord['status'], chunkCount: number): Documen
   id: status,
   filename: `${status}.md`,
   contentHash: '',
-  storagePath: '',
   sizeBytes: 1,
   status,
   chunkCount,

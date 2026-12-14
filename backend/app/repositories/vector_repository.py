@@ -91,6 +91,7 @@ class VectorRepository:
         self._guard = Lock()
         self._write_locks: dict[str, Lock] = {}
         # Held while an organization's draft is being changed or read as a whole.
+        self.alias_lock = OrgLocks(data_dir / "locks", "live-alias")
         self.corpus_lock = OrgLocks(data_dir / "locks", "corpus")
 
     def write_lock(self, org_id: str) -> Lock:
@@ -244,7 +245,8 @@ class VectorRepository:
             collection_name=_release(org_id, number), alias_name=alias))]
         if self.live_collection(org_id) is not None:
             operations.insert(0, models.DeleteAliasOperation(delete_alias=models.DeleteAlias(alias_name=alias)))
-        self.client.update_collection_aliases(change_aliases_operations=operations)
+        with self.alias_lock(org_id):
+            self.client.update_collection_aliases(change_aliases_operations=operations)
 
     def live_collection(self, org_id: str) -> str | None:
         alias = _live(org_id)
@@ -259,7 +261,9 @@ class VectorRepository:
         return None if collection is None else _release_number(org_id, collection)
 
     def clear_live(self, org_id: str) -> None:
-        if self.live_collection(org_id) is not None:
+        with self.alias_lock(org_id):
+            if self.live_collection(org_id) is None:
+                return
             self.client.update_collection_aliases(change_aliases_operations=[
                 models.DeleteAliasOperation(delete_alias=models.DeleteAlias(alias_name=_live(org_id)))])
 

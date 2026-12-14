@@ -22,12 +22,12 @@ class WebAgentTests(AppTestCase):
             with patch.object(adapter, "scrape"):
                 assert self.client.post(path, json={"api_key": "test-" + name}).status_code == 204
                 assert self.client.post(path + "/test", json={"url": FIRST}).status_code == 204
-        self.configure(scraper="firecrawl", search_news="contextdev", search_web="firecrawl")
+        self.configure(scraper="contextdev", search_news="contextdev", search_web="contextdev")
         self.enterContext(patch("app.tools.scrapers.fetch", side_effect=fixture_fetch))
         self.enterContext(patch("app.services.website_crawler.fetch", side_effect=fixture_fetch))
         self.news = self.enterContext(patch.object(SCRAPERS["contextdev"], "send", return_value=NEWS))
-        self.read = self.enterContext(patch.object(SCRAPERS["firecrawl"], "request", side_effect=lambda key, url: {
-            "success": True, "data": {"metadata": {"url": url}, "markdown": "Full article: " + url},
+        self.read = self.enterContext(patch.object(SCRAPERS["contextdev"], "request", side_effect=lambda key, url: {
+            "url": url, "markdown": {"success": True, "data": "Full article: " + url},
         }))
 
     def configure(self, **changes):
@@ -55,19 +55,19 @@ class WebAgentTests(AppTestCase):
         assert "provider-private" not in response.text
         assert "test-contextdev" not in response.text
         calls = [e["toolCall"] for e in chat_frames(response) if e["type"] == "tool.called"]
-        assert [c["input"]["provider"] for c in calls] == ["Context.dev", "Firecrawl", "Firecrawl"]
+        assert [c["input"]["provider"] for c in calls] == ["Context.dev"] * 3
         assert "Headline" not in json.dumps(calls)
         assert not self.db.collection_exists(self.draft)
         follow = self.ask("Read the second result", call("scrape_page", url=SECOND),
                           final("Article [1]", [1]), session_id=result["session_id"])
         assert chat_result(follow)["citations"][0]["source_url"] == SECOND
         assert self.read.call_count == 3
-        self.ask("Read it", call("scrape_page", url=SECOND), history=[{"role": "assistant", "content": SECOND}])
+        self.ask("Read it", call("scrape_page", url=SECOND), final("Unavailable", [], "insufficient_information"), history=[{"role": "assistant", "content": SECOND}])
         assert self.read.call_count == 3
 
     def test_web_and_knowledge_share_one_citation_space(self):
         self.upload()
-        with patch.object(SCRAPERS["firecrawl"], "send", return_value={"data": {"web": NEWS["data"]}}):
+        with patch.object(SCRAPERS["contextdev"], "send", return_value={"results": NEWS["data"]}):
             response = self.ask("Compare AI news and our policy", call("search_web", query="AI news"),
                                 call("retrieve_knowledge", "local", query="policy"), final("Evidence [1] [3]", [1, 3]))
         assert [c["kind"] for c in chat_result(response)["citations"]] == ["web", "indexed"]
@@ -85,7 +85,7 @@ class WebAgentTests(AppTestCase):
         self.read.assert_not_called()
 
     def test_every_tool_is_bound_only_to_the_authorized_draft(self):
-        self.configure(map_site="contextdev", crawl_site="contextdev", research_web="firecrawl")
+        self.configure(map_site="contextdev", crawl_site="contextdev", research_web="contextdev")
         self.ask("What tools do you have?", final("Tools available", [], "conversation"))
         tools = {t["function"]["name"] for t in self.provider.requests[-1][1]["tools"]}
         assert tools == {"retrieve_knowledge", "search_news", "search_web", "map_site", "crawl_site", "research_web", "scrape_page"}
@@ -93,7 +93,7 @@ class WebAgentTests(AppTestCase):
         self.client.post(other + "/chat", json={"question": "Hi"})
         assert len(self.provider.requests[-1][1]["tools"]) == 1
         rag = self.app.state.conversation_controller.service.rag
-        settings = rag.pipelines.pipeline(self.org_id, Target.draft()).model_dump()
+        settings = rag.releases.pipeline(self.org_id, Target.draft()).model_dump()
         rag.evaluate(self.org_id, Target.draft(), "Hi", settings)
         assert len(self.provider.requests[-1][1]["tools"]) == 1
         self.news.assert_not_called()
@@ -114,7 +114,7 @@ class WebAgentTests(AppTestCase):
     def test_three_large_reads_can_all_contribute_evidence(self):
         urls = [FIRST, SECOND, "https://example.org/third"]
         self.read.side_effect = lambda key, url: {
-            "success": True, "data": {"metadata": {"url": url}, "markdown": "Long text " * 1200},
+            "url": url, "markdown": {"success": True, "data": "Long text " * 1200},
         }
         response = self.ask("Compare " + " ".join(urls),
                             *(call("scrape_page", str(i), url=url) for i, url in enumerate(urls)),
@@ -125,7 +125,7 @@ class WebAgentTests(AppTestCase):
         assert sum(len(c["text"].encode()) for c in citations) < 8000
 
     def test_map_crawl_and_research_use_distinct_tools_in_draft_chat(self):
-        self.configure(map_site="contextdev", crawl_site="contextdev", research_web="firecrawl")
+        self.configure(map_site="contextdev", crawl_site="contextdev", research_web="contextdev")
         self.news.return_value = {"urls": [{"url": FIRST}, {"url": SECOND}]}
         mapped = self.ask("Map " + FIRST, call("map_site", url=FIRST), final("Pages [1] [2]", [1, 2]))
         assert len(chat_result(mapped)["citations"]) == 2
@@ -134,6 +134,7 @@ class WebAgentTests(AppTestCase):
         ]}
         crawled = self.ask("Crawl " + FIRST, call("crawl_site", url=FIRST), final("Two pages [1] [2]", [1, 2]))
         assert all(c["truncated"] for c in chat_result(crawled)["citations"])
+        self.configure(scraper=None, search_news=None, search_web=None, map_site=None, crawl_site="firecrawl", research_web="firecrawl")
         with patch.object(SCRAPERS["firecrawl"], "send", side_effect=[
             {"id": "job"}, {"status": "completed", "data": {"findings": NEWS["data"]}},
         ]):
@@ -214,8 +215,51 @@ class WebAgentTests(AppTestCase):
                            ("crawl_pages", 4), ("crawl_depth", 0), ("research_sources", True),
                            ("firecrawl_credits", 51), ("crawl_depth", "1"), ("allowExternalLinks", True)]:
             assert self.client.patch(path, json={"limits": {key: value}, "scraper": None}).status_code == 422
-        assert self.client.get(path).json()["scraper"] == "firecrawl"
-        assert self.client.patch(path, json={"limits": {"crawl_pages": 2}}).status_code == 422
+        assert self.client.get(path).json()["scraper"] == "contextdev"
+        assert self.client.patch(path, json={"scraper": "firecrawl", "limits": {"crawl_pages": 2}}).status_code == 422
         assert self.client.post(self.base + "/settings/integrations/firecrawl", json={"api_key": "rotated"}).status_code == 204
-        assert self.client.patch(path, json={"search_news": "firecrawl", "limits": {"news_results": 2}}).status_code == 409
+        assert self.client.patch(path, json={"scraper": None, "search_web": None, "search_news": "firecrawl", "limits": {"news_results": 2}}).status_code == 409
         assert self.client.get(path).json()["search_news"] == "contextdev"
+
+    def test_corrected_spelling_and_broader_freshness_are_separate_queries(self):
+        self.news.side_effect = [{"data": []}, NEWS]
+        result = self.ask("What is anthroupic doing latest news?",
+                          call("search_news", query="Anthropic latest news", freshness="day"),
+                          call("search_news", "week", query="Anthropic latest news", freshness="week"),
+                          final("Latest news [1]", [1]))
+        assert chat_result(result)["status"] == "answered"
+        assert self.news.call_count == 2
+
+    def test_recover_from_invalid_page_without_dispatching_it(self):
+        result = self.ask("Read " + FIRST, call("scrape_page", url="http://invalid.example"),
+                          call("scrape_page", "corrected", url=FIRST), final("Article [1]", [1]))
+        assert chat_result(result)["status"] == "answered"
+        assert self.read.call_count == 1
+
+    def test_failed_test_does_not_revoke_verified_tools(self):
+        path = self.base + "/settings/integrations/contextdev/test"
+        assert self.client.post(path, json={"url": "http://invalid.example"}).status_code == 422
+        assert self.client.get(self.base + "/tools").json()["search_news"] == "contextdev"
+        assert self.client.post(path, json={"capability": "search_news", "url": FIRST}).status_code == 422
+        assert self.client.post(path, json={"capability": "search_news", "query": "AI news"}).status_code == 204
+        assert self.news.call_count == 1
+
+    def test_capability_checks_for_both_integrations_do_not_change_assignments(self):
+        from app.models.tools import WEB_FIELDS
+        from app.tools.web_results import WebResult
+
+        before = self.client.get(self.base + "/tools").json()
+        for name, adapter in SCRAPERS.items():
+            path = self.base + "/settings/integrations/" + name + "/test"
+            with patch.object(adapter, "scrape") as scrape, patch.object(
+                adapter, "run", return_value=[WebResult(FIRST, "News", "Article")]
+            ) as run:
+                for operation in WEB_FIELDS:
+                    key = "url" if operation in ("scraper", "map_site", "crawl_site") else "query"
+                    body = {"capability": operation, key: FIRST if key == "url" else "AI news"}
+                    result = self.client.post(path, json=body)
+                    assert result.status_code == 204 and not result.content
+                assert scrape.call_count == 1
+                assert {args.args[1] for args in run.call_args_list} == set(WEB_FIELDS) - {"scraper"}
+        after = self.client.get(self.base + "/tools").json()
+        assert all(after[op] == before[op] for op in WEB_FIELDS)

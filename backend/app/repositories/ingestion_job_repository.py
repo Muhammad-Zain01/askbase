@@ -68,7 +68,7 @@ class IngestionJobRepository(OrgRepository):
         """True when the newest re-index of the draft has not completed, so the draft does not match its settings."""
         with self.read() as session:
             status = session.scalar(select(Job.status).where(Job.org_id == org_id, Job.kind == REINDEX)
-                                    .order_by(Job.created_at.desc()).limit(1))
+                                    .order_by(Job.created_at.desc(), Job.id.desc()).limit(1))
             return status is not None and status != "completed"
 
     def retry_failed(self, org_id, job_id):
@@ -76,6 +76,11 @@ class IngestionJobRepository(OrgRepository):
             job = self.require(session, Job, org_id, job_id, "Job not found.")
             if job.status != "failed":
                 raise ServiceError(409, "Only failed jobs can be retried.")
+            if job.kind == REINDEX:
+                newest = session.scalar(select(Job.id).where(Job.org_id == org_id, Job.kind == REINDEX)
+                                        .order_by(Job.created_at.desc(), Job.id.desc()).limit(1))
+                if newest != job.id:
+                    raise ServiceError(409, "A newer rebuild supersedes this job. Check the latest rebuild.")
             requeue_job(job)
 
     def submit_file(self, org_id, document_id, filename, fingerprint, path, size):
@@ -213,7 +218,10 @@ class IngestionJobRepository(OrgRepository):
         active = Job.status.in_(ACTIVE)
         history = select(Job.id).where(Job.org_id == org_id, ~active).order_by(
             Job.finished_at.desc(), Job.created_at.desc(), Job.id).limit(history_limit)
-        exists = case((Job.kind == FILE, Document.id.is_not(None)), (Job.kind.in_((DISCOVERY, REINDEX)), True),
+        latest_rebuild = (select(Job.id).where(Job.org_id == org_id, Job.kind == REINDEX)
+                          .order_by(Job.created_at.desc(), Job.id.desc()).limit(1).correlate(None).scalar_subquery())
+        exists = case((Job.kind == FILE, Document.id.is_not(None)), (Job.kind == DISCOVERY, True),
+                      (Job.kind == REINDEX, Job.id == latest_rebuild),
                       else_=WebsiteSource.id.is_not(None))
         query = (select(Job, exists).options(defer(Job.details))
                  .outerjoin(Document, (Job.kind == FILE) & (Job.target_id == Document.id) & (Document.org_id == org_id))

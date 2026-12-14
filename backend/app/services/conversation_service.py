@@ -1,5 +1,7 @@
-from threading import RLock
+from hashlib import sha256
 from uuid import uuid4
+
+from app.core.process_lock import ProcessLock
 
 from app.repositories.conversation_repository import ConversationRepository
 from app.repositories.vector_repository import Target
@@ -8,14 +10,15 @@ from app.services.rag_service import RagService
 
 
 class ConversationService:
-    def __init__(self, repository: ConversationRepository, rag: RagService):
+    def __init__(self, repository: ConversationRepository, rag: RagService, lock_dir):
         self.repository = repository
         self.rag = rag
-        # Bounded locks serialize chat/delete/rename in this single-worker application.
-        self.locks = [RLock() for _ in range(64)]
+        self.lock_dir = lock_dir
 
-    def lock(self, session_id):
-        return self.locks[hash(session_id) % len(self.locks)]
+    def lock(self, org_id, session_id):
+        # Hash untrusted IDs and share the lock between processes using this data directory.
+        key = sha256(f"{org_id}:{session_id}".encode()).hexdigest()
+        return ProcessLock(self.lock_dir / key[:2] / key)
 
     def create(self, org_id, title):
         return self.repository.create(org_id, title)
@@ -27,16 +30,16 @@ class ConversationService:
         return self.repository.get(org_id, session_id)
 
     def rename(self, org_id, session_id, title):
-        with self.lock(session_id):
+        with self.lock(org_id, session_id):
             return self.repository.rename(org_id, session_id, title)
 
     def delete(self, org_id, session_id):
-        with self.lock(session_id):
+        with self.lock(org_id, session_id):
             self.repository.delete(org_id, session_id)
 
     def messages(self, org_id, session_id, limit, offset):
         rows = self.repository.messages(org_id, session_id, limit, offset)
-        if not self.rag.tools.repository.policy(org_id)["workspace_activity"]:
+        if not self.rag.tools.activity_visible(org_id):
             for row in rows:
                 if row["retrieval"]:
                     row["retrieval"].pop("activity", None)
@@ -46,7 +49,7 @@ class ConversationService:
         if request.session_id:
             self.repository.get(org_id, request.session_id)
         target = Target.parse(request.target)
-        resolved = self.rag.pipelines.resolve(org_id, target)
+        resolved = self.rag.releases.resolve(org_id, target)
         return lambda events: self.chat(org_id, user_id, request, target, resolved, events)
 
     def chat(self, org_id, user_id, request, target, resolved, events) -> ChatResponse:
@@ -55,7 +58,8 @@ class ConversationService:
         existing = session_id is not None
         if session_id is None:
             session_id = str(uuid4())
-        with self.lock(session_id):
+        with self.lock(org_id, session_id):
+            events.check()
             history = self.repository.messages(org_id, session_id, limit=8, recent=True) if existing else []
             # Existing sessions always use server-owned history. Clients may supply initial context for a new
             # session, but that context is not imported as messages.

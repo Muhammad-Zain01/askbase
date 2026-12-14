@@ -1,4 +1,4 @@
-from support import chat_result
+from support import chat_result, chat_frames
 import sqlite3
 from dataclasses import replace
 from unittest.mock import patch
@@ -43,7 +43,11 @@ class OrganizationTests(AppTestCase):
         self.assertEqual(rejected.status_code, 422)
         large = "openai/text-embedding-3-large"
         self.assertEqual(self.client.patch(f"{self.base_of(other)}/settings", json={"embedding_model": large}).status_code, 200)
+        rebuild = self.publish_ingestion.call_args.args[-1]
         self.upload("policy.md", org_id=other)
+        blocked = self.client.post(f"{self.base_of(other)}/chat", json={"question": "How long?"})
+        self.assertEqual(chat_frames(blocked)[-1]["type"], "run.failed")
+        self.app.state.jobs_controller.ingestion.execute(other, rebuild)
         self.upload("policy.md")
         self.assertEqual(self.db.get_collection(f"org_{other}_draft").config.params.vectors.size, 3072)
         self.assertEqual(self.db.get_collection(self.draft).config.params.vectors.size, 1536)
@@ -189,7 +193,7 @@ class IsolationTests(AppTestCase):
         self.assertEqual(self.client.post(f"{theirs}/datasets", json={"document_id": document["id"]}).status_code, 404)
         self.assertEqual(self.client.post(f"{theirs}/runs", json={"dataset_id": ids["dataset_id"]}).status_code, 404)
         self.assertEqual(self.client.get(f"{theirs}/jobs/{ids['job_id']}").status_code, 404)
-        self.assertEqual(self.client.post(f"{theirs}/jobs/{ids['job_id']}/retry").status_code, 404)
+        self.assertEqual(self.client.post(f"{self.other}/jobs/{ids['job_id']}/retry").status_code, 404)
         self.assertEqual(self.client.get(f"{theirs}/index?document_id={document['id']}").status_code, 404)
         self.assertEqual(self.client.get(f"{theirs}/passages?document_id={document['id']}").status_code, 404)
         self.client.patch(f"{theirs}/settings", json={**self.client.get(f"{theirs}/settings").json(), "question_count": 3})

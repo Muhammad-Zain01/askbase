@@ -12,8 +12,7 @@ class Document(OrgOwned, Base):
         CheckConstraint("status IN ('pending', 'processing', 'ready', 'failed')"),
         CheckConstraint("chunk_count >= 0"),
     )
-    # Preserve SQLite's existing TEXT PRIMARY KEY DDL during ORM adoption.
-    id: Mapped[str] = mapped_column(Text, primary_key=True, nullable=True)
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
     filename: Mapped[str] = mapped_column(Text)
     content_hash: Mapped[str] = mapped_column(Text)
     storage_path: Mapped[str] = mapped_column(Text)
@@ -36,7 +35,7 @@ class IngestionAttempt(OrgOwned, Base):
         CheckConstraint("status IN ('processing', 'succeeded', 'failed')"),
         Index("idx_attempts_document", "document_id", "started_at"),
     )
-    id: Mapped[str] = mapped_column(Text, primary_key=True, nullable=True)
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
     document_id: Mapped[str] = mapped_column(
         Text, ForeignKey("documents.id", ondelete="CASCADE"),
     )

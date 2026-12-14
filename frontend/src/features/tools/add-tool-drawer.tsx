@@ -104,7 +104,7 @@ export function WebSettings({providers, provider, select, enabled, toggle, limit
                         checked={checked} onClick={() => toggle(id)} />
                     </div>
                     {checked && (
-                      <OperationLimits capability={id} provider={provider.id} limits={limits} change={setLimits} busy={busy} />
+                      <OperationLimits maxima={provider.maxima} capability={id} provider={provider.id} limits={limits} change={setLimits} busy={busy} />
                     )}
                   </div>
                 );
@@ -118,7 +118,7 @@ export function WebSettings({providers, provider, select, enabled, toggle, limit
               <p className="text-xs text-muted">Up to one crawl or research request per turn.</p>
             </div>
             <Select id="web-limit" className="w-28" disabled={busy} value={String(limit)}
-              options={[1, 2, 3, 4].map((n) => ({value: String(n), label: n === 1 ? '1 call' : n + ' calls'}))}
+              options={Array.from({length: provider.max_calls}, (_, i) => i + 1).map((n) => ({value: String(n), label: n === 1 ? '1 call' : n + ' calls'}))}
               onValueChange={(value) => setLimit(Number(value))} />
           </div>
           <Alert>{provider.name} receives search terms or URLs and may charge per request. Crawling and research can use several credits.</Alert>

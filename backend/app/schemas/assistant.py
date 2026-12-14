@@ -3,8 +3,8 @@ from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from app.schemas.rag import ChatMessage, Citation
-from app.schemas.settings import provider_model
+from app.schemas.rag import Citation
+from app.core.providers import provider_model
 
 MAX_ORIGINS = 20
 MAX_RETENTION_DAYS = 3650
@@ -105,7 +105,6 @@ class PublicAssistant(BaseModel):
 class VisitorQuestion(BaseModel):
     model_config = ConfigDict(extra="forbid")
     question: str = Field(min_length=1, max_length=1000)
-    history: list[ChatMessage] = Field(default_factory=list, max_length=8)
     previous_exchange_id: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
 
     @field_validator("question")

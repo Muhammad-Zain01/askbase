@@ -4,7 +4,7 @@ from fastapi import APIRouter, File, UploadFile
 
 from app.controllers.rag_controller import RagController
 from app.dependencies import ORG_PREFIX, OrgId, state_dependency
-from app.schemas.rag import UploadAccepted
+from app.schemas.rag import DocumentResponse, UploadAccepted
 
 router = APIRouter(prefix=ORG_PREFIX, tags=["RAG"])
 Controller = Annotated[RagController, state_dependency("rag_controller")]
@@ -15,7 +15,7 @@ def ingest(org_id: OrgId, file: Annotated[UploadFile, File()], controller: Contr
     return controller.ingest(org_id, file)
 
 
-@router.get("/documents")
+@router.get("/documents", response_model=list[DocumentResponse], response_model_exclude_unset=True)
 def list_documents(org_id: OrgId, controller: Controller):
     return controller.list_documents(org_id)
 

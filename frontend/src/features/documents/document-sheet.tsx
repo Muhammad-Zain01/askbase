@@ -90,7 +90,6 @@ export function DocumentSheet({document, onClose}: {document: DocumentRecord | n
                   {label: 'Last updated', value: formatDateTime(document.updatedAt)},
                   {label: 'Document ID', value: <Mono value={document.id} />},
                   {label: 'Content hash', value: <Mono value={document.contentHash} />},
-                  {label: 'Stored at', value: <Mono value={document.storagePath} />},
                 ]}
               />
             </section>

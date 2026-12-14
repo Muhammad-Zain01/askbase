@@ -20,7 +20,7 @@ class OrganizationSettings(Base):
         CheckConstraint("chunk_overlap >= 0 AND chunk_overlap < chunk_size"),
     )
     org_id: Mapped[str] = mapped_column(Text, ForeignKey("organizations.id"), primary_key=True)
-    provider: Mapped[str] = mapped_column(Text, default="openrouter")
+    provider: Mapped[str] = mapped_column(Text)
     chat_model: Mapped[str | None] = mapped_column(Text)
     embedding_model: Mapped[str] = mapped_column(Text)
     chunk_size: Mapped[int] = mapped_column(Integer)

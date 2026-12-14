@@ -27,6 +27,9 @@ class Settings:
     release_retention: int = 5
     # Questions one visitor, or one API key, may ask per minute.
     visitor_rate_limit: int = 20
+    web_rate_limit: int = 20
+    worker_concurrency: int = 4
+    chat_concurrency: int = 16
     # How many days visitor questions and answers are kept, for a new organization.
     history_retention_days: int = 90
     frontend_dir: Path = Path(__file__).resolve().parents[3] / "frontend" / "dist"
@@ -55,6 +58,9 @@ class Settings:
             qdrant_url=os.getenv("QDRANT_URL") or cls.qdrant_url,
             redis_url=os.getenv("REDIS_URL") or cls.redis_url,
             release_retention=positive_int("RELEASE_RETENTION", cls.release_retention),
+            web_rate_limit=positive_int("WEB_RATE_LIMIT", cls.web_rate_limit),
+            worker_concurrency=positive_int("WORKER_CONCURRENCY", cls.worker_concurrency),
+            chat_concurrency=positive_int("CHAT_CONCURRENCY", cls.chat_concurrency),
             visitor_rate_limit=positive_int("VISITOR_RATE_LIMIT", cls.visitor_rate_limit),
             history_retention_days=positive_int("HISTORY_RETENTION_DAYS", cls.history_retention_days),
             session_days=positive_int("SESSION_DAYS", cls.session_days),

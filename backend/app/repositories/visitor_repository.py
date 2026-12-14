@@ -14,17 +14,35 @@ def cutoff(days: int) -> str:
 
 
 class VisitorRepository(OrgRepository):
-    def start(self, org_id: str, release: int, question: str, *, previous_exchange_id: str | None) -> str:
+    def start(self, org_id: str, release: int, question: str, *, previous_exchange_id: str | None,
+              retention_days: int) -> tuple[str, list[dict]]:
         exchange_id = uuid4().hex
         with self.write() as session:
             previous = self.find(session, VisitorExchange, org_id, previous_exchange_id) if previous_exchange_id else None
-            conversation_id = previous.conversation_id if previous else exchange_id
+            oldest = cutoff(retention_days)
+            history = []
+            parent_id, conversation_id = None, exchange_id
+            # Follow the specified branch only. A known older ID cannot reveal later replies.
+            for _ in range(4):
+                if previous is None or previous.status == "pending" or previous.created_at < oldest:
+                    break
+                if parent_id is None:
+                    parent_id, conversation_id = previous.id, previous.conversation_id
+                if previous.conversation_id != conversation_id:
+                    break
+                history[:0] = [
+                    {"role": "user", "content": previous.question},
+                    {"role": "assistant", "content": previous.answer[:4000]},
+                ]
+                if not previous.previous_exchange_id:
+                    break
+                previous = self.find(session, VisitorExchange, org_id, previous.previous_exchange_id)
             item = VisitorExchange(id=exchange_id, org_id=org_id, conversation_id=conversation_id,
-                                   release=release, question=question, answer="",
+                                   previous_exchange_id=parent_id, release=release, question=question, answer="",
                                    status="pending", sources=[], feedback=None, promoted_case_id=None,
                                    created_at=utc_now())
             session.add(item)
-            return exchange_id
+            return exchange_id, history
 
     def finish(self, org_id: str, exchange_id: str, answer: str, status: str, sources: list) -> None:
         with self.write() as session:
@@ -43,8 +61,12 @@ class VisitorRepository(OrgRepository):
         abandoned = (VisitorExchange.status == "pending") & (
             VisitorExchange.created_at < (datetime.now(timezone.utc) - timedelta(minutes=10)).isoformat()
         )
+        conditions = (VisitorExchange.org_id == org_id, expired | abandoned)
+        with self.read() as session:
+            if session.scalar(select(VisitorExchange.id).where(*conditions).limit(1)) is None:
+                return
         with self.write() as session:
-            session.execute(delete(VisitorExchange).where(VisitorExchange.org_id == org_id, expired | abandoned))
+            session.execute(delete(VisitorExchange).where(*conditions))
 
     def search(self, org_id: str, *, status: str | None, feedback: str | None, release: int | None,
              limit: int, offset: int) -> tuple[list[dict], int]:
@@ -102,10 +124,6 @@ class VisitorRepository(OrgRepository):
             if item.status == "pending":
                 raise ServiceError(409, "Wait for the answer before rating it.")
             item.feedback = value
-
-    def set_promoted(self, org_id: str, exchange_id: str, case_id: str) -> None:
-        with self.write() as session:
-            self.require(session, VisitorExchange, org_id, exchange_id, "Visitor question not found.").promoted_case_id = case_id
 
     def releases(self, org_id: str) -> list[int]:
         """The releases that answered at least one visitor, newest first: the choices of the release filter."""

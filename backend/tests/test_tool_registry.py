@@ -101,11 +101,10 @@ class RegistryTests(AppTestCase):
         return Turn(
             self.org_id,
             Target.draft(),
-            self.rag.pipelines.pipeline(self.org_id, Target.draft()),
+            self.rag.releases.pipeline(self.org_id, Target.draft()),
             None,
             None,
-            self.rag.models,
-            self.rag.pipelines,
+            self.rag.retrieval,
             user_id=self.user_id,
             **options,
         )
@@ -220,8 +219,9 @@ class RegistryTests(AppTestCase):
             "Check",
             call("lookup_ticket", ticket=1),
             batch(call("lookup_ticket", "two", ticket=2), call("lookup_ticket", "three", ticket=3)),
+            None, final("Ticket [1]", [1]),
         )
-        assert chat_result(response)["status"] == "no_answer"
+        assert chat_result(response)["status"] == "answered"
         assert self.adapter.calls == [(self.org_id, self.user_id, 1)]
 
     def test_duplicate_ids_and_ambiguous_names_fail_registration(self):

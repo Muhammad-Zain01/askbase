@@ -16,7 +16,7 @@ import {MAX_ROWS, PAGE_SIZE, parseQuestionFilters, withParams} from '@/features/
 import {useAppSettings} from '@/features/settings/use-app-settings';
 import {errorMessage} from '@/lib/api/http';
 import * as api from '@/lib/api/evaluations';
-import {isEvaluationJob} from '@/lib/api/jobs';
+import {isEvaluationJob, retryBackgroundJob} from '@/lib/api/jobs';
 import type {CaseInput, EvalQuestion, ReviewStatus} from '@/lib/api/evaluations';
 import {pluralize} from '@/lib/format';
 import {useResource} from '@/lib/use-resource';
@@ -131,7 +131,7 @@ export function EvaluationQuestionsPage() {
     setRetrying(true);
     setActionError('');
     try {
-      await api.retryJob(orgId, job.id);
+      await retryBackgroundJob(orgId, job.id);
       trackJob(job.id);
     } catch (caught) {
       setActionError(errorMessage(caught));

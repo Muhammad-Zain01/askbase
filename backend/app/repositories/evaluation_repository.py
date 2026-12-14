@@ -4,6 +4,7 @@ from uuid import uuid4
 
 from sqlalchemy import and_, case, delete, func, or_, select
 
+from app.models.visitor import VisitorExchange
 from app.core.errors import ServiceError
 from app.models.evaluation import EvaluationDataset as Dataset, EvaluationCase as Case, EvaluationRun as Run, EvaluationResult as Result, EvaluationJob as Job, EvaluationSettings
 from app.repositories.base import OrgRepository, utc_now
@@ -125,24 +126,24 @@ class EvaluationRepository(OrgRepository):
                 .order_by(Dataset.created_at.desc()).limit(1))
             return row(dataset) if dataset else None
 
-    def create_manual_dataset(self, org_id, document, passages, config):
-        """A question set with no generation behind it, for questions written by hand."""
-        dataset_id = str(uuid4())
-        with self.write() as session:
-            session.add(Dataset(id=dataset_id, org_id=org_id, document_id=document["id"], name="Manual questions", revision=1,
-                                status="ready", source={**document, "passages": passages}, config=config, created_at=utc_now()))
-        return dataset_id
-
-    def results(self, org_id, run_id, limit=100, offset=0):
+    def results(self, org_id, run_id, limit=None, offset=0):
         """A run's results in the order its questions were asked (not by random id)."""
         with self.read() as session:
             run = self.require(session, Run, org_id, run_id, "Evaluation resource not found.")
             order = {case["id"]: index for index, case in enumerate(run.cases)}
-            found = [row(item) for item in session.scalars(select(Result).where(Result.org_id == org_id, Result.run_id == run_id))]
-        found.sort(key=lambda item: (order.get(item["case_id"], len(order)), item["id"]))
-        return found[offset:offset + limit]
+            scope = (Result.org_id == org_id, Result.run_id == run_id)
+            if limit is not None:
+                # Sort IDs first so a page does not deserialize every saved answer and its contexts.
+                ids = sorted(session.scalars(select(Result.case_id).where(*scope)), key=order.__getitem__)
+                scope += (Result.case_id.in_(ids[offset:offset + limit]),)
+            found = [row(item) for item in session.scalars(select(Result).where(*scope))]
+        return sorted(found, key=lambda item: order[item["case_id"]])
 
     def settings(self, org_id, defaults=None):
+        with self.read() as session:
+            item = session.get(EvaluationSettings, org_id)
+            if item:
+                return item.values
         with self.write() as session:
             item = session.get(EvaluationSettings, org_id)
             if item is None:
@@ -181,9 +182,17 @@ class EvaluationRepository(OrgRepository):
                 session.add(Case(id=str(uuid4()), org_id=org_id, dataset_id=dataset_id, position=position + offset, **case))
             dataset.status = "ready"
 
-    def edit_case(self, org_id, dataset_id, values, case_id=None):
+    def edit_case(self, org_id, dataset_id, values, case_id=None, *, exchange_id=None, manual=None):
         with self.write() as session:
-            dataset = self.require(session, Dataset, org_id, dataset_id, "Evaluation resource not found.")
+            if manual is None:
+                dataset = self.require(session, Dataset, org_id, dataset_id, "Evaluation resource not found.")
+            else:
+                source, config = manual
+                # Include the first dataset in the same transaction as its question and exchange link.
+                dataset = Dataset(id=dataset_id, org_id=org_id, document_id=source["id"], name="Manual questions",
+                                  revision=1, status="ready", source=source, config=config, created_at=utc_now())
+                session.add(dataset)
+                session.flush()
             if dataset.status != "ready":
                 raise ServiceError(409, "Wait for dataset generation to finish.")
             if case_id:
@@ -202,6 +211,12 @@ class EvaluationRepository(OrgRepository):
                 item = Case(id=str(uuid4()), org_id=org_id, dataset_id=dataset_id,
                             position=self.next_position(session, org_id, dataset_id), **values)
                 session.add(item)
+                if exchange_id is not None:
+                    exchange = self.require(session, VisitorExchange, org_id, exchange_id, "Visitor question not found.")
+                    if exchange.status == "pending" or exchange.promoted_case_id:
+                        raise ServiceError(409, "This question is pending or already promoted.")
+                    session.flush()
+                    exchange.promoted_case_id = item.id
             dataset.revision += 1
             session.flush()
             return row(item)

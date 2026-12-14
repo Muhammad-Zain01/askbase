@@ -73,6 +73,8 @@ class ToolTests(AssistantCase):
                 assert self.client.post(path + name, json={"api_key": "fixture"}).status_code == 204
                 assert self.client.post(path + name + "/test", json={"url": "https://example.org"}).status_code == 204
         changes = {"search_news": "contextdev", "search_web": "contextdev", "scraper": "firecrawl", "web_call_limit": 2}
+        assert self.client.patch(settings, json=changes).status_code == 422
+        changes["scraper"] = "contextdev"
         assert self.client.patch(settings, json=changes).status_code == 204
         assert self.client.patch(other + "/tools", json=changes).status_code == 409
         assert self.client.get(other + "/tools").json()["search_web"] is None
@@ -81,7 +83,7 @@ class ToolTests(AssistantCase):
         assert self.client.delete(path + "contextdev").status_code == 204
         state = self.client.get(settings).json()
         assert state["search_web"] is state["search_news"] is None
-        assert state["scraper"] == "firecrawl" and state["web_call_limit"] == 2
+        assert state["scraper"] is None and state["web_call_limit"] == 2
 
     def test_only_admins_manage_connections(self):
         assert (
@@ -364,8 +366,8 @@ class WebToolTests(AssistantCase):
             self.provider.scripts[question] = [call("scrape_page", url=url + "elsewhere"), final("No", [])]
             self.client.post(path, json={"question": question})
             request.assert_not_called()
-            self.provider.scripts[question] = [call("scrape_page", url=url), call("scrape_page", "again", url=url)]
-            assert chat_result(self.client.post(path, json={"question": question}))["status"] == "no_answer"
+            self.provider.scripts[question] = [call("scrape_page", url=url), call("scrape_page", "again", url=url), final("Page [1]", [1])]
+            assert chat_result(self.client.post(path, json={"question": question}))["status"] == "answered"
             assert request.call_count == 1
             with patch.object(self.app.state.tools.limiter, "limit", 2):
                 limited = self.client.post(self.base + "/settings/integrations/firecrawl/test", json={"url": url})

@@ -118,7 +118,7 @@ Answer changes apply to the draft until publication. Visitor settings and widget
 effect on save. Sharing controls access immediately. Editing or saving one tab keeps pending changes
 in the others intact. The status beside the page title opens Sharing.
 
-One LangChain `create_agent` loop on LangGraph serves every channel and evaluation. It chooses among authorized tools by intent and can describe its available capabilities directly. It calls `retrieve_knowledge` for indexed evidence. The server binds the organization, knowledge target, settings and optional document filter. Each turn can use four tool calls and five model calls within 60 seconds. Searches share evidence IDs and a conservative 8,000-byte evidence limit. A factual answer must cite supplied evidence. Greetings need no search. Unsupported models fail explicitly.
+One LangChain `create_agent` loop on LangGraph serves every channel and evaluation. It chooses among authorized tools by intent and can describe its available capabilities directly. It calls `retrieve_knowledge` for indexed evidence. The server binds the organization, knowledge target, settings and optional document filter. Each turn can use four tool calls and five model calls within 60 seconds. Searches share evidence IDs and a conservative 8,000-byte evidence limit. A factual answer must cite supplied evidence. Inline citations determine the displayed sources. Unknown citation markers cause abstention. Conversational replies use server-owned text and enabled capabilities. A repeated or over-budget request after useful evidence triggers a final answer attempt without tools. Greetings need no search. Unsupported models fail explicitly.
 
 - Publishing the assistant turns on the hosted chat link, the widget and the response
   endpoint for the live release. Unpublishing makes them return an error.
@@ -140,7 +140,9 @@ One LangChain `create_agent` loop on LangGraph serves every channel and evaluati
   makes every visitor door answer 404 "This assistant is not available."
 - Visitor doors: `GET /api/v1/public/assistants/{org_id}` and `POST .../chat` (the hosted page
   and widget, no sign-in), and `POST /api/v1/responses` with `Authorization: Bearer <key>`.
-  They accept only a question and recent history, never a target: the live alias is fixed.
+  Send the question and optionally the previous answer’s `id` as `previous_exchange_id`. The server
+  loads up to four completed, unexpired exchanges along that branch within the organization.
+  Client history and target overrides are rejected. Only the live alias serves visitors.
 - The hosted page is `/a/{org_id}`. It is served with `frame-ancestors 'self'` plus the allowed
   origins; every other page is `frame-ancestors 'none'`. `askbase-widget.js` adds a chat button
   that frames the hosted page with `?embed=1`.
@@ -160,7 +162,7 @@ Validate a parallel batch before any handler runs. Unknown operations, invalid a
 
 Browser chats stream tool lifecycle events while the answer is prepared. Only the validated final answer is displayed. Stop cancels pending work. The key-based response API still returns a single JSON object.
 
-Admins and owners manage web service keys under Settings → Integrations. Connect and test are separate from enabling a tool. The integration drawer shows elapsed time during a test, then reports a successful page read or a safe failure reason with a retry action. Editing the URL clears that result. Tools lists built-in and added tools with their integration, scope and status. The Add tool drawer lists Web search as one tool. Configure lists both providers with their verification status. An admin can connect, edit allowed websites and test a provider inside the drawer. Each provider remembers its own capability switches and request limits. Only verified connections can be activated. Saving the tool assigns the selected capabilities to one provider and clears the other assignments in one transaction. The server builds the prompt and callable tools from the saved settings on every message, including follow-ups. Removing a tool keeps its connection. Admins can set workspace and visitor visibility independently in Activity settings. Public activity is hidden by default. If enabled it contains generic labels and status only. Workspace activity defaults on. Removing a key immediately removes its selection.
+Admins and owners manage web service keys under Settings → Integrations. Connect and test are separate from enabling a tool. The drawer tests any of the six capabilities. Page reading verifies a connection for activation. Other tests check for usable results within saved limits. A failed test leaves existing assignments intact. Changing the test input clears feedback. Tools lists built-in and added tools with their integration, scope and status. The Add tool drawer lists Web search as one tool. Configure lists both providers with their verification status. An admin can connect, edit allowed websites and test a provider inside the drawer. Each provider remembers its own capability switches and request limits. Only verified connections can be activated. Saving the tool assigns the selected capabilities to one provider and clears the other assignments in one transaction. The server builds the prompt and callable tools from the saved settings on every message, including follow-ups. Removing a tool keeps its connection. Admins can set workspace and visitor visibility independently in Activity settings. Public activity is hidden by default. If enabled it contains generic labels and status only. Workspace activity defaults on. Removing a key immediately removes its selection.
 
 Draft chat offers optional web search, news search, page reads, site maps, crawls and research through Firecrawl or Context.dev. The agent can start with any enabled tool without a preliminary knowledge search. Topic searches use terms from the current message. Site tools require a user-supplied HTTPS URL. Page reads can also open results supplied to the model in this turn or the most recent web results in saved draft history for that conversation. Only the page reader can also serve single-page ingestion. Live chat, specific releases and evaluations cannot call web tools.
 
@@ -293,3 +295,11 @@ history retention to every exchange.
 - Several users can belong to several organizations, and an outsider cannot reach any
   organization's data.
 - The old assistant, answer check and Gmail code is gone.
+
+## Reliability and evaluation integrity
+
+The API and worker share one service factory. A single Celery worker owns recovery and runs jobs from different organizations concurrently. Retry both job families at `POST /api/v1/orgs/{org_id}/jobs/{job_id}/retry`. A shutdown stops long work at progress boundaries. A failed or superseded rebuild cannot publish partial data. The next publication can reclaim an unrecorded, non-live copy at the next unallocated number.
+
+Live readers share a short alias lock. Draft readers can share an evaluation snapshot and fail promptly during a rebuild. Browser turns have a bounded pool. Workspace messages serialize by organization and conversation across processes sharing the data directory.
+
+Ranked retrieval metrics use the first indexed query’s original ranks before the evidence budget is applied. Report totals and retries include every case across all datasets. Compare judge providers and ranking methods, and show changes in answer provider, prompt and budgets. A frozen release can be evaluated after its draft document is removed. New retries must match the recorded evaluation conditions.

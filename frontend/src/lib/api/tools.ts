@@ -4,13 +4,13 @@ import {json, orgBase, request, requestNoContent} from './http';
 const WebToolSchema = z.enum(['search_web', 'search_news', 'scraper', 'map_site', 'crawl_site', 'research_web']);
 export type WebTool = z.infer<typeof WebToolSchema>;
 const LimitsSchema = z.object({
-  search_results: z.number().int().min(1).max(5),
-  news_results: z.number().int().min(1).max(5),
-  map_links: z.number().int().min(1).max(10),
-  crawl_pages: z.number().int().min(1).max(3),
-  crawl_depth: z.number().int().min(1).max(2),
-  research_sources: z.number().int().min(1).max(5),
-  firecrawl_credits: z.number().int().min(1).max(50),
+  search_results: z.number().int().min(1),
+  news_results: z.number().int().min(1),
+  map_links: z.number().int().min(1),
+  crawl_pages: z.number().int().min(1),
+  crawl_depth: z.number().int().min(1),
+  research_sources: z.number().int().min(1),
+  firecrawl_credits: z.number().int().min(1),
 });
 export type WebLimits = z.infer<typeof LimitsSchema>;
 
@@ -20,6 +20,8 @@ const IntegrationSchema = z.object({
   connected: z.boolean(),
   verified: z.boolean(),
   limits: LimitsSchema,
+  maxima: LimitsSchema,
+  max_calls: z.number().int().positive(),
   saved_capabilities: z.array(WebToolSchema),
   origins: z.array(z.string()),
   restrict_websites: z.boolean(),
@@ -35,7 +37,7 @@ const Catalog = z.object({
   map_site: z.string().nullable(),
   crawl_site: z.string().nullable(),
   research_web: z.string().nullable(),
-  web_call_limit: z.number().int().min(1).max(4),
+  web_call_limit: z.number().int().positive(),
 });
 export type Integration = z.infer<typeof IntegrationSchema>;
 export type ToolCatalog = z.infer<typeof Catalog>;
@@ -47,4 +49,6 @@ export const updateTools = (org: string, change: Partial<Policy>) => requestNoCo
 export const connect = (org: string, provider: string, key: string, sites: Pick<Integration, 'origins' | 'restrict_websites'>) =>
   requestNoContent(path(org, provider), json('POST', {api_key: key.trim() || undefined, ...sites}));
 export const disconnect = (org: string, provider: string) => requestNoContent(path(org, provider), {method: 'DELETE'});
-export const testConnection = (org: string, provider: string, url: string) => requestNoContent(path(org, provider) + '/test', json('POST', {url}));
+export const usesQuery = (tool: WebTool) => ['search_web', 'search_news', 'research_web'].includes(tool);
+export const testConnection = (org: string, provider: string, value: string, capability: WebTool = 'scraper') =>
+  requestNoContent(path(org, provider) + '/test', json('POST', {capability, [usesQuery(capability) ? 'query' : 'url']: value}));

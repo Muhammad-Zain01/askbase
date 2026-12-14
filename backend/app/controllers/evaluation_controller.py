@@ -7,13 +7,20 @@ class EvaluationController:
     def create_dataset(self, org_id, body):
         return self.service.create_dataset(org_id, body)
 
+    @staticmethod
+    def dataset_response(dataset, *, detail=False):
+        fields = {"filename", "content_hash", "generation_usage", "generation_latency_ms"}
+        if detail:
+            fields.add("passages")
+        return {**dataset, "source": {k: v for k, v in dataset["source"].items() if k in fields}}
+
     def datasets(self, org_id, document_id, limit, offset):
         # The saved document text can be large: lists leave it out, the dataset's own page includes it.
         rows = self.service.datasets(org_id, document_id, limit, offset)
-        return [{**r, "source": {k: v for k, v in r["source"].items() if k != "passages"}} for r in rows]
+        return [self.dataset_response(r) for r in rows]
 
     def dataset(self, org_id, dataset_id):
-        return self.service.dataset(org_id, dataset_id)
+        return self.dataset_response(self.service.dataset(org_id, dataset_id), detail=True)
 
     def cases(self, org_id, dataset_id, limit, offset):
         return self.service.cases(org_id, dataset_id, limit, offset)
@@ -60,9 +67,6 @@ class EvaluationController:
 
     def job(self, org_id, job_id):
         return self.service.job(org_id, job_id)
-
-    def retry(self, org_id, job_id):
-        return self.service.retry(org_id, job_id)
 
     def index_info(self, org_id, document_id):
         return self.service.index_info(org_id, document_id)

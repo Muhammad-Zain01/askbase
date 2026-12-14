@@ -4,7 +4,6 @@ import asyncio
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.core.errors import ServiceError
 from app.tools.runtime import Operation, Turn
 
 
@@ -14,17 +13,7 @@ class Search(BaseModel):
 
 
 def search(turn: Turn, query: str):
-    vectors = turn.releases.vectors
-    org, target, settings = turn.org_id, turn.target, turn.pipeline
-    if not vectors.has_documents(org, target):
-        return []
-    vector = turn.models.embed(org, [query], settings.embedding_model, settings.provider)[0]
-    if target.kind == "live":
-        with turn.releases.settings.publication_lock(org):
-            if vectors.live_number(org) != turn.release:
-                raise ServiceError(409, "The live release changed. Ask again.")
-            return vectors.search(org, target, vector, settings.top_k, turn.document_id)
-    return vectors.search(org, target, vector, settings.top_k, turn.document_id)
+    return turn.retrieval.search(turn, query)
 
 
 def knowledge_operation(turn: Turn) -> Operation:

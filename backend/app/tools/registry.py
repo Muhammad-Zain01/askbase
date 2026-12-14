@@ -4,7 +4,8 @@ import re
 from collections import Counter
 from time import perf_counter
 
-from langchain.agents.middleware import after_model
+from langchain.agents.middleware import after_model, wrap_model_call
+from langchain_core.messages import ToolMessage
 from langchain_core.tools import ToolException, tool
 from pydantic import ValidationError
 
@@ -13,7 +14,6 @@ from app.schemas.rag import Citation
 from app.tools.knowledge import knowledge_operation
 from app.tools.runtime import (
     MAX_CALLS,
-    MAX_EVIDENCE_BYTES,
     BudgetExceeded,
     Operation,
     Turn,
@@ -55,9 +55,7 @@ class ToolRegistry:
                     self.register_draft(operation)
                 self.instructions.append(group.instructions)
                 self.context.extend(group.context)
-        if len(self.operations) > 1:
-            shares = max(2, max(self.limits.values(), default=1))
-            turn.evidence_limit = MAX_EVIDENCE_BYTES // min(MAX_CALLS, shares)
+        self.finalizing = False
 
     def register_draft(self, operation: Operation):
         if not self.turn.workspace_draft:
@@ -151,20 +149,46 @@ class ToolRegistry:
             self.seen = seen
             self.pending = pending
             # Reserve room for every sibling, independent of which network response wins.
-            self.turn.evidence_limit = min(self.turn.evidence_limit, self.turn.remaining // len(calls))
+            room = self.turn.remaining
+            if self.used["total"] < MAX_CALLS:
+                # Reserve some context for follow-up evidence without penalizing an indexed
+                # search simply because an optional connector is installed.
+                room -= room // 4
+            self.turn.evidence_limit = room // len(calls)
 
     def batch_guard(self):
-        @after_model
+        @after_model(can_jump_to=["model"])
         async def guard(state, runtime):
             reply = state["messages"][-1]
             if reply.invalid_tool_calls:
                 raise ServiceError(502, "The model returned an invalid tool call.")
             if reply.tool_calls:
-                self.prepare(reply.tool_calls)
+                if self.finalizing:
+                    raise BudgetExceeded()
+                try:
+                    self.prepare(reply.tool_calls)
+                except BudgetExceeded:
+                    if self.finalizing or not self.turn.evidence:
+                        raise
+                    self.finalizing = True
+                    return {"jump_to": "model", "messages": [
+                        ToolMessage(content="Tool budget reached or duplicate request. Answer from earlier evidence.",
+                                    tool_call_id=call["id"], status="error")
+                        for call in reply.tool_calls
+                    ]}
             elif self.turn.user_id:
                 self.service.check_member(self.turn)
 
         return guard
+
+    def final_answer(self):
+        @wrap_model_call
+        async def restrict(request, handler):
+            if self.finalizing or self.used["total"] >= MAX_CALLS or not self.turn.remaining:
+                request = request.override(tools=[])
+            return await handler(request)
+
+        return restrict
 
     def bind(self, op):
         description = op.description + (f" Provider: {op.provider}." if op.provider else "")

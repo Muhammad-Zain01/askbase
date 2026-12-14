@@ -17,7 +17,7 @@ it('sends a key only on save and enables a tested integration independently', as
   const path = base + '/settings/integrations/firecrawl';
   expect(request.mock.calls.map(([url, opts]) => [url, opts?.method, opts?.body && JSON.parse(String(opts.body))])).toEqual([
     [path, 'POST', {origins, restrict_websites: true, api_key: 'secret'}],
-    [path + '/test', 'POST', {url: origins[0]}],
+    [path + '/test', 'POST', {capability: 'scraper', url: origins[0]}],
     [base + '/tools', 'PATCH', {scraper: 'firecrawl'}],
     [path, 'POST', {origins, restrict_websites: false}],
     [path, 'DELETE', undefined],
@@ -25,7 +25,7 @@ it('sends a key only on save and enables a tested integration independently', as
 });
 
 it('keeps only public connection fields in the settings state', async () => {
-  const row = {id: 'contextdev', saved_capabilities: [], limits: {search_results: 5, news_results: 5, map_links: 10, crawl_pages: 3, crawl_depth: 1, research_sources: 5, firecrawl_credits: 50}, name: 'Context.dev', origins: [], restrict_websites: false, connected: true, verified: false, tested_at: null};
+  const row = {id: 'contextdev', max_calls: 4, maxima: {search_results: 5, news_results: 5, map_links: 10, crawl_pages: 3, crawl_depth: 2, research_sources: 5, firecrawl_credits: 50}, saved_capabilities: [], limits: {search_results: 5, news_results: 5, map_links: 10, crawl_pages: 3, crawl_depth: 1, research_sources: 5, firecrawl_credits: 50}, name: 'Context.dev', origins: [], restrict_websites: false, connected: true, verified: false, tested_at: null};
   vi.spyOn(globalThis, 'fetch').mockResolvedValue(
     Response.json({integrations: [{...row, api_key: 'unexpected'}], scraper: null, search_web: null, search_news: null, map_site: null, crawl_site: null, research_web: null, web_call_limit: 3, workspace_activity: true, visitor_activity: false}),
   );

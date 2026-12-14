@@ -139,7 +139,6 @@ export function ResultDetails({result}: {result: EvalResult}) {
           <div className="rounded-md border border-border px-3 py-2">
             <AnswerText content={execution.answer} />
           </div>
-          {execution.fallback ? <Badge tone="warning">Fallback model used (asked for {execution.requested_model})</Badge> : null}
         </Section>
       ) : null}
       <Scores result={result} />

@@ -38,6 +38,12 @@ class ReleaseService:
             return self.settings.draft_pipeline(org_id)
         return PipelineSettings(**self.repository.get(org_id, self.resolve(org_id, target).release)["settings"])
 
+    def require_current_draft(self, org_id, pipeline=None):
+        if self.jobs.draft_stale(org_id) or (
+            pipeline is not None and self.settings.draft_pipeline(org_id).indexing() != pipeline.indexing()
+        ):
+            raise ServiceError(409, "The draft index has changed or needs rebuilding. Retry after indexing finishes.")
+
     def resolve(self, org_id: str, target: Target) -> Target:
         """The draft or a particular release. Live becomes the number it points at now, so a report keeps saying
         which release it tested after the live release moves."""
@@ -60,6 +66,12 @@ class ReleaseService:
             try:
                 number = self.repository.next_number(org_id)
                 settings = self.settings.draft_pipeline(org_id)
+                # Under the publication lock only the next unallocated number can be an
+                # interrupted copy. Never delete a recorded release or the live collection.
+                if self.vectors.release_exists(org_id, number):
+                    if any(row["number"] == number for row in self.repository.list(org_id)):
+                        raise ServiceError(409, "Release numbering is inconsistent.")
+                    self.vectors.delete_release(org_id, number)
                 points = self.vectors.publish(org_id, number)
                 try:
                     item = self.repository.add(org_id, number, settings.model_dump(), points, name)

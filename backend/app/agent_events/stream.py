@@ -1,6 +1,8 @@
 """Bridge a synchronous, session-serialized service to an abortable browser stream."""
 
 import asyncio
+from concurrent.futures import ThreadPoolExecutor
+from threading import BoundedSemaphore
 
 from fastapi.responses import StreamingResponse
 
@@ -8,11 +10,32 @@ from app.agent_events.wire import Events, frame
 from app.core.errors import safe_error_message
 
 
-def stream_turn(execute, *, public: bool, visible: bool):
+class ChatPool:
+    """Separate chat generation from FastAPI's shared I/O workers. Do not queue unbounded turns."""
+    def __init__(self, capacity):
+        self.slots = BoundedSemaphore(capacity)
+        self.executor = ThreadPoolExecutor(max_workers=capacity, thread_name_prefix="chat")
+
+    def submit(self, work):
+        if not self.slots.acquire(blocking=False):
+            return None
+        try:
+            task = self.executor.submit(work)
+        except BaseException:
+            self.slots.release()
+            raise
+        task.add_done_callback(lambda _: self.slots.release())
+        return task
+
+    def close(self):
+        self.executor.shutdown(wait=True, cancel_futures=True)
+
+
+def stream_turn(execute, *, public: bool, visible: bool, pool: ChatPool):
     async def stream():
         loop = asyncio.get_running_loop()
-        # Four tools produce at most twelve frames plus the run and answer.
-        queue = asyncio.Queue(maxsize=24)
+        # Event production is bounded by the turn budget, including parallel batches.
+        queue = asyncio.Queue()
         events = Events(
             lambda event: loop.call_soon_threadsafe(queue.put_nowait, event), visible=visible, public=public
         )
@@ -34,7 +57,10 @@ def stream_turn(execute, *, public: bool, visible: bool):
                 message = "The assistant could not answer. Try again." if public else safe_error_message(exc)
                 events.emit("run.failed", code="answer_failed", message=message)
 
-        task = asyncio.create_task(asyncio.to_thread(produce))
+        task = pool.submit(produce)
+        if task is None:
+            events.emit("run.started")
+            events.emit("run.failed", code="busy", message="All chat slots are busy. Try again shortly.")
         try:
             while True:
                 try:
@@ -47,7 +73,8 @@ def stream_turn(execute, *, public: bool, visible: bool):
                     break
         finally:
             events.cancel()
-            task.cancel()
+            if task is not None:
+                task.cancel()
 
     return StreamingResponse(
         stream(),

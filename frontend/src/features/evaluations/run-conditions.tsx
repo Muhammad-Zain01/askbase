@@ -13,7 +13,6 @@ const tokenText = (count: number | null) => (count === null ? 'unavailable' : `$
 export function RunConditions({run, results, documentName}: {run: EvalRun; results: EvalResult[]; documentName: string}) {
   const index = describeIndex(run);
   const totals = runTotals(results);
-  const fallbacks = results.filter((r) => r.data.execution?.fallback).length;
   const questions = run.cases?.length ?? run.summary.total;
   const rag = run.config.rag;
 
@@ -21,13 +20,16 @@ export function RunConditions({run, results, documentName}: {run: EvalRun; resul
     {label: 'Document', value: documentName},
     {label: 'Questions', value: `${questions === undefined ? '—' : pluralize(questions, 'question')} · version ${run.revision}`},
     {label: 'Tested', value: targetLabel(run.config.target)},
+    {label: 'Answer provider', value: rag.provider ?? 'Not recorded'},
+    {label: 'Judge provider', value: run.config.provider ?? 'Not recorded'},
+    {label: 'Ranking', value: run.config.ranking === 'first_knowledge_query' ? 'First knowledge query' : 'Not recorded'},
+    {label: 'Evidence budget', value: run.config.evidence_bytes ? `${run.config.evidence_bytes} bytes` : 'Not recorded'},
     {label: 'Searched', value: run.scope === 'library' ? 'The whole library (like the real chat)' : 'This document only'},
     {
       label: 'Answer model',
       value: (
         <>
           <span className="font-mono text-xs">{rag.chat_model}</span>
-          {fallbacks ? <span className="text-warning"> · fell back to the default model for {pluralize(fallbacks, 'question')}</span> : null}
         </>
       ),
     },
@@ -80,6 +82,10 @@ export function RunConditionsStrip({run}: {run: EvalRun}) {
     {label: 'Target', value: targetLabel(run.config.target)},
     {label: 'Answer model', value: <span className="font-mono text-xs">{rag.chat_model}</span>},
     {label: 'Judge model', value: run.config.judge_model ? <span className="font-mono text-xs">{run.config.judge_model}</span> : 'Not recorded'},
+    {label: 'Answer provider', value: rag.provider ?? 'Not recorded'},
+    {label: 'Judge provider', value: run.config.provider ?? 'Not recorded'},
+    {label: 'Ranking', value: run.config.ranking === 'first_knowledge_query' ? 'First knowledge query' : 'Not recorded'},
+    {label: 'Evidence budget', value: run.config.evidence_bytes ? `${run.config.evidence_bytes} bytes` : 'Not recorded'},
     {label: 'Searched', value: run.scope === 'library' ? 'Whole library' : 'This document'},
     {label: 'Settings', value: `Top ${rag.top_k} · ${rag.chunk_size}/${rag.chunk_overlap} chunks`},
   ];

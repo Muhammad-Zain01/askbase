@@ -41,8 +41,8 @@ class ToolRepository(OrgRepository):
                 # Remember outgoing choices even for connections created before preferences existed.
                 previous = {getattr(item, field) for field in WEB_FIELDS} - {None}
                 active = {changes.get(field, getattr(item, field)) for field in WEB_FIELDS} - {None}
-                if limits is not None and len(active) != 1:
-                    raise ServiceError(422, "Select one integration for these limits.")
+                if len(active) > 1 or (limits is not None and not active):
+                    raise ServiceError(422, "Select one integration for all web capabilities.")
                 for provider in previous - active:
                     connection = db.get(ToolConnection, (org_id, provider))
                     if connection:
@@ -120,14 +120,10 @@ class ToolRepository(OrgRepository):
                 return (*item.credentials, WebLimits.model_validate(item.preferences.get("limits", {})))
             return item.credentials
 
-    def record_test(self, org_id, provider, snapshot, success):
+    def verify(self, org_id, provider, snapshot):
         with self.write() as db:
             item = db.get(ToolConnection, (org_id, provider))
             if not item or item.credentials != snapshot:
                 raise ServiceError(409, "The integration changed. Test it again.")
             item.tested_at = utc_now()
-            item.verified = success
-            settings = db.get(ToolSettings, org_id)
-            if not success and settings:
-                self.remember_capabilities(settings, item)
-                settings.deactivate(provider)
+            item.verified = True

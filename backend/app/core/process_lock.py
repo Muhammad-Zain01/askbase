@@ -1,7 +1,14 @@
+"""Lock ordering: publication -> corpus -> alias switch, or ingestion mutations -> corpus.
+Readers share a separate descriptor. Never upgrade a shared lock or wait inside a DB transaction.
+"""
 import fcntl
+from contextlib import contextmanager
+
 from pathlib import Path
 from threading import Lock, RLock
 from typing import BinaryIO
+
+from app.core.errors import ServiceError
 
 
 class ProcessLock:
@@ -48,6 +55,16 @@ class ProcessLock:
                 file.close()  # Closing the descriptor also releases flock.
         finally:
             self._thread_lock.release()
+
+    @contextmanager
+    def reader(self, *, blocking=False):
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with self.path.open("a+b") as handle:
+            try:
+                fcntl.flock(handle, fcntl.LOCK_SH if blocking else fcntl.LOCK_SH | fcntl.LOCK_NB)
+            except BlockingIOError as exc:
+                raise ServiceError(409, "The index is changing. Try again shortly.") from exc
+            yield
 
     def __enter__(self):
         self.acquire()

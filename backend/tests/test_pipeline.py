@@ -22,6 +22,11 @@ from app.services.rag_service import NO_ANSWER
 
 
 class PipelineTests(AppTestCase):
+    def stored_file(self, document):
+        self.assertNotIn("storage_path", document)
+        records = self.app.state.rag_controller.ingestion.records
+        return self.settings.data_dir / records.get(self.org_id, document["id"])["storage_path"]
+
     def test_ingestion_chat_and_history_use_langchain_and_graph(self):
         upload = self.upload().json()
         self.assertEqual(upload["filename"], "policy.md")
@@ -82,7 +87,7 @@ class PipelineTests(AppTestCase):
         self.assertEqual({k: chat_result(response)[k] for k in ("answer", "citations")}, {"answer": NO_ANSWER, "citations": []})
         self.assertEqual([path for path, _ in self.provider.requests], ["/api/v1/chat/completions"] * 2)
         self.upload()
-        with patch.object(self.app.state.conversation_controller.service.rag.vectors, "search", return_value=[]):
+        with patch.object(self.app.state.conversation_controller.service.rag.retrieval.vectors, "search", return_value=[]):
             response = self.client.post(f"{self.base}/chat", json={"question": "Anything?"})
         self.assertEqual(chat_result(response)["answer"], NO_ANSWER)
         self.assertEqual(self.provider.requests[-1][0], "/api/v1/chat/completions")
@@ -96,7 +101,7 @@ class PipelineTests(AppTestCase):
             self.assertEqual(chat_result(response)["answer"], "Hello! How can I help with your documents?")
             self.assertEqual(chat_result(response)["citations"], [])
         self.upload()
-        with patch.object(self.app.state.conversation_controller.service.rag.vectors, "search", return_value=[]):
+        with patch.object(self.app.state.conversation_controller.service.rag.retrieval.vectors, "search", return_value=[]):
             response = self.client.post(f"{self.base}/chat", json={"question": "Hi"})
         self.assertEqual(chat_result(response)["answer"], "Hello! How can I help with your documents?")
         self.assertEqual(chat_result(response)["citations"], [])
@@ -123,10 +128,11 @@ class PipelineTests(AppTestCase):
         self.assertEqual(self.upload("big.txt", b"a" * (self.settings.max_file_size + 1)).status_code, 413)
         self.assertEqual(self.client.post(f"{self.base}/chat", json={"question": "  "}).status_code, 422)
         self.upload()
-        for question in ("Invalid JSON?", "Invalid citation?"):
-            response = self.client.post(f"{self.base}/chat", json={"question": question})
-            self.assertEqual(chat_frames(response)[-1]["type"], "run.failed")
-            self.assertIn("message", chat_frames(response)[-1])
+        invalid = self.client.post(f"{self.base}/chat", json={"question": "Invalid citation?"})
+        self.assertEqual(chat_result(invalid)["status"], "no_answer")
+        response = self.client.post(f"{self.base}/chat", json={"question": "Invalid JSON?"})
+        self.assertEqual(chat_frames(response)[-1]["type"], "run.failed")
+        self.assertIn("message", chat_frames(response)[-1])
 
     def test_missing_key_is_an_http_error(self):
         org_id = self.create_org("No key")
@@ -166,7 +172,7 @@ class PipelineTests(AppTestCase):
         document = documents[0]
         self.assertEqual(document["status"], "ready")
         self.assertEqual(document["attempt_count"], 2)
-        saved = self.settings.data_dir / document["storage_path"]
+        saved = self.stored_file(document)
         self.assertEqual(saved.read_bytes(), b"Returns are accepted within 30 days.")
         attempts = self.client.get(f"{self.base}/documents/{document['id']}/attempts").json()
         self.assertEqual([attempt["status"] for attempt in attempts], ["succeeded", "succeeded"])
@@ -180,20 +186,21 @@ class PipelineTests(AppTestCase):
     def test_delete_document_removes_its_file_attempts_and_vectors(self):
         self.upload("policy.md", b"Returns are accepted within 30 days.")
         target = self.client.get(f"{self.base}/documents").json()[0]
+        target_file = self.stored_file(target)
         self.upload("policy.md", b"Exchanges are accepted within seven days.")
 
         path = f"{self.base}/documents/{target['id']}"
         response = self.client.delete(path)
         self.assertEqual((response.status_code, response.content), (204, b""))
         self.assertEqual(self.client.delete(path).status_code, 404)
-        self.assertFalse((self.settings.data_dir / target["storage_path"]).exists())
+        self.assertFalse(target_file.exists())
         engine = self.app.state.rag_controller.ingestion.records.engine
         with engine.connect() as connection:
             self.assertEqual(connection.exec_driver_sql(
                 "SELECT COUNT(*) FROM ingestion_attempts WHERE document_id = ?", (target["id"],),
             ).scalar(), 0)
         remaining, = self.client.get(f"{self.base}/documents").json()
-        self.assertTrue((self.settings.data_dir / remaining["storage_path"]).is_file())
+        self.assertTrue((self.stored_file(remaining)).is_file())
         points, _ = self.db.scroll(self.draft)
         self.assertEqual([point.payload["document_id"] for point in points], [remaining["id"]])
 
@@ -203,7 +210,7 @@ class PipelineTests(AppTestCase):
         self.upload()
         document = self.client.get(f"{self.base}/documents").json()[0]
         path = f"{self.base}/documents/{document['id']}"
-        stored = self.settings.data_dir / document["storage_path"]
+        stored = self.stored_file(document)
         vectors = self.app.state.rag_controller.ingestion.vectors
         with patch.object(vectors, "delete_document", side_effect=ServiceError(503, "Index unavailable")):
             self.assertEqual(self.client.delete(path).status_code, 503)
@@ -228,7 +235,7 @@ class PipelineTests(AppTestCase):
         self.assertEqual((failed["status"], failed["stage"], failed["completed"]), ("failed", "embedding", 1))
         document = self.client.get(f"{self.base}/documents").json()[0]
         self.assertEqual(document["status"], "failed")
-        self.assertTrue((self.settings.data_dir / document["storage_path"]).is_file())
+        self.assertTrue((self.stored_file(document)).is_file())
         self.assertEqual(self.client.post(f"{self.base}/jobs/{job_id}/retry").status_code, 202)
         self.app.state.jobs_controller.ingestion.execute(self.org_id, job_id)
         attempts = self.client.get(f"{self.base}/documents/{document['id']}/attempts").json()
@@ -331,3 +338,20 @@ class PipelineTests(AppTestCase):
         self.assertEqual([message["position"] for message in messages], [1, 2, 3, 4])
         context = self.provider.requests[-1][1]["messages"][1:-1]
         self.assertEqual(len(context), 2)
+
+
+def test_chat_pool_rejects_overload_and_recovers():
+    from threading import Event
+    from app.agent_events.stream import ChatPool
+
+    pool = ChatPool(1)
+    release = Event()
+    try:
+        first = pool.submit(lambda: release.wait(5))
+        assert pool.submit(lambda: None) is None
+        release.set()
+        assert first.result(timeout=3)
+        assert pool.submit(lambda: 42).result(timeout=3) == 42
+    finally:
+        release.set()
+        pool.close()

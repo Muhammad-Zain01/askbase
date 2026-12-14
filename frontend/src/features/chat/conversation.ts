@@ -22,7 +22,7 @@ export function splitCitationMarkers(content: string, citations: Citation[]): (s
   const byId = new Map(citations.map((citation) => [citation.id, citation]));
   const parts: (string | Citation)[] = [];
   let last = 0;
-  for (const match of content.matchAll(/\[(\d+)\]/g)) {
+  for (const match of content.matchAll(/\[(\d+)\](?!\()/g)) {
     const citation = byId.get(Number(match[1]));
     if (!citation) continue;
     if (match.index > last) parts.push(content.slice(last, match.index));

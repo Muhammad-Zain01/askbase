@@ -1,5 +1,5 @@
 import {useState} from 'react';
-import {connect, disconnect, testConnection, type Integration} from '@/lib/api/tools';
+import {connect, disconnect, testConnection, usesQuery, type WebTool, type Integration} from '@/lib/api/tools';
 import {errorMessage} from '@/lib/api';
 import {useOrgId} from '@/features/organizations/organization-context';
 import {Alert} from '@/ui/alert';
@@ -22,6 +22,7 @@ export function ConnectionEditor({item, reload, close, inline = false, onBusy}: 
   const [key, setKey] = useState('');
   const [restricted, setRestricted] = useState(item.restrict_websites);
   const [sites, setSites] = useState(() => websiteFields(item.origins));
+  const [capability, setCapability] = useState<WebTool>('scraper');
   const [url, setUrl] = useState(item.origins[0] ?? '');
   const [pending, setPending] = useState<'save' | 'disconnect' | null>(null);
   const [test, setTest] = useState<TestState>({status: 'previous'});
@@ -43,11 +44,12 @@ export function ConnectionEditor({item, reload, close, inline = false, onBusy}: 
         await connect(org, item.id, key, {origins, restrict_websites: restricted});
         setKey('');
         setTest({status: 'idle'});
+        setCapability('scraper');
         setUrl(origins[0] ?? '');
         setSites(websiteFields(origins));
         if (!inline) toast('Connection saved. Test it before adding the tool.');
       } else if (action === 'test') {
-        await testConnection(org, item.id, url.trim());
+        await testConnection(org, item.id, url.trim(), capability);
         setTest({status: 'success'});
       } else {
         await disconnect(org, item.id);
@@ -94,6 +96,12 @@ export function ConnectionEditor({item, reload, close, inline = false, onBusy}: 
             inline={inline}
             edited={edited}
             state={test}
+            capability={capability}
+            onSelect={(value) => {
+              setCapability(value);
+              setUrl(usesQuery(value) ? '' : item.origins[0] ?? '');
+              setTest({status: 'idle'});
+            }}
             url={url}
             onChange={(value) => {
               setUrl(value);

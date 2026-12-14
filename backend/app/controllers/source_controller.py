@@ -3,6 +3,9 @@ class SourceController:
         self.service = service
         self.jobs = jobs
 
+    def extractor(self, org_id):
+        return self.service.tools.extractor(org_id)
+
     def list(self, org_id):
         return self.service.list(org_id)
 

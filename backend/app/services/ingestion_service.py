@@ -23,14 +23,14 @@ logger = logging.getLogger("uvicorn.error")
 class IngestionService:
     def __init__(
         self, documents: DocumentService, models: ModelService, vectors: VectorRepository,
-        records: DocumentRepository, settings: Settings, pipelines: SettingsService,
+        records: DocumentRepository, settings: Settings, settings_service: SettingsService,
     ):
         self.documents = documents
         self.models = models
         self.vectors = vectors
         self.records = records
         self.settings = settings
-        self.pipelines = pipelines
+        self.settings_service = settings_service
         self.upload_dir = settings.data_dir / "uploads"
         self.upload_dir.mkdir(parents=True, exist_ok=True)
         self.mutations = OrgLocks(settings.data_dir / "locks", "ingestion-mutations")
@@ -47,7 +47,7 @@ class IngestionService:
         return document_id, fingerprint, f"uploads/{document_id}{suffix}"
 
     def require_provider(self, org_id: str) -> None:
-        self.models.require_provider(org_id, self.pipelines.draft_pipeline(org_id).provider)
+        self.models.require_provider(org_id, self.settings_service.draft_pipeline(org_id).provider)
 
     def save_upload(self, relative_path: str, content: bytes):
         temporary_path = self.upload_dir / f"{uuid4()}.tmp"
@@ -111,7 +111,7 @@ class IngestionService:
         document_id = document["id"]
         filename = document["filename"]
         fingerprint = document["content_hash"]
-        pipeline = pipeline if pipeline is not None else self.pipelines.draft_pipeline(org_id)
+        pipeline = pipeline if pipeline is not None else self.settings_service.draft_pipeline(org_id)
         attempt_id = self.records.begin(org_id, document_id, filename, fingerprint,
                                         document["storage_path"], document["size_bytes"])
         try:

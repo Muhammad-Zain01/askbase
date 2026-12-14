@@ -16,6 +16,7 @@ class VisitorExchange(OrgOwned, Base):
         Index("ix_visitor_exchanges_org_conversation", "org_id", "conversation_id", "created_at"),
     )
     id: Mapped[str] = mapped_column(Text, primary_key=True)
+    previous_exchange_id: Mapped[str | None] = mapped_column(Text)
     conversation_id: Mapped[str] = mapped_column(Text)
     release: Mapped[int] = mapped_column(Integer)
     question: Mapped[str] = mapped_column(Text)

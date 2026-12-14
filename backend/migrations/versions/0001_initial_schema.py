@@ -88,7 +88,7 @@ def upgrade() -> None:
         batch_op.create_index(batch_op.f('ix_chat_sessions_org_id'), ['org_id'], unique=False)
 
     op.create_table('documents',
-    sa.Column('id', sa.Text(), nullable=True),
+    sa.Column('id', sa.Text(), nullable=False),
     sa.Column('filename', sa.Text(), nullable=False),
     sa.Column('content_hash', sa.Text(), nullable=False),
     sa.Column('storage_path', sa.Text(), nullable=False),
@@ -287,7 +287,7 @@ def upgrade() -> None:
         batch_op.create_index(batch_op.f('ix_evaluation_runs_org_id'), ['org_id'], unique=False)
 
     op.create_table('ingestion_attempts',
-    sa.Column('id', sa.Text(), nullable=True),
+    sa.Column('id', sa.Text(), nullable=False),
     sa.Column('document_id', sa.Text(), nullable=False),
     sa.Column('attempt_number', sa.Integer(), nullable=False),
     sa.Column('status', sa.Text(), nullable=False),

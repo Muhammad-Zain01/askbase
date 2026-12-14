@@ -7,7 +7,7 @@ import {askVisitorQuestion, errorMessage, type Citation} from '@/lib/api';
 import {useVisitorPresence} from './use-visitor-presence';
 import {RatingButtons} from './rating-buttons';
 import {Alert} from '@/ui/alert';
-import {answerMessage, historyFor, userMessage} from './visitor-conversation';
+import {answerMessage, userMessage} from './visitor-conversation';
 
 /** The chat a visitor sees, on the hosted page and in the widget. It asks the live release and keeps its messages in memory. */
 export function VisitorChat({orgId, name, showSources, opened: chatOpened}: {orgId: string; name: string; showSources: boolean; opened: boolean}) {
@@ -27,7 +27,6 @@ export function VisitorChat({orgId, name, showSources, opened: chatOpened}: {org
   const ask = async () => {
     const question = draft.trim();
     if (!question || pending) return;
-    const history = historyFor(messages);
     setMessages((current) => [...current, userMessage(`q${counter.current++}`, question)]);
     setDraft('');
     setError(null);
@@ -35,7 +34,7 @@ export function VisitorChat({orgId, name, showSources, opened: chatOpened}: {org
     controller.current = new AbortController();
     setPending(true);
     try {
-      const answer = await askVisitorQuestion(orgId, question, history, {previousExchangeId, signal: controller.current.signal, progress: setActivity});
+      const answer = await askVisitorQuestion(orgId, question, {previousExchangeId, signal: controller.current.signal, progress: setActivity});
       setMessages((current) => [...current, answerMessage(answer)]);
     } catch (caught) {
       setMessages((current) => current.slice(0, -1));

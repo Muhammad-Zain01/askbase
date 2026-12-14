@@ -5,7 +5,9 @@ import {targetLabel} from '@/features/releases/target';
 import {describeIndex} from './report';
 
 /** Settings that decide how answers are graded. If they differ, a score difference may just be a different judge. */
-const GRADING: {key: 'judge_model' | 'judge_max_tokens' | 'metrics' | 'ragas_version' | 'timeout' | 'retries'; label: string}[] = [
+const GRADING: {key: 'provider' | 'ranking' | 'judge_model' | 'judge_max_tokens' | 'metrics' | 'ragas_version' | 'timeout' | 'retries'; label: string}[] = [
+  {key: 'provider', label: 'judge provider'},
+  {key: 'ranking', label: 'ranking method'},
   {key: 'judge_model', label: 'judge model'},
   {key: 'judge_max_tokens', label: 'judge output limit'},
   {key: 'metrics', label: 'selected metrics'},
@@ -55,6 +57,9 @@ export function differences(run: EvalRun, baseline: EvalRun): Difference[] {
   const index = (r: EvalRun) => describeIndex(r)?.actual.join('; ') || 'Not recorded';
   const rows: Difference[] = [
     {label: 'Tested', current: targetLabel(run.config.target), baseline: targetLabel(baseline.config.target)},
+    {label: 'Answer provider', current: run.config.rag.provider ?? 'Not recorded', baseline: baseline.config.rag.provider ?? 'Not recorded'},
+    {label: 'Evidence budget', current: String(run.config.evidence_bytes ?? 'Not recorded'), baseline: String(baseline.config.evidence_bytes ?? 'Not recorded')},
+    {label: 'Tool calls', current: String(run.config.max_calls ?? 'Not recorded'), baseline: String(baseline.config.max_calls ?? 'Not recorded')},
     {label: 'Answer model', current: run.config.rag.chat_model, baseline: baseline.config.rag.chat_model},
     {label: 'Instructions', current: shorten(run.config.rag.instructions), baseline: shorten(baseline.config.rag.instructions)},
     {label: 'Index chunking', current: index(run), baseline: index(baseline)},

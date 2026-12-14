@@ -59,12 +59,12 @@ class AgentTests(AppTestCase):
     def test_repeated_query_stops_and_live_switch_aborts(self):
         self.upload()
         rag = self.app.state.conversation_controller.service.rag
-        self.provider.scripts["Repeat"] = [call("retrieve_knowledge", str(i), query="policy") for i in range(2)]
+        self.provider.scripts["Repeat"] = [call("retrieve_knowledge", str(i), query="policy") for i in range(2)] + [final("30 days. [1]", [1])]
         response = rag.chat(self.org_id, ChatRequest(question="Repeat"), Target.draft())
-        self.assertEqual(response.status, "no_answer")
+        self.assertEqual(response.status, "answered")
         self.assertEqual(len(response.retrieval.passages), 1)
-        rag.pipelines.publish(self.org_id)
-        rag.pipelines.publish(self.org_id)
+        rag.releases.publish(self.org_id)
+        rag.releases.publish(self.org_id)
         with self.assertRaises(ServiceError) as caught:
             rag.chat(self.org_id, ChatRequest(question="How long?"), Target.live(), release=1)
         self.assertEqual(caught.exception.status_code, 409)
@@ -112,3 +112,28 @@ class AgentTests(AppTestCase):
         assert len(content.encode()) <= MAX_EVIDENCE_BYTES
         assert citation["truncated"] and text.startswith(citation["text"])
         assert citation["text"] == json.loads(content)[0]["text"]
+
+    def test_inline_citations_are_authoritative_and_years_are_preserved(self):
+        self.upload()
+        self.provider.scripts["Check"] = [call("retrieve_knowledge", query="policy"), final("30 days [2024] [1][1]", [])]
+        result = chat_result(self.client.post(self.base + "/chat", json={"question": "Check"}))
+        assert result["status"] == "answered"
+        assert len(result["citations"]) == 1 and "[2024]" in result["answer"]
+
+    def test_conversation_intent_cannot_return_uncited_model_facts(self):
+        self.provider.scripts["Check"] = [final("This organization offers lifetime returns.", [], "conversation")]
+        result = chat_result(self.client.post(self.base + "/chat", json={"question": "Check"}))
+        assert "lifetime" not in result["answer"]
+
+    def test_multilingual_evidence_includes_later_ranks(self):
+        from unittest.mock import patch
+        from app.schemas.rag import Citation
+        from app.tools.runtime import MAX_EVIDENCE_BYTES
+        hits = [Citation(id=i, document_id="d", chunk=i, page=None, chunk_size=1000, chunk_overlap=0,
+                         filename="news.md", text="世界" * 500, score=1) for i in range(1, 6)]
+        with patch("app.tools.knowledge.search", return_value=hits):
+            self.provider.scripts["Check"] = [call("retrieve_knowledge", query="policy"), final("Source [1][5]", [5])]
+            result = chat_result(self.client.post(self.base + "/chat", json={"question": "Check"}))
+        content = self.provider.requests[-1][1]["messages"][-1]["content"]
+        assert len(json.loads(content)) == 5 and len(content.encode()) <= MAX_EVIDENCE_BYTES
+        assert [c["id"] for c in result["citations"]] == [1, 5]

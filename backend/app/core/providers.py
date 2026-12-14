@@ -32,5 +32,16 @@ PROVIDERS: dict[ProviderId, Provider] = {
 }
 
 
+def provider_model(value: str) -> str:
+    vendor, _, model = value.partition("/")
+    if not vendor or not model or any(char.isspace() for char in value):
+        raise ValueError("Use a provider/model identifier, for example openai/gpt-6-luna.")
+    return value
+
+
 def accepts_chat_model(provider: ProviderId, model: str) -> bool:
-    return provider == "openrouter" or model.startswith("openai/")
+    try:
+        provider_model(model)
+    except ValueError:
+        return False
+    return provider == "openrouter" or (provider == "openai" and model.startswith("openai/"))

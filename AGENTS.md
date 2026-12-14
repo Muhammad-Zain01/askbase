@@ -130,7 +130,7 @@ Docker app and API: `127.0.0.1:8000`. Development URLs: app `127.0.0.1:5173`, AP
 ## Current status
 
 The agentic chat implementation and verification record are in [AGENTIC_RAG_PLAN.mdx](AGENTIC_RAG_PLAN.mdx). Phase 17 and the proposed connector work are tracked in [MCP_CUSTOM_API_PLAN.md](MCP_CUSTOM_API_PLAN.md).
-Use LangChain `create_agent` on LangGraph for all chat and evaluation turns. Draft chat can use Firecrawl and Context.dev independently for search, news, reading, mapping, crawling and research. Register only assigned tools and let the agent choose by intent. Never add paid web reads to published chat or evaluations.
+Use LangChain `create_agent` on LangGraph for all chat and evaluation turns. Draft chat uses one verified web provider at a time. Firecrawl and Context.dev each support search, news, reading, mapping, crawling and research. Register only assigned tools and let the agent choose by intent. Never add paid web reads to published chat or evaluations.
 
 Phase 7 (real login) is complete. Users sign in with an email and
 password (`AuthService`, cookie `askbase_session`, digest-only storage). `memberships` give a
@@ -155,7 +155,7 @@ a person writes the reference answer. Visitors lists conversation summaries and 
 transcript is addressed by conversation ID and shows visitor bubbles on the right and assistant bubbles on the left.
 Source buttons load passage text from the exchange's recorded release through `VectorRepository`.
 The message actions menu opens the evaluation question drawer for a completed exchange.
-Follow-ups pass the previous exchange ID, and `VisitorRepository` resolves it within the organization.
+Follow-ups pass only the previous exchange ID. Resolve at most four retained, completed ancestors within the organization and branch. Reject client-supplied visitor history. Insert promoted questions and link exchanges together in one transaction.
 `VisitorUpdates` publishes per-organization Redis signals for the signed-in Visitors event stream.
 `VisitorPresence` tracks open widget and hosted chats using short-lived leases. Evaluations (Phase 5), the assistant, hosted page, widget,
 keys and rate limits (Phase 4), and drafts, releases and the live alias (Phase 3) are in place.
@@ -171,4 +171,11 @@ Preserve independent drafts and the `/settings#integrations` link from Tools.
 
 Settings → Integrations manages encrypted web service credentials and an optional Allowed websites switch per provider. Keep saved origins when switched off. Use one HTTPS origin per field and enforce enabled lists for tests, draft chat and single-page imports. Widget and integration settings share `WebsiteInputs`. Widget origins are independent and allow HTTP localhost with a port and an empty list. Keep test progress and results in `features/settings/connection-test.tsx`. Show safe errors only and clear page-specific feedback when the URL changes. Tools lists active tools. List Web search once in Add tool and in the active table. Show every supported provider with its status. Reuse `features/settings/connection-editor.tsx` for website restrictions, key entry and testing in both drawers. Require verification before activation. Keep provider preferences separate from active assignments and validate request limits with `schemas/web.py`. Generate the agent prompt and callable tools from the same per-turn settings. Use Activity settings for visibility. Removing a tool preserves its connection. Both require admin access. Keep the server responsible for visibility, never expose credentials or raw provider results, and keep source visibility independent.
 
-Register web adapters in `services/tool_service.py` and implement them in `tools/scrapers.py`. Normalize provider evidence in `tools/web_results.py`. Context.dev natural-language news queries use date filters for freshness. Omit the company-only newest sort. Only the reader serves connection tests and authorized single-page ingestion. Recheck the active provider per capability at execution time. Keep web calls within the per-turn budget, including parallel batches. Only saved draft web evidence from the same organization and session may authorize a follow-up read.
+Register web adapters in `services/tool_service.py` and implement them in `tools/scrapers.py`. Normalize provider evidence in `tools/web_results.py`. Context.dev natural-language news queries use date filters for freshness. Omit the company-only newest sort. Only the reader verifies the connection and serves authorized single-page ingestion. Other capability checks must leave activation unchanged. A failed probe must not revoke a working connection. Recheck the active provider per capability at execution time. Keep web calls within the per-turn budget, including parallel batches. Only saved draft web evidence from the same organization and session may authorize a follow-up read.
+
+## Reliability rules
+
+- Construct shared API and worker services through `app/composition.py`. Use `BackgroundJobs` for dispatch, recovery and claiming. Keep one recovery owner per data directory and serialize work by organization.
+- Use `RetrievalService` for indexed searches. Share the corpus read lock for draft snapshots. Hold the live alias lock only for validation plus read or the alias switch. Do not hold a database transaction over a provider call.
+- Rank against the first indexed query before text truncation, aggregate every saved result and snapshot the complete evaluation prompt hash and budgets. Reject incompatible retries.
+- Run the worker process test only with a separate disposable `TEST_WORKER_REDIS_URL`. Live paid provider checks require explicit opt-in and dedicated test credentials.

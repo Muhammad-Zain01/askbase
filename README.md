@@ -126,6 +126,8 @@ described in [SPEC.md](SPEC.md#accounts-and-access).
 
 Chat shows search progress while the agent works. Choose Stop to cancel a pending turn. Inspect retrieval shows passage ranks within each search.
 
+Visitor follow-ups use the last answer’s ID as `previous_exchange_id`. Do not send a `history` array to the public chat or Responses API. Keep this ID private. The server loads the last four retained exchanges on the same branch.
+
 ### Assistant tabs
 
 - **Sharing** turns public access on or off and provides the hosted link. A live release is required.
@@ -142,7 +144,7 @@ Chat shows search progress while the agent works. Choose Stop to cancel a pendin
 
 Owners and admins enter service keys in **Settings → Integrations**. Choose Firecrawl or Context.dev and enter the API key. **Allowed websites** is off for new connections, so the provider can read any public HTTPS site. To limit access, turn it on and use **+ Add website** for each additional site. Enter up to 20 exact origins such as `https://docs.example.org` without paths, queries or wildcards. Turning it off keeps your saved list.
 
-Save the connection and test a public page that matches your settings. A successful test confirms the provider returned Markdown. Tests and tool calls may use credits. Open **Tools → Add tool → Web search** or **Settings → Integrations → Capabilities**. The picker shows both providers and their connection status. Select an unconnected provider to enter a key, configure **Allowed websites**, save and test a page. After a successful test choose **Continue to capabilities**. For an existing connection, use **Edit** beside **Allowed websites** to change its list. Review the switches and limits before activating a provider. General search, news search and page reading start selected for a new tool. Choose **Add web search** to activate them. Existing configurations retain their saved capabilities.
+Save the connection and test a public page that matches your settings. A successful **Page reading** test confirms the provider returned Markdown and verifies the connection for activation. Choose another **Test capability** to check a search query, map, crawl or research request with the saved limits. A failed check leaves working tools enabled. Tests and tool calls may use credits. Open **Tools → Add tool → Web search** or **Settings → Integrations → Capabilities**. The picker shows both providers and their connection status. Select an unconnected provider to enter a key, configure **Allowed websites**, save and test a page. After a successful test choose **Continue to capabilities**. For an existing connection, use **Edit** beside **Allowed websites** to change its list. Review the switches and limits before activating a provider. General search, news search and page reading start selected for a new tool. Choose **Add web search** to activate them. Existing configurations retain their saved capabilities.
 
 - Choose **News search** for current events and **General search** for other public sources. In **Draft** chat try “Find today's AI news”. With **Page reading** enabled, follow up with “Read the second result”. The agent can also combine web evidence with your indexed documents.
 - Use **Website mapping** to list up to ten links or **Website crawling** to read up to three pages. Include a direct public HTTPS URL without a query or fragment. **Web research** uses Context.dev Answers or Firecrawl Agent for an explicit research request.
@@ -175,6 +177,8 @@ To keep a page, choose **Ingestion → Add source → Web pages** and opt into t
 
 ## Configuration and storage
 
+- `CHAT_CONCURRENCY` defaults to 16 simultaneous browser turns. Excess turns receive a busy response. `WORKER_CONCURRENCY` defaults to 4 background threads. Jobs within an organization run one at a time. `WEB_RATE_LIMIT` defaults to 20 web attempts per organization per minute.
+- Compose reserves `172.29.240.0/29` for the proxy and trusts only the Caddy container at `172.29.240.2` for forwarded client addresses. If your network overlaps, change `ASKBASE_PROXY_SUBNET` and `ASKBASE_PROXY_IP` together.
 - `.env.example` lists the environment settings. `RELEASE_RETENTION` (default 5) is how many of the newest releases are kept; the live release is always kept. The default embedding model is `openai/text-embedding-3-small`; each organization can choose another supported one in Settings. Every organization's vectors live in Qdrant collections named `org_<id>_...`.
 - SQLite and the saved source files are stored under `data/`. Docker volumes persist the Qdrant index and Redis queue.
 - Each organization stores its model provider credentials encrypted in SQLite. The API and worker read the same credentials from the shared data directory. Switching providers rebuilds the draft. Existing releases keep their original provider and models.
@@ -209,5 +213,7 @@ npm --prefix frontend run lint
 npm --prefix frontend test
 npm --prefix frontend run build
 ```
+
+Set `TEST_WORKER_REDIS_URL` to a separate disposable broker for the Celery process test. To run paid web checks, supply dedicated `FIRECRAWL_API_KEY` and `CONTEXTDEV_API_KEY` environment variables and run `ASKBASE_TEST_LIVE_WEB=1 backend/.venv/bin/python -m pytest backend/tests/test_live_web.py`. These twelve checks include crawls and research and can spend credits.
 
 See [SPEC.md](SPEC.md) for the product design and [DATABASE_SCHEMA.md](DATABASE_SCHEMA.md) for details on persistence and migrations.

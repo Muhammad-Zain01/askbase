@@ -1,13 +1,9 @@
 from typing import Literal
+
+from app.core.providers import provider_model
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 Metric = Literal["context_precision", "context_recall", "faithfulness", "factual_correctness"]
-
-
-def provider_model(value):
-    if "/" not in value or any(char.isspace() for char in value):
-        raise ValueError("Use a provider/model identifier.")
-    return value
 
 
 class EvaluationDefaults(BaseModel):

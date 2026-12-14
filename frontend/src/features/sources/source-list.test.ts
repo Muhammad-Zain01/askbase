@@ -5,7 +5,7 @@ import {sourceList, sourceName} from './source-list';
 
 const file: DocumentRecord = {
   id: 'file', filename: 'Guide.pdf', status: 'ready', createdAt: '2026-08-01', updatedAt: '2026-08-01',
-  contentHash: '', storagePath: '', sizeBytes: 100, chunkCount: 1, lastError: null, attemptCount: 1,
+  contentHash: '', sizeBytes: 100, chunkCount: 1, lastError: null, attemptCount: 1,
 };
 const website: WebsiteSource = {
   id: 'site', url: 'https://example.org/guide', mode: 'crawl', status: 'ready', created_at: '2026-08-02',

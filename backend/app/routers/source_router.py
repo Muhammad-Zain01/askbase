@@ -12,9 +12,7 @@ Controller = Annotated[SourceController, state_dependency("source_controller")]
 
 @router.get("/extractor")
 def extractor(org_id: OrgId, controller: Controller):
-    tools = controller.service.tools
-    key = tools.repository.policy(org_id)["scraper"]
-    return {"id": key, "name": tools.provider(key).name} if key else None
+    return controller.extractor(org_id)
 
 
 @router.get("")

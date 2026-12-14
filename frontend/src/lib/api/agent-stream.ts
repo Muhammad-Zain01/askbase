@@ -14,7 +14,7 @@ export type Activity = z.infer<typeof ActivitySchema>;
 export type Progress = (activity: Activity[]) => void;
 
 // The application owns saved messages. AgentDock owns the live run until the server commits the turn.
-export async function streamAnswer<T>(path: string, body: {question: string}, schema: z.ZodType<T>, signal?: AbortSignal, progress?: Progress) {
+export async function streamAnswer<T>(path: string, body: {question: string; previous_exchange_id?: string}, schema: z.ZodType<T>, signal?: AbortSignal, progress?: Progress) {
   const store = new AgentStore();
   const adapter: ChatAdapter = {
     async *sendMessage({signal}) {

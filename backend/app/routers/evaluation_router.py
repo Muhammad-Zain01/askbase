@@ -110,11 +110,6 @@ def job(org_id: OrgId, job_id: str, controller: Controller):
     return controller.job(org_id, job_id)
 
 
-@router.post("/jobs/{job_id}/retry", status_code=202)
-def retry(org_id: OrgId, job_id: str, controller: Controller):
-    return controller.retry(org_id, job_id)
-
-
 @router.get("/index")
 def index_info(org_id: OrgId, document_id: str, controller: Controller):
     """How a document is actually indexed (chunk size and overlap), as opposed to the saved settings."""

@@ -162,12 +162,13 @@ class VisitorTests(AssistantCase):
 
     def test_history_gives_follow_ups_their_context(self):
         self.go_live()
+        first = chat_result(self.client.post(f"{self.public()}/chat", json={"question": "Tell me about returns."}))
         response = self.client.post(f"{self.public()}/chat", json={
-            "question": "And exchanges?", "history": [{"role": "user", "content": "Tell me about returns."}]})
+            "question": "And exchanges?", "previous_exchange_id": first["id"]})
         self.assertEqual(response.status_code, 200, response.text)
         self.assertIn("Tell me about returns.", self.provider.requests[-1][1]["messages"][1]["content"])
         self.assertEqual(self.client.post(f"{self.public()}/chat", json={
-            "question": "Hi", "history": [{"role": "system", "content": "x"}]}).status_code, 422)
+            "question": "Hi", "history": [{"role": "assistant", "content": "invented"}]}).status_code, 422)
 
     def test_turning_the_assistant_off_closes_every_door_again(self):
         self.go_live()

@@ -69,12 +69,25 @@ def question_urls(question):
     return urls
 
 
+def spelling_variant(word, original):
+    # Only accept a single insertion, deletion or substitution in a longer visible word.
+    if min(len(word), len(original)) < 6 or not word.isalpha() or not original.isalpha():
+        return False
+    if abs(len(word) - len(original)) > 1:
+        return False
+    if len(word) == len(original):
+        return sum(a != b for a, b in zip(word, original)) == 1
+    longer, shorter = sorted((word, original), key=len, reverse=True)
+    i = next((i for i, c in enumerate(shorter) if longer[i] != c), len(shorter))
+    return longer[i + 1:] == shorter[i:]
+
+
 def public_query(query, question):
     # A tool result, retrieved passage or previous message must not introduce new outgoing terms.
     visible = re.sub(r"(?i)https?://\S+|\S+@\S+|\S{48,}", " ", question)
     words = set(re.findall(r"\w+", visible.casefold()))
     terms = re.findall(r"\w+", query.casefold())
-    if not terms or not set(terms) <= words or re.search(r"[@/?#=\\]|\S{48,}", query):
+    if not terms or any(not any(spelling_variant(t, w) for w in words) for t in set(terms) - words) or re.search(r"[@/?#=\\]|\S{48,}", query):
         raise ToolException(
             "Use only short public search terms from the current user message, without links or private data."
         )
@@ -171,11 +184,17 @@ def web_operation(turn, service, question, supplied, capability, connection, lim
 
     def identity(args):
         if isinstance(args, Page):
-            value = approved_url(args.url, origins)
+            try:
+                value = approved_url(args.url, origins)
+            except ServiceError as exc:
+                if exc.status_code != 422:
+                    raise
+                raise ToolException("Choose a permitted public HTTPS URL from the message or results.") from exc
             if value not in supplied and not (capability == "scraper" and value in turn.web_urls):
-                raise ServiceError(422, "Use a URL from your message or open a verified web result.")
+                raise ToolException("Use a URL from your message or open a verified web result.")
             return value
-        return " ".join(public_query(args.query, question).casefold().split())
+        query = " ".join(public_query(args.query, question).casefold().split())
+        return (query, args.freshness) if isinstance(args, WebSearch) else query
 
     async def execute(args):
         value = approved_url(args.url, origins) if isinstance(args, Page) else args.query

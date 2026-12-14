@@ -71,8 +71,8 @@ describe('evidenceRetrieval', () => {
 
 describe('runTotals', () => {
   it('adds up time and tokens, and keeps tokens unavailable when none were reported', () => {
-    const withUsage = result('completed', {}, {execution: {answer: '', model: 'm', requested_model: 'm', fallback: false, latency_ms: 1000, usage: {total_tokens: 60}, citations: [], retrieved_contexts: []}, judge_usage: {total_tokens: 400}, judge_latency_ms: 3000});
-    const without = result('completed', {}, {execution: {answer: '', model: 'm', requested_model: 'm', fallback: false, latency_ms: 500, usage: null, citations: [], retrieved_contexts: []}});
+    const withUsage = result('completed', {}, {execution: {answer: '', model: 'm', latency_ms: 1000, usage: {total_tokens: 60}, citations: [], retrieved_contexts: []}, judge_usage: {total_tokens: 400}, judge_latency_ms: 3000});
+    const without = result('completed', {}, {execution: {answer: '', model: 'm', latency_ms: 500, usage: null, citations: [], retrieved_contexts: []}});
     expect(runTotals([withUsage, without])).toEqual({answerMs: 1500, judgeMs: 3000, answerTokens: 60, judgeTokens: 400});
     expect(runTotals([without])).toEqual({answerMs: 500, judgeMs: 0, answerTokens: null, judgeTokens: null});
   });

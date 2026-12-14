@@ -1,4 +1,5 @@
 import asyncio
+import hashlib
 import re
 from time import perf_counter
 
@@ -12,40 +13,57 @@ from openai import APIStatusError
 from pydantic import ValidationError
 
 from app.core.errors import ServiceError
-from app.repositories.vector_repository import Target, VectorRepository
+from app.repositories.vector_repository import Target
+from app.services.retrieval_service import RetrievalService
 from app.schemas.rag import ChatRequest, ChatResponse, Citation, ModelAnswer
 from app.schemas.settings import PipelineSettings
-from app.services.model_service import ANSWER_PROMPT, ModelService
+from app.tools.prompts import ANSWER_PROMPT
+from app.services.model_service import ModelService
 from app.services.tool_service import ToolService
 from app.tools.registry import ToolRegistry
-from app.tools.runtime import MAX_CALLS, BudgetExceeded, Turn
+from app.tools.runtime import MAX_CALLS, MAX_EVIDENCE_BYTES, BudgetExceeded, Turn
 
 NO_ANSWER = "I couldn't find enough information in the available sources to answer."
 
 
 class RagService:
-    def __init__(self, models: ModelService, vectors: VectorRepository, pipelines):
-        self.tools = ToolService(models.providers, models.settings.redis_url)
+    def __init__(self, models: ModelService, retrieval: RetrievalService, tools: ToolService):
+        self.tools = tools
         self.models = models
-        self.vectors = vectors
-        self.pipelines = pipelines
+        self.retrieval = retrieval
+        self.releases = retrieval.releases
+
+    @staticmethod
+    def system_prompt(registry):
+        prompt = ANSWER_PROMPT
+        if registry.turn.pipeline.instructions:
+            prompt += "\n\nInstructions from the owner of this assistant:\n" + registry.turn.pipeline.instructions
+        return prompt + registry.prompt()
+
+    def evaluation_conditions(self, org_id, target, pipeline):
+        turn = Turn(org_id, target, pipeline, target.release, None, self.retrieval, evaluation=True)
+        prompt = self.system_prompt(ToolRegistry(turn, self.tools, ""))
+        return {
+            "prompt_hash": hashlib.sha256(prompt.encode()).hexdigest(),
+            "ranking": "first_knowledge_query",
+            "evidence_bytes": MAX_EVIDENCE_BYTES,
+            "max_calls": MAX_CALLS,
+        }
 
     async def run(self, request: ChatRequest, turn: Turn):
         if turn.events:
             turn.events.attach()
-        system = ANSWER_PROMPT
-        if turn.pipeline.instructions:
-            system += "\n\nInstructions from the owner of this assistant:\n" + turn.pipeline.instructions
         registry = ToolRegistry(turn, self.tools, request.question)
         model = self.models.chat_model(turn.org_id, turn.pipeline)
         middleware = [
             ModelCallLimitMiddleware(run_limit=MAX_CALLS + 1, exit_behavior="error"),
             registry.batch_guard(),
+            registry.final_answer(),
         ]
         if turn.events:
             middleware.append(turn.events.observer())
         agent = create_agent(
-            model, tools=registry.tools(), system_prompt=system + registry.prompt(), middleware=middleware
+            model, tools=registry.tools(), system_prompt=self.system_prompt(registry), middleware=middleware
         )
         messages = [m.model_dump() for m in request.history]
         messages.extend(registry.context)
@@ -71,7 +89,7 @@ class RagService:
             key: sum((m.usage_metadata or {}).get(key, 0) for m in replies)
             for key in ("input_tokens", "output_tokens", "total_tokens")
         }
-        return self.answer_response(output, list(turn.evidence.values())), usage
+        return self.answer_response(output, list(turn.evidence.values()), registry), usage
 
     def chat(
         self,
@@ -85,32 +103,45 @@ class RagService:
         user_id=None,
     ) -> ChatResponse:
         if target.kind == "live" and release is None:
-            release = self.pipelines.resolve(org_id, target).release
-        pipeline = self.pipelines.pipeline(org_id, Target.of_release(release) if release else target)
-        turn = Turn(org_id, target, pipeline, release, None, self.models, self.pipelines, events, user_id=user_id)
+            release = self.releases.resolve(org_id, target).release
+        pipeline = self.releases.pipeline(org_id, Target.of_release(release) if release else target)
+        turn = Turn(org_id, target, pipeline, release, None, self.retrieval, events, user_id=user_id)
         turn.web_urls.update(dict.fromkeys(previous_urls))
         response, _ = asyncio.run(self.run(request, turn))
         return response.model_copy(update={"retrieval": turn.trace})
 
     @staticmethod
-    def answer_response(output: ModelAnswer, context: list[Citation]) -> ChatResponse:
-        markers = {int(n) for n in re.findall(r"\[(\d{1,8})\](?![\[(])", output.answer)}
-        if output.kind == "conversation" and output.answer.strip() and not output.citation_ids and not markers:
-            return ChatResponse(answer=output.answer, status="conversation")
-        if output.kind != "answer" or not output.answer.strip() or not output.citation_ids:
-            return ChatResponse(answer=NO_ANSWER, status="no_answer")
+    def answer_response(output: ModelAnswer, context: list[Citation], registry=None) -> ChatResponse:
         by_id = {citation.id: citation for citation in context}
-        if markers != set(output.citation_ids) or not markers.issubset(by_id):
-            raise ServiceError(502, "The answer cited an unknown passage. Try again.")
-        return ChatResponse(
-            answer=output.answer, citations=[by_id[i] for i in dict.fromkeys(output.citation_ids)]
-        )
+        inline = list(dict.fromkeys(
+            int(n) for n in re.findall(r"\[(\d{1,8})\](?!\()", output.answer)
+            if not 1000 <= int(n) <= 2999 or int(n) in by_id
+        ))
+        if output.kind == "conversation" and not output.citation_ids and not inline:
+            # Free-form prose cannot bypass grounding by changing a model-supplied label.
+            capabilities = ["search indexed knowledge"]
+            if registry:
+                capabilities.extend(
+                    f"{op.label or op.name.replace('_', ' ')} ({op.provider or 'workspace'})"
+                    for op in registry.operations.values() if op.kind != "indexed"
+                )
+            replies = {
+                "greeting": "Hello! How can I help with your documents?",
+                "thanks": "You're welcome!",
+                "farewell": "Goodbye!",
+                "clarification": "Could you clarify what you would like me to look up?",
+                "capabilities": "Available here — " + ", ".join(capabilities) + ".",
+            }
+            return ChatResponse(answer=replies[output.intent], status="conversation")
+        if output.kind != "answer" or not inline or not set(inline) <= by_id.keys():
+            return ChatResponse(answer=NO_ANSWER, status="no_answer")
+        return ChatResponse(answer=output.answer, citations=[by_id[i] for i in inline])
 
     def evaluate(self, org_id, target, question, settings, document_id=None):
         started = perf_counter()
         pipeline = PipelineSettings.model_validate(settings)
         turn = Turn(
-            org_id, target, pipeline, target.release, document_id, self.models, self.pipelines, evaluation=True
+            org_id, target, pipeline, target.release, document_id, self.retrieval, evaluation=True
         )
         response, usage = asyncio.run(self.run(ChatRequest(question=question), turn))
         return {
@@ -120,11 +151,14 @@ class RagService:
                 "conversation": "conversation",
             }[response.status],
             "model": pipeline.chat_model,
-            "requested_model": pipeline.chat_model,
-            "fallback": False,
             "usage": usage,
             "answer": response.answer,
             "citations": [c.model_dump() for c in response.citations],
+            # First planned indexed query in provider rank order, before evidence allocation.
+            "ranked_passages": [
+                p.model_dump(include={"document_id", "chunk", "page", "rank", "score"})
+                for p in turn.trace.passages if p.search == 1 and p.kind == "indexed"
+            ],
             "retrieved_contexts": [c.model_dump() for c in turn.evidence.values()],
             "latency_ms": round((perf_counter() - started) * 1000),
         }

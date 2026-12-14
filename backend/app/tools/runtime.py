@@ -1,7 +1,7 @@
 """Server-bound state and the shared evidence contract for one agent turn."""
 
 import json
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Hashable
 from dataclasses import dataclass, field
 
 from pydantic import BaseModel
@@ -10,8 +10,7 @@ from app.agent_events.wire import Events
 from app.repositories.vector_repository import Target
 from app.schemas.rag import Citation, EvidenceKind, RetrievalTrace, RetrievedPassage
 from app.schemas.settings import PipelineSettings
-from app.services.model_service import ModelService
-from app.services.release_service import ReleaseService
+from app.services.retrieval_service import RetrievalService
 
 MAX_CALLS = 4
 # A byte ceiling conservatively bounds tokens without downloading a tokenizer on first use.
@@ -28,7 +27,7 @@ class Operation:
     schema: type[BaseModel]
     kind: EvidenceKind
     execute: Callable[[BaseModel], Awaitable[list[Citation]]]
-    identity: Callable[[BaseModel], str]
+    identity: Callable[[BaseModel], Hashable]
     check_access: Callable[[], None] | None = None
     connection_id: str | None = None
     provider: str | None = None
@@ -55,8 +54,7 @@ class Turn:
     pipeline: PipelineSettings
     release: int | None
     document_id: str | None
-    models: ModelService
-    releases: ReleaseService
+    retrieval: RetrievalService
     events: Events | None = None
     evaluation: bool = False
     user_id: str | None = None
@@ -94,9 +92,9 @@ class Turn:
                 return json.dumps(item, ensure_ascii=False)
 
             item = encode(passage.text)
-            # Share space among web results so a long first page cannot hide the rest of a crawl.
-            limit = allowance // (len(hits) - rank + 1) if passage.kind != "indexed" else allowance
-            if not existing and (passage.kind != "indexed" or not output) and len(item.encode()) + 2 > limit:
+            # Budget UTF-8 bytes for every rank, including long multilingual passages.
+            limit = allowance // (len(hits) - rank + 1)
+            if not existing and len(item.encode()) + 2 > limit:
                 low, high = 0, len(passage.text)
                 while low < high:
                     mid = (low + high + 1) // 2
@@ -108,7 +106,7 @@ class Turn:
                     passage = passage.model_copy(update={"text": passage.text[:low], "truncated": True})
                     item = encode(passage.text)
             size = len(item.encode()) + 2
-            sent = size <= allowance
+            sent = existing is None and size <= limit
             if sent:
                 allowance -= size
                 self.remaining -= size
