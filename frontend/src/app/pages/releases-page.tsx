@@ -1,45 +1,26 @@
 import {useState} from 'react';
 import {Link} from 'react-router';
 import {Rocket} from 'lucide-react';
-import {useIsAdmin, useOrgId} from '@/features/organizations/organization-context';
-import {MakeLiveDialog} from '@/features/releases/make-live-dialog';
+import {useIsAdmin} from '@/features/organizations/organization-context';
+import {ReleaseDialog, type ReleaseAction} from '@/features/releases/release-dialog';
 import {ReleasesTable} from '@/features/releases/releases-table';
 import {LiveSummary} from '@/features/releases/live-summary';
 import {useReleases} from '@/features/releases/use-releases';
-import {errorMessage, makeReleaseLive, publishRelease, type Release} from '@/lib/api';
 import {Alert} from '@/ui/alert';
 import {Button} from '@/ui/button';
 import {buttonVariants} from '@/ui/button-variants';
 import {Card} from '@/ui/card';
 import {EmptyState} from '@/ui/empty-state';
 import {Skeleton} from '@/ui/skeleton';
-import {toast} from '@/ui/toast';
 import {PageHeader} from '../shell/page-header';
 import {ScrollPage} from '../shell/scroll-page';
 
 export function ReleasesPage() {
-  const orgId = useOrgId();
   const isAdmin = useIsAdmin();
   const releases = useReleases();
-  const [publishing, setPublishing] = useState(false);
-  const [publishError, setPublishError] = useState<string | null>(null);
-  const [making, setMaking] = useState<Release | null>(null);
+  const [action, setAction] = useState<ReleaseAction | null>(null);
   const list = releases.data ?? [];
   const live = list.find((release) => release.live);
-
-  const publish = async () => {
-    setPublishing(true);
-    setPublishError(null);
-    try {
-      const release = await publishRelease(orgId);
-      toast.success(`Release ${release.number} is live`);
-      releases.reload();
-    } catch (caught) {
-      setPublishError(errorMessage(caught));
-    } finally {
-      setPublishing(false);
-    }
-  };
 
   return (
     <ScrollPage>
@@ -49,18 +30,13 @@ export function ReleasesPage() {
         info="Ingestion changes the draft. Publishing copies the draft into a release that never changes, without embedding anything again, and makes it live. Visitors are answered only from the live release. Switch back to an earlier release at any time."
         actions={
           isAdmin ? (
-            <Button loading={publishing} onClick={() => void publish()}>
+            <Button onClick={() => setAction({kind: 'publish'})}>
               <Rocket aria-hidden />
               Publish release
             </Button>
           ) : undefined
         }
       />
-      {publishError ? (
-        <Alert tone="danger" title="Could not publish" action={<Button variant="ghost" size="xs" onClick={() => setPublishError(null)}>Dismiss</Button>}>
-          {publishError}
-        </Alert>
-      ) : null}
       {releases.error ? (
         <Alert tone="danger" title="Could not load releases" action={<Button variant="outline" size="sm" onClick={releases.reload}>Try again</Button>}>
           {releases.error}
@@ -75,16 +51,14 @@ export function ReleasesPage() {
         </Card>
       ) : null}
       {live ? <LiveSummary release={live} /> : null}
-      {list.length > 0 ? <ReleasesTable releases={list} onMakeLive={isAdmin ? setMaking : undefined} /> : null}
-      <MakeLiveDialog
-        release={making}
-        onClose={() => setMaking(null)}
-        onConfirm={async (release) => {
-          await makeReleaseLive(orgId, release.number);
-          toast.success(`Release ${release.number} is live`);
-          releases.reload();
-        }}
-      />
+      {list.length > 0 ? (
+        <ReleasesTable
+          releases={list}
+          onMakeLive={isAdmin ? (release) => setAction({kind: 'live', release}) : undefined}
+          onDelete={isAdmin ? (release) => setAction({kind: 'delete', release}) : undefined}
+        />
+      ) : null}
+      {isAdmin && action ? <ReleaseDialog action={action} onClose={() => setAction(null)} onSuccess={releases.reload} /> : null}
     </ScrollPage>
   );
 }

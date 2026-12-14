@@ -1,4 +1,4 @@
-import {useId, type InputHTMLAttributes, type ReactNode} from 'react';
+import {useId, type ComponentPropsWithRef, type ReactNode} from 'react';
 import {cn} from '@/lib/cn';
 import {InfoTip} from './info-tip';
 
@@ -8,7 +8,7 @@ export const controlBox =
 
 const bare = 'h-full w-full min-w-0 bg-transparent text-sm outline-none placeholder:text-muted/70 disabled:cursor-not-allowed';
 
-export interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
+export interface InputProps extends ComponentPropsWithRef<'input'> {
   /** An icon or text inside the box, before the text (a search icon, "https://"). */
   leading?: ReactNode;
   /** Something inside the box, after the text (a unit, a keyboard hint, a clear button). */

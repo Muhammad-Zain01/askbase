@@ -1,69 +1,133 @@
 from sqlalchemy import select
 
 from app.core.errors import ServiceError
-from app.models.tools import ToolConnection, ToolSettings
+from app.models.tools import WEB_FIELDS, ToolConnection, ToolSettings
 from app.repositories.base import OrgRepository, row, utc_now
+from app.schemas.web import WebLimits
 
 
 class ToolRepository(OrgRepository):
     def policy(self, org_id):
         with self.read() as db:
             item = db.get(ToolSettings, org_id)
-            return row(item) if item else dict(workspace_activity=True, visitor_activity=False, scraper=None)
+            return row(item, exclude={"org_id"}) if item else dict(
+                workspace_activity=True, visitor_activity=False, web_call_limit=3, **dict.fromkeys(WEB_FIELDS)
+            )
 
     def connections(self, org_id):
         with self.read() as db:
             return {
-                c.provider: row(c, exclude={"encrypted_key", "org_id"})
+                c.provider: dict(
+                    origins=c.websites, restrict_websites=c.restrict_websites,
+                    tested_at=c.tested_at, verified=c.verified,
+                    limits=WebLimits.model_validate(c.preferences.get("limits", {})).model_dump(),
+                    saved_capabilities=c.preferences.get("capabilities", []),
+                )
                 for c in db.scalars(select(ToolConnection).where(ToolConnection.org_id == org_id))
             }
 
+    @staticmethod
+    def remember_capabilities(item, connection):
+        enabled = [key for key in WEB_FIELDS if getattr(item, key) == connection.provider]
+        if enabled:
+            connection.preferences = {**connection.preferences, "capabilities": enabled}
+
     def set_policy(self, org_id, changes):
+        changes = changes.copy()
+        limits = changes.pop("limits", None)
         with self.write() as db:
-            if provider := changes.get("scraper"):
-                connection = db.get(ToolConnection, (org_id, provider))
-                if not connection or not connection.verified:
-                    raise ServiceError(409, "Connect and test this integration in Settings first.")
             item = db.get(ToolSettings, org_id) or ToolSettings(org_id=org_id)
+            if not changes.keys().isdisjoint(WEB_FIELDS) or limits is not None:
+                # Remember outgoing choices even for connections created before preferences existed.
+                previous = {getattr(item, field) for field in WEB_FIELDS} - {None}
+                active = {changes.get(field, getattr(item, field)) for field in WEB_FIELDS} - {None}
+                if limits is not None and len(active) != 1:
+                    raise ServiceError(422, "Select one integration for these limits.")
+                for provider in previous - active:
+                    connection = db.get(ToolConnection, (org_id, provider))
+                    if connection:
+                        self.remember_capabilities(item, connection)
+                for field in WEB_FIELDS:
+                    if field in changes:
+                        setattr(item, field, changes.pop(field))
+                for provider in active:
+                    connection = db.get(ToolConnection, (org_id, provider))
+                    if not connection or not connection.verified:
+                        raise ServiceError(409, "Connect and test this integration first.")
+                    if (provider == "contextdev" and item.search_news == provider
+                            and connection.restrict_websites and len(connection.websites) > 3):
+                        raise ServiceError(422, "Context.dev news supports up to three allowed websites.")
+                    self.remember_capabilities(item, connection)
+                    if limits is not None:
+                        merged = {**connection.preferences.get("limits", {}), **limits}
+                        connection.preferences = {**connection.preferences, "limits": WebLimits.model_validate(merged).model_dump()}
             for key, value in changes.items():
                 setattr(item, key, value)
             db.add(item)
 
-    def configure(self, org_id, provider, origins=None, encrypted=None):
+    def configure(self, org_id, provider, changes, encrypted=None):
         with self.write() as db:
             connection = db.get(ToolConnection, (org_id, provider))
             settings = db.get(ToolSettings, org_id)
-            if settings and settings.scraper == provider:
-                settings.scraper = None
-            if origins is None:
+            if settings and connection:
+                self.remember_capabilities(settings, connection)
+                settings.deactivate(provider)
+            if changes is None:
                 if connection:
                     db.delete(connection)
                 return
             if not connection and not encrypted:
                 raise ServiceError(422, "Enter the integration API key.")
-            connection = connection or ToolConnection(org_id=org_id, provider=provider)
+            connection = connection or ToolConnection(
+                org_id=org_id, provider=provider, origins="", restrict_websites=False,
+            )
             if encrypted:
                 connection.encrypted_key = encrypted
-            connection.origins = origins
+            # A key rotation or switch-only change must preserve the saved websites.
+            if "origins" in changes:
+                connection.origins = ",".join(changes["origins"])
+            if "restrict_websites" in changes:
+                connection.restrict_websites = changes["restrict_websites"]
+            elif changes.get("origins"):
+                connection.restrict_websites = True
+            if connection.restrict_websites and not connection.origins:
+                raise ServiceError(422, "Add at least one website or turn off website restrictions.")
             connection.tested_at = None
             connection.verified = False
             db.add(connection)
 
-    def credentials(self, org_id, provider, *, testing=False):
+    def check_assignment(self, org_id, provider, capability, expected, limit):
+        """Reject stale turn permissions before dispatch, without returning any secrets."""
+        with self.read() as db:
+            policy = db.get(ToolSettings, org_id)
+            connection = db.get(ToolConnection, (org_id, provider))
+            if (
+                not policy or getattr(policy, capability) != provider or policy.web_call_limit != limit
+                or not connection or not connection.verified or connection.tested_at != expected["tested_at"]
+                or connection.restrict_websites != expected["restrict_websites"]
+                or connection.websites != expected["origins"]
+                or WebLimits.model_validate(connection.preferences.get("limits", {})).model_dump() != expected["limits"]
+            ):
+                raise ServiceError(409, "This integration changed. Try again.")
+
+    def credentials(self, org_id, provider, *, testing=False, capability="scraper", with_limits=False):
         with self.read() as db:
             item = db.get(ToolConnection, (org_id, provider))
             settings = db.get(ToolSettings, org_id)
-            if not item or not testing and (not settings or settings.scraper != provider or not item.verified):
+            if not item or not testing and (not settings or getattr(settings, capability) != provider or not item.verified):
                 raise ServiceError(409, "This integration is unavailable.")
-            return item.encrypted_key, item.origins
+            if with_limits:
+                return (*item.credentials, WebLimits.model_validate(item.preferences.get("limits", {})))
+            return item.credentials
 
     def record_test(self, org_id, provider, snapshot, success):
         with self.write() as db:
             item = db.get(ToolConnection, (org_id, provider))
-            if not item or (item.encrypted_key, item.origins) != snapshot:
+            if not item or item.credentials != snapshot:
                 raise ServiceError(409, "The integration changed. Test it again.")
             item.tested_at = utc_now()
             item.verified = success
             settings = db.get(ToolSettings, org_id)
-            if not success and settings and settings.scraper == provider:
-                settings.scraper = None
+            if not success and settings:
+                self.remember_capabilities(settings, item)
+                settings.deactivate(provider)

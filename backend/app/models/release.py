@@ -11,6 +11,7 @@ class Release(OrgOwned, Base):
     __tablename__ = "releases"
     __table_args__ = (UniqueConstraint("org_id", "number", name="uq_releases_org_number"),)
     id: Mapped[str] = mapped_column(Text, primary_key=True)
+    name: Mapped[str | None] = mapped_column(Text)
     number: Mapped[int] = mapped_column(Integer)
     settings: Mapped[dict] = mapped_column(JSON)
     point_count: Mapped[int] = mapped_column(Integer)

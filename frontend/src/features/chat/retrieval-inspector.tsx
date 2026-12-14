@@ -30,8 +30,8 @@ export function RetrievalPassages({retrieval, citations}: {retrieval: RetrievalT
                 <>
                   <MonoBadge>{passage.search ? `Search ${passage.search} · ` : null}#{passage.rank}</MonoBadge>
                   <span className="min-w-0 flex-1 truncate font-medium" title={passage.source_title || passage.filename}>{passage.source_title || passage.filename}</span>
-                  <span className="shrink-0 text-muted">{passageLocation(passage)}</span>
-                  <MonoBadge className="text-fg">{passage.score?.toFixed(3) ?? 'Web'}</MonoBadge>
+                  <span className="shrink-0 text-muted">{passage.kind === 'tool' ? 'Tool result' : passageLocation(passage)}</span>
+                  <MonoBadge className="text-fg">{passage.score?.toFixed(3) ?? (passage.kind === 'tool' ? 'Tool' : 'Web')}</MonoBadge>
                 </>
               }
               badges={

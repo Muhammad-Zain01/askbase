@@ -1,0 +1,363 @@
+"""Exercise an extra tool through the real agent, SSE, session storage and API boundaries."""
+
+import asyncio
+import json
+from dataclasses import replace
+from unittest.mock import patch
+
+import support
+from app.agent_events.wire import Events
+from app.core.errors import ServiceError
+from app.repositories.base import utc_now
+from app.repositories.vector_repository import Target
+from app.schemas.rag import ChatRequest, Citation
+from app.services.tool_service import SCRAPERS
+from app.tools import registry
+from app.tools.runtime import Operation, ToolGroup, Turn
+from langchain_core.tools import ToolException
+from pydantic import BaseModel, ConfigDict, Field
+from support import AppTestCase, call, chat_frames, chat_result, final
+
+
+class Ticket(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    ticket: int = Field(gt=0)
+
+
+class TicketAdapter:
+    """Test-only registration. No production tools, model or agent code knows about tickets."""
+
+    def __init__(self, org_id):
+        self.enabled = {org_id}
+        self.calls = []
+        self.error = None
+
+    def group(self, turn, service, question):
+        if turn.org_id not in self.enabled:
+            return ToolGroup([])
+
+        def check_access():
+            if turn.org_id not in self.enabled:
+                raise ServiceError(409, "Ticket access was revoked.")
+
+        async def lookup(args):
+            self.calls.append((turn.org_id, turn.user_id, args.ticket))
+            if self.error:
+                raise self.error
+            return [
+                Citation(
+                    id=42,
+                    kind="tool",
+                    point_id=str(args.ticket),
+                    filename=f"Ticket {args.ticket}",
+                    text="Open",
+                    page=None,
+                    chunk=1,
+                    chunk_size=4,
+                    chunk_overlap=0,
+                    score=None,
+                    fetched_at=utc_now(),
+                )
+            ]
+
+        return ToolGroup(
+            [
+                Operation(
+                    operation_id="support.ticket",
+                    name="lookup_ticket",
+                    schema=Ticket,
+                    label="Look up ticket",
+                    description="Read a support ticket's current status.",
+                    kind="tool",
+                    provider="Support",
+                    connection_id="support",
+                    budgets=("tickets",),
+                    check_access=check_access,
+                    identity=lambda args: str(args.ticket),
+                    execute=lookup,
+                )
+            ],
+            limits={"tickets": 2},
+        )
+
+
+def batch(*steps):
+    return {"role": "assistant", "content": None, "tool_calls": [s["tool_calls"][0] for s in steps]}
+
+
+class RegistryTests(AppTestCase):
+    def setUp(self):
+        super().setUp()
+        self.adapter = TicketAdapter(self.org_id)
+        self.enterContext(patch.object(registry, "DRAFT_GROUPS", (*registry.DRAFT_GROUPS, self.adapter.group)))
+        self.user_id = self.client.get("/api/v1/auth/me").json()["id"]
+        self.rag = self.app.state.conversation_controller.service.rag
+
+    def ask(self, question, *steps, **options):
+        self.provider.scripts[question] = steps
+        return self.client.post(self.base + "/chat", json={"question": question, **options})
+
+    def turn(self, **options):
+        return Turn(
+            self.org_id,
+            Target.draft(),
+            self.rag.pipelines.pipeline(self.org_id, Target.draft()),
+            None,
+            None,
+            self.rag.models,
+            self.rag.pipelines,
+            user_id=self.user_id,
+            **options,
+        )
+
+    def test_ticket_alone_with_web_off_then_disable_in_same_session(self):
+        response = self.ask("Status of ticket 42?", call("lookup_ticket", ticket=42), final("Open [1]", [1]))
+        result = chat_result(response)
+        assert self.adapter.calls == [(self.org_id, self.user_id, 42)]
+        assert not any(path.endswith("embeddings") for path, _ in self.provider.requests)
+        body = self.provider.requests[-1][1]
+        prompt = body["messages"][0]["content"]
+        assert "lookup_ticket" in prompt and "Web access is off" in prompt
+        assert "at most 2 calls per turn across lookup_ticket" in prompt
+        assert "Only indexed knowledge" not in prompt and "web calls" not in prompt
+        assert self.user_id not in json.dumps(body)
+        assert [(c["kind"], c["id"], c["text"]) for c in result["citations"]] == [("tool", 1, "Open")]
+        activity = [f for f in chat_frames(response) if f["type"].startswith("tool.")]
+        assert activity[0]["toolCall"]["input"] == {"provider": "Support", "label": "Look up ticket"}
+        assert "Open" not in json.dumps(activity) and '"ticket": 42' not in json.dumps(activity)
+        session = result["session_id"]
+        saved = self.client.get(f"{self.base}/sessions/{session}/messages").json()[-1]
+        assert saved["citations"] == result["citations"]
+        self.adapter.enabled.clear()
+        chat_result(self.ask("Still available?", final("Unavailable", [], "conversation"), session_id=session))
+        assert "lookup_ticket" not in json.dumps(self.provider.requests[-1][1]["tools"])
+        assert "lookup_ticket" not in self.provider.requests[-1][1]["messages"][0]["content"]
+
+    def test_member_and_org_are_bound_by_server_and_other_contexts_exclude_draft_tools(self):
+        other = self.base_of(self.create_org("No tickets"))
+        self.provider.scripts["Check"] = [call("lookup_ticket", ticket=42)]
+        response = self.client.post(other + "/chat", json={"question": "Check", "org_id": self.org_id})
+        assert chat_frames(response)[-1]["type"] == "run.failed"
+        assert "lookup_ticket" not in json.dumps(self.provider.requests[-1][1]["tools"])
+        turn = self.turn()
+        for scoped in (
+            replace(turn, evaluation=True),
+            replace(turn, target=Target.live()),
+            replace(turn, target=Target.of_release(2)),
+            replace(turn, user_id=None),
+            replace(turn, events=Events(lambda _: None, visible=True, public=True)),
+        ):
+            tools = registry.ToolRegistry(scoped, self.rag.tools, "Check")
+            assert list(tools.operations) == ["retrieve_knowledge"]
+            with self.assertRaises(ServiceError):
+                tools.register_draft(self.adapter.group(turn, self.rag.tools, "Check").operations[0])
+        with self.assertRaises(ServiceError):
+            registry.ToolRegistry(replace(turn, user_id="removed-user"), self.rag.tools, "Check")
+        assert not self.adapter.calls
+
+    def test_revocation_after_model_request_and_before_dispatch(self):
+        original = support.agent_message
+
+        def revoke(messages, scripts):
+            self.adapter.enabled.clear()
+            return original(messages, scripts)
+
+        with patch.object(support, "agent_message", revoke):
+            response = self.ask("Check", call("lookup_ticket", ticket=42))
+        assert chat_frames(response)[-1]["type"] == "run.failed"
+        assert self.client.get(self.base + "/sessions").json() == []
+        self.adapter.enabled.add(self.org_id)
+        bound = registry.ToolRegistry(self.turn(), self.rag.tools, "Check")
+        bound.prepare([{"name": "lookup_ticket", "args": {"ticket": 42}}])
+        self.adapter.enabled.clear()
+        lookup = next(t for t in bound.tools() if t.name == "lookup_ticket")
+        with self.assertRaisesRegex(ServiceError, "revoked"):
+            asyncio.run(lookup.ainvoke({"ticket": 42}))
+        assert not self.adapter.calls
+
+    def test_mixed_parallel_calls_keep_distinct_budgets_and_citations(self):
+        self.upload()
+        path = self.base + "/settings/integrations/contextdev"
+        adapter = SCRAPERS["contextdev"]
+        with patch.object(adapter, "scrape"):
+            assert self.client.post(path, json={"api_key": "fixture"}).status_code == 204
+            assert self.client.post(path + "/test", json={"url": "https://example.org/"}).status_code == 204
+        assert (
+            self.client.patch(
+                self.base + "/tools", json={"search_news": "contextdev", "web_call_limit": 1}
+            ).status_code
+            == 204
+        )
+        answer = final("Ticket, news and policy [1] [2] [3]", [1, 2, 3])
+        parallel = batch(
+            call("lookup_ticket", ticket=42),
+            call("search_news", "news", query="news"),
+            call("retrieve_knowledge", "policy", query="policy"),
+        )
+        with patch.object(
+            adapter, "send", return_value={"data": [{"url": "https://example.org/", "title": "News"}]}
+        ) as send:
+            result = chat_result(self.ask("Ticket 42, news and policy", parallel, answer, answer, answer))
+        assert len(self.adapter.calls) == 1 and send.call_count == 1
+        assert {c["kind"] for c in result["citations"]} == {"web", "indexed", "tool"}
+        assert {p["search"] for p in result["retrieval"]["passages"]} == {1, 2, 3}
+
+    def test_invalid_sibling_rejects_whole_batch(self):
+        for sibling in (
+            call("unknown", "two"),
+            call("lookup_ticket", ticket=91),
+            call("lookup_ticket", "two", ticket="bad"),
+            call("lookup_ticket", "two", ticket=42),
+            call("lookup_ticket", "two", ticket=7, org_id="other"),
+        ):
+            response = self.ask("Check", batch(call("lookup_ticket", ticket=42), sibling))
+            assert chat_frames(response)[-1]["type"] in {"run.failed", "run.completed"}
+            assert "tool.called" not in response.text
+        assert not self.adapter.calls
+
+    def test_tool_budget_counts_prior_calls_and_rejects_entire_next_batch(self):
+        response = self.ask(
+            "Check",
+            call("lookup_ticket", ticket=1),
+            batch(call("lookup_ticket", "two", ticket=2), call("lookup_ticket", "three", ticket=3)),
+        )
+        assert chat_result(response)["status"] == "no_answer"
+        assert self.adapter.calls == [(self.org_id, self.user_id, 1)]
+
+    def test_duplicate_ids_and_ambiguous_names_fail_registration(self):
+        bound = registry.ToolRegistry(self.turn(), self.rag.tools, "Check")
+        lookup = bound.operations["lookup_ticket"]
+        for change in (
+            {"name": "other"},
+            {"operation_id": "other", "name": "LOOKUP_TICKET"},
+            {"name": "bad name", "operation_id": "other"},
+            {"budgets": ("unknown",)},
+            {"check_access": None},
+            {"connection_id": None},
+        ):
+            with self.assertRaises(ValueError):
+                bound.register_draft(replace(lookup, **change))
+
+    def test_duplicate_evidence_keys_across_connections_and_replay_protection(self):
+        turn = self.turn()
+        bound = registry.ToolRegistry(turn, self.rag.tools, "Check")
+        other = replace(
+            bound.operations["lookup_ticket"],
+            name="other_lookup",
+            operation_id="other.ticket",
+            connection_id="other",
+        )
+        bound.register_draft(other)
+        bound.prepare([{"name": name, "args": {"ticket": 1}} for name in ("lookup_ticket", "other_lookup")])
+        tools = {tool.name: tool for tool in bound.tools()}
+        for name in ("lookup_ticket", "other_lookup"):
+            asyncio.run(tools[name].ainvoke({"ticket": 1}))
+        assert [c.id for c in turn.evidence.values()] == [1, 2]
+        with self.assertRaises(ServiceError):
+            asyncio.run(tools["other_lookup"].ainvoke({"ticket": 1}))
+
+    def test_adapter_error_is_private_and_cancellation_is_atomic(self):
+        self.adapter.error = ToolException("private provider text")
+        response = self.ask("Check", call("lookup_ticket", ticket=42))
+        assert chat_frames(response)[-1]["type"] == "run.failed"
+        assert "private provider text" not in response.text + json.dumps(self.provider.requests)
+        self.adapter.error = None
+        events = Events(
+            lambda event: events.cancel() if event["type"] == "tool.called" else None, public=False, visible=True
+        )
+        execute = self.app.state.conversation_controller.service.prepare(
+            self.org_id, self.user_id, ChatRequest(question="Check")
+        )
+        with self.assertRaises(asyncio.CancelledError):
+            execute(events)
+        assert len(self.adapter.calls) == 1
+        assert self.client.get(self.base + "/sessions").json() == []
+
+    def test_real_membership_removal_invalidates_pending_call(self):
+        path = self.base + "/members"
+        added = self.client.post(path, json={"email": "reader@example.org", "password": support.PASSWORD})
+        assert added.status_code == 201
+        user_id = added.json()["user_id"]
+        turn = replace(self.turn(), user_id=user_id)
+        bound = registry.ToolRegistry(turn, self.rag.tools, "Check")
+        bound.prepare([{"name": "lookup_ticket", "args": {"ticket": 42}}])
+        assert self.client.delete(path + "/" + user_id).status_code == 204
+        lookup = next(t for t in bound.tools() if t.name == "lookup_ticket")
+        with self.assertRaises(ServiceError):
+            asyncio.run(lookup.ainvoke({"ticket": 42}))
+        assert not self.adapter.calls
+
+    def test_no_partial_dispatch_with_correctable_web_query_then_retry(self):
+        path = self.base + "/settings/integrations/firecrawl"
+        adapter = SCRAPERS["firecrawl"]
+        with patch.object(adapter, "scrape"):
+            assert self.client.post(path, json={"api_key": "fixture"}).status_code == 204
+            assert self.client.post(path + "/test", json={"url": "https://example.org/"}).status_code == 204
+        assert self.client.patch(self.base + "/tools", json={"search_web": "firecrawl"}).status_code == 204
+        rejected = batch(call("lookup_ticket", ticket=42), call("search_web", "foreign", query="private history"))
+        retry = call("lookup_ticket", "retry", ticket=42)
+        with patch.object(adapter, "send") as send:
+            result = chat_result(self.ask("Check ticket", rejected, retry, retry, final("Open [1]", [1])))
+            send.assert_not_called()
+        assert result["citations"][0]["text"] == "Open"
+        assert self.adapter.calls == [(self.org_id, self.user_id, 42)]
+
+    def test_web_assignment_removed_during_preflight(self):
+        path = self.base + "/settings/integrations/firecrawl"
+        adapter = SCRAPERS["firecrawl"]
+        with patch.object(adapter, "scrape"):
+            assert self.client.post(path, json={"api_key": "fixture"}).status_code == 204
+            assert self.client.post(path + "/test", json={"url": "https://example.org/"}).status_code == 204
+        assert self.client.patch(self.base + "/tools", json={"scraper": "firecrawl"}).status_code == 204
+        url = "https://example.org/"
+
+        def revoke(value, origins):
+            self.rag.tools.update(self.org_id, {"scraper": None})
+            return value
+
+        with patch("app.tools.scrapers.check_page", revoke), patch.object(adapter, "request") as send:
+            response = self.ask("Read " + url, call("scrape_page", url=url))
+            send.assert_not_called()
+        assert chat_frames(response)[-1]["type"] == "run.failed"
+        assert self.client.get(self.base + "/sessions").json() == []
+
+    def test_global_budget_covers_independently_valid_tools(self):
+        mixed = batch(
+            call("lookup_ticket", "one", ticket=1),
+            call("lookup_ticket", "two", ticket=2),
+            call("retrieve_knowledge", "three", query="a"),
+            call("retrieve_knowledge", "four", query="b"),
+            call("retrieve_knowledge", "five", query="c"),
+        )
+        with patch("app.tools.knowledge.search") as search:
+            response = self.ask("Too many", mixed)
+            assert chat_result(response)["status"] == "no_answer"
+            search.assert_not_called()
+        assert not self.adapter.calls
+
+    def test_invalid_connector_evidence_cannot_appear_in_a_saved_response(self):
+        turn = self.turn()
+        bound = registry.ToolRegistry(turn, self.rag.tools, "Check")
+        lookup = bound.operations["lookup_ticket"]
+
+        async def wrong_kind(args):
+            return [
+                Citation(
+                    id=1,
+                    kind="web",
+                    filename="Not a ticket",
+                    text="private",
+                    page=None,
+                    chunk=1,
+                    chunk_size=7,
+                    chunk_overlap=0,
+                    score=None,
+                )
+            ]
+
+        bound.register_draft(replace(lookup, name="bad_tool", operation_id="bad.tool", execute=wrong_kind))
+        bound.prepare([{"name": "bad_tool", "args": {"ticket": 1}}])
+        invalid = next(t for t in bound.tools() if t.name == "bad_tool")
+        with self.assertRaisesRegex(ServiceError, "invalid evidence"):
+            asyncio.run(invalid.ainvoke({"ticket": 1}))
+        assert not turn.evidence and not turn.web_urls and not turn.trace.passages

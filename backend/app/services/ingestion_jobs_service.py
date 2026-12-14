@@ -6,7 +6,7 @@ from kombu.exceptions import OperationalError
 from app.core.errors import ServiceError, safe_error_message
 from app.repositories.ingestion_job_repository import DISCOVERY, FILE, REINDEX, WEBSITE
 from app.schemas.rag import UploadAccepted
-from app.tools.scrapers import approved_url
+from app.tools.web_results import approved_url
 from app.services.website_crawler import WebsiteCrawler, normalize_url
 
 logger = logging.getLogger(__name__)

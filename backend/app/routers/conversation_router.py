@@ -4,7 +4,7 @@ from fastapi import APIRouter, Query
 from fastapi.responses import StreamingResponse
 
 from app.controllers.conversation_controller import ConversationController
-from app.dependencies import ORG_PREFIX, OrgId, state_dependency
+from app.dependencies import ORG_PREFIX, MemberAccess, OrgId, state_dependency
 from app.schemas.conversation import MessageResponse
 from app.schemas.rag import ChatRequest
 
@@ -13,8 +13,8 @@ Controller = Annotated[ConversationController, state_dependency("conversation_co
 
 
 @router.post("/chat", response_class=StreamingResponse)
-def chat(org_id: OrgId, body: ChatRequest, controller: Controller):
-    return controller.chat(org_id, body)
+def chat(access: MemberAccess, body: ChatRequest, controller: Controller):
+    return controller.chat(access.org_id, access.user["id"], body)
 
 
 @router.get("/sessions/{session_id}/messages", response_model=list[MessageResponse], response_model_exclude_unset=True)

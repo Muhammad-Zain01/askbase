@@ -159,21 +159,29 @@ class EvaluationService:
         dataset = self.repository.get(Dataset, org_id, body.dataset_id) if body.dataset_id else None
         self.document(org_id, dataset["document_id"] if dataset else body.document_id)
         # Everything that shapes the scores is frozen into the run, so the report stays explainable later.
-        target = self.releases.resolve(org_id, Target.parse(body.target))
-        config = {**self.settings_values(org_id), "target": str(target),
-                  "provider": self.releases.settings.get(org_id).provider,
-                  "rag": self.releases.pipeline(org_id, target).model_dump(), **self.adapter.grading_info(),
-                  "prompt_hash": hashlib.sha256(ANSWER_PROMPT.encode()).hexdigest(), "ranked_retrieval": True}
-        self.adapter.options(org_id, config)
-        if dataset:
-            result = self.repository.create_run(org_id, body.dataset_id, body.scope, config)
-        else:
-            result = self.repository.create_run_for_document(org_id, body.document_id, body.scope, config)
+        # A release must stay available until the queued run protects it from deletion.
+        requested = Target.parse(body.target)
+        with self.releases.settings.publication_lock(org_id) if requested.kind != "draft" else nullcontext():
+            target = self.releases.resolve(org_id, requested)
+            config = {**self.settings_values(org_id), "target": str(target),
+                      "provider": self.releases.settings.get(org_id).provider,
+                      "rag": self.releases.pipeline(org_id, target).model_dump(), **self.adapter.grading_info(),
+                      "prompt_hash": hashlib.sha256(ANSWER_PROMPT.encode()).hexdigest(), "ranked_retrieval": True}
+            self.adapter.options(org_id, config)
+            if dataset:
+                result = self.repository.create_run(org_id, body.dataset_id, body.scope, config)
+            else:
+                result = self.repository.create_run_for_document(org_id, body.document_id, body.scope, config)
         self.dispatch(org_id, result["job_id"])
         return result
 
     def retry(self, org_id, job_id):
-        self.repository.retry(org_id, job_id)
+        with self.releases.settings.publication_lock(org_id):
+            job = self.repository.get(Job, org_id, job_id)
+            if job["kind"] != "generate" and job["status"] == "failed":
+                run = self.repository.get(Run, org_id, job["target_id"])
+                self.releases.resolve(org_id, Target.parse(run["config"]["target"]))
+            self.repository.retry(org_id, job_id)
         self.dispatch(org_id, job_id)
         return self.repository.get(Job, org_id, job_id)
 

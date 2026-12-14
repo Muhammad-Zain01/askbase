@@ -91,7 +91,7 @@ class AgentTests(AppTestCase):
         from unittest.mock import patch
 
         from app.schemas.rag import Citation
-        from app.tools.knowledge import MAX_EVIDENCE_BYTES, Turn
+        from app.tools.runtime import MAX_EVIDENCE_BYTES
 
         text = "世界" * 4000
         hit = Citation(
@@ -105,7 +105,7 @@ class AgentTests(AppTestCase):
             text=text,
             score=1,
         )
-        with patch.object(Turn, "search", return_value=[hit]):
+        with patch("app.tools.knowledge.search", return_value=[hit]):
             result = chat_result(self.client.post(self.base + "/chat", json={"question": "How long?"}))
         citation = result["citations"][0]
         content = self.provider.requests[-1][1]["messages"][-1]["content"]

@@ -8,7 +8,7 @@ export function CitationSheet({citation, onClose}: {citation: Citation | null; o
   return (
     <Sheet open={citation !== null} onOpenChange={(open) => (open ? undefined : onClose())}>
       {citation ? (
-        <SheetContent title={citation.source_title || citation.filename} description={`Source ${citation.id} · ${citation.kind === 'web' ? 'Web page' : passageLocation(citation)}`}>
+        <SheetContent title={citation.source_title || citation.filename} description={`Source ${citation.id} · ${citation.kind === 'tool' ? 'Tool result' : citation.kind === 'web' ? 'Web page' : passageLocation(citation)}`}>
           <div className="mb-3 flex items-center gap-1.5 text-xs text-muted">
             {citation.score === null ? <span>Read {citation.fetched_at && new Date(citation.fetched_at).toLocaleString()}{citation.truncated ? ' · Excerpt' : ''}</span>
               : <><span>Similarity</span><MonoBadge className="text-fg">{citation.score.toFixed(2)}</MonoBadge></>}

@@ -67,6 +67,8 @@ The implementation phases in [PROCESS.md](PROCESS.md) are complete.
 - Ingestion searches filenames and website URLs locally within the current organization.
   Type filters count standalone uploads and websites, excluding scraped pages as separate
   uploads. Switching organizations clears the search and filters.
+- Selecting a website page opens its saved content in a drawer. Readers can expand it
+  to fill the screen and return to the drawer. On narrow screens it opens at full width.
 - The login page lives at `/login`. Protected URLs redirect there when sign-in is required.
   Signing in returns the visitor to the requested workspace address, including filters.
   First run uses `/setup` and signed-in organization creation uses `/organizations/new`.
@@ -88,7 +90,8 @@ The implementation phases in [PROCESS.md](PROCESS.md) are complete.
   re-embedding, records a settings snapshot (provider, chunk size, overlap, embedding model, chat model,
   instructions, top-k), then moves the alias.
 - A release retention limit keeps the last N releases (default 5, `RELEASE_RETENTION`). The
-  live release is never deleted. Release numbers only grow.
+  live release and queued or running evaluation targets are protected. Release numbers
+  only grow, even if the newest release is deleted after a rollback.
 - Changing provider, chunk size, overlap or embedding model on the draft requires re-ingesting the
   draft. Saving such a change queues a `reindex_draft` job that empties the draft and indexes
   every ready document again from its saved file; the draft stays locked meanwhile and
@@ -99,18 +102,30 @@ The implementation phases in [PROCESS.md](PROCESS.md) are complete.
   new one. A search through an alias works like a search of its collection. Deleting a
   collection removes the aliases that point at it, so the live release cannot be deleted.
 - The live alias is the single source of truth for which release is live. The `releases` table
-  records the number, the settings snapshot and the point count of each release.
+  records the number, optional name, settings snapshot and the point count of each release.
 - A release is published, rolled back and listed through
   `/api/v1/orgs/{org_id}/releases` (`POST` publishes, `POST /{number}/live` moves the alias).
+  Owners and admins can enter a name of up to 80 characters at publication and confirm
+  deletion of a non-live release via `DELETE /{number}` when another release remains.
   Chat requests and evaluation runs take a `target`: `draft`, `live` or `r<N>`. A run resolves
   `live` to the release number at start and records it.
 - A run against a release does not lock the draft, because a release never changes.
 
 ## Assistant and delivery
 
+The Assistant page opens on Sharing, followed by Answers, Visitors, Widget and API keys.
+Answer changes apply to the draft until publication. Visitor settings and widget permissions take
+effect on save. Sharing controls access immediately. Editing or saving one tab keeps pending changes
+in the others intact. The status beside the page title opens Sharing.
+
+One LangChain `create_agent` loop on LangGraph serves every channel and evaluation. It chooses among authorized tools by intent and can describe its available capabilities directly. It calls `retrieve_knowledge` for indexed evidence. The server binds the organization, knowledge target, settings and optional document filter. Each turn can use four tool calls and five model calls within 60 seconds. Searches share evidence IDs and a conservative 8,000-byte evidence limit. A factual answer must cite supplied evidence. Greetings need no search. Unsupported models fail explicitly.
+
 - Publishing the assistant turns on the hosted chat link, the widget and the response
   endpoint for the live release. Unpublishing makes them return an error.
-- The widget works only on allowed website origins. Its launcher uses accessible open and close icons.
+- Widget settings use one field per allowed website, up to 20 HTTP or HTTPS origins.
+  Users can add and remove fields, including the last saved address. The backend serves
+  the widget with a framing policy that allows its own origin and the saved websites.
+  Its launcher uses accessible open and close icons.
 - The assistant's `show_sources` setting controls public citations and inline source markers. Internal chat and visitor history retain their sources.
 - API keys are scoped to one organization's assistant, shown once, and stored as digests.
 - The response endpoint returns the answer, answer status, citations and the release number.
@@ -132,6 +147,26 @@ The implementation phases in [PROCESS.md](PROCESS.md) are complete.
 - API keys are `ab_` plus random characters; only a SHA-256 digest and the first ten characters
   are stored. Visitors and keys are rate limited in Redis (`VISITOR_RATE_LIMIT` questions per
   minute, default 20), per caller address or per key.
+
+The AgentDock event contract carries ordered lifecycle events. The server filters activity before assigning sequence numbers. Only validated final text and response metadata are sent to browsers.
+
+### Shared tool execution
+
+The server binds the signed-in member, organization and target. The per-turn registry provides the callable schemas, instructions and trusted follow-up context to the same agent. Indexed knowledge is available to all authorized targets. Only authenticated workspace Draft chat can load additional tool groups. Each operation has a unique ID and model-facing name. Draft operations bind a connection, typed input schema, access check, execution handler, evidence kind and budget categories.
+
+Validate a parallel batch before any handler runs. Unknown operations, invalid arguments, repeated requests, revoked access and exceeded limits block dispatch. Check membership and assignments again at execution. Each operation consumes one global call and only its declared category budgets. Reserve space for parallel results and distinguish evidence by operation and source identity. Only web evidence can authorize follow-up page reads. Display approved activity labels independently of citations. The ticket adapter exists only in tests.
+
+### Chat events and web tools
+
+Browser chats stream tool lifecycle events while the answer is prepared. Only the validated final answer is displayed. Stop cancels pending work. The key-based response API still returns a single JSON object.
+
+Admins and owners manage web service keys under Settings → Integrations. Connect and test are separate from enabling a tool. The integration drawer shows elapsed time during a test, then reports a successful page read or a safe failure reason with a retry action. Editing the URL clears that result. Tools lists built-in and added tools with their integration, scope and status. The Add tool drawer lists Web search as one tool. Configure lists both providers with their verification status. An admin can connect, edit allowed websites and test a provider inside the drawer. Each provider remembers its own capability switches and request limits. Only verified connections can be activated. Saving the tool assigns the selected capabilities to one provider and clears the other assignments in one transaction. The server builds the prompt and callable tools from the saved settings on every message, including follow-ups. Removing a tool keeps its connection. Admins can set workspace and visitor visibility independently in Activity settings. Public activity is hidden by default. If enabled it contains generic labels and status only. Workspace activity defaults on. Removing a key immediately removes its selection.
+
+Draft chat offers optional web search, news search, page reads, site maps, crawls and research through Firecrawl or Context.dev. The agent can start with any enabled tool without a preliminary knowledge search. Topic searches use terms from the current message. Site tools require a user-supplied HTTPS URL. Page reads can also open results supplied to the model in this turn or the most recent web results in saved draft history for that conversation. Only the page reader can also serve single-page ingestion. Live chat, specific releases and evaluations cannot call web tools.
+
+A turn allows one to four web calls (default three) within the overall four-call limit, including at most one crawl or research operation. Each organization has 20 web attempts per minute across tests, chat and ingestion. Limits apply before scheduling parallel calls. General search, news and research each allow 1–5 results. Maps allow 1–10 links and crawls 1–3 pages with depth 1–2. Firecrawl Agent allows a 1–50 credit cap. Defaults are the upper bounds except depth, which defaults to one. The backend enforces result limits even if the provider returns extra rows. Changing limits invalidates stale in-flight checks before a paid operation or job poll.
+
+Each connection has its own optional Allowed websites switch. New connections default to off. Existing lists remain enabled on upgrade. When on, 1–20 exact HTTPS origins govern tests, draft reads, returned evidence and single-page imports. Context.dev news allows at most three restricted sites. Topic queries use a publication date filter for freshness and the default relevance ranking. A rejected news request reports HTTP 400 or 422 without exposing the provider response. Turning the switch off preserves the list. Direct reads and starting URLs undergo local public address and robots checks. External providers control their own network routing. Web evidence records the source URL and fetch time. Workspace activity shows the operation, provider, result count and duration without exposing raw web requests or responses.
 
 ## Evaluations
 
@@ -207,7 +242,8 @@ history retention to every exchange.
   password, then the organization name, model provider, API key, chat model and indexing settings.
   It creates the owner and organization together. Later registrations return 403.
 - **Organization setup.** The full-width selector includes **Create organization**. It opens the
-  same organization, provider and indexing steps. **Settings** has the organization name editor.
+  same organization, provider and indexing steps. **Settings** has separate Organization, Model provider, Indexing and Integrations tabs.
+  Switching tabs preserves unfinished form edits. Each tab saves independently. Changing providers or indexing preferences still queues a draft rebuild.
 - **Provider settings.** OpenRouter and OpenAI each offer their own model choices. Credentials are
   encrypted per organization and provider in SQLite using the installation key in the data directory.
   The API and worker use those credentials for chat, embeddings and evaluations. Releases keep their

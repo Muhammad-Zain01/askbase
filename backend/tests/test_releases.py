@@ -55,6 +55,26 @@ class ReleaseTests(AppTestCase):
         self.assertEqual(self.alias_target(), self.collection(1))
         self.assertEqual(self.client.get(self.releases_url).json(), [release])
 
+    def test_named_release_rollback_and_delete_never_reuses_a_number(self):
+        self.upload()
+        for name in ("  ", "x" * 81):
+            self.assertEqual(self.client.post(self.releases_url, json={"name": name}).status_code, 422)
+        first = self.client.post(self.releases_url, json={"name": "  Support handbook  "})
+        self.assertEqual(first.status_code, 201, first.text)
+        self.assertEqual(first.json()["name"], "Support handbook")
+        self.assertEqual(self.client.delete(f"{self.releases_url}/1").status_code, 409)
+        self.assertIsNone(self.publish()["name"])
+        self.assertEqual(self.client.delete(f"{self.releases_url}/2").status_code, 409)
+        restored = self.client.post(f"{self.releases_url}/1/live")
+        self.assertEqual(restored.json(), first.json())
+        self.assertEqual(self.client.delete(f"{self.releases_url}/2").status_code, 204)
+        self.assertEqual(self.client.get(self.releases_url).json(), [first.json()])
+        self.assertEqual(self.alias_target(), self.collection(1))
+        self.assertFalse(self.service.vectors.release_exists(self.org_id, 2))
+        self.assertEqual(self.client.delete(f"{self.releases_url}/2").status_code, 404)
+        self.assertEqual(self.client.post(f"{self.releases_url}/2/live").status_code, 404)
+        self.assertEqual(self.publish()["number"], 3)
+
     def test_a_release_does_not_change_when_the_draft_does(self):
         self.upload("policy.md", POLICY)
         self.publish()
@@ -251,6 +271,18 @@ class ReleaseIsolationTests(AppTestCase):
         for org_id, name in ((self.org_id, "policy.md"), (other, "globex.md")):
             response = self.client.post(f"{self.base_of(org_id)}/chat", json={"question": "Who?", "target": "live"})
             self.assertEqual({p["filename"] for p in chat_result(response)["retrieval"]["passages"]}, {name})
+
+    def test_deleting_a_release_is_scoped_to_the_organization(self):
+        other = self.create_org("Globex")
+        for org_id in (self.org_id, other):
+            self.upload(org_id=org_id)
+            for _ in range(2):
+                self.client.post(f"{self.base_of(org_id)}/releases", json={"name": org_id})
+        self.assertEqual(self.client.delete(f"{self.base}/releases/1").status_code, 204)
+        self.assertEqual(self.client.delete(f"{self.base}/releases/1").status_code, 404)
+        theirs = self.client.get(f"{self.base_of(other)}/releases").json()
+        self.assertEqual([(item["number"], item["name"]) for item in theirs], [(2, other), (1, other)])
+        self.assertTrue(self.app.state.release_controller.service.vectors.release_exists(other, 1))
 
     def test_a_release_number_of_another_organization_is_not_found(self):
         other = self.create_org("Globex")

@@ -4,6 +4,7 @@ import {DRAFT, releaseTarget, targetLabel, targetOptions} from './target';
 
 const release = (number: number, live: boolean): Release => ({
   number,
+  name: null,
   createdAt: '',
   passageCount: 1,
   live,
@@ -19,6 +20,10 @@ describe('targets', () => {
   it('labels them for people', () => {
     expect(targetLabel('draft')).toBe('Draft');
     expect(targetLabel('r12')).toBe('Release 12');
+  });
+
+  it('shows a custom name without changing the target identifier', () => {
+    expect(targetOptions([{...release(2, true), name: 'Winter guide'}])[1]).toEqual({value: 'r2', label: 'Winter guide (#2)', detail: 'live'});
   });
 
   it('offers the draft first and marks the live release', () => {

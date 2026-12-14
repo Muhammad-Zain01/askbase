@@ -1,8 +1,9 @@
 import {Plus, SlidersHorizontal} from 'lucide-react';
 import {useState} from 'react';
-import {Link} from 'react-router';
+import {Link, useSearchParams} from 'react-router';
 import {useOrgId} from '@/features/organizations/organization-context';
 import {AddToolDrawer} from '@/features/tools/add-tool-drawer';
+import {webAssignments} from '@/features/tools/web-tools';
 import {ToolsTable} from '@/features/tools/tools-table';
 import {getTools, updateTools, type Policy} from '@/lib/api/tools';
 import {errorMessage} from '@/lib/api';
@@ -19,15 +20,22 @@ import {ScrollPage} from '../shell/scroll-page';
 export function ToolsPage() {
   const org = useOrgId();
   const {data, error, loading, reload} = useResource(org, (signal) => getTools(org, signal));
-  const [panel, setPanel] = useState<'add' | 'remove' | 'activity' | null>(null);
+  const [params, setParams] = useSearchParams();
+  const initialProvider = params.get('integration') ?? '';
+  const [panel, setPanel] = useState<'add' | 'configure' | 'remove' | 'activity' | null>(initialProvider ? 'configure' : null);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState('');
-  const active = data?.integrations.find((item) => item.id === data.scraper && item.connected && item.verified);
+
+  function closePanel() {
+    setPanel(null);
+    if (initialProvider) setParams({}, {replace: true});
+  }
 
   function show(next: typeof panel) {
     if (busy) return;
     setFailure('');
-    setPanel(next);
+    if (next) setPanel(next);
+    else closePanel();
   }
 
   async function save(change: Partial<Policy>, message: string) {
@@ -35,7 +43,7 @@ export function ToolsPage() {
     setBusy(true);
     try {
       await updateTools(org, change);
-      setPanel(null);
+      closePanel();
       reload();
       toast.success(message);
     } catch (e) {
@@ -101,20 +109,23 @@ export function ToolsPage() {
                   </form>
                 </DialogContent>
               </Dialog>
-              <Sheet open={panel === 'add'} onOpenChange={(open) => show(open ? 'add' : null)}>
+              <Sheet open={panel === 'add' || panel === 'configure'} onOpenChange={(open) => show(open ? 'add' : null)}>
                 <SheetTrigger asChild>
                   <Button>
                     <Plus aria-hidden />
                     Add tool
                   </Button>
                 </SheetTrigger>
-                {panel === 'add' && (
+                {(panel === 'add' || panel === 'configure') && (
                   <AddToolDrawer
-                    integrations={data.integrations}
-                    active={active}
+                    catalog={data}
+                    configuring={panel === 'configure'}
+                    initialProvider={initialProvider}
+                    reload={reload}
+                    onBusy={setBusy}
                     busy={busy}
                     error={failure}
-                    onAdd={(item) => void save({scraper: item.id}, active ? `Switched to ${item.name}` : `Web page reader added with ${item.name}`)}
+                    onSave={(changes) => void save(changes, 'Web search saved')}
                   />
                 )}
               </Sheet>
@@ -136,8 +147,8 @@ export function ToolsPage() {
         </Alert>
       )}
       {loading && <Skeleton role="status" aria-label="Loading tools" className="h-28 rounded-lg" />}
-      {data && <ToolsTable active={active} onRemove={() => show('remove')} />}
-      {active && (
+      {data && <ToolsTable catalog={data} onConfigure={() => show('configure')} onRemove={() => show('remove')} />}
+      {data && (
         <Dialog
           open={panel === 'remove'}
           onOpenChange={(open) => {
@@ -145,9 +156,9 @@ export function ToolsPage() {
           }}
         >
           <DialogContent closeDisabled={busy}>
-            <DialogTitle>Remove the web page reader?</DialogTitle>
+            <DialogTitle>Remove web search?</DialogTitle>
             <DialogDescription>
-              This stops new {active.name} reads in draft chat and single-page imports. Your connection and indexed pages stay in place.
+              This turns off all web capabilities in draft chat{data.scraper ? ' and disables provider-assisted single-page imports' : ''}. Your connections and indexed pages stay in place.
             </DialogDescription>
             {failure && (
               <Alert tone="danger" className="mt-4">
@@ -160,7 +171,7 @@ export function ToolsPage() {
                   Cancel
                 </Button>
               </DialogClose>
-              <Button variant="destructive" loading={busy} onClick={() => void save({scraper: null}, 'Web page reader removed')}>
+              <Button variant="destructive" loading={busy} onClick={() => void save(webAssignments('', []), 'Web search removed')}>
                 Remove tool
               </Button>
             </DialogFooter>

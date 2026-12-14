@@ -5,7 +5,7 @@ import {ApiError, call, json} from './http';
 export const ActivitySchema = z.object({
   toolCallId: z.string(),
   name: z.string(),
-  input: z.object({query: z.string().optional()}),
+  input: z.object({query: z.string().optional(), provider: z.string().optional(), label: z.string().optional()}),
   status: z.enum(['running', 'complete', 'failed', 'stopped']),
   count: z.number().optional(),
   elapsed: z.number().optional(),
@@ -33,6 +33,7 @@ export async function streamAnswer<T>(path: string, body: {question: string}, sc
         return ActivitySchema.parse({
           ...tool,
           status: error ? 'failed' : result ? 'complete' : 'running',
+          elapsed: result?.output && typeof result.output === 'object' && 'elapsed' in result.output ? result.output.elapsed : undefined,
           count: result?.output && typeof result.output === 'object' && 'count' in result.output ? result.output.count : undefined,
         });
       }),

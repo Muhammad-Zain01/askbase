@@ -17,10 +17,13 @@ class StoredPassage(BaseModel):
     text: str
 
 
+EvidenceKind = Literal["indexed", "web", "tool"]
+
+
 class Citation(StoredPassage):
     id: int
     score: float | None
-    kind: Literal["indexed", "web"] = "indexed"
+    kind: EvidenceKind = "indexed"
     fetched_at: str | None = None
     truncated: bool = False
     point_id: str | None = Field(None, exclude=True)

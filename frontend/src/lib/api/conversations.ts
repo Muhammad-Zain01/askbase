@@ -11,7 +11,7 @@ export const CitationSchema = z.object({
   chunk: z.number().int(),
   text: z.string(),
   score: z.number().nullable(),
-  kind: z.enum(["indexed","web"]).optional(),
+  kind: z.enum(['indexed', 'web', 'tool']).optional(),
   fetched_at: z.string().nullish(),
   truncated: z.boolean().optional(),
 });

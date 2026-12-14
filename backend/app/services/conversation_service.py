@@ -42,14 +42,14 @@ class ConversationService:
                     row["retrieval"].pop("activity", None)
         return rows
 
-    def prepare(self, org_id, request):
+    def prepare(self, org_id: str, user_id: str, request: ChatRequest):
         if request.session_id:
             self.repository.get(org_id, request.session_id)
         target = Target.parse(request.target)
         resolved = self.rag.pipelines.resolve(org_id, target)
-        return lambda events: self.chat(org_id, request, target, resolved, events)
+        return lambda events: self.chat(org_id, user_id, request, target, resolved, events)
 
-    def chat(self, org_id, request, target, resolved, events) -> ChatResponse:
+    def chat(self, org_id, user_id, request, target, resolved, events) -> ChatResponse:
         events.check()
         session_id = request.session_id
         existing = session_id is not None
@@ -61,7 +61,19 @@ class ConversationService:
             # session, but that context is not imported as messages.
             messages = [ChatMessage(role=row["role"], content=row["content"][:4000]) for row in history]
             body = request.model_copy(update={"history": messages if existing else request.history})
-            response = self.rag.chat(org_id, body, target, release=resolved.release, events=events)
+            # Only server-saved draft results from this session can authorize a follow-up page read.
+            previous_urls = []
+            if target.kind == "draft":
+                for row in reversed(history):
+                    trace = row.get("retrieval")
+                    if not trace or trace.get("target") != "draft":
+                        continue
+                    previous_urls = [p["source_url"] for p in trace["passages"]
+                                     if p.get("kind") == "web" and p.get("sent_to_model") and p.get("source_url")]
+                    if previous_urls:
+                        break
+            response = self.rag.chat(org_id, body, target, release=resolved.release, events=events,
+                                     previous_urls=previous_urls[:10], user_id=user_id)
             events.check()
             response.retrieval.activity = events.activity
             response.retrieval.target = str(resolved)

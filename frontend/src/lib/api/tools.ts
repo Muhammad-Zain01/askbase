@@ -1,12 +1,28 @@
 import {z} from 'zod';
 import {json, orgBase, request, requestNoContent} from './http';
 
+const WebToolSchema = z.enum(['search_web', 'search_news', 'scraper', 'map_site', 'crawl_site', 'research_web']);
+export type WebTool = z.infer<typeof WebToolSchema>;
+const LimitsSchema = z.object({
+  search_results: z.number().int().min(1).max(5),
+  news_results: z.number().int().min(1).max(5),
+  map_links: z.number().int().min(1).max(10),
+  crawl_pages: z.number().int().min(1).max(3),
+  crawl_depth: z.number().int().min(1).max(2),
+  research_sources: z.number().int().min(1).max(5),
+  firecrawl_credits: z.number().int().min(1).max(50),
+});
+export type WebLimits = z.infer<typeof LimitsSchema>;
+
 const IntegrationSchema = z.object({
   id: z.string(),
   name: z.string(),
   connected: z.boolean(),
   verified: z.boolean(),
+  limits: LimitsSchema,
+  saved_capabilities: z.array(WebToolSchema),
   origins: z.array(z.string()),
+  restrict_websites: z.boolean(),
   tested_at: z.string().nullable(),
 });
 const Catalog = z.object({
@@ -14,14 +30,21 @@ const Catalog = z.object({
   workspace_activity: z.boolean(),
   visitor_activity: z.boolean(),
   scraper: z.string().nullable(),
+  search_web: z.string().nullable(),
+  search_news: z.string().nullable(),
+  map_site: z.string().nullable(),
+  crawl_site: z.string().nullable(),
+  research_web: z.string().nullable(),
+  web_call_limit: z.number().int().min(1).max(4),
 });
 export type Integration = z.infer<typeof IntegrationSchema>;
-export type Policy = Omit<z.infer<typeof Catalog>, 'integrations'>;
+export type ToolCatalog = z.infer<typeof Catalog>;
+export type Policy = Omit<ToolCatalog, 'integrations'> & {limits: WebLimits};
 const path = (org: string, provider: string) => `${orgBase(org)}/settings/integrations/${encodeURIComponent(provider)}`;
 
 export const getTools = (org: string, signal?: AbortSignal) => request(`${orgBase(org)}/tools`, {}, Catalog, signal);
 export const updateTools = (org: string, change: Partial<Policy>) => requestNoContent(`${orgBase(org)}/tools`, json('PATCH', change));
-export const connect = (org: string, provider: string, key: string, origins: string[]) =>
-  requestNoContent(path(org, provider), json('POST', {api_key: key.trim() || undefined, origins}));
+export const connect = (org: string, provider: string, key: string, sites: Pick<Integration, 'origins' | 'restrict_websites'>) =>
+  requestNoContent(path(org, provider), json('POST', {api_key: key.trim() || undefined, ...sites}));
 export const disconnect = (org: string, provider: string) => requestNoContent(path(org, provider), {method: 'DELETE'});
 export const testConnection = (org: string, provider: string, url: string) => requestNoContent(path(org, provider) + '/test', json('POST', {url}));

@@ -16,7 +16,9 @@ draft or any release. Visitor history can be promoted into evaluation questions.
 
 - `backend/`: FastAPI app in `backend/app/`
   - `routers/`, `controllers/`, `services/`, `repositories/`, `models/`, `schemas/`
-  - `graphs/rag_graph.py`: LangGraph retrieval and answer flow
+  - `services/rag_service.py` runs one LangGraph agent for chat and evaluation. Register tools in `tools/registry.py`. Bind scope on the server.
+  - `agent_events/wire.py` maps authorized tool calls into AgentDock events. Keep raw results out of events.
+- `tools/runtime.py` defines `Operation`, `ToolGroup` and the per-turn evidence store. Register authenticated Draft groups in `tools/registry.py` under `DRAFT_GROUPS`. Keep provider logic in adapters. Supply only authorized operations, strict input schemas, stable IDs, explicit budgets, permission rechecks and normalized citations. See `backend/tests/test_tool_registry.py` for the test-only adapter. Never register it in the application.
   - `workers/`: Celery worker
   - `migrations/`: Alembic
   - `tests/`: pytest
@@ -29,17 +31,55 @@ draft or any release. Visitor history can be promoted into evaluation questions.
   Use `src/ui/` for controls, including `buttonVariants` for links styled as buttons.
   Use `Table stack` for dense tables that need to wrap on narrow screens. Sidebar groups
   and page access are defined in `src/app/routes.ts`. The header contains the account menu.
-- The sign-in and setup layouts share `frontend/public/twilight.webp`. First-run and
+  Follow the design rules below.
+- The sign-in and setup layouts share `features/auth/auth-layout.tsx`. First-run and
   organization creation steps share `features/organizations/setup-wizard.tsx`. Keep `/login`,
   `/setup` and `/organizations/new` outside `AppShell`. `AuthGate` protects the workspace
   and redirects guests. The public assistant route remains outside that gate.
 - Website source URL format checks live in `frontend/src/features/sources/website-url.ts`.
+  Load saved page content only when a row opens `WebsitePagePreview`. Keep the same
+  reader mounted when switching between the drawer and full-page view.
 - `setup.sh` manages the same Docker installation locally and on a VPS. Docker bootstrap
   helpers live in `deploy/docker.sh`. `compose.yaml` runs the API with the built frontend,
   worker, Redis and Qdrant. Caddy is optional after owner registration.
 - Preserve `.env`, persistent volumes, `data/` and private backups. Use an isolated Compose
   project, disposable data directory and separate ports for installer tests.
 - `run.sh`: local development (Redis and Qdrant in Docker, API, worker and Vite locally).
+
+## Design rules
+
+The interface is minimal: white surfaces on a light canvas, ink text, blue primary keys, hairline borders and
+tight corners. Keys feel clicky: a flat fill with a hairline edge and a soft shadow that squeezes slightly when
+pressed. Blue (`primary`, and `accent` with the same value) marks primary keys, focus, text selection and
+selected rows; other colour means status. No gradients on surfaces, no glow, no illustration or decorative imagery, no emoji, no oversized hero type.
+
+- **Tokens.** Colours, corners and fonts come from `themes.ts` only. Corners: `rounded-sm` 3px
+  (badges, chips, menu items), `rounded-md` 4px (controls), `rounded-lg` 6px (cards, panels,
+  menus, dialogs). Never use `rounded-full` except for status dots and spinners, and never use
+  `rounded-xl` or larger.
+- **Type.** `text-2xs` 11px (labels, badges), `text-xs` 12px (help, table headers, metadata),
+  `text-sm` 13px (body, tables, controls), `text-base` 14px (card and dialog titles),
+  `text-xl` 18px (page titles). Use `tabular-nums` for figures and `font-mono` for ids, keys,
+  paths and code.
+- **Depth.** `.bevel` (primary and destructive keys), `.bevel-neutral` (neutral keys, selects, the
+  active sidebar item, the raised segment) and `.recessed` (text fields) in `index.css` are the
+  only depth effects. Use them through `src/ui/`; never copy their shadows into a page.
+- **Colour.** Links are `text-fg` with an underline. Never tint decorative elements with
+  `primary`; it is reserved for keys, the brand mark, count pills and the current step. Use `bg-accent/5`
+  for selected rows and `Badge` tones for status.
+- **Controls.** 32px high by default (`--control-h`); `sm` 28px for toolbars and table
+  actions; `xs` 24px inside rows. One `primary` button per view; everything else is `outline`
+  or `ghost`. Selects are neutral keys, text inputs are flat fields. Use `ui/menu.tsx` for
+  drop-down commands.
+- **Layout.** The sidebar sits on the canvas with the logo at the top; each page renders in the bordered panel beside
+  it. Use `ScrollPage` and `PageHeader` for pages, with the same left edge everywhere: cap
+  settings-style content with `max-w-3xl` but never centre it. Cards have a 16px pad (`--pad`), a
+  header bar with a rule below and an optional tinted footer. Do not nest cards.
+- **Tables.** Wrap them in a `Card` or `TableFrame`. Headers are 32px and tinted, rows 40px,
+  13px text, hairline rules, no zebra stripes. Put row actions in the last column as `ghost`
+  `icon-sm` buttons or a menu. Status columns use `Badge` with `dot`.
+- **Empty and loading.** `EmptyState` for empty lists, `Skeleton` rows for loading tables,
+  and a short `role="status"` line for anything else.
 
 ## Commands
 
@@ -62,7 +102,9 @@ Docker app and API: `127.0.0.1:8000`. Development URLs: app `127.0.0.1:5173`, AP
 2. **One Qdrant access layer.** Collection and alias names are derived in one place. Do not
    build collection names or call Qdrant directly from services, routers or workers.
 3. **Releases are immutable.** Never modify a release collection after it is created. Change
-   the draft, then publish a new release.
+   the draft, then publish a new release. Release names are optional. Keep release numbers
+   permanent using `organizations.last_release_number`. Serialize deletion with publication
+   and protect the live release and queued or running evaluation targets.
 4. **Visitors query the live alias only.** Public endpoints serve the live release of a
    published assistant and nothing else.
 5. **No legacy.** The app is not in production. Delete obsolete code instead of keeping
@@ -87,7 +129,10 @@ Docker app and API: `127.0.0.1:8000`. Development URLs: app `127.0.0.1:5173`, AP
 
 ## Current status
 
-Phase 7 (real login) is done: all seven phases are complete. Users sign in with an email and
+The agentic chat implementation and verification record are in [AGENTIC_RAG_PLAN.mdx](AGENTIC_RAG_PLAN.mdx). Phase 17 and the proposed connector work are tracked in [MCP_CUSTOM_API_PLAN.md](MCP_CUSTOM_API_PLAN.md).
+Use LangChain `create_agent` on LangGraph for all chat and evaluation turns. Draft chat can use Firecrawl and Context.dev independently for search, news, reading, mapping, crawling and research. Register only assigned tools and let the agent choose by intent. Never add paid web reads to published chat or evaluations.
+
+Phase 7 (real login) is complete. Users sign in with an email and
 password (`AuthService`, cookie `askbase_session`, digest-only storage). `memberships` give a
 role (`owner`, `admin`, `member`) per organization; routes depend on `OrgId` (any member) or
 `AdminOrgId` (admin and owner) from `dependencies.py`, and a non-member gets a 404. The first
@@ -114,3 +159,16 @@ Follow-ups pass the previous exchange ID, and `VisitorRepository` resolves it wi
 `VisitorUpdates` publishes per-organization Redis signals for the signed-in Visitors event stream.
 `VisitorPresence` tracks open widget and hosted chats using short-lived leases. Evaluations (Phase 5), the assistant, hosted page, widget,
 keys and rate limits (Phase 4), and drafts, releases and the live alias (Phase 3) are in place.
+
+Both browser chat POSTs return AgentDock SSE. The response API remains JSON. Chat cancellation must not save partial turns.
+
+Settings and Assistant use `features/settings/settings-tabs.tsx` for keyboard navigation and URL fragments.
+Assistant opens Sharing first, followed by Answers, Visitors, Widget and API keys. Keep the answer draft separate
+from immediate visitor and website changes. Never reset other tabs on publication or save.
+
+Settings uses the shared tabs for Organization, Model provider, Indexing and Integrations.
+Preserve independent drafts and the `/settings#integrations` link from Tools.
+
+Settings → Integrations manages encrypted web service credentials and an optional Allowed websites switch per provider. Keep saved origins when switched off. Use one HTTPS origin per field and enforce enabled lists for tests, draft chat and single-page imports. Widget and integration settings share `WebsiteInputs`. Widget origins are independent and allow HTTP localhost with a port and an empty list. Keep test progress and results in `features/settings/connection-test.tsx`. Show safe errors only and clear page-specific feedback when the URL changes. Tools lists active tools. List Web search once in Add tool and in the active table. Show every supported provider with its status. Reuse `features/settings/connection-editor.tsx` for website restrictions, key entry and testing in both drawers. Require verification before activation. Keep provider preferences separate from active assignments and validate request limits with `schemas/web.py`. Generate the agent prompt and callable tools from the same per-turn settings. Use Activity settings for visibility. Removing a tool preserves its connection. Both require admin access. Keep the server responsible for visibility, never expose credentials or raw provider results, and keep source visibility independent.
+
+Register web adapters in `services/tool_service.py` and implement them in `tools/scrapers.py`. Normalize provider evidence in `tools/web_results.py`. Context.dev natural-language news queries use date filters for freshness. Omit the company-only newest sort. Only the reader serves connection tests and authorized single-page ingestion. Recheck the active provider per capability at execution time. Keep web calls within the per-turn budget, including parallel batches. Only saved draft web evidence from the same organization and session may authorize a follow-up read.

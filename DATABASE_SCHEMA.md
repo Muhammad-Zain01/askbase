@@ -17,7 +17,7 @@ reaches an organization only through `memberships`.
 
 | Table | Purpose |
 |---|---|
-| `organizations` | The tenant: `id`, `name`, timestamps. |
+| `organizations` | The tenant: `id`, `name`, timestamps and `last_release_number` to prevent number reuse. |
 | `users` | A person who can sign in: unique lower-case `email`, `name`, `password_hash` (scrypt with a random salt, never the password). Belongs to no organization. |
 | `memberships` | A user's `role` (`owner`, `admin` or `member`) in an organization. Primary key `(org_id, user_id)`. `is_founder` marks the original owner, whose membership and role are protected. |
 | `auth_sessions` | A signed-in browser. The primary key is the SHA-256 digest of the session cookie's token; the token is never stored. Rows expire at `expires_at` and are deleted when found expired. |
@@ -32,7 +32,7 @@ reaches an organization only through `memberships`.
 | `assistants` | One row per organization, created with it: `instructions`, `chat_model` override, `top_k` (1-20), `published`, `show_sources`, `allowed_origins` (JSON list of websites that may frame the hosted page), `history_retention_days` (1-3650). |
 | `api_keys` | Keys for the public response endpoint. Stores `name`, the first characters as `prefix`, and the SHA-256 `digest` (unique). The key itself is shown once. |
 | `evaluation_settings` | One row per organization: the evaluation defaults as JSON. |
-| `releases` | One row per published release: `number` (unique within the organization), the `settings` snapshot the release was built with, and `point_count`. The live release is whichever one the Qdrant alias points at; SQLite does not record it. |
+| `releases` | One row per published release: optional `name`, `number` (unique within the organization), the `settings` snapshot the release was built with, and `point_count`. The live release is whichever one the Qdrant alias points at; SQLite does not record it. |
 
 ## Knowledge (the draft)
 
@@ -61,3 +61,9 @@ reaches an organization only through `memberships`.
 | `evaluation_runs` | A run of a dataset against the draft or a release. `config` records the target, the pipeline settings and the grading used, so runs can be compared fairly; `cases`, `corpus` and `summary` hold the inputs and scores. |
 | `evaluation_results` | The result for each case of a run, unique on `(run_id, case_id)`. |
 | `evaluation_jobs` | Queued evaluation work with status and progress. |
+
+## Tool connections
+
+Migration 0005 adds organization-scoped `tool_settings` (workspace and visitor activity visibility and the selected scraper) and `tool_connections` (one encrypted credential, allowed origins and verification state per organization and provider). Migration 0007 stores each list as a single comma-separated `origins` text value, with a separate `restrict_websites` flag. Existing lists remain enabled. New connections default to unrestricted, and switching the list off preserves its entries. Missing settings default to internal activity on, visitor activity off and no active scraper. Migration 0009 keeps `scraper` as the page reader and adds nullable provider names for `search_web`, `search_news`, `map_site`, `crawl_site` and `research_web`. These start off. The organization’s `web_call_limit` defaults to 3 (range 1–4). Migration 0010 adds a JSON `preferences` column to `tool_connections` for the last selected capabilities and request limits. Existing rows use the original limits until edited. The assignments in `tool_settings` determine which actions are active. Changing a connection clears its test and only the assignments using that provider. Workspace message retrieval JSON contains target, status and safe activity summaries.
+
+Migration 0006 records the selected single-page extractor in `website_sources.extractor`. Jobs recheck the organization's selected provider and current credential before fetching. Saved Markdown is reused when retrying indexing.

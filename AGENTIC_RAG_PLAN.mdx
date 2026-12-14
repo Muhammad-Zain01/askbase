@@ -1,0 +1,419 @@
+# AskBase · Agentic RAG and tools
+
+**Phases 8–16** · One assistant per organization, one agent runtime and one tool catalog.
+
+A user asks a question. The agent decides which evidence it needs, calls a tool, reads the result and can search again. The same agent can reply to a greeting immediately. A factual answer requires evidence from this turn. The chat UI can show tool activity while the agent works.
+
+## Phase 16 · Draft web tools · 14 December 2026
+
+The existing agent can start with any assigned Draft tool. Search, news, mapping, crawling and research join the page reader. The earlier single-reader and URL-only rules below describe the original implementation. The current policy and limits are in [SPEC.md](SPEC.md#chat-events-and-web-tools).
+
+Provider fixtures exercise both adapters. Scripted agent tests cover the shared evidence budget, follow-ups, organization isolation and cancellation of revoked provider jobs. A local browser run selected Context.dev news and Firecrawl page reading, then displayed both operations and a citation with simulated services.
+
+## Verification record · 13 December 2026
+
+Working tree based on `bc4656b`. The checks used disposable data, real Redis and Qdrant, and scripted model and scraper responses. No real provider keys were used.
+
+| Area | Evidence |
+| --- | --- |
+| Repository checks | All 204 backend tests and 28 subtests passed in six isolated pytest groups. The original 262 frontend tests also passed after a clean `npm ci`. All 265 passed after adding the tool drawer tests. TypeScript, lint, the production frontend build and MDX compilation passed. Ragas deprecation warnings and a Vite chunk-size warning remain. |
+| Runtime | The model scripts cover greetings, query refinement, repeated calls, oversized parallel batches, malformed replies and missing evidence. A 21-day trial answer and two-search follow-up were exercised in Chrome. |
+| Streaming | Protocol 3 through AgentDock contracts 0.2.0 and React/UI Core 0.1.1. A delayed tool showed progress before completion through Caddy. Stop, retry and reload preserved completed messages. |
+| Permissions | Two organizations, encrypted credentials, replacement, revocation, release switches and publication rollback are covered in backend tests. |
+| Dashboard | Chrome exercised connection, verification, enablement and reload for both adapters at 390 and 1240 pixels. The updated tool list and drawer were checked in Chrome with simulated integration responses at 375 and 1220 pixels, including empty and unverified states, adding, retrying, switching, removing and changing visibility. Tests cover malformed data, quota errors, timeouts and no provider fallback. |
+| Public delivery | All four visibility combinations passed on each of hosted chat, embedded widget and the JSON API. Ratings appeared in history. A live-release greeting evaluation ran via Celery. |
+| Installation | The isolated API, worker, Redis, Qdrant and built frontend passed using a cached Python dependency layer with the pinned requirements installed. A fresh Docker dependency download timed out and could not resolve the existing OpenAI pin. The pinned wheel was available locally and `pip check` passed. |
+
+**Remaining verification.** A clean network build and paid service calls with real credentials remain unverified. The app verifies a direct public URL locally, refuses redirects at preflight and requires the same URL in the response. The remote provider controls its own intermediate network requests. Local checks cannot prove every remote hop. The external tool is disabled by default.
+
+## Phase checklist
+
+The numbering continues the completed phases 0–7 in [PROCESS.md](./PROCESS.md). These are milestones for a single release. Start each phase only after the previous phase passes its tests and review.
+
+- [x] **8** · Establish baseline behavior and reusable test fixtures.
+- [x] **9** · Replace the fixed graph with one agent and its retrieval tool.
+- [x] **10** · Verify the AgentDock event contract across Python and TypeScript.
+- [x] **11** · Switch both chat routes and browser clients to streaming together.
+- [x] **12** · Add the Tools dashboard, connection management and visibility settings.
+- [x] **13** · Integrate Firecrawl and verify the draft-to-publication boundary.
+- [x] **14** · Integrate Context.dev and verify provider selection.
+- [ ] **15** · Run end-to-end checks and confirm the single implementation is ready.
+
+### Checks required in every phase
+
+Use a disposable data directory, isolated Qdrant and Redis services, and explicit `TEST_QDRANT_URL` and `TEST_REDIS_URL` values. Use scripted model responses and mock external web services for automated tests. Keep real credentials and installation data out of fixtures.
+
+Run these repository checks alongside the focused tests in each phase.
+
+```bash
+backend/.venv/bin/python -m pytest backend/tests
+npm --prefix frontend run test
+npm --prefix frontend run typecheck
+npm --prefix frontend run lint
+npm --prefix frontend run build
+```
+
+Before checking off a phase, record the tested revision, command results, relevant manual observations and any outstanding failures. Require zero failures and a passing two-organization isolation test. A skipped required check stays open. Apply the review checklist in `PROCESS.md` and update `SPEC.md`, `AGENTS.md` and `README.md` in the phase that changes behavior. Update `DATABASE_SCHEMA.md` and public guides where affected. Use placeholders in all examples.
+
+## Decisions and boundaries
+
+- **Replace the existing pipeline completely.** Use Python [`langchain.agents.create_agent`](https://docs.langchain.com/oss/python/migrate/langgraph-v1), which runs on LangGraph. Remove the fixed graph, unconditional retrieval and separate answer completion. Ship a single implementation across workspace chat, hosted chat, widget, response API and the worker.
+- **One product and one deployment.** No mode switch, legacy fallback, parallel endpoints, agent versions, compatibility readers or separately deployed Node service. Existing knowledge releases still represent immutable data and settings. Rolling back knowledge runs the same agent.
+- **Build the tool infrastructure with retrieval first.** Add Firecrawl first among external services, then Context.dev. Both implement one web capability. Adding the next provider should require an adapter and tests, with no agent-loop or streaming changes.
+- **Use AgentDock's event contract and React primitives.** Keep AskBase's shell, authentication, history, citation drawer, feedback, and visual design. Exclude approvals, interrupts, resume controls, arbitrary code execution, and additional agents.
+- **Defer evaluation design.** Keep the current worker calling the shared runtime. New benchmarks, scoring rules, comparisons and report design belong in a separate discussion.
+
+### Defaults
+
+1. Workspace tool activity starts visible. Public activity starts hidden. Public source visibility remains an independent setting.
+2. Enable optional web scraping in signed-in draft chat only. Published answers must come from the live alias. To make a web page public knowledge, index its saved content in the draft and publish it. No visitor request can directly trigger an external scrape.
+3. Stream tool activity immediately. Release answer text only after validating the answer and applying source visibility. This protects hidden citations and avoids exposing intermediate model output. The initial implementation does not stream unverified tokens.
+
+## What the AgentDock review established
+
+The local AgentDock repositories split execution, transport and rendering. These paths are relative to the AgentDock workspace. They are source references, never runtime dependencies on a developer's checkout.
+
+1. **Execution.** `agentdock-starter/packages/server-core/src/agent/runtime.ts` creates the LangChain agent and hands its graph to the TypeScript AgentDock runtime. The starter's approval middleware is optional and outside AskBase's scope.
+2. **Observation.** In `agentdock/packages/agentdock/src/`, `serving/run-stream.ts` combines graph streams with the native tool observer. `events/from-langgraph.ts` maps actual starts, progress, results and failures. `events/event-context.ts` assigns ordered IDs. `transports/sse.ts` encodes each event in one SSE data frame.
+3. **Contract.** `agentdock/packages/contracts/src/events.ts`, `tools.ts`, `event-validation.ts` and `event-reducer.ts` define the wire format, correlated calls and ordering. The reviewed source uses `@agentdock-ai/contracts` 0.2.0 with protocol value 3. Use exactly the installed contract, with no negotiation or alternate parser.
+4. **Browser.** `agentdock-demo/frontend/src/lib/chat-adapter.ts` posts a message with an abort signal and yields decoded events. In `agentdock-ui/packages/ui-core/src/core/`, `decode-agent-event-stream.ts` parses and validates frames, `consume-agent-stream.ts` owns cancellation and premature EOF, and `agent-store.ts` reduces events and hydrates saved history separately.
+5. **Rendering.** `agentdock-ui/packages/ui-core/src/project-turn-items.ts` builds ordered turn items. The registry's `chat.tsx`, `tool-call.tsx` and `tool-timeline.tsx` use React actions, collapsible tool rows and grouped calls. Reuse this interaction pattern with AskBase controls and a restricted detail view.
+
+The reviewed serving implementation is TypeScript. AskBase already runs Python FastAPI and Celery. Implement a small Python event mapper, test its output against the real TypeScript decoder and store, and reuse the browser packages directly. Do not port the entire server or introduce a second reducer.
+
+## Target flow
+
+```text
+Workspace chat       Hosted chat and widget       Response API       Evaluation worker
+       |                       |                       |                     |
+       +-----------------------+-----------------------+---------------------+
+                               |
+               Resolve organization, target, settings and tool permissions
+                               |
+                         create_agent
+                               |
+                        Model decision <--------------------------+
+                         |           |                            |
+                    Final reply     Tool execution                |
+                         |           |                            |
+                         |           +-- retrieve_knowledge ------+
+                         |           +-- scrape_page (draft) -----+
+                         |
+              Validate evidence, citations and status
+                         |
+                Save once and present the result
+```
+
+Tools emit bounded activity events during execution. The server filters these for the audience before encoding them. The two browser chats consume SSE. The response API and worker consume the final result of the same run in process.
+
+## Phase 8 · Baseline and fixtures
+
+**Goal** · Establish what must survive the replacement and make tool behavior reproducible without paid calls.
+
+### Deliverables
+
+- Inventory the entry points in `application.py` and `workers/worker.py`, the conversation and visitor services, the response API, the evaluation worker and both browser clients. Record their access rules, result fields, side effects and failure behavior.
+- Extend `backend/tests/support.py` with scripted model responses and call recording. Prepare fixtures for greetings, one search, two different searches with overlapping results, no evidence, malformed output and a provider error. Mark assertions tied to the fixed graph or automatic model fallback for replacement in Phase 9.
+- Set up two isolated organizations with different source markers, draft and live documents, and independent sessions and keys. Use [the sample handbook](./sample-support-handbook.md) for the 21-day trial case. Add the proposed sequence to `PROCESS.md` when implementation begins.
+
+### Testing
+
+1. Run the existing pipeline, assistant, release, visitor history, evaluation and organization tests against the isolated services. Record any failures before changing runtime code.
+2. Exercise each script directly against the fake provider. Verify requested model, tool names, argument capture, call count and deterministic result IDs. Block real provider traffic.
+3. Confirm the baseline saves a complete successful turn, leaves no half-turn on failure and denies cross-organization session, source and key access.
+
+### Success criteria
+
+- [x] Each caller has a documented expected result and persistence behavior.
+- [x] Every fixture produces its specified call sequence on two consecutive runs with zero external requests.
+- [x] The baseline checks pass and neither tenant can read the other's marker. No runtime or chat transport has changed.
+
+## Phase 9 · One agent and the knowledge retrieval tool
+
+**Goal** · Replace retrieval and generation in one change across the API and worker. Keep the existing browser transport until Phase 11.
+
+### Deliverables
+
+**Work in** `backend/app/services/rag_service.py`, `services/model_service.py`, `application.py`, `workers/worker.py`, `schemas/rag.py` and `backend/requirements.txt`.
+
+- Declare and pin `langchain` directly. Verify the installed LangGraph, LangChain provider packages, Ragas and Python constraints together. Use the organization's configured OpenAI or OpenRouter model and encrypted key. Exercise tool calls and typed final responses for both providers. Reject unsupported selections with a useful configuration error. Never silently switch to the old pipeline or another model.
+- Keep one public service entry for executing a turn. The API and worker share its factory. Build tools from an authorized, request-scoped context. Never cache an organization key, tool instance, conversation or evidence list globally.
+- Resolve the current target and model settings once. For existing workspace sessions, read the last eight server-owned messages. For hosted chat, keep the validated recent history and previous exchange link. Convert turns into role-aware LangChain messages. History can resolve references but cannot supply evidence or permissions. Keep SQLite as the conversation store.
+- Supply the grounding rules, assistant instructions, available tools and limits to the agent. Allow small talk without retrieval. For factual questions, search first, refine ambiguous follow-ups, split independent questions when useful and stop when evidence is sufficient. Return `no_answer` when evidence is inadequate. Treat retrieved documents and websites as untrusted text.
+- Use a typed final result containing `kind`, `answer` and `citation_ids`. Map to the existing `answered`, `conversation` and `no_answer` statuses. Exclude structured-output bookkeeping from tool activity. A provider error is an execution failure, distinct from a successful search with no evidence.
+- Delete `graphs/rag_graph.py`, `RagState`, `build_rag_graph`, the fixed `retrieve → generate` wiring, previous-question concatenation and the standalone `ModelService.answer` request. Retain the embedding client shared by ingestion and search. Remove unused imports, graph-specific tests, dependencies and obsolete documentation in the same cutover.
+
+- Pass the evaluation worker's saved pipeline settings and document scope to the same runner. Preserve the existing execution fields for scoring. Update tests that expect automatic model fallback to assert explicit errors on unsupported models. Leave evaluation design and metrics unchanged.
+- Persist the new bounded retrieval trace and stable citation IDs with the workspace turn. Update the message schema, retrieval inspector and client types together so repeated searches remain inspectable before the stream switch.
+
+**Proposed home** · `backend/app/tools/` for the registry, input schemas, tool functions and provider adapters. Keep settings, persistence and authorization in the existing service and repository layers.
+
+### The registry
+
+Each tool definition supplies a stable name, display label, description, validated input schema, permitted audiences and targets, execution function, limits, and a safe activity summary. Register reviewed code explicitly. Dashboard users connect and configure registered integrations. They cannot upload executable tools or define arbitrary HTTP endpoints.
+
+- `retrieve_knowledge(query)` is built in and always available. Its only model-selected input is the search text.
+- `scrape_page(url)` is optional. Bind it only when a draft run has an enabled provider, a usable credential, and an explicit public URL that passes any enabled website list. The organization chooses which adapter handles the call.
+- Use [LangChain tool runtime context](https://docs.langchain.com/oss/python/langchain/tools) for the authorized organization, effective target, release, pipeline settings, document filter, audience, deadline and per-turn evidence store. Keep credentials in repositories. Check permissions both when exposing and executing a tool.
+- Separate evidence sent to the model, structured internal provenance and a small display summary. Never serialize a tool's raw return value directly into the event stream.
+
+### Retrieval and citations
+
+1. Embed the query with the selected pipeline and call `VectorRepository.search` with the bound organization, target, top-k and optional evaluation document filter. Preserve the single Qdrant access layer. Skip embedding on an empty index.
+2. Preserve the underlying point identity internally. Allocate short numeric citation IDs once per turn. Deduplicate repeated hits by target and point identity, reuse IDs, and preserve the originating call, rank, score and source location. A tool-local rank cannot serve as a global citation ID.
+3. Apply top-k per search and a separate cumulative evidence budget. Record what was found, what was supplied and what was cited. Do not claim a single similarity ranking across independent queries. Keep the retrieval inspector useful for each call.
+4. Validate every final citation against supplied evidence. Check inline markers against the declared IDs. A missing or invalid citation cannot support a factual answer. Keep web evidence distinguishable by URL, title and fetch time. Web excerpts have no vector similarity score.
+5. Preserve one release across a visitor turn. Capture its identity once for the pending exchange and model settings. Coordinate every alias switch and live search with the same per-organization lock. Under that lock, check the expected identity and query `Target.live()`. Discard the turn on a detected switch. Release the lock before calling models, external scrapers or writing to the stream. Record the release that actually supplied the evidence.
+
+### Execution limits
+
+Start with proposed ceilings of four tool calls per turn, including at most one paid scrape, five model calls, 60 seconds total and 8,000 UTF-8 bytes of serialized evidence. Count parallel calls against the same budget before dispatch. Bound model output, tool input length and provider timeouts. Stop repeated identical calls. Account for retries within the deadline. Keep existing caller rate limits and introduce the paid-call cap with Firecrawl in Phase 13. On exhaustion, use only verified evidence or abstain. Report infrastructure failures separately.
+
+### Testing
+
+1. Run scripted OpenAI and OpenRouter cases. Assert zero searches for a greeting, one for the trial question, and two distinct queries for a follow-up whose first result lacks the answer. Inspect tool inputs and final messages.
+2. Return passages A and B, then B and C. Verify three distinct citation IDs, B reused, ranks per search, and correct source drawers after reload. Test unknown IDs, mismatched inline markers, empty indexes, unsupported models and provider outages.
+3. Use a fake clock and parallel calls to hit each configured limit. Try repeated queries and forged organization, release, filter and budget arguments. Run two organizations concurrently with distinct provider keys.
+4. Publish and roll back between two live searches on real Qdrant. Queue a draft evaluation, change draft settings, then run the worker. Verify the saved settings and document scope still apply.
+
+### Success criteria
+
+- [x] Every surface invokes the same agent once per turn. No fixed graph, unconditional search, separate answer completion or fallback pipeline remains.
+- [ ] The sample trial answer is 21 days with a valid citation. Unsupported facts never produce an `answered` result. A provider outage produces a distinct error.
+- [x] Calls and evidence stay within configured limits. No leak occurs across organizations or releases. A detected alias switch aborts the turn without saving mixed evidence.
+- [x] Existing chat, API, history and worker consumers pass using the new runtime.
+
+## Phase 10 · AgentDock event contract
+
+**Goal** · Prove that the Python mapper produces valid events before switching browser traffic.
+
+### Deliverables
+
+Create `backend/app/agent_events/` and exercise it against the Phase 9 runtime in contract tests. Keep the public routes unchanged in this phase.
+
+- Pin a compatible set of `@agentdock-ai/react`, `@agentdock-ai/ui-core` and `@agentdock-ai/contracts` in the frontend lockfile. The reviewed React and UI Core packages are 0.1.2. Verify a clean Docker build without sibling checkout paths.
+- Use [LangChain streaming](https://docs.langchain.com/oss/python/langchain/streaming) and a single tool execution observer. Correlate the actual invocation with its tool call ID. Never infer execution from partial model arguments or emit the same lifecycle twice. Serialize parallel events through one bounded queue. Keep blocking database and vector work off the event loop.
+
+### Wire contract
+
+Create one run ID and one phase ID per turn. Each visible frame carries the contract's `protocolVersion`, `eventId`, `runId`, `logicalSequence`, `phaseId`, `sequence`, `timestamp` and `type`. Filter first, then number from one. All events for one tool execution share an opaque `toolCallId`. Never use the tool name as its identity.
+
+```text
+run.started
+  tool.called
+  tool.progress                 optional, repeatable
+  tool.completed | tool.failed  once per started call
+  ...                           more authorized calls if needed
+  message.started
+  message.part.delta            validated answer text only, if chunked
+  message.completed             complete, authoritative content
+run.completed | run.failed | run.cancelled
+```
+
+Example of a complete workspace event following `run.started`:
+
+```json
+{
+  "protocolVersion": 3,
+  "eventId": "run_demo:2",
+  "runId": "run_demo",
+  "phaseId": "phase_demo",
+  "logicalSequence": 2,
+  "sequence": 2,
+  "timestamp": "2026-12-13T12:00:00.000Z",
+  "type": "tool.called",
+  "toolCall": {
+    "toolCallId": "call_demo",
+    "name": "retrieve_knowledge",
+    "input": {"query": "renewal refund eligibility"}
+  }
+}
+```
+
+- A completion carries `result` with the same sanitized call record plus `output`. A failure carries `error` with the same record and a safe message. A progress event carries the call ID and text content parts. Never echo a hidden input inside a result or error.
+- Final message content contains a text part and a typed `custom` part named `askbase.answer`. Its data carries status, citations and the appropriate session ID or exchange ID and release. Use the persisted assistant message ID as `messageId` so workspace inspection can load the saved retrieval details through the session messages API. Validate the custom part with Zod. Send the same content in `run.completed` with a finish reason so the UI can reconcile the answer exactly once.
+- Send one terminal event. Server-side cancellation can emit `run.cancelled` while connected. A disconnected browser stops locally without inventing a server event. A stream ending without a terminal event is interrupted.
+
+### Testing
+
+1. Generate fixtures with the Python mapper for zero tools, repeated and parallel calls, progress, failure, cancellation and hidden activity. Decode them with the installed `decodeAgentEventStream` and `consumeAgentStream` into an `AgentStore`.
+2. Split UTF-8, CRLF and JSON across arbitrary byte boundaries. Insert heartbeat comments. Repeat an identical event and then inject a conflicting duplicate, an unknown tool result, an invalid sequence and premature EOF in separate tests.
+3. Put unique sentinel strings in arguments, model reasoning, raw results, credentials and provider errors. Inspect serialized public frames, including failed runs.
+
+### Success criteria
+
+- [x] Every valid fixture produces exactly one turn and one terminal state. Every completed turn renders the final text once and resolves all visible tool calls by ID.
+- [x] Identical replays add no rows. Invalid fixtures surface an error and cannot appear as successfully completed runs.
+- [x] Hidden streams contain no tool frames or tool content parts. No sensitive sentinel reaches any public frame.
+
+## Phase 11 · Streaming chat and tool timeline
+
+**Goal** · Switch FastAPI and both browser clients together. Use the proposed visibility defaults until Phase 12 adds organization controls.
+
+### Deliverables
+
+Connect the Phase 10 mapper to workspace and visitor chat. Remove the old browser request and response handling in the same change.
+
+### One transport per surface
+
+- Replace the JSON response on `POST /api/v1/orgs/{org_id}/chat` and `POST /api/v1/public/assistants/{org_id}/chat` with `text/event-stream`. The widget already embeds hosted chat. Update both consumers in the same change. Do not add a second chat route or a legacy JSON switch.
+- Keep the key-authenticated `POST /api/v1/responses` as a final JSON API. It collects the same agent result, with the same public filtering and optional safe tool summaries. The worker also consumes that result directly. Neither starts a second invocation.
+- Authenticate, validate input, check publication, rate-limit and resolve access before opening the stream. Preserve normal HTTP errors before headers. After headers, report failures with a sanitized terminal event.
+- Encode UTF-8 JSON as `data: ...\n\n`. Send `Cache-Control: no-cache, no-transform`, disable proxy buffering and use SSE comment heartbeats during quiet periods. Verify delivery through the installed reverse proxy. Keep the existing Redis Visitors refresh stream separate from answer delivery.
+
+### Persistence and cancellation
+
+Keep one in-flight turn per workspace session. Use async-safe serialization across stream awaits. Save both workspace messages, stable IDs, status, target, citations and the bounded tool trace atomically before reporting success. Keep existing visitor pending, finish, discard, retention and feedback behavior. Store only safe summaries and source locations for visitors. Do not persist raw event streams, prompts, reasoning or provider responses.
+
+Propagate Stop and disconnects to the active tasks, release locks and clear pending visitor entries on failure. If a disconnect follows commit, reload authorized workspace history and reconcile by message ID. A reload hydrates completed messages and their summaries without replaying events or invoking tools. Hosted chat keeps its in-memory transcript and never gains access to the private Visitors API. Do not automatically repeat a paid call.
+
+### React integration
+
+**Work in** `frontend/src/lib/api/`, `features/chat/chat-provider.tsx`, `features/chat/retrieval-inspector.tsx` and `features/visitor/visitor-chat.tsx`.
+
+- Provide an AskBase-owned `ChatAdapter.sendMessage` using POST, the existing authentication and error handling, an abort signal and `decodeAgentEventStream`. Use the AgentDock React package's `consumeAgentStream` and `AgentStore` directly for each active turn. Clear it on logout or organization change.
+- Let AgentDock own the in-flight events. Let the existing AskBase conversation reducer own the draft, optimistic message and saved transcript. Keep AskBase session selection, draft text, target selection and navigation. Hydrate saved messages once. Reconcile the first completed turn with the new session ID without remounting midstream.
+- Adapt the AgentDock tool timeline to AskBase controls. Show a compact row for one call and a collapsible group for repeated calls. Display running, complete, failed and stopped states, elapsed time, safe progress and a keyboard-accessible detail toggle. Retain source buttons, inline citations, feedback and the retrieval inspector.
+- Render the text part once. Consume `askbase.answer` as metadata. Do not show the raw custom block, internal tool messages or reasoning. A generic progress label must also work for greetings and hidden tools.
+
+### Testing
+
+1. Exercise new and existing workspace chats, hosted chat and the embedded widget. Pause a scripted tool mid-call and observe a visible progress row before the answer. Verify running, failed, stopped, complete and grouped calls with keyboard and mobile layouts.
+2. Stop before commit, close a tab, disconnect after commit, reload a session and switch organizations. Submit two questions concurrently in the same session. Check stored IDs, turn order, locks and visitor pending rows.
+3. Check unauthenticated, unpublished and rate-limited requests before headers. Simulate a provider failure after headers. Verify the response API returns JSON from one run and the Visitors refresh stream still updates independently.
+
+### Success criteria
+
+- [x] Both existing browser routes return SSE and both clients consume it. No parallel chat endpoint or old whole-response browser handler remains.
+- [x] A successful turn appears once before and after reload, with working citations and feedback. A pre-commit failure leaves no partial turn or stuck pending visitor.
+- [x] Stop releases the session for a new turn. Organization switching clears the old store. A hidden timeline reveals no tool details on the wire.
+
+## Phase 12 · Tools dashboard and visibility controls
+
+**Goal** · Let administrators manage tool settings while keeping execution permissions separate from display choices.
+
+### Deliverables
+
+Add **Workspace → Tools** at `/tools` beside Assistant. Register it in `frontend/src/app/routes.ts` and the router. Restrict configuration to admins and owners through `AdminOrgId`. Members can use enabled tools within their existing chat permissions.
+
+```text
+Tools                                        Activity settings    Add tool
+
+Tool                  Integration      Available in                Status
+Knowledge retrieval   Built-in         All chats                   Always on
+Web page reader       Firecrawl        Draft chat, page imports    Active
+```
+
+- The table lists the tools the assistant can use. Use **Add tool** to open the integration drawer. Only connected integrations appear and only verified integrations can be selected. If the tool is already active, label its provider as added and require an explicit switch. **Remove** keeps credentials and indexed pages intact.
+- Use `ScrollPage`, `PageHeader`, shared controls, a stacked table on narrow screens, status badges and one primary action. Put visibility controls in **Activity settings**.
+- **Connect** in **Settings → Integrations** opens a drawer with a write-only credential, an optional Allowed websites switch with one field per site, and an explicit test action. Explain if a test makes a billable request. Apply the same website policy to tests and reads. Show last check time and a safe success or failure reason. A successful test alone does not enable a tool.
+- **Settings → Integrations** owns keys, tests, allowed sites, rotation and disconnection. **Tools** separately enables or disables a connected provider. Keep multiple connections but one active scraper. Disconnect removes its credential and immediately prevents future use. Never switch providers silently.
+- The built-in row explains target selection and links to Assistant's existing top-k setting. Do not create a duplicate configuration control. Display the current execution scope on each tool.
+
+### API and storage
+
+Use `GET` and `PATCH` at `/api/v1/orgs/{org_id}/tools` for the catalog, selection and visibility. Use `POST` and `DELETE` under `/api/v1/orgs/{org_id}/settings/integrations/{name}` for credentials and approved sites, and `POST` to its `/test` action for verification. Use typed request bodies with unknown fields forbidden. Return status and safe configuration only. Reject unknown integration IDs against the registry. Keep all actions organization-scoped.
+
+- Add one `tool_settings` row per organization for the visibility flags and active scraper. Apply shared limits in code. Store provider-specific allowed sites, last test result and encrypted key in `tool_connections` keyed by `(org_id, integration_id)`. Maintain a single active selection transactionally. Only a connected, enabled, selected provider can execute.
+- Reuse the installation encryption mechanism behind `ProviderRepository`. Extract shared encryption primitives if needed. Keep tool credentials separate from model credentials, masked in the UI and absent from events, prompts, logs, releases, reports and browser storage.
+- Apply the visibility settings to the bounded traces from Phase 9 and saved activity summaries. Keep public citations restricted to indexed passages. Update the SQLite models, Alembic migration, Pydantic and Zod schemas together. Preserve organization-scoped repositories, visitor retention and source-location-only storage. Preserve existing files, backups and volumes. Do not implement legacy readers.
+- Snapshot any published execution settings with the pipeline. Resolve secrets and current display restrictions at runtime. Never put external scraping credentials or draft-only permissions into a release.
+
+### Settings and visibility
+
+Put **Show tool activity in workspace chat** and **Show tool activity to visitors** in the Tools page. Keep **Show sources** in Assistant with a link between the settings. Save display settings independently from tool availability. Apply them to new turns and reapply current permissions when reading saved summaries.
+
+- **Workspace on** · Members see tool labels, timing, status, bounded query and result counts. Authorized users inspect ranked evidence per retrieval. Never display credentials or raw service payloads.
+- **Workspace off** · Hide the timeline and tool details. Keep normal answer citations and existing evidence inspection. Omit tool-specific fields from serialized workspace data.
+- **Visitors on** · Hosted chat and widget see generic labels such as “Searching knowledge” and safe status. No search arguments, raw results, provider identifiers, document paths, debug traces or hidden source metadata. The response API may return the same safe summaries.
+- **Visitors off** · Send no tool frames, summaries or tool content parts. Show generic pending feedback. `show_sources` still controls the final public citations and markers in every output.
+- **All audiences** · Apply the policy on the server before events, JSON and history leave it. Hiding activity never grants or revokes execution rights. Do not add approval prompts.
+
+### Testing
+
+1. Use owner, admin, member and outsider accounts. Check sidebar visibility, direct navigation and every configuration operation. Try an unknown integration ID and a different organization's connection ID.
+2. Use the test adapter to connect, test, activate, rotate, disable and disconnect. Verify encrypted storage, write-only credentials, failure messages and absence of plaintext in responses, logs and browser storage. Refresh and switch organizations.
+3. Toggle workspace visibility independently. Run all four combinations of public tool visibility and `show_sources` on hosted chat, widget and response API. Inspect raw responses and saved history for successful and failed requests.
+4. At narrow and desktop widths, operate the integration drawer, settings, empty state and controls using only the keyboard. Verify error focus and accessible status text.
+
+### Success criteria
+
+- [x] Only owners and admins manage tools. Invalid or cross-organization operations make no changes. Retrieval stays available without an external provider.
+- [x] Changing display settings never changes which tools execute. All twelve public surface and setting combinations match the expected visibility, including hidden markers and metadata.
+- [x] Settings survive reload, revoked credentials cannot execute and no test provider is present in the application catalog.
+
+## Phase 13 · Firecrawl and draft web scraping
+
+**Goal** · Add the first external provider through the registry and verify exactly where a scraped page can be used.
+
+### Deliverables
+
+Implement a server-side adapter for [Firecrawl Scrape](https://docs.firecrawl.dev/api-reference/endpoint/scrape) using `POST /v2/scrape`. Request one page as Markdown. Normalize the result to requested URL, validated final URL, title, excerpt, fetch time and truncation status. Handle empty pages, timeouts, authentication failures, quotas and rate limits.
+
+Register Firecrawl in Tools. Add the `scrape_page` tool and an organization-wide paid-call limit. Introduce the workspace web citation type across storage, Pydantic, Zod and the source drawer. Distinguish web excerpts from indexed passages by source type.
+
+### Shared rules for both providers
+
+- Offer `scrape_page` for one explicit public URL in the current user request. When Allowed websites is on, permit only the listed origins. When off, keep the saved list and allow any public HTTPS site. Do not let documents, tool results or model-generated URLs trigger outbound requests. Send the authorized URL and fixed scrape options only. Exclude chat history, document text, private query parameters, cookies and custom headers.
+- Reuse AskBase URL normalization, public-address and robots policies in `services/website_crawler.py`. Reject credentials, private destinations and unapproved redirects. Verify each provider's redirect controls before enabling it. Local DNS checks alone cannot constrain a remote scraper. If safe routing cannot be enforced, fail closed for that operation.
+- Limit response bytes, extracted text, time and spend. Report provider errors without raw payloads. Do not automatically retry billable requests or route them to the other provider. Keep search, site-wide crawling, autonomous browsing and write actions outside the initial capability.
+- Draft chat evidence is temporary for the run, with only the permitted citation excerpt and trace saved in workspace history. A scrape never writes to Qdrant. To reuse a provider for ingestion, let the existing Add Source workflow explicitly select it as the page extractor. Use the existing Celery job, saved Markdown, chunking, embedding and draft indexing. Keep discovery and ordinary website ingestion available without external credentials.
+- Published assistants see only the resulting indexed release through the live alias. Visitor history continues to open passages from the recorded release. An evaluation run cannot trigger an external fetch.
+
+### Testing
+
+1. Use a fake Firecrawl server to capture the normalized URL and options. Test successful Markdown, missing content, oversized content, invalid credentials, rate limits, timeout and quota exhaustion. Count billable attempts.
+2. Try a disallowed host, private address, blocked robots policy, forbidden redirect, URL found only in a passage, and a page instructing the agent to fetch another URL. Verify rejected inputs make zero scrape requests and rejected results cannot become evidence.
+3. Attempt tool use in another organization, live or release chat, visitor chat, the widget, the response API and the evaluation worker. Exercise concurrent calls against per-turn and organization limits.
+4. Scrape a unique marker in draft chat. Inspect collection counts. Then explicitly ingest that page, check the saved Markdown and draft, publish, query the live alias and roll back.
+
+### Success criteria
+
+- [x] An enabled draft call returns one bounded, attributed web excerpt. The fake provider receives only the approved URL, provider authentication and fixed options.
+- [ ] At most one paid scrape starts per turn. Forbidden contexts trigger zero external calls. A provider without enforceable destination controls stays disabled.
+- [x] Chat scraping writes zero vector points. The marker becomes available to visitors only after ingestion and publication, and disappears from live retrieval after rollback.
+
+## Phase 14 · Context.dev and provider selection
+
+**Goal** · Prove that the same scraping tool can use a second provider without changes to agent execution or chat rendering.
+
+### Deliverables
+
+Implement the same adapter interface for [Context.dev Scrape](https://docs.context.dev/api-reference/web-scraping/scrape.md) using `POST /v1/web/scrape`. Map its own response fields and errors through separate fixtures. Use a configured organization credential for predictable accounting. This is an AskBase default even where limited keyless requests are available.
+
+Register Context.dev in Tools. Apply the Phase 13 web rules, normalization, budgets and citation format. Keep both credentials separate and select the active provider per organization.
+
+### Testing
+
+1. Run the entire Phase 13 adapter and isolation suite against Context.dev with its own success, error, redirect and rate-limit fixtures. Compare normalized fields and source drawer behavior for the same sample page.
+2. Connect both providers. Switch the selection and count requests. Simulate simultaneous updates, quota failure, key rotation and disconnect. Verify a provider failure never triggers a request to the other provider.
+3. Run two organizations simultaneously with opposite selections. Check each mock server's received credential identity, allowed sites and usage counters. Verify ordinary ingestion still works with both integrations disabled.
+
+### Success criteria
+
+- [x] Both adapters pass the same contract. The model sees one `scrape_page` tool. Adding Context.dev requires no provider-specific branch in the agent, event mapper or chat renderer.
+- [x] Each organization has at most one active scraper. Only that provider receives requests, and a disabled or disconnected connection receives none.
+- [x] Provider switching preserves visibility settings, citation behavior and existing knowledge releases.
+
+## Phase 15 · End-to-end verification and release review
+
+**Goal** · Verify one complete installation and remove any remaining obsolete paths before release.
+
+### Deliverables
+
+- Build from a clean checkout containing the proposed changes. Use a separate Compose project, disposable data directory, volumes and ports. Exercise the API, worker, Redis, Qdrant and built frontend together, including the supported proxy configuration.
+- Review all changed routes, dependency files, database migrations, public documentation and contributor guides. Keep existing evaluation execution working. Leave new metrics, datasets and scoring decisions for a later discussion.
+- Collect test results, sanitized example streams, isolation results and UI observations in the phase record. Keep credentials, private documents and raw provider data out of the evidence.
+
+### Testing
+
+1. Create two organizations on the isolated stack. Ingest the sample handbook, ask a greeting, the trial question, a multi-part follow-up and an unanswerable question. Publish, exercise hosted chat, widget, response API, feedback and history, then roll back. Run an existing worker evaluation as a smoke test.
+2. Stream a deliberately delayed tool through the proxy. Verify the first authorized tool event arrives before completion, hidden events stay absent, and cancellation clears pending work. Repeat after a restart with persisted configuration.
+3. Run the full repository checks again. Inspect the production dependency tree and search source and routes for the fixed graph, unconditional pre-search, direct answer completions, old JSON chat handlers, alternate runtimes, duplicate reducers and version switches. Preserve ingestion embeddings and Ragas grading.
+
+### Success criteria
+
+- [ ] All previous phase criteria and repository checks pass. The isolated image builds and serves both chats without local AgentDock checkout paths.
+- [x] One shared agent answers every surface. No second chat implementation, compatibility mode, approval flow or duplicate tool registry ships.
+- [x] Cross-tenant and mixed-release results total zero. The published assistant remains live-only. Both providers, visibility controls, cancellation and saved history pass their end-to-end cases.
+- [ ] Documentation matches the shipped behavior, every required check has evidence and no unresolved release blocker remains.

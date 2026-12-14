@@ -33,6 +33,56 @@ class ToolTests(AssistantCase):
             assert not self.client.get(settings).json()["integrations"][0]["connected"]
             assert self.client.patch(settings, json={"scraper": "unknown"}).status_code == 404
 
+    def test_website_lists_are_optional_and_scoped_to_each_connection(self):
+        other = self.base_of(self.create_org("Other"))
+
+        def catalog(base):
+            return {row["id"]: row for row in self.client.get(base + "/tools").json()["integrations"]}
+
+        path = "/settings/integrations/firecrawl"
+        for base in (self.base, other):
+            assert self.client.post(base + path, json={"api_key": "test-only"}).status_code == 204
+            assert not catalog(base)["firecrawl"]["restrict_websites"]
+        for invalid in ([], ["http://example.org"], ["https://*.example.org"], ["https://example.org/docs"],
+                        ["https://one.org,two.org"], ["https://example.org"] * 21):
+            response = self.client.post(self.base + path, json={"restrict_websites": True, "origins": invalid})
+            assert response.status_code == 422
+        origins = ["https://example.org", "https://docs.example.org"]
+        response = self.client.post(self.base + path, json={
+            "restrict_websites": True, "origins": ["https://EXAMPLE.org:443/", *origins],
+        })
+        assert response.status_code == 204
+        assert self.client.post(self.base + path, json={"api_key": "rotated"}).status_code == 204
+        saved = catalog(self.base)
+        assert saved["firecrawl"]["origins"] == origins
+        assert saved["firecrawl"]["restrict_websites"]
+        assert not saved["contextdev"]["restrict_websites"]
+        for enabled in (False, True):
+            assert self.client.post(self.base + path, json={"restrict_websites": enabled}).status_code == 204
+            connection = catalog(self.base)["firecrawl"]
+            assert connection["origins"] == origins and connection["restrict_websites"] == enabled
+        assert catalog(other)["firecrawl"]["origins"] == []
+        assert not catalog(other)["firecrawl"]["restrict_websites"]
+
+    def test_web_assignments_are_atomic_scoped_and_revoked_individually(self):
+        other = self.base_of(self.create_org("Another"))
+        path = self.base + "/settings/integrations/"
+        settings = self.base + "/tools"
+        for name, adapter in SCRAPERS.items():
+            with patch.object(adapter, "scrape"):
+                assert self.client.post(path + name, json={"api_key": "fixture"}).status_code == 204
+                assert self.client.post(path + name + "/test", json={"url": "https://example.org"}).status_code == 204
+        changes = {"search_news": "contextdev", "search_web": "contextdev", "scraper": "firecrawl", "web_call_limit": 2}
+        assert self.client.patch(settings, json=changes).status_code == 204
+        assert self.client.patch(other + "/tools", json=changes).status_code == 409
+        assert self.client.get(other + "/tools").json()["search_web"] is None
+        assert self.client.patch(settings, json={"web_call_limit": 5}).status_code == 422
+        assert self.client.patch(settings, json={"scraper": None, "map_site": "missing"}).status_code == 404
+        assert self.client.delete(path + "contextdev").status_code == 204
+        state = self.client.get(settings).json()
+        assert state["search_web"] is state["search_news"] is None
+        assert state["scraper"] == "firecrawl" and state["web_call_limit"] == 2
+
     def test_only_admins_manage_connections(self):
         assert (
             self.client.post(
@@ -81,6 +131,70 @@ class WebToolTests(AssistantCase):
         result = self.client.post(path + "/test", json={"url": "https://example.com/"})
         assert result.status_code == 204, result.text
         assert self.client.patch(self.base + "/tools", json={"scraper": name}).status_code == 204
+
+    def test_toggling_websites_for_both_scrapers(self):
+        from support import call, final
+        from test_sources import fixture_fetch
+
+        for provider in ("firecrawl", "contextdev"):
+            path = f"{self.base}/settings/integrations/{provider}"
+            url = f"https://{provider}.example.org/guide"
+            origins = ["https://example.com", "https://docs.example.org"]
+            payload = (
+                {"success": True, "data": {"metadata": {"url": url}, "markdown": "Example"}}
+                if provider == "firecrawl" else {"url": url, "markdown": {"success": True, "data": "Example"}}
+            )
+            with (
+                patch("app.tools.scrapers.fetch", side_effect=fixture_fetch),
+                patch("app.services.website_crawler.fetch", side_effect=fixture_fetch),
+                patch.object(SCRAPERS[provider], "request", return_value=payload) as request,
+            ):
+                assert self.client.post(path, json={"api_key": "test-only", "origins": origins}).status_code == 204
+                assert self.client.post(path + "/test", json={"url": url}).status_code == 422
+                request.assert_not_called()
+                assert self.client.post(path, json={"restrict_websites": False, "origins": origins}).status_code == 204
+                item = next(row for row in self.client.get(self.base + "/tools").json()["integrations"]
+                            if row["id"] == provider)
+                assert not item["restrict_websites"] and item["origins"] == origins
+                for blocked in ("http://example.org", url + "?q=1", url + "#part", "https://example.org/private"):
+                    assert self.client.post(path + "/test", json={"url": blocked}).status_code == 422
+                request.assert_not_called()
+                assert self.client.post(path + "/test", json={"url": url}).status_code == 204
+                assert self.client.patch(self.base + "/tools", json={"scraper": provider}).status_code == 204
+                question = "Read " + url
+                self.provider.scripts[question] = [call("scrape_page", url=url), final("Example [1]", [1])]
+                answer = chat_result(self.client.post(self.base + "/chat", json={"question": question}))
+                assert answer["citations"][0]["source_url"] == url
+                source = self.client.post(
+                    self.base + "/sources/websites", json={"websites": [{"url": url, "extractor": provider}]}
+                )
+                assert source.status_code == 202
+                assert request.call_count == 2
+                assert self.client.post(path, json={"restrict_websites": True, "origins": origins}).status_code == 204
+                assert self.client.get(self.base + "/tools").json()["scraper"] is None
+                assert self.client.post(path + "/test", json={"url": url}).status_code == 422
+                assert request.call_count == 2
+
+    def test_capabilities_are_visible_without_a_url_or_paid_call(self):
+        from support import final
+        from test_sources import fixture_fetch
+
+        with (
+            patch("app.tools.scrapers.fetch", side_effect=fixture_fetch),
+            patch("app.services.website_crawler.fetch", side_effect=fixture_fetch),
+            patch.object(SCRAPERS["contextdev"], "request", return_value={
+                "url": "https://example.com/", "markdown": {"success": True, "data": "OK"},
+            }) as request,
+        ):
+            self.enable("contextdev")
+            question = "Can you use Context.dev?"
+            self.provider.scripts[question] = [final("I can read a page with Context.dev.", [], "conversation")]
+            assert chat_result(self.client.post(self.base + "/chat", json={"question": question}))["status"] == "conversation"
+            body = self.provider.requests[-1][1]
+            assert "For any factual question call retrieve_knowledge" not in body["messages"][0]["content"]
+            tools = {t["function"]["name"]: t["function"]["description"] for t in body["tools"]}
+            assert "Context.dev" in tools["scrape_page"]
+            assert request.call_count == 1  # connection test only
 
     def test_firecrawl(self):
         self.check_scraper(

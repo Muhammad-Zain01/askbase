@@ -1,40 +1,37 @@
-"""Fixed provider endpoints for approved, public, single-page reads."""
+"""Fixed provider endpoints. Credentials, routes and request bounds stay server-side."""
 
 import json
-from time import monotonic
+import re
+from time import monotonic, sleep, time
 from urllib.parse import urlsplit
 
 import httpx
 
 from app.core.errors import ServiceError
+from app.schemas.web import WebLimits
 from app.services.website_crawler import (
     MAX_BYTES,
     ScrapedPage,
     WebsiteCrawler,
     fetch,
-    normalize_url,
+)
+from app.tools.web_results import (
+    approved_url, crawl_results, public_result_url, results,
 )
 
 
-def approved_url(url: str, origins: list[str]) -> str:
-    try:
-        normalized = normalize_url(url)
-        parts = urlsplit(normalized)
-    except ValueError as exc:
-        raise ServiceError(422, "Invalid website URL.") from exc
-    if parts.scheme != "https" or parts.query or "#" in url or f"https://{parts.netloc}" not in origins:
-        raise ServiceError(422, "Choose a public HTTPS page on an allowed website without a query or fragment.")
-    return normalized
+def check_page(url, origins):
+    url = approved_url(url, origins)
+    crawler = WebsiteCrawler(url)
+    response = fetch(url, lambda candidate: candidate == url and crawler.allowed(candidate))
+    if response.url != url or response.status != 200:
+        raise ServiceError(422, "Use a direct, publicly readable page URL.")
+    return url
 
 
 class Scraper:
-    def scrape(self, key: str, url: str, origins: list[str], *, before_request=None) -> ScrapedPage:
-        url = approved_url(url, origins)
-        crawler = WebsiteCrawler(url)
-        # Resolve and pin locally, check robots, and refuse redirects before sending a paid request.
-        response = fetch(url, lambda candidate: candidate == url and crawler.allowed(candidate))
-        if response.url != url or response.status != 200:
-            raise ServiceError(422, "Use a direct, publicly readable page URL.")
+    def scrape(self, key: str, url: str, origins: list[str] | None, *, before_request=None) -> ScrapedPage:
+        url = check_page(url, origins)
         if before_request:
             before_request()
         try:
@@ -50,13 +47,27 @@ class Scraper:
             raise ServiceError(502, "Could not read the page from the web service.") from exc
 
     def request(self, key, url):
-        deadline = monotonic() + 25
+        return self.send(key, self.endpoint, json=self.payload(url))
+
+    def run(self, key, operation, value, origins, check, freshness=None, *, limits=WebLimits()):
+        if operation in ("map_site", "crawl_site"):
+            value = check_page(value, origins)
+            origins = ["https://" + urlsplit(value).netloc]
+        check()
+        try:
+            return self.execute(key, operation, value, origins, check, freshness, limits)
+        except (KeyError, TypeError, AttributeError, ValueError, httpx.HTTPError) as exc:
+            raise ServiceError(502, f"{self.name} could not complete this web request.") from exc
+
+    @staticmethod
+    def send(key, endpoint, *, method="POST", timeout=20, **options):
+        deadline = monotonic() + timeout + 5
         with httpx.stream(
-            "POST",
-            self.endpoint,
+            method,
+            endpoint,
             headers={"Authorization": f"Bearer {key}"},
-            json=self.payload(url),
-            timeout=20,
+            **options,
+            timeout=timeout,
             follow_redirects=False,
         ) as response:
             if response.status_code in (401, 403):
@@ -64,6 +75,8 @@ class Scraper:
             if response.status_code in (402, 429):
                 raise ServiceError(502, "The service quota or rate limit was reached.")
             response.raise_for_status()
+            if method == "DELETE":
+                return None
             data = bytearray()
             for part in response.iter_bytes(chunk_size=65536):
                 data.extend(part)
@@ -88,6 +101,69 @@ class Firecrawl(Scraper):
             raise ServiceError(502, "Firecrawl could not read that page.")
         return meta["url"], meta.get("title"), data["markdown"]
 
+    def execute(self, key, operation, value, origins, check, freshness, limits):
+        base = "https://api.firecrawl.dev/v2"
+        if operation in ("search_web", "search_news"):
+            source = "news" if operation == "search_news" else "web"
+            limit = limits.news_results if source == "news" else limits.search_results
+            body = dict(query=value, sources=[{"type": source}], limit=limit)
+            if origins is not None:
+                body["includeDomains"] = [urlsplit(site).hostname for site in origins]
+            if freshness:
+                body["tbs"] = {"day": "qdr:d", "week": "qdr:w", "month": "qdr:m"}[freshness]
+            payload = self.send(key, base + "/search", json=body)
+            return results(payload["data"][source], origins, limit=limit)
+        if operation == "map_site":
+            payload = self.send(key, base + "/map", json=dict(url=value, limit=limits.map_links, includeSubdomains=False))
+            return results(payload["links"], origins, limit=limits.map_links, links=True)
+        if operation == "crawl_site":
+            payload = self.job(key, base + "/crawl", dict(
+                url=value, limit=limits.crawl_pages, maxDiscoveryDepth=limits.crawl_depth, allowExternalLinks=False,
+                allowSubdomains=False, ignoreQueryParameters=True, ignoreRobotsTxt=False,
+                scrapeOptions={"formats": ["markdown"], "onlyMainContent": True},
+            ), check)
+            return crawl_results(payload, origins, limits.crawl_pages)
+        if operation == "research_web":
+            schema = {"type": "object", "properties": {"findings": {"type": "array", "items": {
+                "type": "object", "properties": {k: {"type": "string"} for k in ("title", "url", "description")},
+                "required": ["title", "url", "description"],
+            }}}, "required": ["findings"]}
+            body = dict(prompt=f"Return up to {limits.research_sources} findings, each with its exact source URL and supporting "
+                        "description. Research: " + value, schema=schema, maxCredits=limits.firecrawl_credits, effort="low")
+            if origins is not None:
+                body.update(urls=origins, strictConstrainToURLs=True)
+            data = self.job(key, base + "/agent", body, check)
+            return results(data["findings"], origins, limit=limits.research_sources)
+        raise ServiceError(422, "Unknown web tool.")
+
+    def job(self, key, endpoint, body, check):
+        job = self.send(key, endpoint, json=body)
+        identifier = job["id"]
+        if not isinstance(identifier, str) or not re.fullmatch(r"[a-zA-Z0-9_-]{1,128}", identifier):
+            raise ServiceError(502, "Invalid Firecrawl job identifier.")
+        # Never follow provider-supplied status or pagination URLs with a bearer token.
+        path = f"{endpoint}/{identifier}"
+        terminal = False
+        deadline = monotonic() + 40
+        try:
+            while monotonic() < deadline:
+                check()
+                status = self.send(key, path, method="GET", timeout=8)
+                if status["status"] == "completed":
+                    terminal = True
+                    return status["data"]
+                if status["status"] in ("failed", "cancelled"):
+                    terminal = True
+                    raise ServiceError(502, "Firecrawl could not complete the job. Check your credit limit.")
+                sleep(1)
+            raise ServiceError(504, "Firecrawl took too long. Try a narrower request.")
+        finally:
+            if not terminal:
+                try:
+                    self.send(key, path, method="DELETE", timeout=3)
+                except (ServiceError, httpx.HTTPError):
+                    pass
+
 
 class ContextDev(Scraper):
     name = "Context.dev"
@@ -101,3 +177,54 @@ class ContextDev(Scraper):
         if markdown["success"] is not True:
             raise ServiceError(502, "Context.dev could not read that page.")
         return payload["url"], (payload.get("metadata") or {}).get("title"), markdown["data"]
+
+    def execute(self, key, operation, value, origins, check, freshness, limits):
+        base = "https://api.context.dev/v1"
+        domains = [urlsplit(site).hostname for site in origins or []]
+        if operation == "search_web":
+            body = dict(query=value, numResults=limits.search_results)
+            if domains:
+                body["includeDomains"] = domains
+            if freshness:
+                body["freshness"] = {"day": "last_24_hours", "week": "last_week", "month": "last_month"}[freshness]
+            return results(self.send(key, base + "/web/search", json=body)["results"], origins, limit=limits.search_results)
+        if operation == "search_news":
+            # Topic queries use relevance. Context.dev rejects newest sorting outside company searches.
+            body = dict(searchBy={"type": "natural_language", "query": value}, limit=limits.news_results)
+            filters = {}
+            if domains:
+                if len(domains) > 3:
+                    raise ServiceError(422, "Context.dev news supports up to three allowed sites. Use web search instead.")
+                filters["sourceDomain"] = domains
+            if freshness:
+                days = {"day": 1, "week": 7, "month": 30}[freshness]
+                filters["date"] = {"from": int((time() - days * 86400) * 1000)}
+            if filters:
+                body["filterBy"] = filters
+            try:
+                payload = self.send(key, base + "/news/search", json=body)
+            except httpx.HTTPStatusError as exc:
+                status = exc.response.status_code
+                if status in (400, 422):
+                    raise ServiceError(502, f"Context.dev rejected the news search request (HTTP {status}).") from exc
+                raise
+            return results(payload["data"], origins, limit=limits.news_results)
+        if operation == "map_site":
+            params = dict(domain=urlsplit(value).hostname, maxLinks=limits.map_links, includeSubdomains=False)
+            data = self.send(key, base + "/web/urls", method="GET", params=params)
+            return results(data["urls"], origins, limit=limits.map_links, links=True)
+        if operation == "crawl_site":
+            body = dict(url=value, maxPages=limits.crawl_pages, maxDepth=limits.crawl_depth, useMainContentOnly=True,
+                        urlRegex="^" + re.escape(origins[0]) + "/")
+            pages = self.send(key, base + "/web/crawl", json=body, timeout=40)["results"]
+            return crawl_results(pages, origins, limits.crawl_pages)
+        if operation == "research_web":
+            body = dict(task=f"Return up to {limits.research_sources} findings. Give each finding its source URL and supporting "
+                        "description. Research: " + value, mode="fast",
+                        json_format={"findings": [{"url": "", "title": "", "description": ""}]})
+            if domains:
+                body["controls"] = {"sources": domains}
+            data = self.send(key, base + "/web/answers", json=body, timeout=40)
+            sources = {public_result_url(url, origins) for url in data["sources"]}
+            return results(data["json_content"]["findings"], origins, limit=limits.research_sources, sources=sources)
+        raise ServiceError(422, "Unknown web tool.")

@@ -149,6 +149,7 @@ class RoleTests(AuthCase):
         forbidden = [
             self.member.patch(f"{self.base}/settings", json={}),
             self.member.post(f"{self.base}/releases"),
+            self.member.delete(f"{self.base}/releases/1"),
             self.member.get(f"{self.base}/assistant"),
             self.member.patch(f"{self.base}/assistant", json={"top_k": 3}),
             self.member.post(f"{self.base}/assistant/keys", json={"name": "Site"}),

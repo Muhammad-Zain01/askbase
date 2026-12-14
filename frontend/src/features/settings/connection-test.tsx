@@ -1,0 +1,98 @@
+import {ArrowRight, Globe, Play, RotateCw} from 'lucide-react';
+import {Link} from 'react-router';
+import type {Integration} from '@/lib/api/tools';
+import {formatDateTime, formatElapsed} from '@/lib/format';
+import {useNow} from '@/lib/use-now';
+import {Alert} from '@/ui/alert';
+import {Badge} from '@/ui/badge';
+import {Button} from '@/ui/button';
+import {Field, Input} from '@/ui/input';
+
+export type TestState =
+  | {status: 'previous' | 'idle' | 'success'}
+  | {status: 'testing'; started: number}
+  | {status: 'failed'; message: string};
+
+function Elapsed({started}: {started: number}) {
+  const now = useNow(true);
+  return <span aria-hidden className="text-xs tabular-nums text-muted">{formatElapsed(now - started)}</span>;
+}
+
+function TestFeedback({item, state, inline}: {item: Integration; state: TestState; inline?: boolean}) {
+  const tools = !inline && (
+    <Link to="/tools" className="inline-flex items-center gap-1 text-xs text-fg underline">
+      Manage in Tools <ArrowRight className="size-3" aria-hidden />
+    </Link>
+  );
+  switch (state.status) {
+    case 'testing':
+      return (
+        <Alert title={`Testing ${item.name}`} action={<Elapsed started={state.started} />}>
+          Checking whether the integration can read this page and return Markdown.
+        </Alert>
+      );
+    case 'success':
+      return (
+        <Alert tone="success" title="Connection verified">
+          <p className="mb-1">{item.name} read the test page and returned Markdown.</p>
+          {tools}
+        </Alert>
+      );
+    case 'failed':
+      return <Alert tone="danger" title={`${item.name} connection test failed`}>{state.message}</Alert>;
+    case 'previous':
+      return item.tested_at && (
+        <div className="flex flex-wrap items-center gap-2">
+          <Badge dot tone={item.verified ? 'success' : 'danger'}>{item.verified ? 'Verified' : 'Last test failed'}</Badge>
+          <time dateTime={item.tested_at} className="mr-auto text-xs tabular-nums text-muted">{formatDateTime(item.tested_at)}</time>
+          {item.verified && tools}
+        </div>
+      );
+    case 'idle':
+      return null;
+  }
+}
+
+export function ConnectionTest({item, edited, state, url, onChange, onTest, inline}: {
+  inline?: boolean;
+  item: Integration;
+  edited: boolean;
+  state: TestState;
+  url: string;
+  onChange: (value: string) => void;
+  onTest: () => void;
+}) {
+  const testing = state.status === 'testing';
+  const failed = state.status === 'failed';
+  const page = item.restrict_websites ? 'a public page on an allowed site' : 'a public HTTPS page';
+
+  return (
+    <section aria-label="Connection test" className="space-y-3 border-y border-border py-4">
+      <Field label="Test page" hint={edited ? 'Save your changes before testing the connection.' : `Use ${page}. Each test may use credits.`}>
+        {(props) => (
+          <div className="flex flex-col gap-2 min-[440px]:flex-row">
+            <Input
+              {...props}
+              leading={<Globe aria-hidden />}
+              className="min-w-0 min-[440px]:flex-1"
+              type="url"
+              placeholder="https://docs.example.org"
+              value={url}
+              onChange={(event) => onChange(event.target.value)}
+            />
+            <Button
+              variant="outline"
+              className="min-w-36 aria-busy:opacity-100 motion-reduce:[&_svg]:animate-none"
+              loading={testing}
+              disabled={edited || !url.trim()}
+              onClick={onTest}
+            >
+              {testing ? 'Testing…' : failed ? <><RotateCw aria-hidden /> Try again</> : <><Play aria-hidden /> Test connection</>}
+            </Button>
+          </div>
+        )}
+      </Field>
+      {!edited && <TestFeedback item={item} state={state} inline={inline} />}
+    </section>
+  );
+}

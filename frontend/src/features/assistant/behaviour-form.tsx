@@ -1,16 +1,17 @@
 import {useState, type FormEvent} from 'react';
 import {Link} from 'react-router';
+import {WebsiteInputs} from '@/features/settings/allowed-websites';
 import {DEFAULT_MODEL_VALUE, modelChoiceOptions} from '@/features/settings/chat-models';
 import {SettingsRow} from '@/features/settings/settings-row';
 import {useProviderModels} from '@/features/settings/use-provider-models';
-import {errorMessage, MAX_INSTRUCTIONS, RETENTION_MAX, RETENTION_MIN, TOP_K_MAX, TOP_K_MIN, type Assistant, type AssistantChanges} from '@/lib/api';
+import {errorMessage, MAX_INSTRUCTIONS, MAX_ORIGINS, RETENTION_MAX, RETENTION_MIN, TOP_K_MAX, TOP_K_MIN, type Assistant, type AssistantChanges} from '@/lib/api';
 import {Alert} from '@/ui/alert';
 import {Button} from '@/ui/button';
 import {Card, CardFooter, CardHeader} from '@/ui/card';
 import {Input} from '@/ui/input';
 import {Select} from '@/ui/select';
 import {Textarea} from '@/ui/textarea';
-import {assistantChanges, formFromAssistant, validateAssistant, type AssistantFormValues} from './assistant-form';
+import {assistantChanges, formFromAssistant, normalizeOrigin, validateAssistant, type AssistantFormValues} from './assistant-form';
 import {CopyField} from './copy-field';
 import {widgetSnippet} from './embed';
 
@@ -183,17 +184,16 @@ export function BehaviourForm({section, orgId, saved, saving, disabled, onSave}:
             <>
               <SettingsRow
                 label="Allowed websites"
-                error={errors.allowedOrigins}
-                hint="Enter one website per line. Include https:// and omit page paths."
+                hint={`Add up to ${MAX_ORIGINS} websites without page paths. For local testing, include the port, e.g. http://localhost:3000.`}
               >
                 {(props) => (
-                  <Textarea
-                    {...props}
-                    rows={3}
-                    className="font-mono text-xs"
-                    value={values.allowedOrigins}
-                    onChange={(event) => change({allowedOrigins: event.target.value})}
-                    placeholder="https://example.com"
+                  <WebsiteInputs
+                    id={props.id}
+                    describedBy={props['aria-describedby']}
+                    fields={values.allowedOrigins}
+                    onChange={(allowedOrigins) => change({allowedOrigins})}
+                    normalize={normalizeOrigin}
+                    limit={MAX_ORIGINS}
                   />
                 )}
               </SettingsRow>

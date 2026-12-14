@@ -13,10 +13,14 @@ export function targetLabel(target: Target): string {
   return target === DRAFT ? 'Draft' : `Release ${target.replace(/^r/, '')}`;
 }
 
+export function releaseLabel(release: Release): string {
+  return release.name ? `${release.name} (#${release.number})` : `Release ${release.number}`;
+}
+
 /** The draft and every release, newest first, marking the live one. */
 export function targetOptions(releases: Release[]): SelectOption[] {
   return [
     {value: DRAFT, label: 'Draft', detail: 'working copy'},
-    ...releases.map((release) => ({value: releaseTarget(release.number), label: `Release ${release.number}`, ...(release.live ? {detail: 'live'} : {})})),
+    ...releases.map((release) => ({value: releaseTarget(release.number), label: releaseLabel(release), ...(release.live ? {detail: 'live'} : {})})),
   ];
 }

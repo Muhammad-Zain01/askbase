@@ -1,6 +1,7 @@
 import {BookOpen, Globe, Settings2, Trash2, type LucideIcon} from 'lucide-react';
 import {Link} from 'react-router';
-import type {Integration} from '@/lib/api/tools';
+import type {ToolCatalog} from '@/lib/api/tools';
+import {activeCapabilities} from './web-tools';
 import {Badge} from '@/ui/badge';
 import {Button} from '@/ui/button';
 import {buttonVariants} from '@/ui/button-variants';
@@ -18,7 +19,15 @@ function ToolName({icon: Icon, name, detail}: {icon: LucideIcon; name: string; d
   );
 }
 
-export function ToolsTable({active, onRemove}: {active?: Integration; onRemove: () => void}) {
+export function ToolsTable({catalog, onConfigure, onRemove}: {
+  catalog: ToolCatalog;
+  onConfigure: () => void;
+  onRemove: () => void;
+}) {
+  const active = activeCapabilities(catalog);
+  const integrations = catalog.integrations.filter((item) => active.some(({id}) => catalog[id] === item.id));
+  const summary = active.map(({name}) => name).join(' · ');
+  const topicSearch = catalog.search_web || catalog.search_news;
   return (
     <TableFrame>
       <Table stack aria-label="Assistant tools">
@@ -42,33 +51,34 @@ export function ToolsTable({active, onRemove}: {active?: Integration; onRemove: 
             <TableCell data-label="Available in">All chats</TableCell>
             <TableCell>
               <Badge tone="success" dot>
-                Always on
+                Available
               </Badge>
             </TableCell>
             <TableCell className="text-right">
-              <Link to="/assistant" className={buttonVariants({variant: 'ghost', size: 'sm'})}>
+              <Link to="/assistant#answers" className={buttonVariants({variant: 'ghost', size: 'sm'})}>
                 <Settings2 aria-hidden />
                 Configure
               </Link>
             </TableCell>
           </TableRow>
-          {active && (
+          {active.length > 0 && (
             <TableRow>
               <TableCell>
-                <ToolName icon={Globe} name="Web page reader" detail="Reads a page from an approved website." />
+                <ToolName icon={Globe} name="Web search" detail={topicSearch ? summary : summary + ' · General and news search are off'} />
               </TableCell>
-              <TableCell data-label="Integration">{active.name}</TableCell>
-              <TableCell data-label="Available in">Draft chat, single-page imports</TableCell>
-              <TableCell>
-                <Badge tone="success" dot>
-                  Active
-                </Badge>
-              </TableCell>
+              <TableCell data-label="Integration">{integrations.map((item) => item.name).join(', ')}</TableCell>
+              <TableCell data-label="Available in">{catalog.scraper ? 'Draft chat, single-page imports' : 'Draft chat'}</TableCell>
+              <TableCell><Badge tone="success" dot>Active</Badge></TableCell>
               <TableCell className="text-right">
-                <Button variant="ghost" size="sm" onClick={onRemove}>
-                  <Trash2 aria-hidden />
-                  Remove
-                </Button>
+                <div className="flex justify-end gap-1">
+                  <Button variant="ghost" size="sm" aria-label="Configure web search" onClick={onConfigure}>
+                    <Settings2 aria-hidden />
+                    Configure
+                  </Button>
+                  <Button variant="ghost" size="icon-sm" aria-label="Remove web search" onClick={onRemove}>
+                    <Trash2 aria-hidden />
+                  </Button>
+                </div>
               </TableCell>
             </TableRow>
           )}

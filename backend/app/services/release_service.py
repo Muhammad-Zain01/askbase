@@ -27,7 +27,8 @@ class ReleaseService:
 
     @staticmethod
     def response(item: dict, live: int | None) -> ReleaseResponse:
-        return ReleaseResponse(number=item["number"], created_at=item["created_at"], point_count=item["point_count"],
+        return ReleaseResponse(number=item["number"], name=item["name"], created_at=item["created_at"],
+                               point_count=item["point_count"],
                                live=item["number"] == live, settings=PipelineSettings(**item["settings"]))
 
     def pipeline(self, org_id: str, target: Target) -> PipelineSettings:
@@ -48,7 +49,7 @@ class ReleaseService:
         self.repository.get(org_id, number)
         return Target.of_release(number)
 
-    def publish(self, org_id: str) -> ReleaseResponse:
+    def publish(self, org_id: str, name: str | None = None) -> ReleaseResponse:
         """Copies the draft into a new release and makes it live, then applies retention."""
         with self.settings.publication_lock(org_id):
             if self.jobs.draft_stale(org_id):
@@ -61,7 +62,7 @@ class ReleaseService:
                 settings = self.settings.draft_pipeline(org_id)
                 points = self.vectors.publish(org_id, number)
                 try:
-                    item = self.repository.add(org_id, number, settings.model_dump(), points)
+                    item = self.repository.add(org_id, number, settings.model_dump(), points, name)
                 except Exception:
                     self.vectors.delete_release(org_id, number)
                     raise
@@ -78,10 +79,24 @@ class ReleaseService:
             self.vectors.set_live(org_id, number)
         return self.response(item, number)
 
+    def delete(self, org_id: str, number: int) -> None:
+        with self.settings.publication_lock(org_id):
+            self.repository.get(org_id, number)
+            if self.vectors.live_number(org_id) == number:
+                raise ServiceError(409, "Make another release live before deleting this one.")
+            if len(self.repository.list(org_id)) < 2:
+                raise ServiceError(409, "Keep at least one release.")
+            if self.repository.in_use(org_id, number):
+                raise ServiceError(409, "Wait for the evaluation using this release to finish.")
+            self._remove(org_id, number)
+
+    def _remove(self, org_id: str, number: int) -> None:
+        self.vectors.delete_release(org_id, number)
+        self.repository.delete(org_id, number)
+
     def prune(self, org_id: str) -> None:
         """Keeps the newest releases and the live one; the rest are removed, oldest first."""
         live = self.vectors.live_number(org_id)
         for item in self.repository.list(org_id)[self.retention:]:
-            if item["number"] != live:
-                self.vectors.delete_release(org_id, item["number"])
-                self.repository.delete(org_id, item["number"])
+            if item["number"] != live and not self.repository.in_use(org_id, item["number"]):
+                self._remove(org_id, item["number"])

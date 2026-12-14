@@ -34,8 +34,9 @@ function render(hash: string, changes: Partial<Assistant> = {}) {
 }
 
 it.each([
-  ['', 'answers'],
-  ['#unknown', 'answers'],
+  ['', 'sharing'],
+  ['#unknown', 'sharing'],
+  ['#answers', 'answers'],
   ['#visitors', 'visitors'],
   ['#sharing', 'sharing'],
   ['#widget', 'widget'],
@@ -66,4 +67,14 @@ it('explains the release prerequisite and exposes sharing actions only when avai
 it('directs widget owners to Sharing until the assistant is live', () => {
   expect(render('#widget')).toContain('to get the embed code');
   expect(render('#widget', {liveRelease: 2, published: true})).toContain('example-widget-code');
+});
+
+it('renders one removable URL field per widget website and supports local ports', () => {
+  const html = render('#widget', {allowedOrigins: ['https://example.com', 'http://localhost:3000']});
+  expect(html.match(/type="url"/g)).toHaveLength(2);
+  expect(html).toContain('value="http://localhost:3000"');
+  expect(html).toContain('Remove website 2');
+  expect(html).toContain('Add website');
+  expect(html).not.toContain('aria-invalid="true"');
+  expect(render('#widget').match(/type="url"/g)).toHaveLength(1);
 });

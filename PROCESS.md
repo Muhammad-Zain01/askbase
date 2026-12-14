@@ -1,6 +1,6 @@
 # AskBase Process
 
-Status: Phases 0–7 complete. This is how the work in [SPEC.md](SPEC.md) is carried out. Do the phases in
+Phases 0–7 established the application. The [agentic RAG record](AGENTIC_RAG_PLAN.mdx) tracks phases 8–15. This is how the work in [SPEC.md](SPEC.md) is carried out. Do the phases in
 order. A phase is finished only when its "Done when" list is true and its tests pass.
 
 ## Rules for every phase
@@ -114,3 +114,23 @@ any organization's data.
 - Is there any leftover legacy code or unused file?
 - Do the docs describe what was built?
 - Do all tests pass?
+
+## Agentic RAG delivery
+
+Follow [the implementation checklist](AGENTIC_RAG_PLAN.mdx) in order. Each phase includes focused tests, tenant isolation and the repository checks above. Keep one runtime and leave evaluation redesign separate.
+
+- Phase 8 establishes the baseline with scripted provider responses.
+- Phase 9 replaces the fixed graph with the shared agent and knowledge tool.
+- Phase 10 verifies the AgentDock wire contract.
+- Phase 11 changes both browser chats to streamed turns.
+- Phase 12 manages provider credentials in Settings → Integrations. Tools controls execution and visibility.
+- Phase 13 adds Firecrawl for authorized draft URLs.
+- Phase 14 adds Context.dev using the same tool.
+- Phase 15 verifies the installation and end-to-end behavior.
+- Phase 16 extends draft chat with independently assigned web capabilities, mixed evidence and bounded follow-up calls.
+- [Phase 17](MCP_CUSTOM_API_PLAN.md) unifies per-turn tool registration, authorization, batch limits and evidence. Prove extensibility with a test-only operation before adding connectors.
+
+The workspace saves a user and assistant message together. Visitor chat and response keys
+save one exchange per completed turn and share publication and rate checks. A failed turn
+must leave neither partial messages nor a pending exchange. The worker uses the run's saved
+settings, document filter and existing result fields.

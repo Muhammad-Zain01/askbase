@@ -179,6 +179,22 @@ class EvaluationTests(EvaluationHarness):
         config=self.client.get(f'{self.base}/evaluations/runs/{run["run_id"]}').json()['config']
         self.assertEqual(config['target'],'draft')
 
+    def test_queued_release_is_protected_until_the_run_finishes(self):
+        dataset_id = self.generate()["dataset_id"]
+        self.approve(dataset_id)
+        url = f"{self.base}/releases"
+        self.client.post(url)
+        result = self.client.post(f"{self.base}/evaluations/runs", json={"dataset_id": dataset_id, "target": "r1"})
+        self.assertEqual(result.status_code, 202)
+        self.app.state.release_controller.service.retention = 1
+        self.client.post(url)
+        self.assertEqual(self.client.delete(f"{url}/1").status_code, 409)
+        with patch.object(self.service.adapter, "score", return_value={}):
+            self.service.process(self.claim())
+        self.assertEqual(self.client.delete(f"{url}/1").status_code, 204)
+        report = self.client.get(f"{self.base}/evaluations/runs/{result.json()['run_id']}")
+        self.assertEqual(report.json()["config"]["target"], "r1")
+
     def test_a_run_can_test_a_release_that_the_draft_has_moved_past(self):
         dataset_id=self.generate()['dataset_id']; self.approve(dataset_id)
         self.assertEqual(self.client.post(f'{self.base}/releases').status_code,201)

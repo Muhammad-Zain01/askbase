@@ -1,7 +1,9 @@
-from sqlalchemy import func, select
+from sqlalchemy import select
 
 from app.core.errors import ServiceError
 from app.core.ids import new_id
+from app.models.evaluation import EvaluationRun
+from app.models.organization import Organization
 from app.models.release import Release
 from app.repositories.base import OrgRepository, row, utc_now
 
@@ -20,13 +22,21 @@ class ReleaseRepository(OrgRepository):
             return row(item)
 
     def next_number(self, org_id: str) -> int:
-        """Numbers only grow: retention removes the oldest releases, never the newest."""
+        """Reports and visitor history must never refer to a different release after deletion."""
         with self.read() as session:
-            return (session.scalar(select(func.max(Release.number)).where(Release.org_id == org_id)) or 0) + 1
+            return session.get(Organization, org_id).last_release_number + 1
 
-    def add(self, org_id: str, number: int, settings: dict, point_count: int) -> dict:
+    def in_use(self, org_id: str, number: int) -> bool:
+        with self.read() as session:
+            return session.scalar(select(EvaluationRun.id).where(
+                EvaluationRun.org_id == org_id, EvaluationRun.status.in_(("queued", "running")),
+                EvaluationRun.config["target"].as_string() == f"r{number}",
+            ).limit(1)) is not None
+
+    def add(self, org_id: str, number: int, settings: dict, point_count: int, name: str | None) -> dict:
         with self.write() as session:
-            item = Release(id=new_id(), org_id=org_id, number=number, settings=settings,
+            session.get(Organization, org_id).last_release_number = number
+            item = Release(id=new_id(), org_id=org_id, number=number, name=name, settings=settings,
                            point_count=point_count, created_at=utc_now())
             session.add(item)
             session.flush()

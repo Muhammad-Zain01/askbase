@@ -10,6 +10,17 @@ from uuid import uuid4
 from langchain.agents.middleware import wrap_tool_call
 
 
+PROGRESS = {
+    "retrieve_knowledge": "Searching knowledge",
+    "search_web": "Searching the web",
+    "search_news": "Searching news",
+    "scrape_page": "Reading page",
+    "map_site": "Mapping website",
+    "crawl_site": "Crawling website",
+    "research_web": "Researching the web",
+}
+
+
 def frame(event):
     return "data: " + json.dumps(event, ensure_ascii=False, separators=(",", ":")) + "\n\n"
 
@@ -68,13 +79,21 @@ class Events:
                 return await handler(request)
             name = request.tool.name
             query = request.tool_call["args"].get("query")
-            data = {"query": query[:180]} if not self.public and isinstance(query, str) else {}
+            data = {}
+            if not self.public:
+                if name == "retrieve_knowledge" and isinstance(query, str):
+                    data["query"] = query[:180]
+                metadata = request.tool.metadata or {}
+                if label := metadata.get("label"):
+                    data["label"] = label
+                if provider := metadata.get("provider"):
+                    data["provider"] = provider
             # Local opaque IDs prevent provider-generated IDs leaking private input.
             call = dict(name="knowledge" if self.public else name, input=data, toolCallId=uuid4().hex)
             item = dict(**call, status="running")
             self.activity.append(item)
             self.emit("tool.called", toolCall=call)
-            label = "Searching knowledge" if name == "retrieve_knowledge" else "Reading page"
+            label = PROGRESS.get(name, data.get("label", "Using tool"))
             self.emit("tool.progress", toolCallId=call["toolCallId"], content=[{"type": "text", "text": label}])
             started = perf_counter()
             success = False
@@ -90,6 +109,7 @@ class Events:
                     output = {}
                     if not self.public and isinstance(result.content, str):
                         output["count"] = len(json.loads(result.content))
+                        output["elapsed"] = item["elapsed"]
                         item.update(output)
                     self.emit("tool.completed", result={**call, "output": output})
                 else:

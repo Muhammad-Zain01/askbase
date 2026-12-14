@@ -16,9 +16,9 @@ import {ScrollPage} from '../shell/scroll-page';
 
 type Section = FormSection | 'sharing' | 'api-keys';
 const sections = [
+  {value: 'sharing', label: 'Sharing'},
   {value: 'answers', label: 'Answers'},
   {value: 'visitors', label: 'Visitors'},
-  {value: 'sharing', label: 'Sharing'},
   {value: 'widget', label: 'Widget'},
   {value: 'api-keys', label: 'API keys'},
 ] satisfies {value: Section; label: string}[];
