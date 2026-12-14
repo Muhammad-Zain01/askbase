@@ -4,11 +4,12 @@ from fastapi import UploadFile
 
 from app.core.config import Settings
 from app.schemas.rag import UploadAccepted
+from app.services.ingestion_jobs_service import IngestionJobsService
 from app.services.ingestion_service import IngestionService
 
 
 class RagController:
-    def __init__(self, ingestion: IngestionService, jobs, settings: Settings):
+    def __init__(self, ingestion: IngestionService, jobs: IngestionJobsService, settings: Settings):
         self.ingestion = ingestion
         self.jobs = jobs
         self.settings = settings

@@ -44,7 +44,7 @@ class AgentTests(AppTestCase):
             call("retrieve_knowledge", "second", query="expiry"),
             final("30 days. [1]", [1]),
         ]
-        rag = self.app.state.conversation_controller.service.rag
+        rag = self.services.rag
         self.provider.requests.clear()
         rag.chat(self.org_id, ChatRequest(question="Hi"), Target.draft())
         self.assertEqual(len(self.provider.requests), 1)
@@ -58,7 +58,7 @@ class AgentTests(AppTestCase):
 
     def test_repeated_query_stops_and_live_switch_aborts(self):
         self.upload()
-        rag = self.app.state.conversation_controller.service.rag
+        rag = self.services.rag
         self.provider.scripts["Repeat"] = [call("retrieve_knowledge", str(i), query="policy") for i in range(2)] + [final("30 days. [1]", [1])]
         response = rag.chat(self.org_id, ChatRequest(question="Repeat"), Target.draft())
         self.assertEqual(response.status, "answered")
@@ -73,7 +73,7 @@ class AgentTests(AppTestCase):
         from app.agent_events.wire import Events
 
         self.upload()
-        rag = self.app.state.conversation_controller.service.rag
+        rag = self.services.rag
         for visible, public in ((True, False), (False, True), (True, True)):
             frames = []
             events = Events(frames.append, visible=visible, public=public)

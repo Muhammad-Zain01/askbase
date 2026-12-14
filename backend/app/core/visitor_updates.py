@@ -50,5 +50,7 @@ class VisitorUpdates:
             logger.warning("Visitor history update stream disconnected")
 
     async def close(self) -> None:
-        self.publisher.close()
-        await self.subscriber.aclose()
+        try:
+            self.publisher.close()
+        finally:
+            await self.subscriber.aclose()

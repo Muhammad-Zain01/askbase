@@ -91,7 +91,7 @@ class RegistryTests(AppTestCase):
         self.adapter = TicketAdapter(self.org_id)
         self.enterContext(patch.object(registry, "DRAFT_GROUPS", (*registry.DRAFT_GROUPS, self.adapter.group)))
         self.user_id = self.client.get("/api/v1/auth/me").json()["id"]
-        self.rag = self.app.state.conversation_controller.service.rag
+        self.rag = self.services.rag
 
     def ask(self, question, *steps, **options):
         self.provider.scripts[question] = steps
@@ -265,7 +265,7 @@ class RegistryTests(AppTestCase):
         events = Events(
             lambda event: events.cancel() if event["type"] == "tool.called" else None, public=False, visible=True
         )
-        execute = self.app.state.conversation_controller.service.prepare(
+        execute = self.api.conversations.prepare(
             self.org_id, self.user_id, ChatRequest(question="Check")
         )
         with self.assertRaises(asyncio.CancelledError):

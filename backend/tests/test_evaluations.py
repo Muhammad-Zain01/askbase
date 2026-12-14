@@ -18,9 +18,9 @@ class EvaluationHarness(AppTestCase):
     """Run the API with one ingested document and capture published jobs without Redis."""
 
     def setUp(self):
-        self.publish = self.enterContext(patch('app.application.publish_evaluation'))
+        self.publish = self.enterContext(patch('app.composition.publish_evaluation'))
         super().setUp()
-        self.service = self.app.state.evaluation_controller.service
+        self.service = self.services.evaluations
         self.repo = self.service.repository
         self.upload()
         self.doc = self.client.get(f'{self.base}/documents').json()[0]
@@ -186,7 +186,7 @@ class EvaluationTests(EvaluationHarness):
         self.client.post(url)
         result = self.client.post(f"{self.base}/evaluations/runs", json={"dataset_id": dataset_id, "target": "r1"})
         self.assertEqual(result.status_code, 202)
-        self.app.state.release_controller.service.retention = 1
+        self.services.releases.retention = 1
         self.client.post(url)
         self.assertEqual(self.client.delete(f"{url}/1").status_code, 409)
         with patch.object(self.service.adapter, "score", return_value={}):
@@ -330,7 +330,7 @@ class EvaluationTests(EvaluationHarness):
         try:
             response = self.upload('new.txt', execute=False)
             self.assertEqual(response.status_code, 202)
-            job = self.app.state.jobs_controller.ingestion.repository.get(self.org_id, response.json()['job_id'])
+            job = self.services.ingestion_jobs.repository.get(self.org_id, response.json()['job_id'])
             self.assertEqual(job['status'], 'queued')
         finally:
             release.set();thread.join()

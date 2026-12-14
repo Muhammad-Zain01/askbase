@@ -40,7 +40,7 @@ class WebsiteSourceTests(AppTestCase):
         return response.json()['source_ids']
 
     def wait_for_source(self, identifier):
-        jobs = self.app.state.jobs_controller.ingestion
+        jobs = self.services.ingestion_jobs
         for call in self.publish_ingestion.call_args_list:
             jobs.execute(self.org_id, call.args[2])
         deadline = monotonic() + 10
@@ -76,7 +76,7 @@ class WebsiteSourceTests(AppTestCase):
             'https://outside.example/help',
             {args.args[0] for args in fetch.call_args_list},
         )
-        vectors = self.app.state.rag_controller.ingestion.vectors
+        vectors = self.services.vectors
         passage = vectors.passages(self.org_id, Target.draft(), single_page['id'])[0]
         self.assertEqual((passage['source_id'], passage['source_url'], passage['source_title']), (single_id, ROOT, 'Support Home'))
 
@@ -89,7 +89,7 @@ class WebsiteSourceTests(AppTestCase):
         self.assertEqual(self.client.get(f'{self.base}/documents').json(), [])
 
     def test_retry_reuses_saved_markdown_after_indexing_failure(self):
-        ingestion = self.app.state.rag_controller.ingestion
+        ingestion = self.services.ingestion
         with patch('app.services.website_crawler.fetch', side_effect=fixture_fetch), patch.object(
             ingestion, 'index_website_page', side_effect=ServiceError(502, 'Indexing temporarily failed'),
         ):
@@ -105,7 +105,7 @@ class WebsiteSourceTests(AppTestCase):
         self.assertEqual(retried['pages'][0]['id'], source['pages'][0]['id'])
 
     def test_discovery_lists_urls_before_indexing_and_adds_only_selected_pages(self):
-        jobs = self.app.state.jobs_controller.ingestion
+        jobs = self.services.ingestion_jobs
         with patch('app.services.website_crawler.fetch', side_effect=fixture_fetch) as fetch:
             response = self.client.post(f'{self.sources}/discoveries', json={'url': ROOT, 'page_limit': 10})
             self.assertEqual(response.status_code, 202, response.text)
@@ -157,7 +157,7 @@ class WebsiteSourceTests(AppTestCase):
         with patch('app.services.website_crawler.fetch', side_effect=without_sitemap):
             response = self.client.post(f'{self.sources}/discoveries', json={'url': ROOT, 'page_limit': 3})
             discovery_id = response.json()['discovery_id']
-            self.app.state.jobs_controller.ingestion.execute(self.org_id, discovery_id)
+            self.services.ingestion_jobs.execute(self.org_id, discovery_id)
             result = self.client.get(f'{self.sources}/discoveries/{discovery_id}').json()
             self.assertEqual(result['urls'], [ROOT, f'{ROOT}billing', f'{ROOT}details'])
             self.assertEqual(result['status'], 'completed')

@@ -43,7 +43,7 @@ class RecordingTests(HistoryCase):
 
     def test_question_is_live_while_the_answer_is_pending(self):
         self.go_live()
-        visitor = self.app.state.visitor_controller.service
+        visitor = self.api.visitors
         generate = visitor.rag.chat
         observed = []
 
@@ -60,7 +60,7 @@ class RecordingTests(HistoryCase):
 
     def test_failed_answer_removes_the_pending_exchange_and_notifies_viewers(self):
         self.go_live()
-        visitor = self.app.state.visitor_controller.service
+        visitor = self.api.visitors
         with patch.object(visitor.rag, "chat", side_effect=ServiceError(502, "Model unavailable")), patch.object(
             visitor.updates, "publish"
         ) as publish:
@@ -191,7 +191,7 @@ class ConversationTests(HistoryCase):
         self.assertEqual(status(), "ended")
         self.assertEqual(self.set_presence(exchange, True, 13).status_code, 204)
         self.assertEqual(status(), "live")
-        presence = self.app.state.visitor_controller.service.presence
+        presence = self.api.visitors.presence
         presence.redis.expire(presence.key(self.org_id, exchange), 0)
         self.assertEqual(status(), "ended")
 
@@ -219,7 +219,7 @@ class SourcePassageTests(HistoryCase):
         newer = self.ask()["id"]
         self.assertEqual(self.client.get(self.source_url(newer)).json(), {"text": "Returns now close after ten days."})
 
-        releases = self.app.state.release_controller.service
+        releases = self.services.releases
         with patch.object(releases, "retention", 1):
             releases.prune(self.org_id)
         response = self.client.get(self.source_url(exchange))

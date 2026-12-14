@@ -10,9 +10,6 @@ from app.repositories.base import OrgRepository, row, utc_now
 
 
 class DocumentRepository(OrgRepository):
-    def close(self) -> None:
-        self.engine.dispose()
-
     def recover_interrupted(self, org_id: str) -> None:
         now = utc_now()
         error = "Ingestion was interrupted by a restart. Retry the job or upload the file again."

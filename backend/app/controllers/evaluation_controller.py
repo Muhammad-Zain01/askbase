@@ -1,7 +1,10 @@
+from app.services.evaluation_service import EvaluationService
+
+
 class EvaluationController:
     """Shapes evaluation responses. All data access goes through the service."""
 
-    def __init__(self, service):
+    def __init__(self, service: EvaluationService):
         self.service = service
 
     def create_dataset(self, org_id, body):

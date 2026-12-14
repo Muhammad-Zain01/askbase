@@ -46,7 +46,7 @@ class OrganizationTests(AppTestCase):
         self.upload("policy.md", org_id=other)
         blocked = self.client.post(f"{self.base_of(other)}/chat", json={"question": "How long?"})
         self.assertEqual(chat_frames(blocked)[-1]["type"], "run.failed")
-        self.app.state.jobs_controller.ingestion.execute(other, rebuild)
+        self.services.ingestion_jobs.execute(other, rebuild)
         self.upload("policy.md")
         self.assertEqual(self.db.get_collection(f"org_{other}_draft").config.params.vectors.size, 3072)
         self.assertEqual(self.db.get_collection(self.draft).config.params.vectors.size, 1536)
@@ -74,7 +74,7 @@ class OrganizationTests(AppTestCase):
             keys = db.execute("SELECT provider, encrypted_key FROM provider_credentials WHERE org_id = %s", (self.org_id,)).fetchall()
         self.assertEqual(len(keys), 2)
         self.assertNotIn(secret, str(keys))
-        jobs = self.app.state.jobs_controller.ingestion
+        jobs = self.services.ingestion_jobs
         jobs.execute(self.org_id, jobs.repository.queued_ids(self.org_id)[0])
         self.provider.requests.clear()
         self.provider.credentials.clear()
@@ -121,7 +121,7 @@ class IsolationTests(AppTestCase):
         self.assertEqual(self.db.count(self.draft).count, 1)
 
     def test_retrieval_and_chat_only_see_the_organizations_own_passages(self):
-        vectors = self.app.state.rag_controller.ingestion.vectors
+        vectors = self.services.vectors
         vector = [1.0] + [0.0] * 1535
         mine = vectors.search(self.org_id, Target.draft(), vector, 10)
         theirs = vectors.search(self.other_id, Target.draft(), vector, 10)
@@ -171,7 +171,7 @@ class IsolationTests(AppTestCase):
         self.assertEqual(self.client.post(f"{self.other}/jobs/{discovery_id}/retry").status_code, 404)
 
     def test_evaluations_are_scoped_to_the_organization(self):
-        service = self.app.state.evaluation_controller.service
+        service = self.services.evaluations
         document = self.client.get(f"{self.base}/documents").json()[0]
         evaluations = f"{self.base}/evaluations"
         ids = self.client.post(f"{evaluations}/datasets", json={"document_id": document["id"]}).json()

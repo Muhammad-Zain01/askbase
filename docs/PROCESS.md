@@ -92,8 +92,10 @@ page. A delayed response for page A must never replace page B after the user swi
 - [ ] **KISS and YAGNI.** Use the simplest design that satisfies the current requirements.
       Remove obsolete branches, dead code, speculative options and temporary workarounds.
 - [ ] **Dependency injection.** Assemble shared API and worker dependencies in
-      [composition.py](../backend/app/composition.py). Call the directly responsible service.
-      Isolate provider-specific behavior in adapters.
+      [composition.py](../backend/app/composition.py). Inject request-scoped controllers through
+      [named providers](../backend/app/http_providers.py). Check that concurrent requests keep
+      separate tenant context and that partial startup and shutdown failures release resources.
+      Call the directly responsible service. Isolate provider-specific behavior in adapters.
 - [ ] **Clear contracts.** Use descriptive names, explicit units and typed inputs and outputs.
       Use Python type hints and strict TypeScript. Validate unknown data at the boundary
       before using it. Avoid unchecked casts and `any`.

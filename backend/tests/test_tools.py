@@ -257,7 +257,7 @@ class WebToolTests(AssistantCase):
                 self.base + "/sources/websites", json={"websites": [{"url": url, "extractor": provider}]}
             )
             assert source.status_code == 202, source.text
-            self.app.state.jobs_controller.ingestion.execute(self.org_id, self.publish_ingestion.call_args.args[2])
+            self.services.ingestion_jobs.execute(self.org_id, self.publish_ingestion.call_args.args[2])
             assert self.db.count(self.draft).count == 2
             assert self.client.post(self.base + "/releases").status_code == 201
             assert (
@@ -286,7 +286,7 @@ class WebToolTests(AssistantCase):
         from test_sources import fixture_fetch
 
         url = "https://example.com/"
-        tools = self.app.state.tools
+        tools = self.services.tools
         fire = {"success": True, "data": {"metadata": {"url": url}, "markdown": "one"}}
         context = {"url": url, "markdown": {"success": True, "data": "two"}}
 
@@ -368,7 +368,7 @@ class WebToolTests(AssistantCase):
             self.provider.scripts[question] = [call("scrape_page", url=url), call("scrape_page", "again", url=url), final("Page [1]", [1])]
             assert chat_result(self.client.post(path, json={"question": question}))["status"] == "answered"
             assert request.call_count == 1
-            with patch.object(self.app.state.tools.limiter, "limit", 2):
+            with patch.object(self.services.tools.limiter, "limit", 2):
                 limited = self.client.post(self.base + "/settings/integrations/firecrawl/test", json={"url": url})
                 assert limited.status_code == 429
             assert request.call_count == 1
@@ -381,7 +381,7 @@ class WebToolTests(AssistantCase):
         from test_sources import fixture_fetch
 
         other = self.create_org("Other")
-        tools = self.app.state.tools
+        tools = self.services.tools
         url = "https://example.com/"
         rendezvous = Barrier(2)
         with (

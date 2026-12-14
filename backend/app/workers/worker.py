@@ -1,20 +1,13 @@
 """Run the ingestion and evaluation consumer independently of the web server."""
 import os
-from functools import partial
 from pathlib import Path
 
 from celery.signals import worker_ready, worker_shutting_down
-from qdrant_client import QdrantClient
 
+from app.composition import shared_services
 from app.core.config import Settings
 from app.core.process_lock import OrgLocks, ProcessLock
-from app.composition import build_services
-from app.db.database import application_engine
-from app.repositories.document_repository import DocumentRepository
-from app.repositories.organization_repository import OrganizationRepository
-from app.workers.celery_queue import (
-    EVALUATION_QUEUE, EVALUATION_TASK, INGESTION_QUEUE, INGESTION_TASK, create_celery, publish_evaluation, publish_ingestion,
-)
+from app.workers.celery_queue import EVALUATION_QUEUE, EVALUATION_TASK, INGESTION_QUEUE, INGESTION_TASK
 
 
 def run_worker(settings: Settings) -> None:
@@ -28,13 +21,8 @@ def run_worker(settings: Settings) -> None:
 
 
 def consume_jobs(settings: Settings) -> None:
-    celery = create_celery(settings.redis_url)
-    publish = partial(publish_evaluation, celery)
-    documents = DocumentRepository(application_engine(settings.database_url))
-    qdrant = QdrantClient(url=settings.qdrant_url, timeout=5, check_compatibility=False)
-    try:
-        services = build_services(settings, documents, qdrant, partial(publish_ingestion, celery), publish)
-        organizations = OrganizationRepository(documents.engine)
+    with shared_services(settings) as services:
+        celery = services.queue
         work = OrgLocks(settings.data_dir / "locks", "background")
         queues = {INGESTION_TASK: services.ingestion_jobs, EVALUATION_TASK: services.evaluations}
 
@@ -60,8 +48,8 @@ def consume_jobs(settings: Settings) -> None:
         def recover_queue(sender, **kwargs):
             if sender.app is not celery:
                 return
-            for org_id in organizations.ids():
-                documents.recover_interrupted(org_id)
+            for org_id in services.organization_records.ids():
+                services.documents.recover_interrupted(org_id)
                 for service in queues.values():
                     service.recover(org_id)
 
@@ -78,11 +66,6 @@ def consume_jobs(settings: Settings) -> None:
         finally:
             worker_ready.disconnect(recover_queue)
             worker_shutting_down.disconnect(shutdown)
-            services.rag.tools.limiter.close()
-    finally:
-        documents.close()
-        qdrant.close()
-        celery.close()
 
 
 if __name__ == "__main__":

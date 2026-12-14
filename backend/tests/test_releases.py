@@ -17,7 +17,7 @@ class ReleaseTests(AppTestCase):
 
     @property
     def service(self):
-        return self.app.state.release_controller.service
+        return self.services.releases
 
     def collection(self, number, org_id=None):
         return f"org_{org_id or self.org_id}_r{number}"
@@ -75,7 +75,7 @@ class ReleaseTests(AppTestCase):
 
     def test_superseded_failed_rebuild_cannot_reset_the_draft(self):
         self.upload()
-        jobs = self.app.state.jobs_controller.ingestion
+        jobs = self.services.ingestion_jobs
         for size in (600, 700):
             self.client.patch(self.base + "/settings", json={"chunk_size": size})
             job = jobs.repository.queued_ids(self.org_id)[0]
@@ -238,7 +238,7 @@ class ReleaseTests(AppTestCase):
         # While the new chunking is not in the draft, publishing it would label old chunks with new settings.
         self.assertEqual(self.client.post(self.releases_url).status_code, 409)
 
-        self.app.state.jobs_controller.ingestion.execute(self.org_id, job["id"])
+        self.services.ingestion_jobs.execute(self.org_id, job["id"])
         job = next(item for item in self.client.get(f"{self.base}/jobs").json() if item["id"] == job["id"])
         self.assertEqual((job["status"], job["error"]), ("completed", None))
         after = self.client.get(f"{self.base}/documents").json()[0]
@@ -253,7 +253,7 @@ class ReleaseTests(AppTestCase):
         self.assertEqual(self.db.get_collection(self.draft).config.params.vectors.size, 1536)
         self.client.patch(f"{self.base}/settings", json={"embedding_model": "openai/text-embedding-3-large"})
         job = next(item for item in self.client.get(f"{self.base}/jobs").json() if item["kind"] == "reindex_draft")
-        self.app.state.jobs_controller.ingestion.execute(self.org_id, job["id"])
+        self.services.ingestion_jobs.execute(self.org_id, job["id"])
         self.assertEqual(self.db.get_collection(self.draft).config.params.vectors.size, 3072)
         self.assertEqual(self.db.count(self.draft).count, 1)
         self.assertEqual(self.chat("draft")["citations"][0]["filename"], "policy.md")
@@ -268,7 +268,7 @@ class ReleaseTests(AppTestCase):
     def test_settings_changed_during_reindex_queue_another_pass_before_publishing(self):
         self.upload()
         self.client.patch(f"{self.base}/settings", json={"chunk_size": 500, "chunk_overlap": 50})
-        jobs = self.app.state.jobs_controller.ingestion
+        jobs = self.services.ingestion_jobs
         job_id = jobs.repository.queued_ids(self.org_id)[0]
         rebuild = jobs.reindex_document
 
@@ -295,7 +295,7 @@ class ReleaseTests(AppTestCase):
         other = type(lock)(lock.path)  # another process holding the draft, such as a running evaluation
         other.acquire()
         try:
-            self.app.state.jobs_controller.ingestion.execute(self.org_id, job["id"])
+            self.services.ingestion_jobs.execute(self.org_id, job["id"])
         finally:
             other.release()
         failed = self.client.get(f"{self.base}/jobs").json()[0]
@@ -304,7 +304,7 @@ class ReleaseTests(AppTestCase):
 
         retry = self.client.post(f"{self.base}/jobs/{job['id']}/retry")
         self.assertEqual(retry.status_code, 202, retry.text)
-        self.app.state.jobs_controller.ingestion.execute(self.org_id, job["id"])
+        self.services.ingestion_jobs.execute(self.org_id, job["id"])
         self.assertEqual(self.client.get(f"{self.base}/jobs").json()[0]["status"], "completed")
         self.assertEqual(self.client.post(self.releases_url).status_code, 201)
 
@@ -317,7 +317,7 @@ class ReleaseIsolationTests(AppTestCase):
         mine = self.client.post(f"{self.base}/releases").json()
         theirs = self.client.post(f"{self.base_of(other)}/releases").json()
         self.assertEqual((mine["number"], theirs["number"]), (1, 1))
-        service = self.app.state.release_controller.service
+        service = self.services.releases
         self.assertEqual(service.vectors.live_collection(self.org_id), f"org_{self.org_id}_r1")
         self.assertEqual(service.vectors.live_collection(other), f"org_{other}_r1")
         for org_id, name in ((self.org_id, "policy.md"), (other, "globex.md")):
@@ -334,7 +334,7 @@ class ReleaseIsolationTests(AppTestCase):
         self.assertEqual(self.client.delete(f"{self.base}/releases/1").status_code, 404)
         theirs = self.client.get(f"{self.base_of(other)}/releases").json()
         self.assertEqual([(item["number"], item["name"]) for item in theirs], [(2, other), (1, other)])
-        self.assertTrue(self.app.state.release_controller.service.vectors.release_exists(other, 1))
+        self.assertTrue(self.services.releases.vectors.release_exists(other, 1))
 
     def test_a_release_number_of_another_organization_is_not_found(self):
         other = self.create_org("Globex")

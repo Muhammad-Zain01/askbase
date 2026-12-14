@@ -12,6 +12,10 @@ See the [engineering checklist](PROCESS.md) for code review, testing and verific
 - PostgreSQL is the only relational store. One Alembic upgrade must succeed before the API
   and worker start. A fresh schema opens first-owner setup even if there are old SQLite files.
   The application leaves those files untouched and does not import their contents.
+- Each API lifespan and worker owns its database engine, queue client and external service
+  clients. FastAPI creates controllers per request. Authentication and organization access
+  are resolved for each request and rechecked during visitor update streams. On shutdown,
+  the API drains active chat work before closing shared resources.
 - First-owner setup stays local.
   Backups stop writes while snapshotting data and all three volumes. Updates require a clean
   tracking branch and a successful backup before a fast-forward.

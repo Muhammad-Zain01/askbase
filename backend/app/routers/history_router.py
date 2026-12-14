@@ -3,19 +3,24 @@ from typing import Annotated
 from fastapi import APIRouter, Path, Query, Request
 from fastapi.responses import StreamingResponse
 
-from app.controllers.history_controller import HistoryController
 from app.core.errors import ServiceError
-from app.dependencies import ORG_PREFIX, OrgId, current_user, state_dependency
+from app.dependencies import ORG_PREFIX, OrgId, current_user
+from app.http_providers import AuthControllerDep, HistoryControllerDep, MemberControllerDep, VisitorUpdatesDep
 from app.schemas.history import (
-    AnswerStatus, ConversationPage, ConversationResponse, ExchangePage, ExchangePassage, ExchangeResponse, PromoteInput,
+    AnswerStatus,
+    ConversationPage,
+    ConversationResponse,
+    ExchangePage,
+    ExchangePassage,
+    ExchangeResponse,
+    PromoteInput,
 )
 
 router = APIRouter(prefix=f"{ORG_PREFIX}/visitors", tags=["Visitor history"])
-Controller = Annotated[HistoryController, state_dependency("history_controller")]
 
 
 @router.get("", response_model=ExchangePage)
-def list_exchanges(org_id: OrgId, controller: Controller, status: AnswerStatus | None = None,
+def list_exchanges(org_id: OrgId, controller: HistoryControllerDep, status: AnswerStatus | None = None,
                    feedback: Annotated[str | None, Query(pattern="^(up|down)$")] = None,
                    release: Annotated[int | None, Query(ge=1)] = None,
                    limit: Annotated[int, Query(ge=1, le=100)] = 50, offset: Annotated[int, Query(ge=0)] = 0):
@@ -23,25 +28,26 @@ def list_exchanges(org_id: OrgId, controller: Controller, status: AnswerStatus |
 
 
 @router.get("/conversations", response_model=ConversationPage)
-def list_conversations(org_id: OrgId, controller: Controller, limit: Annotated[int, Query(ge=1, le=100)] = 50,
+def list_conversations(org_id: OrgId, controller: HistoryControllerDep, limit: Annotated[int, Query(ge=1, le=100)] = 50,
                        offset: Annotated[int, Query(ge=0)] = 0):
     return controller.conversations(org_id, limit=limit, offset=offset)
 
 
 @router.get("/conversations/{conversation_id}", response_model=ConversationResponse)
-def get_conversation(org_id: OrgId, conversation_id: str, controller: Controller):
+def get_conversation(org_id: OrgId, conversation_id: str, controller: HistoryControllerDep):
     return controller.conversation(org_id, conversation_id)
 
 
 @router.get("/updates", include_in_schema=False)
-def stream_updates(org_id: OrgId, request: Request):
+def stream_updates(org_id: OrgId, request: Request, auth: AuthControllerDep,
+                   members: MemberControllerDep, updates: VisitorUpdatesDep):
     def authorize():
-        user = current_user(request)
-        request.app.state.member_controller.role_in(org_id, user["id"])
+        user = current_user(request, auth)
+        members.role_in(org_id, user["id"])
 
     async def events():
         try:
-            async for event in request.app.state.visitor_updates.stream(org_id, authorize):
+            async for event in updates.stream(org_id, authorize):
                 yield event
         except ServiceError:
             return
@@ -51,15 +57,15 @@ def stream_updates(org_id: OrgId, request: Request):
 
 
 @router.get("/{exchange_id}", response_model=ExchangeResponse)
-def get_exchange(org_id: OrgId, exchange_id: str, controller: Controller):
+def get_exchange(org_id: OrgId, exchange_id: str, controller: HistoryControllerDep):
     return controller.get(org_id, exchange_id)
 
 
 @router.get("/{exchange_id}/sources/{source_index}", response_model=ExchangePassage)
-def get_source_passage(org_id: OrgId, exchange_id: str, source_index: Annotated[int, Path(ge=0)], controller: Controller):
+def get_source_passage(org_id: OrgId, exchange_id: str, source_index: Annotated[int, Path(ge=0)], controller: HistoryControllerDep):
     return controller.source_passage(org_id, exchange_id, source_index)
 
 
 @router.post("/{exchange_id}/promote", response_model=ExchangeResponse)
-def promote_exchange(org_id: OrgId, exchange_id: str, body: PromoteInput, controller: Controller):
+def promote_exchange(org_id: OrgId, exchange_id: str, body: PromoteInput, controller: HistoryControllerDep):
     return controller.promote(org_id, exchange_id, body)

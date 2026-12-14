@@ -1,8 +1,9 @@
+from app.services.ingestion_jobs_service import IngestionJobsService
 from app.services.settings_service import SettingsService
 
 
 class SettingsController:
-    def __init__(self, service: SettingsService, jobs):
+    def __init__(self, service: SettingsService, jobs: IngestionJobsService):
         self.service = service
         self.jobs = jobs
 

@@ -1,8 +1,10 @@
 from app.repositories.ingestion_job_repository import ACTIVE
+from app.services.evaluation_service import EvaluationService
+from app.services.ingestion_jobs_service import IngestionJobsService
 
 
 class JobsController:
-    def __init__(self, ingestion, evaluations):
+    def __init__(self, ingestion: IngestionJobsService, evaluations: EvaluationService):
         self.ingestion = ingestion
         self.evaluations = evaluations
 

@@ -33,7 +33,7 @@ class WorkerTests(AppTestCase):
                 release.wait(25)
             return original(handler)
 
-        repository = self.app.state.jobs_controller.ingestion.repository
+        repository = self.services.ingestion_jobs.repository
         child = """
 import os
 import sys

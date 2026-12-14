@@ -92,7 +92,7 @@ class WebAgentTests(AppTestCase):
         other = self.base_of(self.create_org("Other"))
         self.client.post(other + "/chat", json={"question": "Hi"})
         assert len(self.provider.requests[-1][1]["tools"]) == 1
-        rag = self.app.state.conversation_controller.service.rag
+        rag = self.services.rag
         settings = rag.releases.pipeline(self.org_id, Target.draft()).model_dump()
         rag.evaluate(self.org_id, Target.draft(), "Hi", settings)
         assert len(self.provider.requests[-1][1]["tools"]) == 1

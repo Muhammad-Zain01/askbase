@@ -15,6 +15,7 @@ from redis import Redis
 
 from tests.postgres import test_schema
 from app.application import create_app
+from app.composition import ApiServices
 from app.core.config import EMBEDDING_MODELS, Settings
 from app.core.providers import PROVIDERS
 from app.dependencies import SESSION_COOKIE
@@ -138,10 +139,12 @@ class AppTestCase(unittest.TestCase):
         self.addCleanup(self.clear_rate_limits)
         self.db = QdrantClient(url=QDRANT_URL, check_compatibility=False)
         self.addCleanup(self.db.close)
-        self.publish_ingestion = self.enterContext(patch("app.application.publish_ingestion"))
+        self.publish_ingestion = self.enterContext(patch("app.composition.publish_ingestion"))
         self.app = create_app(self.settings)
         self.client = TestClient(self.app)
         self.client.__enter__()
+        self.api: ApiServices = self.client.app_state["services"]
+        self.services = self.api.shared
         self.addCleanup(self.drop_collections)
         self.addCleanup(self.client.__exit__, None, None, None)
         self.assertEqual(self.client.get("/api/v1/auth/status").json(), {"setup_required": True, "user": None})
@@ -191,7 +194,7 @@ class AppTestCase(unittest.TestCase):
         org_id = org_id or self.org_id
         response = self.client.post(f"{self.base_of(org_id)}/ingest", files={"file": (name, content)})
         if execute and response.status_code == 202:
-            self.app.state.jobs_controller.ingestion.execute(org_id, response.json()["job_id"])
+            self.services.ingestion_jobs.execute(org_id, response.json()["job_id"])
         return response
 
 

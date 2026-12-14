@@ -1,5 +1,9 @@
+from app.services.ingestion_jobs_service import IngestionJobsService
+from app.services.source_service import SourceService
+
+
 class SourceController:
-    def __init__(self, service, jobs):
+    def __init__(self, service: SourceService, jobs: IngestionJobsService):
         self.service = service
         self.jobs = jobs
 

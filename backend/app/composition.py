@@ -1,38 +1,70 @@
-"""Application services shared by the HTTP and worker processes."""
+"""Create and own one service graph for each API lifespan or Celery worker."""
+from collections.abc import AsyncGenerator, Generator
+from contextlib import AsyncExitStack, ExitStack, asynccontextmanager, closing, contextmanager
 from dataclasses import dataclass
+from functools import partial
 
+from celery import Celery
+from qdrant_client import QdrantClient
+from sqlalchemy import Engine
+from starlette.concurrency import run_in_threadpool
+
+from app.agent_events.stream import ChatPool
+from app.core.config import Settings
 from app.core.rate_limit import RateLimiter
-from app.repositories.auth_repository import MemberRepository
-from app.repositories.provider_repository import ProviderRepository
-from app.repositories.tool_repository import ToolRepository
-from app.services.member_service import MemberService
-from app.services.tool_service import ToolService
-from app.repositories.assistant_repository import AssistantRepository
+from app.core.visitor_presence import VisitorPresence
+from app.core.visitor_updates import VisitorUpdates
+from app.db.database import application_engine
+from app.repositories.assistant_repository import ApiKeyRepository, AssistantRepository
+from app.repositories.auth_repository import MemberRepository, UserRepository
+from app.repositories.conversation_repository import ConversationRepository
 from app.repositories.document_repository import DocumentRepository
 from app.repositories.evaluation_repository import EvaluationRepository
 from app.repositories.ingestion_job_repository import IngestionJobRepository
+from app.repositories.organization_repository import OrganizationRepository
+from app.repositories.provider_repository import ProviderRepository
 from app.repositories.release_repository import ReleaseRepository
 from app.repositories.settings_repository import SettingsRepository
 from app.repositories.source_repository import SourceRepository
+from app.repositories.tool_repository import ToolRepository
 from app.repositories.vector_repository import VectorRepository
+from app.repositories.visitor_repository import VisitorRepository
+from app.services.assistant_service import AssistantService
+from app.services.auth_service import AuthService
+from app.services.conversation_service import ConversationService
 from app.services.document_service import DocumentService
 from app.services.evaluation_service import EvaluationService
+from app.services.history_service import HistoryService
 from app.services.ingestion_jobs_service import IngestionJobsService
 from app.services.ingestion_service import IngestionService
+from app.services.member_service import MemberService
 from app.services.model_service import ModelService
-from app.services.retrieval_service import RetrievalService
+from app.services.organization_service import OrganizationService
 from app.services.rag_service import RagService
-from app.services.release_service import ReleaseService
 from app.services.ragas_service import RagasService
+from app.services.release_service import ReleaseService
+from app.services.retrieval_service import RetrievalService
 from app.services.settings_service import SettingsService
 from app.services.source_service import SourceService
+from app.services.tool_service import ToolService
+from app.services.visitor_service import VisitorService
+from app.workers.celery_queue import create_celery, publish_evaluation, publish_ingestion
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Services:
+    """Shared construction for both processes. No per-request data or SQL sessions."""
+
+    queue: Celery
+    engine: Engine
+    documents: DocumentRepository
+    organization_records: OrganizationRepository
+    member_records: MemberRepository
+    assistant_records: AssistantRepository
     settings: SettingsService
     vectors: VectorRepository
     releases: ReleaseService
+    tools: ToolService
     rag: RagService
     ingestion: IngestionService
     sources: SourceService
@@ -41,21 +73,106 @@ class Services:
     members: MemberService
 
 
-def build_services(config, records: DocumentRepository, database, send_ingestion, send_evaluation):
-    engine = records.engine
-    vectors = VectorRepository(database, config.data_dir, config.max_chunks)
-    providers = ProviderRepository(engine, config.data_dir)
-    settings = SettingsService(SettingsRepository(engine), AssistantRepository(engine), config, providers)
-    models = ModelService(config, providers)
-    jobs = IngestionJobRepository(engine)
-    releases = ReleaseService(ReleaseRepository(engine), vectors, settings, jobs, config.release_retention)
-    members = MemberService(MemberRepository(engine))
-    web_limit = RateLimiter(config.redis_url, config.web_rate_limit, message="Too many web requests. Wait a minute.")
-    tools = ToolService(providers, ToolRepository(engine), members, web_limit)
-    rag = RagService(models, RetrievalService(models, releases, vectors), tools)
-    ingestion = IngestionService(DocumentService(config), models, vectors, records, config, settings)
-    sources = SourceService(SourceRepository(engine), ingestion, tools)
-    ingestion_jobs = IngestionJobsService(jobs, ingestion, sources, send_ingestion)
-    evaluations = EvaluationService(EvaluationRepository(engine), records, rag, RagasService(providers),
-                                    releases, send_evaluation)
-    return Services(settings, vectors, releases, rag, ingestion, sources, ingestion_jobs, evaluations, members)
+@contextmanager
+def shared_services(config: Settings) -> Generator[Services, None, None]:
+    with ExitStack() as stack:
+        engine = application_engine(config.database_url)
+        stack.callback(engine.dispose)
+        queue = stack.enter_context(closing(create_celery(config.redis_url)))
+        qdrant = stack.enter_context(closing(QdrantClient(url=config.qdrant_url, timeout=5, check_compatibility=False)))
+        web_limit = stack.enter_context(closing(RateLimiter(
+            config.redis_url, config.web_rate_limit, message="Too many web requests. Wait a minute.",
+        )))
+
+        records = DocumentRepository(engine)
+        vectors = VectorRepository(qdrant, config.data_dir, config.max_chunks)
+        providers = ProviderRepository(engine, config.data_dir)
+        assistant_records = AssistantRepository(engine)
+        settings = SettingsService(SettingsRepository(engine), assistant_records, config, providers)
+        models = ModelService(config, providers)
+        jobs = IngestionJobRepository(engine)
+        releases = ReleaseService(ReleaseRepository(engine), vectors, settings, jobs, config.release_retention)
+        member_records = MemberRepository(engine)
+        members = MemberService(member_records)
+        tools = ToolService(providers, ToolRepository(engine), members, web_limit)
+        rag = RagService(models, RetrievalService(models, releases, vectors), tools)
+        ingestion = IngestionService(DocumentService(config), models, vectors, records, config, settings)
+        sources = SourceService(SourceRepository(engine), ingestion, tools)
+        yield Services(
+            queue=queue,
+            engine=engine,
+            documents=records,
+            organization_records=OrganizationRepository(engine),
+            member_records=member_records,
+            assistant_records=assistant_records,
+            settings=settings,
+            vectors=vectors,
+            releases=releases,
+            tools=tools,
+            rag=rag,
+            ingestion=ingestion,
+            sources=sources,
+            ingestion_jobs=IngestionJobsService(jobs, ingestion, sources, partial(publish_ingestion, queue)),
+            evaluations=EvaluationService(
+                EvaluationRepository(engine), records, rag, RagasService(providers), releases,
+                partial(publish_evaluation, queue),
+            ),
+            members=members,
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class ApiServices:
+    config: Settings
+    shared: Services
+    auth: AuthService
+    organizations: OrganizationService
+    assistants: AssistantService
+    conversations: ConversationService
+    visitors: VisitorService
+    history: HistoryService
+    updates: VisitorUpdates
+    visitor_limit: RateLimiter
+    chat_pool: ChatPool
+
+
+@asynccontextmanager
+async def api_services(config: Settings) -> AsyncGenerator[ApiServices, None]:
+    async with AsyncExitStack() as stack:
+        shared = stack.enter_context(shared_services(config))
+        updates = VisitorUpdates(config.redis_url)
+        stack.push_async_callback(updates.close)
+        presence = stack.enter_context(closing(VisitorPresence(config.redis_url, updates)))
+        visitor_limit = stack.enter_context(closing(RateLimiter(config.redis_url, config.visitor_rate_limit)))
+        sign_in_limit = stack.enter_context(closing(RateLimiter(
+            config.redis_url, config.login_rate_limit, 900, "Too many attempts. Wait a few minutes and try again.",
+        )))
+        # Drain outstanding turns before closing any resource they can use.
+        pool = ChatPool(config.chat_concurrency)
+        stack.push_async_callback(run_in_threadpool, pool.close)
+
+        engine = shared.engine
+        visitor_records = VisitorRepository(engine)
+        assistant_records = shared.assistant_records
+        assistants = AssistantService(
+            assistant_records, ApiKeyRepository(engine), shared.vectors, shared.settings, config, visitor_records,
+        )
+        organizations = OrganizationService(
+            shared.organization_records, shared.member_records, shared.settings, assistants,
+        )
+        yield ApiServices(
+            config=config,
+            shared=shared,
+            auth=AuthService(UserRepository(engine), organizations, sign_in_limit, config),
+            organizations=organizations,
+            assistants=assistants,
+            conversations=ConversationService(ConversationRepository(engine), shared.rag, config.data_dir / "locks/chat"),
+            visitors=VisitorService(
+                assistant_records, shared.organization_records, shared.vectors, shared.rag, visitor_records,
+                updates, presence,
+            ),
+            history=HistoryService(visitor_records, assistant_records, shared.evaluations, presence, shared.vectors),
+            updates=updates,
+            visitor_limit=visitor_limit,
+            chat_pool=pool,
+        )

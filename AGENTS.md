@@ -182,7 +182,13 @@ Register web adapters in `services/tool_service.py` and implement them in `tools
 
 ## Reliability rules
 
-- Construct shared API and worker services through `app/composition.py`. Use `BackgroundJobs` for dispatch, recovery and claiming. Keep one recovery owner per data directory and serialize work by organization.
+- Construct services in `app/composition.py`. Each API lifespan and worker owns its own
+  resources through `shared_services`. Add HTTP-only resources in `api_services`. Register
+  cleanup as soon as a resource opens. Keep SQL sessions and tenant context local to each operation.
+- Use named FastAPI providers in `app/http_providers.py` and their `Annotated` types in routes.
+  Only `get_services` reads lifespan state. FastAPI caches controllers per request.
+  Override providers in tests with `app.dependency_overrides`.
+- Use `BackgroundJobs` for dispatch, recovery and claiming. Keep one recovery owner per data directory and serialize work by organization.
 - Use `RetrievalService` for indexed searches. Share the corpus read lock for draft snapshots. Hold the live alias lock only for validation plus read or the alias switch. Do not hold a database transaction over a provider call.
 - Rank against the first indexed query before text truncation, aggregate every saved result and snapshot the complete evaluation prompt hash and budgets. Reject incompatible retries.
 - Run the worker process test only with a separate disposable `TEST_WORKER_REDIS_URL`. Live paid provider checks require explicit opt-in and dedicated test credentials.
