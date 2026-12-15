@@ -1,5 +1,5 @@
 import {afterEach, expect, it, vi} from 'vitest';
-import {connect, disconnect, getTools, testConnection, updateTools} from './tools';
+import {addConnector, connect, disconnect, getTools, refreshConnector, removeConnector, switchTool, testConnection, updateTools} from './tools';
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -27,7 +27,29 @@ it('sends a key only on save and enables a tested integration independently', as
 it('keeps only public connection fields in the settings state', async () => {
   const row = {id: 'contextdev', max_calls: 4, maxima: {search_results: 5, news_results: 5, map_links: 10, crawl_pages: 3, crawl_depth: 2, research_sources: 5, firecrawl_credits: 50}, saved_capabilities: [], limits: {search_results: 5, news_results: 5, map_links: 10, crawl_pages: 3, crawl_depth: 1, research_sources: 5, firecrawl_credits: 50}, name: 'Context.dev', origins: [], restrict_websites: false, connected: true, verified: false, tested_at: null};
   vi.spyOn(globalThis, 'fetch').mockResolvedValue(
-    Response.json({integrations: [{...row, api_key: 'unexpected'}], scraper: null, search_web: null, search_news: null, map_site: null, crawl_site: null, research_web: null, web_call_limit: 3, workspace_activity: true, visitor_activity: false}),
+    Response.json({knowledge_enabled: true, web_enabled: true, python_tools: [], connectors: [], integrations: [{...row, api_key: 'unexpected'}], scraper: null, search_web: null, search_news: null, map_site: null, crawl_site: null, research_web: null, web_call_limit: 3, workspace_activity: true, visitor_activity: false}),
   );
   expect((await getTools('example')).integrations).toEqual([row]);
+});
+
+it('scopes discovery, activation, review and removal and discards secrets in responses', async () => {
+  const item = {
+    name: 'Support', id: 'abc', revision: 'rev', kind: 'mcp', url: 'https://example.org/mcp', fields: [],
+    tools: [{name: 'lookup', model_name: 'mcp_lookup', description: 'Get status', parameters: {}, enabled: false}],
+  };
+  const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(null, {status: 204}));
+  fetch.mockResolvedValueOnce(Response.json({connector: {...item, token: 'secret'}, preview: null}, {status: 201}));
+  const {connector} = await addConnector('org', {kind: 'mcp', name: item.name, url: item.url, shared_read_only: true, token: 'secret'});
+  expect(connector).toEqual(item);
+  await switchTool('org', 'lookup', true, connector);
+  await refreshConnector('org', item.id);
+  await removeConnector('org', item.id);
+  await switchTool('org', 'dates.difference', false);
+  const path = '/api/v1/orgs/org/tools';
+  expect(fetch.mock.calls.slice(1).map(([url, opts]) => [url, opts?.method, opts?.body && JSON.parse(String(opts.body))])).toEqual([
+    [path + '/connectors/abc', 'PATCH', {name: 'lookup', revision: 'rev', enabled: true}],
+    [path + '/connectors/abc/refresh', 'POST', undefined],
+    [path + '/connectors/abc', 'DELETE', undefined],
+    [path + '/switch', 'PATCH', {name: 'dates.difference', enabled: false}],
+  ]);
 });

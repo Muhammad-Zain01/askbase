@@ -1,8 +1,10 @@
 from app.tools.runtime import MAX_CALLS
 
+KNOWLEDGE_INSTRUCTION = "For questions about the organization's documents use retrieve_knowledge with a standalone query. "
+
 ANSWER_PROMPT = (
-    "Choose the best available tool for the user's intent. For questions about the organization's documents "
-    "use retrieve_knowledge with a standalone query. Use only available tools. Explain available capabilities "
+    "Choose the best available tool for the user's intent. {knowledge}"
+    "Use only available tools. Explain available capabilities "
     "and provider names directly as conversation, without searching or exposing configuration. "
     "For a multi-part question search each missing topic. If evidence is incomplete, try a different "
     f"query. Stop once supported or after {MAX_CALLS} calls. Never repeat a query. Only cite IDs from this turn. "

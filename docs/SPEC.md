@@ -157,15 +157,39 @@ The AgentDock event contract carries ordered lifecycle events. The server filter
 
 ### Shared tool execution
 
-The server binds the signed-in member, organization and target. The per-turn registry provides the callable schemas, instructions and trusted follow-up context to the same agent. Indexed knowledge is available to all authorized targets. Only authenticated workspace Draft chat can load additional tool groups. Each operation has a unique ID and model-facing name. Draft operations bind a connection, typed input schema, access check, execution handler, evidence kind and budget categories.
+The server binds the signed-in member, organization and target. The per-turn registry provides the callable schemas, instructions and trusted follow-up context to the same agent. Indexed knowledge is on by default and remains mandatory outside authenticated workspace Draft chat. Only authenticated workspace Draft chat can load additional tool groups. Each operation has a unique ID and model-facing name. Draft operations bind a connection, typed input schema, access check, execution handler, evidence kind and budget categories.
 
 Validate a parallel batch before any handler runs. Unknown operations, invalid arguments, repeated requests, revoked access and exceeded limits block dispatch. Check membership and assignments again at execution. Each operation consumes one global call and only its declared category budgets. Reserve space for parallel results and distinguish evidence by operation and source identity. Only web evidence can authorize follow-up page reads. Display approved activity labels independently of citations. The ticket adapter exists only in tests.
+
+### Draft tool controls and remote services
+
+Owners and admins control Draft access per organization in Tools. They can pause knowledge retrieval,
+pause web chat while retaining the selected import reader, and opt into each Python or remote operation.
+Registered Python operations appear automatically. Date difference runs locally. Switches affect the next
+message, including follow-ups. Disabled tools leave the prompt and callable list. Check access before
+execution, including after a model request is already in flight. Published chat, releases, response keys
+and evaluations stay knowledge-only.
+
+Settings → Integrations and Tools → Add tool share setup for trusted organization-wide, read-only services.
+Use public HTTPS endpoints, with an optional encrypted bearer credential. Reject redirects and pin a checked
+address for TLS. Services with individual rights need per-user authorization and are outside this scope.
+Never launch local MCP processes. AskBase is an MCP host. Use LangChain MCP adapter sessions over Streamable
+HTTP. Discover read-only operations with supported flat input schemas. Scope model names to the connection.
+New tools stay off until enabled. Refresh removes missing tools, keeps unchanged assignments and turns changed
+definitions off. Compare definitions again before invocation. A failed refresh leaves the saved catalog intact.
+
+Custom API tools use GET with administrator-defined query types, a required test and a filtered preview.
+Only selected top-level scalar fields can reach the preview or evidence. Never store sample input or previews
+in the connection. Allow eight remote connections per organization and up to twenty compatible tools per server.
+Allow two remote calls per turn inside the shared budget. Each remote operation has a 15-second deadline,
+a 512 KiB response budget and up to twelve HTTP requests including protocol setup. The remote rate counter
+uses the configured web rate with a separate organization bucket.
 
 ### Chat events and web tools
 
 Browser chats stream tool lifecycle events while the answer is prepared. Only the validated final answer is displayed. Stop cancels pending work. The key-based response API still returns a single JSON object.
 
-Admins and owners manage web service keys under Settings → Integrations. Connect and test are separate from enabling a tool. The drawer tests any of the six capabilities. Page reading verifies a connection for activation. Other tests check for usable results within saved limits. A failed test leaves existing assignments intact. Changing the test input clears feedback. Tools lists built-in and added tools with their integration, scope and status. The Add tool drawer lists Web search as one tool. Configure lists both providers with their verification status. An admin can connect, edit allowed websites and test a provider inside the drawer. Each provider remembers its own capability switches and request limits. Only verified connections can be activated. Saving the tool assigns the selected capabilities to one provider and clears the other assignments in one transaction. The server builds the prompt and callable tools from the saved settings on every message, including follow-ups. Removing a tool keeps its connection. Admins can set workspace and visitor visibility independently in Activity settings. Public activity is hidden by default. If enabled it contains generic labels and status only. Workspace activity defaults on. Removing a key immediately removes its selection.
+Admins and owners manage web service keys under Settings → Integrations. Connect and test are separate from enabling a tool. The drawer tests any of the six capabilities. Page reading verifies a connection for activation. Other tests check for usable results within saved limits. A failed test leaves existing assignments intact. Changing the test input clears feedback. Tools lists built-in and added tools with their integration, scope and status. The Add tool drawer lists Web search once alongside MCP server and Custom API. Configure lists both providers with their verification status. An admin can connect, edit allowed websites and test a provider inside the drawer. Each provider remembers its own capability switches and request limits. Only verified connections can be activated. Saving the tool assigns the selected capabilities to one provider and clears the other assignments in one transaction. The server builds the prompt and callable tools from the saved settings on every message, including follow-ups. Removing a tool keeps its connection. Admins can set workspace and visitor visibility independently in Activity settings. Public activity is hidden by default. If enabled it contains generic labels and status only. Workspace activity defaults on. Removing a key immediately removes its selection.
 
 Draft chat offers optional web search, news search, page reads, site maps, crawls and research through Firecrawl or Context.dev. The agent can start with any enabled tool without a preliminary knowledge search. Topic searches use terms from the current message. Site tools require a user-supplied HTTPS URL. Page reads can also open results supplied to the model in this turn or the most recent web results in saved draft history for that conversation. Only the page reader can also serve single-page ingestion. Live chat, specific releases and evaluations cannot call web tools.
 

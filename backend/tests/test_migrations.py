@@ -125,3 +125,21 @@ def test_first_owner_job_claims_and_release_numbers_are_serialized():
         ))
         assert invitations.count(409) == 1
         assert sorted(len(members.members(key)) for key in (org, other["id"])) == [1, 2]
+
+
+def test_draft_tools_upgrade_preserves_existing_web_policy():
+    from alembic import command
+    from alembic.config import Config
+    from app.repositories.tool_repository import ToolRepository
+
+    with isolated_schema(initialize=False) as engine:
+        config = Config(str(Path(__file__).resolve().parents[1] / "alembic.ini"))
+        with engine.begin() as db:
+            config.attributes["connection"] = db
+            command.upgrade(config, "pg_0001")
+            db.exec_driver_sql("insert into organizations (id, name, created_at, updated_at) values ('a','A','now','now')")
+            db.exec_driver_sql("insert into tool_settings (org_id, workspace_activity, visitor_activity, search_news)"
+                               " values ('a', true, false, 'contextdev')")
+        migrate(engine)
+        policy = ToolRepository(engine).policy("a")
+        assert policy["draft_switches"] == {} and policy["search_news"] == "contextdev"

@@ -1,5 +1,6 @@
 import {useState} from 'react';
 import {Link} from 'react-router';
+import {ConnectorDrawer} from '@/features/tools/connector-drawer';
 import {getTools} from '@/lib/api/tools';
 import {useResource} from '@/lib/use-resource';
 import {useOrgId} from '@/features/organizations/organization-context';
@@ -15,6 +16,9 @@ export function Integrations() {
   const org = useOrgId();
   const {data, loading, error, reload} = useResource(org, (signal) => getTools(org, signal));
   const [selected, setSelected] = useState('');
+  const [remote, setRemote] = useState('');
+  const [busy, setBusy] = useState(false);
+  const selection = remote === 'mcp' || remote === 'api' ? remote : data?.connectors.find((c) => c.id === remote);
   const item = data?.integrations.find((row) => row.id === selected);
   return (
     <Card>
@@ -54,7 +58,22 @@ export function Integrations() {
             </Button>
           </div>
         ))}
+        {data?.connectors.map((connector) => (
+          <div key={connector.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
+            <span className="break-all text-sm font-medium">{connector.name}</span>
+            <span className="text-xs text-muted">{connector.kind === 'mcp' ? 'MCP server' : 'Custom API'}</span>
+            <Badge dot tone="neutral">{connector.tools.filter((t) => t.enabled).length} of {connector.tools.length} on</Badge>
+            <Button className="ml-auto" variant="outline" size="sm" aria-label={'Manage ' + connector.name} onClick={() => setRemote(connector.id)}>Manage</Button>
+          </div>
+        ))}
+        {data && <div className="flex flex-wrap gap-2 px-4 py-3">
+          <Button size="sm" variant="outline" onClick={() => setRemote('mcp')}>Connect MCP server</Button>
+          <Button size="sm" variant="outline" onClick={() => setRemote('api')}>Connect custom API</Button>
+        </div>}
       </div>
+      <Sheet open={!!selection} onOpenChange={(open) => {if (!open && !busy) setRemote('');}}>
+        {selection && <ConnectorDrawer key={remote} selection={selection} busy={busy} onBusy={setBusy} reload={reload} close={() => setRemote('')} />}
+      </Sheet>
       <Sheet
         open={!!item}
         onOpenChange={(open) => {

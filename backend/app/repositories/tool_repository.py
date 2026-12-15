@@ -11,8 +11,14 @@ class ToolRepository(OrgRepository):
         with self.read() as db:
             item = db.get(ToolSettings, org_id)
             return row(item, exclude={"org_id"}) if item else dict(
-                workspace_activity=True, visitor_activity=False, web_call_limit=3, **dict.fromkeys(WEB_FIELDS)
+                draft_switches={}, workspace_activity=True, visitor_activity=False, web_call_limit=3, **dict.fromkeys(WEB_FIELDS)
             )
+
+    def switch(self, org_id, name, enabled):
+        with self.write(org_id) as db:
+            item = db.get(ToolSettings, org_id) or ToolSettings(org_id=org_id)
+            item.draft_switches = {**(item.draft_switches or {}), name: enabled}
+            db.add(item)
 
     def connections(self, org_id):
         with self.read() as db:
@@ -43,6 +49,8 @@ class ToolRepository(OrgRepository):
                 active = {changes.get(field, getattr(item, field)) for field in WEB_FIELDS} - {None}
                 if len(active) > 1 or (limits is not None and not active):
                     raise ServiceError(422, "Select one integration for all web capabilities.")
+                if active and not previous:
+                    item.draft_switches = {**(item.draft_switches or {}), "web": True}
                 for provider in previous - active:
                     connection = db.get(ToolConnection, (org_id, provider))
                     if connection:
@@ -102,7 +110,7 @@ class ToolRepository(OrgRepository):
             policy = db.get(ToolSettings, org_id)
             connection = db.get(ToolConnection, (org_id, provider))
             if (
-                not policy or getattr(policy, capability) != provider or policy.web_call_limit != limit
+                not policy or not policy.draft_switches.get("web", True) or getattr(policy, capability) != provider or policy.web_call_limit != limit
                 or not connection or not connection.verified or connection.tested_at != expected["tested_at"]
                 or connection.restrict_websites != expected["restrict_websites"]
                 or connection.websites != expected["origins"]

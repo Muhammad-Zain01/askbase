@@ -27,7 +27,32 @@ const IntegrationSchema = z.object({
   restrict_websites: z.boolean(),
   tested_at: z.string().nullable(),
 });
+const ConnectorSchema = z.object({
+  id: z.string(), name: z.string(), revision: z.string(), url: z.string(),
+  kind: z.enum(['api', 'mcp']), fields: z.array(z.string()),
+  tools: z.array(z.object({
+    name: z.string(), description: z.string(), model_name: z.string(), enabled: z.boolean(),
+    parameters: z.record(z.string(), z.unknown()),
+  })),
+});
+const ResultSchema = z.object({
+  connector: ConnectorSchema,
+  preview: z.record(z.string(), z.union([z.string(), z.boolean(), z.number()])).nullable(),
+});
+export type Connector = z.infer<typeof ConnectorSchema>;
+export type ConnectionResult = z.infer<typeof ResultSchema>;
+export type ParameterType = 'integer' | 'number' | 'string' | 'boolean';
+export type ConnectorInput = {name: string; url: string; token?: string; shared_read_only: boolean} & (
+  | {kind: 'mcp'}
+  | {kind: 'api'; description: string; fields: string[]; parameters: Record<string, ParameterType>;
+      sample: Record<string, string | number | boolean>}
+);
+
 const Catalog = z.object({
+  knowledge_enabled: z.boolean(),
+  web_enabled: z.boolean(),
+  python_tools: z.array(z.object({name: z.string(), label: z.string(), description: z.string(), enabled: z.boolean()})),
+  connectors: z.array(ConnectorSchema),
   integrations: z.array(IntegrationSchema),
   workspace_activity: z.boolean(),
   visitor_activity: z.boolean(),
@@ -41,7 +66,7 @@ const Catalog = z.object({
 });
 export type Integration = z.infer<typeof IntegrationSchema>;
 export type ToolCatalog = z.infer<typeof Catalog>;
-export type Policy = Omit<ToolCatalog, 'integrations'> & {limits: WebLimits};
+export type Policy = Omit<ToolCatalog, 'integrations' | 'connectors' | 'python_tools' | 'knowledge_enabled' | 'web_enabled'> & {limits: WebLimits};
 const path = (org: string, provider: string) => `${orgBase(org)}/settings/integrations/${encodeURIComponent(provider)}`;
 
 export const getTools = (org: string, signal?: AbortSignal) => request(`${orgBase(org)}/tools`, {}, Catalog, signal);
@@ -52,3 +77,15 @@ export const disconnect = (org: string, provider: string) => requestNoContent(pa
 export const usesQuery = (tool: WebTool) => ['search_web', 'search_news', 'research_web'].includes(tool);
 export const testConnection = (org: string, provider: string, value: string, capability: WebTool = 'scraper') =>
   requestNoContent(path(org, provider) + '/test', json('POST', {capability, [usesQuery(capability) ? 'query' : 'url']: value}));
+
+const connectors = (org: string) => orgBase(org) + '/tools/connectors';
+export const addConnector = (org: string, body: ConnectorInput) =>
+  request(connectors(org), json('POST', body), ResultSchema);
+export const refreshConnector = (org: string, id: string) =>
+  requestNoContent(connectors(org) + '/' + encodeURIComponent(id) + '/refresh', {method: 'POST'});
+export const removeConnector = (org: string, id: string) =>
+  requestNoContent(connectors(org) + '/' + encodeURIComponent(id), {method: 'DELETE'});
+export const switchTool = (org: string, name: string, enabled: boolean, connector?: Connector) =>
+  connector
+    ? requestNoContent(connectors(org) + '/' + encodeURIComponent(connector.id), json('PATCH', {name, enabled, revision: connector.revision}))
+    : requestNoContent(orgBase(org) + '/tools/switch', json('PATCH', {name, enabled}));

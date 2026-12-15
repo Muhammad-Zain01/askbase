@@ -178,6 +178,17 @@ Preserve independent drafts and the `/settings#integrations` link from Tools.
 
 Settings → Integrations manages encrypted web service credentials and an optional Allowed websites switch per provider. Keep saved origins when switched off. Use one HTTPS origin per field and enforce enabled lists for tests, draft chat and single-page imports. Widget and integration settings share `WebsiteInputs`. Widget origins are independent and allow HTTP localhost with a port and an empty list. Keep test progress and results in `features/settings/connection-test.tsx`. Show safe errors only and clear page-specific feedback when the URL changes. Tools lists active tools. List Web search once in Add tool and in the active table. Show every supported provider with its status. Reuse `features/settings/connection-editor.tsx` for website restrictions, key entry and testing in both drawers. Require verification before activation. Keep provider preferences separate from active assignments and validate request limits with `schemas/web.py`. Generate the agent prompt and callable tools from the same per-turn settings. Use Activity settings for visibility. Removing a tool preserves its connection. Both require admin access. Keep the server responsible for visibility, never expose credentials or raw provider results, and keep source visibility independent.
 
+The Tools table controls Draft chat only. Owners and admins can switch knowledge, assigned web tools,
+registered Python operations and individual remote operations on or off. Loading a Python group for the
+catalog uses an empty question. Keep factories side-effect free and put network calls in handlers.
+Use a stable, unique operation ID distinct from the reserved switch names `knowledge` and `web`.
+Keep new Python and remote tools off until reviewed. Preserve knowledge-only behavior outside Draft.
+Use `tools/remote.py` for the LangChain MCP sessions and filtered GET adapters, `tools/outbound.py`
+for bounded HTTPS, and `ConnectorRepository` for tenant-scoped state. Only shared read-only services
+are supported. Recheck access at dispatch and require new approval after an MCP definition changes.
+Never expose bearer tokens, unfiltered API data or raw MCP messages. Keep setup and review shared in
+`features/tools/connector-drawer.tsx` across Tools and Settings.
+
 Register web adapters in `services/tool_service.py` and implement them in `tools/scrapers.py`. Normalize provider evidence in `tools/web_results.py`. Context.dev natural-language news queries use date filters for freshness. Omit the company-only newest sort. Only the reader verifies the connection and serves authorized single-page ingestion. Other capability checks must leave activation unchanged. A failed probe must not revoke a working connection. Recheck the active provider per capability at execution time. Keep web calls within the per-turn budget, including parallel batches. Only saved draft web evidence from the same organization and session may authorize a follow-up read.
 
 ## Reliability rules

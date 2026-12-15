@@ -120,6 +120,34 @@ Visitor follow-ups use the last answer’s ID as `previous_exchange_id`. Do not 
 
 ### Tools and integrations
 
+Owners and admins manage **Draft chat** switches on **Tools**. Each switch applies to the current
+organization and takes effect on the next message. Pausing Web search keeps the configured single-page
+import reader. Switching off knowledge affects Draft chat only. Visitors, releases and evaluations still
+use indexed knowledge. Try the local Python tool **Date difference** by switching it on and asking
+“How many days are there from 2024-02-28 to 2024-03-01?” New Python operations start off.
+
+#### MCP servers and custom APIs
+
+Choose **Tools → Add tool** or **Settings → Integrations**. Use only trusted services that grant the
+same read-only access to everyone in this organization. If the service requires a token, issue a dedicated
+read-only bearer token. Personal credentials and services with per-user permissions are unsupported.
+The service receives the lookup arguments. The model provider may receive the resulting evidence.
+
+- For **MCP server**, enter a unique name and a public Streamable HTTP endpoint such as
+  `https://tools.example.org/mcp`. Choose **Discover and save**. Review each description and input schema
+  and enable the operations you need in **Tools**. Only explicitly read-only tools with supported scalar
+  inputs appear. **Manage → Refresh tools** updates the list. Review changed tools before enabling them again.
+- For **Custom API**, enter a fixed endpoint such as `https://orders.example.org/status`. Describe the
+  lookup, add any required query parameters and sample values, then enter comma-separated response fields.
+  For example, test the integer parameter `number` with `42` and select `status, expected_delivery`.
+  Choose **Test and save**, inspect the filtered preview and enable the tool in **Tools**.
+  The endpoint must return a JSON object. Only selected text, number and boolean fields are used.
+- Use a public HTTPS address on the standard port without query strings, credentials, fragments or redirects.
+  Put exact text lookup values in the current message. A turn can make two remote calls in total.
+  Use **Manage → Disconnect** to remove a connection and its tools. Reconnect to change a token or endpoint.
+
+#### Web tools
+
 Owners and admins enter service keys in **Settings → Integrations**. Choose Firecrawl or Context.dev and enter the API key. **Allowed websites** is off for new connections, so the provider can read any public HTTPS site. To limit access, turn it on and use **+ Add website** for each additional site. Enter up to 20 exact origins such as `https://docs.example.org` without paths, queries or wildcards. Turning it off keeps your saved list.
 
 Save the connection and test a public page that matches your settings. A successful **Page reading** test confirms the provider returned Markdown and verifies the connection for activation. Choose another **Test capability** to check a search query, map, crawl or research request with the saved limits. A failed check leaves working tools enabled. Tests and tool calls may use credits. Open **Tools → Add tool → Web search** or **Settings → Integrations → Capabilities**. The picker shows both providers and their connection status. Select an unconnected provider to enter a key, configure **Allowed websites**, save and test a page. After a successful test choose **Continue to capabilities**. For an existing connection, use **Edit** beside **Allowed websites** to change its list. Review the switches and limits before activating a provider. General search, news search and page reading start selected for a new tool. Choose **Add web search** to activate them. Existing configurations retain their saved capabilities.
@@ -149,6 +177,7 @@ To keep a page, choose **Ingestion → Add source → Web pages** and opt into t
 | LangGraph retrieval and generation | [`RagService`](../backend/app/services/rag_service.py) |
 | Per-turn authorization, prompts and limits | [Tool registry](../backend/app/tools/registry.py) |
 | Tool definitions and shared evidence | [Tool runtime](../backend/app/tools/runtime.py) |
+| MCP sessions and custom APIs | [Remote tools](../backend/app/tools/remote.py) and [HTTPS transport](../backend/app/tools/outbound.py) |
 | AgentDock event contract | [Event mapper](../backend/app/agent_events/wire.py) |
 | Celery job execution | [`backend/app/workers`](../backend/app/workers) |
 | PostgreSQL schema and Alembic migrations | [SQLAlchemy models](../backend/app/models) and [Alembic migrations](../backend/migrations) |

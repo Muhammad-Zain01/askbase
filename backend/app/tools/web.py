@@ -238,7 +238,7 @@ def web_operation(turn, service, question, supplied, capability, connection, lim
 
 
 def web_group(turn: Turn, service, question: str) -> ToolGroup:
-    policy = service.catalog(turn.org_id)
+    policy = service.web_catalog(turn.org_id)
     verified = {item["id"]: item for item in policy["integrations"] if item["verified"]}
     supplied = question_urls(question)
     limit = policy["web_call_limit"]

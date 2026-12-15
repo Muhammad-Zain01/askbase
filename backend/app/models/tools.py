@@ -9,6 +9,7 @@ WEB_FIELDS = ("scraper", "search_web", "search_news", "map_site", "crawl_site", 
 
 class ToolSettings(Base):
     __tablename__ = "tool_settings"
+    draft_switches: Mapped[dict] = mapped_column(JSON, server_default="{}")
     org_id: Mapped[str] = mapped_column(Text, ForeignKey("organizations.id"), primary_key=True)
     workspace_activity: Mapped[bool] = mapped_column(Boolean, default=True)
     visitor_activity: Mapped[bool] = mapped_column(Boolean, default=False)
@@ -44,3 +45,16 @@ class ToolConnection(Base):
     @property
     def credentials(self) -> tuple[str, list[str] | None]:
         return self.encrypted_key, self.websites if self.restrict_websites else None
+
+
+class DraftConnector(Base):
+    __tablename__ = "draft_connectors"
+    org_id: Mapped[str] = mapped_column(Text, ForeignKey("organizations.id"), primary_key=True)
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    kind: Mapped[str] = mapped_column(Text)
+    name: Mapped[str] = mapped_column(Text)
+    url: Mapped[str] = mapped_column(Text)
+    encrypted_token: Mapped[str | None] = mapped_column(Text)
+    revision: Mapped[str] = mapped_column(Text)
+    definitions: Mapped[dict] = mapped_column(JSON)
+    enabled: Mapped[list] = mapped_column(JSON)

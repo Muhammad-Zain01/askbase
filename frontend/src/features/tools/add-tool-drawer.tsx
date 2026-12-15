@@ -1,4 +1,4 @@
-import {ChevronRight, Globe} from 'lucide-react';
+import {ChevronRight, Globe, Plug, Server} from 'lucide-react';
 import {useState, type ReactNode} from 'react';
 import {Link} from 'react-router';
 import type {Integration, Policy, ToolCatalog, WebLimits, WebTool} from '@/lib/api/tools';
@@ -6,6 +6,7 @@ import {Alert} from '@/ui/alert';
 import {Badge} from '@/ui/badge';
 import {Button} from '@/ui/button';
 import {ConnectionEditor} from '@/features/settings/connection-editor';
+import {ConnectorDrawer} from './connector-drawer';
 import {OperationLimits} from './operation-limits';
 import {Select} from '@/ui/select';
 import {SheetClose, SheetContent} from '@/ui/sheet';
@@ -128,7 +129,8 @@ export function WebSettings({providers, provider, select, enabled, toggle, limit
   );
 }
 
-export function AddToolDrawer({catalog, configuring, busy, error, onSave, reload, onBusy, initialProvider}: {
+export function AddToolDrawer({catalog, configuring, busy, error, onSave, reload, onBusy, initialProvider, close}: {
+  close: () => void;
   catalog: ToolCatalog;
   configuring: boolean;
   busy: boolean;
@@ -143,6 +145,7 @@ export function AddToolDrawer({catalog, configuring, busy, error, onSave, reload
   const added = active.length > 0;
   const assigned = [...new Set(active.map(({id}) => catalog[id]))];
   const verified = providers.filter((item) => item.verified);
+  const [remote, setRemote] = useState<'mcp' | 'api'>();
   const [setup, setSetup] = useState(configuring);
   const [selected, select] = useState(initialProvider || (assigned.length === 1 ? assigned[0] : verified.length === 1 ? verified[0]?.id : ''));
   const [drafts, setDrafts] = useState<Record<string, Draft>>(() =>
@@ -157,10 +160,30 @@ export function AddToolDrawer({catalog, configuring, busy, error, onSave, reload
     if (draft && provider) setDrafts({...drafts, [provider.id]: {...draft, ...patch}});
   }
 
+  if (remote) return <ConnectorDrawer selection={remote} busy={busy} onBusy={onBusy} reload={reload} close={close} />;
+
   if (!setup) {
     return (
       <SheetContent title="Add tool" description="Choose a tool to set up for your assistant.">
-        <ToolChoices added={added} onSelect={() => setSetup(true)} />
+        <div className="space-y-3">
+          <ToolChoices added={added} onSelect={() => setSetup(true)} />
+          {([
+            ['mcp', Server, 'MCP server', 'Discover read-only tools from a trusted remote server.'],
+            ['api', Plug, 'Custom API', 'Look up selected fields from an HTTPS GET endpoint.'],
+          ] as const).map(([kind, Icon, title, detail]) => (
+            <button key={kind} type="button" onClick={() => setRemote(kind)}
+              className="focus-ring flex w-full items-center gap-3 rounded-lg border border-border p-4 text-left hover:bg-fg/4">
+              <Icon aria-hidden className="size-5 shrink-0 text-muted" />
+              <span className="min-w-0 flex-1">
+                <span className="text-sm font-medium">{title}</span>
+                <span className="mt-1 block text-xs text-muted">{detail}</span>
+              </span>
+              <span className="text-xs font-medium">Set up</span>
+              <ChevronRight className="size-4 shrink-0 text-muted" aria-hidden />
+            </button>
+          ))}
+          <p className="text-xs text-muted">Python tools registered in the backend appear directly in the Tools table.</p>
+        </div>
       </SheetContent>
     );
   }

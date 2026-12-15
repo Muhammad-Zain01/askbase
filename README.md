@@ -48,7 +48,8 @@ already connected.
 ### 🧩 Your tools
 
 - Web search, news, page reading, site mapping, crawling and research through Firecrawl or Context.dev.
-- Developers can add their own tools in Python.
+- Connect read-only MCP servers and custom HTTPS GET APIs, or add tools in Python.
+- Owners and admins can switch individual tools on or off for draft chat.
 - Each reply runs within a fixed budget of tool calls, model calls and time.
 
 Tools run in the workspace's draft chat today. Published assistants answer from your knowledge only.
@@ -178,12 +179,13 @@ Register it in `backend/app/tools/registry.py`:
 ```python
 from app.tools.orders import orders_group
 
-DRAFT_GROUPS = (web_group, orders_group)
+DRAFT_GROUPS = (web_group, remote_group, date_group, orders_group)
 ```
 
 </details>
 
-Check the organization and the signed-in user before returning private data: `turn.org_id` and `turn.user_id` are
+Restart the backend and enable the operation in **Tools** for each organization that needs it.
+Check the organization and the signed-in user before returning private data. `turn.org_id` and `turn.user_id` are
 bound by the server. [`test_tool_registry.py`](backend/tests/test_tool_registry.py) shows a fuller adapter with call
 limits and revocation.
 

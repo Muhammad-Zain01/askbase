@@ -1,10 +1,19 @@
+import asyncio
+from uuid import uuid4
+
 from app.core.errors import ServiceError
 from app.core.rate_limit import RateLimiter
-from app.models.tools import WEB_FIELDS
-from app.services.member_service import MemberService
+from app.core.roles import at_least
+from app.models.tools import WEB_FIELDS, DraftConnector
+from app.repositories.connector_repository import ConnectorRepository
 from app.repositories.tool_repository import ToolRepository
+from app.repositories.vector_repository import Target
+from app.schemas.connectors import ConnectionResult
 from app.schemas.web import WebLimits
-from app.tools.runtime import MAX_CALLS
+from app.services.member_service import MemberService
+from app.services.retrieval_service import RetrievalService
+from app.tools import registry, remote
+from app.tools.runtime import MAX_CALLS, Turn
 from app.tools.scrapers import ContextDev, Firecrawl
 
 # Each provider implements the same server-authorized web capabilities.
@@ -13,7 +22,10 @@ SCRAPERS = {"firecrawl": Firecrawl(), "contextdev": ContextDev()}
 
 
 class ToolService:
-    def __init__(self, providers, repository: ToolRepository, members: MemberService, limiter: RateLimiter):
+    def __init__(self, providers, repository: ToolRepository, members: MemberService, limiter: RateLimiter,
+                 connectors: ConnectorRepository, retrieval: RetrievalService):
+        self.connectors = connectors
+        self.retrieval = retrieval
         self.limiter = limiter
         self.providers = providers
         self.repository = repository
@@ -37,24 +49,94 @@ class ToolService:
         key = self.repository.policy(org_id)["scraper"]
         return {"id": key, "name": self.provider(key).name} if key else None
 
-    def catalog(self, org_id):
+    def python_tools(self, org_id, user_id):
+        target = Target.draft()
+        pipeline = self.retrieval.releases.pipeline(org_id, target)
+        turn = Turn(org_id, target, pipeline, None, None, self.retrieval, user_id=user_id)
+        return [
+            {"name": op.operation_id, "label": op.label or op.name, "description": op.description}
+            for factory in registry.python_groups()
+            for op in factory(turn, self, "").operations
+        ]
+
+    def catalog(self, org_id, user_id):
+        catalog = self.web_catalog(org_id)
+        switches = catalog.pop("draft_switches")
+        return dict(**catalog, knowledge_enabled=switches.get("knowledge", True), web_enabled=switches.get("web", True),
+                    python_tools=[dict(**op, enabled=switches.get(op["name"], False))
+                                  for op in self.python_tools(org_id, user_id)],
+                    connectors=[remote.view(item) for item in self.connectors.catalog(org_id)])
+
+    def switch(self, org_id, user_id, change):
+        if change.name not in ("knowledge", "web") and not any(
+            op["name"] == change.name for op in self.python_tools(org_id, user_id)
+        ):
+            raise ServiceError(404, "Tool not found.")
+        self.repository.switch(org_id, change.name, change.enabled)
+
+    def admin_check(self, org_id, user_id):
+        if not at_least(self.members.role_in(org_id, user_id), "admin"):
+            raise ServiceError(403, "Only administrators can manage connections.")
+
+    def connect_remote(self, org_id, user_id, body):
+        def check():
+            self.admin_check(org_id, user_id)
+
+        self.limiter.hit("connectors", org_id)
+        token = body.token.get_secret_value() if body.token else None
+        remote.protect_token(body.model_dump(exclude={"token"}), token)
+        preview = None
+        if body.kind == "api":
+            definitions = remote.api_definition(body)
+            preview = asyncio.run(remote.api_call(body.url, token, body.fields, body.sample, check))
+        else:
+            definitions = asyncio.run(remote.list_tools(body.url, token, check))
+            if not definitions:
+                raise ServiceError(422, "No compatible read-only tools found. Check the server and its tool annotations.")
+        check()
+        item = DraftConnector(id=uuid4().hex, revision=uuid4().hex, name=body.name, kind=body.kind, url=body.url,
+                              encrypted_token=self.providers.encrypt(token) if token else None,
+                              definitions=definitions, enabled=[])
+        self.connectors.add(org_id, item)
+        return ConnectionResult(connector=remote.view(item), preview=preview)
+
+    def refresh_remote(self, org_id, user_id, identifier):
+        def check():
+            self.admin_check(org_id, user_id)
+
+        item = self.connectors.get(org_id, identifier)
+        if item.kind != "mcp":
+            raise ServiceError(422, "Only MCP servers have a tool catalog.")
+        self.limiter.hit("connectors", org_id)
+        token = self.providers.decrypt(item.encrypted_token) if item.encrypted_token else None
+        definitions = asyncio.run(remote.list_tools(item.url, token, check))
+        check()
+        self.connectors.refresh(org_id, item, definitions)
+
+    def switch_remote(self, org_id, identifier, change):
+        self.connectors.toggle(org_id, identifier, change)
+
+    def remove_remote(self, org_id, identifier):
+        self.connectors.remove(org_id, identifier)
+
+    def web_catalog(self, org_id):
         connections = self.repository.connections(org_id)
         settings = self.repository.policy(org_id)
         return dict(
             **settings,
             integrations=[
-                dict(
-                    id=name,
-                    maxima=WEB_MAXIMA, max_calls=MAX_CALLS,
-                    name=adapter.name,
-                    connected=name in connections,
-                    limits=connections.get(name, {}).get("limits", WebLimits().model_dump()),
-                    saved_capabilities=connections.get(name, {}).get("saved_capabilities", []),
-                    origins=connections.get(name, {}).get("origins", []),
-                    restrict_websites=connections.get(name, {}).get("restrict_websites", False),
-                    tested_at=connections.get(name, {}).get("tested_at"),
-                    verified=connections.get(name, {}).get("verified", False),
-                )
+                {
+                    "id": name,
+                    "maxima": WEB_MAXIMA, "max_calls": MAX_CALLS,
+                    "name": adapter.name,
+                    "connected": name in connections,
+                    "limits": connections.get(name, {}).get("limits", WebLimits().model_dump()),
+                    "saved_capabilities": connections.get(name, {}).get("saved_capabilities", []),
+                    "origins": connections.get(name, {}).get("origins", []),
+                    "restrict_websites": connections.get(name, {}).get("restrict_websites", False),
+                    "tested_at": connections.get(name, {}).get("tested_at"),
+                    "verified": connections.get(name, {}).get("verified", False),
+                }
                 for name, adapter in SCRAPERS.items()
             ],
         )

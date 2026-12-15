@@ -17,6 +17,7 @@ from app.core.visitor_updates import VisitorUpdates
 from app.db.database import application_engine
 from app.repositories.assistant_repository import ApiKeyRepository, AssistantRepository
 from app.repositories.auth_repository import MemberRepository, UserRepository
+from app.repositories.connector_repository import ConnectorRepository
 from app.repositories.conversation_repository import ConversationRepository
 from app.repositories.document_repository import DocumentRepository
 from app.repositories.evaluation_repository import EvaluationRepository
@@ -94,8 +95,9 @@ def shared_services(config: Settings) -> Generator[Services, None, None]:
         releases = ReleaseService(ReleaseRepository(engine), vectors, settings, jobs, config.release_retention)
         member_records = MemberRepository(engine)
         members = MemberService(member_records)
-        tools = ToolService(providers, ToolRepository(engine), members, web_limit)
-        rag = RagService(models, RetrievalService(models, releases, vectors), tools)
+        retrieval = RetrievalService(models, releases, vectors)
+        tools = ToolService(providers, ToolRepository(engine), members, web_limit, ConnectorRepository(engine), retrieval)
+        rag = RagService(models, retrieval, tools)
         ingestion = IngestionService(DocumentService(config), models, vectors, records, config, settings)
         sources = SourceService(SourceRepository(engine), ingestion, tools)
         yield Services(

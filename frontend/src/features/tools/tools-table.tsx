@@ -1,8 +1,8 @@
-import {BookOpen, Globe, Settings2, Trash2, type LucideIcon} from 'lucide-react';
+import {BookOpen, Code, Globe, Plug, Server, Settings2, Trash2, type LucideIcon} from 'lucide-react';
 import {Link} from 'react-router';
-import type {ToolCatalog} from '@/lib/api/tools';
+import {Switch} from '@/ui/switch';
+import type {Connector, ToolCatalog} from '@/lib/api/tools';
 import {activeCapabilities} from './web-tools';
-import {Badge} from '@/ui/badge';
 import {Button} from '@/ui/button';
 import {buttonVariants} from '@/ui/button-variants';
 import {Table, TableBody, TableCell, TableFrame, TableHead, TableHeaderCell, TableRow} from '@/ui/table';
@@ -11,7 +11,7 @@ function ToolName({icon: Icon, name, detail}: {icon: LucideIcon; name: string; d
   return (
     <div className="flex items-center gap-3">
       <Icon className="size-4 shrink-0 text-muted" aria-hidden />
-      <div>
+      <div className="min-w-0 break-words">
         <div className="font-medium">{name}</div>
         <div className="text-xs text-muted">{detail}</div>
       </div>
@@ -19,7 +19,10 @@ function ToolName({icon: Icon, name, detail}: {icon: LucideIcon; name: string; d
   );
 }
 
-export function ToolsTable({catalog, onConfigure, onRemove}: {
+export function ToolsTable({catalog, onConfigure, onRemove, onToggle, onManage, busy}: {
+  busy: boolean;
+  onToggle: (name: string, enabled: boolean, connector?: Connector) => void;
+  onManage: (item: Connector) => void;
   catalog: ToolCatalog;
   onConfigure: () => void;
   onRemove: () => void;
@@ -28,6 +31,11 @@ export function ToolsTable({catalog, onConfigure, onRemove}: {
   const integrations = catalog.integrations.filter((item) => active.some(({id}) => catalog[id] === item.id));
   const summary = active.map(({name}) => name).join(' · ');
   const topicSearch = catalog.search_web || catalog.search_news;
+  function toggle(label: string, name: string, enabled: boolean, item?: Connector) {
+    return <Switch checked={enabled} disabled={busy} aria-label={label + ' in draft chat'}
+      onClick={() => onToggle(name, !enabled, item)} />;
+  }
+
   return (
     <TableFrame>
       <Table stack aria-label="Assistant tools">
@@ -36,7 +44,7 @@ export function ToolsTable({catalog, onConfigure, onRemove}: {
             <TableHeaderCell>Tool</TableHeaderCell>
             <TableHeaderCell>Integration</TableHeaderCell>
             <TableHeaderCell>Available in</TableHeaderCell>
-            <TableHeaderCell>Status</TableHeaderCell>
+            <TableHeaderCell>Draft chat</TableHeaderCell>
             <TableHeaderCell>
               <span className="sr-only">Actions</span>
             </TableHeaderCell>
@@ -48,12 +56,8 @@ export function ToolsTable({catalog, onConfigure, onRemove}: {
               <ToolName icon={BookOpen} name="Knowledge retrieval" detail="Searches the selected index. Visitors use the live release." />
             </TableCell>
             <TableCell data-label="Integration">Built-in</TableCell>
-            <TableCell data-label="Available in">All chats</TableCell>
-            <TableCell>
-              <Badge tone="success" dot>
-                Available
-              </Badge>
-            </TableCell>
+            <TableCell data-label="Available in">{catalog.knowledge_enabled ? 'All chats' : 'Live and releases'}</TableCell>
+            <TableCell data-label="Draft chat">{toggle('Knowledge retrieval', 'knowledge', catalog.knowledge_enabled)}</TableCell>
             <TableCell className="text-right">
               <Link to="/assistant#answers" className={buttonVariants({variant: 'ghost', size: 'sm'})}>
                 <Settings2 aria-hidden />
@@ -68,7 +72,7 @@ export function ToolsTable({catalog, onConfigure, onRemove}: {
               </TableCell>
               <TableCell data-label="Integration">{integrations.map((item) => item.name).join(', ')}</TableCell>
               <TableCell data-label="Available in">{catalog.scraper ? 'Draft chat, single-page imports' : 'Draft chat'}</TableCell>
-              <TableCell><Badge tone="success" dot>Active</Badge></TableCell>
+              <TableCell data-label="Draft chat">{toggle('Web search', 'web', catalog.web_enabled)}</TableCell>
               <TableCell className="text-right">
                 <div className="flex justify-end gap-1">
                   <Button variant="ghost" size="sm" aria-label="Configure web search" onClick={onConfigure}>
@@ -82,6 +86,31 @@ export function ToolsTable({catalog, onConfigure, onRemove}: {
               </TableCell>
             </TableRow>
           )}
+          {catalog.python_tools.map((op) => (
+            <TableRow key={op.name}>
+              <TableCell><ToolName icon={Code} name={op.label} detail={op.description} /></TableCell>
+              <TableCell data-label="Integration">Python</TableCell>
+              <TableCell data-label="Available in">Draft chat</TableCell>
+              <TableCell data-label="Draft chat">{toggle(op.label, op.name, op.enabled)}</TableCell>
+              <TableCell />
+            </TableRow>
+          ))}
+          {catalog.connectors.flatMap((item) => item.tools.map((op) => {
+            const label = item.kind === 'api' ? item.name : op.name;
+            return (
+              <TableRow key={op.model_name}>
+                <TableCell><ToolName icon={item.kind === 'api' ? Plug : Server} name={label} detail={op.description} /></TableCell>
+                <TableCell data-label="Integration" className="break-words">{item.kind === 'api' ? 'Custom API' : 'MCP · ' + item.name}</TableCell>
+                <TableCell data-label="Available in">Draft chat</TableCell>
+                <TableCell data-label="Draft chat">{toggle(item.name + ' ' + op.name, op.name, op.enabled, item)}</TableCell>
+                <TableCell className="text-right">
+                  <Button variant="ghost" size="sm" disabled={busy} aria-label={'Manage ' + item.name + ' ' + op.name} onClick={() => onManage(item)}>
+                    <Settings2 aria-hidden />Manage
+                  </Button>
+                </TableCell>
+              </TableRow>
+            );
+          }))}
         </TableBody>
       </Table>
     </TableFrame>

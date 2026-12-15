@@ -17,7 +17,7 @@ from app.repositories.vector_repository import Target
 from app.services.retrieval_service import RetrievalService
 from app.schemas.rag import ChatRequest, ChatResponse, Citation, ModelAnswer
 from app.schemas.settings import PipelineSettings
-from app.tools.prompts import ANSWER_PROMPT
+from app.tools.prompts import ANSWER_PROMPT, KNOWLEDGE_INSTRUCTION
 from app.services.model_service import ModelService
 from app.services.tool_service import ToolService
 from app.tools.registry import ToolRegistry
@@ -35,7 +35,7 @@ class RagService:
 
     @staticmethod
     def system_prompt(registry):
-        prompt = ANSWER_PROMPT
+        prompt = ANSWER_PROMPT.format(knowledge=KNOWLEDGE_INSTRUCTION if "retrieve_knowledge" in registry.operations else "")
         if registry.turn.pipeline.instructions:
             prompt += "\n\nInstructions from the owner of this assistant:\n" + registry.turn.pipeline.instructions
         return prompt + registry.prompt()
@@ -119,7 +119,7 @@ class RagService:
         ))
         if output.kind == "conversation" and not output.citation_ids and not inline:
             # Free-form prose cannot bypass grounding by changing a model-supplied label.
-            capabilities = ["search indexed knowledge"]
+            capabilities = ["search indexed knowledge"] if not registry or "retrieve_knowledge" in registry.operations else []
             if registry:
                 capabilities.extend(
                     f"{op.label or op.name.replace('_', ' ')} ({op.provider or 'workspace'})"
@@ -130,7 +130,7 @@ class RagService:
                 "thanks": "You're welcome!",
                 "farewell": "Goodbye!",
                 "clarification": "Could you clarify what you would like me to look up?",
-                "capabilities": "Available here — " + ", ".join(capabilities) + ".",
+                "capabilities": "Available here — " + ", ".join(capabilities) + "." if capabilities else "All tools are off.",
             }
             return ChatResponse(answer=replies[output.intent], status="conversation")
         if output.kind != "answer" or not inline or not set(inline) <= by_id.keys():

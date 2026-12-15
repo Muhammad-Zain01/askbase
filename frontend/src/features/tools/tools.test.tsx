@@ -20,6 +20,7 @@ const firecrawl: Integration = {
 const context = {...firecrawl, id: 'contextdev', name: 'Context.dev', restrict_websites: false};
 
 const catalog: ToolCatalog = {
+  knowledge_enabled: true, web_enabled: true, python_tools: [], connectors: [],
   integrations: [firecrawl, context], workspace_activity: true, visitor_activity: false,
   scraper: null, search_web: null, search_news: null, crawl_site: null, map_site: null, research_web: null, web_call_limit: 3,
 };
@@ -44,7 +45,7 @@ it('offers a single Web search tool before configuration', () => {
 it('groups active capabilities in one row and makes reader-only access explicit', () => {
   const list = (data: ToolCatalog) => renderToStaticMarkup(
     <MemoryRouter>
-      <ToolsTable catalog={data} onRemove={() => {}} onConfigure={() => {}} />
+      <ToolsTable catalog={data} busy={false} onToggle={() => {}} onManage={() => {}} onRemove={() => {}} onConfigure={() => {}} />
     </MemoryRouter>,
   );
   expect(list(catalog)).toContain('Knowledge retrieval');
@@ -115,4 +116,26 @@ it('only shows the credit cap for Firecrawl and shows limits for selected action
   expect(html).toContain('Link depth');
   expect(html).not.toContain('Mapped links');
   expect(render(context)).not.toContain('Firecrawl credits');
+});
+
+it('shows independent draft switches for built-in, Python and remote tools with identical names', () => {
+  const connector = {
+    id: 'one', kind: 'mcp' as const, name: 'Support', url: 'https://support.example.org/mcp', revision: 'r1', fields: [],
+    tools: [{name: 'lookup', description: 'Read status', model_name: 'support_lookup', enabled: false, parameters: {}}],
+  };
+  const data = {...catalog, knowledge_enabled: false, web_enabled: false, search_web: firecrawl.id,
+    python_tools: [{label: 'Date difference', name: 'dates.difference', description: 'Count days', enabled: true}],
+    connectors: [connector, {...connector, id: 'two', name: 'Sales', tools: [{...connector.tools[0]!, model_name: 'sales_lookup', enabled: true}]}],
+  };
+  const html = renderToStaticMarkup(
+    <MemoryRouter>
+      <ToolsTable catalog={data} busy={false} onToggle={() => {}} onManage={() => {}} onRemove={() => {}} onConfigure={() => {}} />
+    </MemoryRouter>,
+  );
+  expect(html.match(/role="switch"/g)).toHaveLength(5);
+  expect(html.match(/aria-checked="true"/g)).toHaveLength(2);
+  expect(html).toContain('Support lookup in draft chat');
+  expect(html).toContain('Sales lookup in draft chat');
+  expect(html).toContain('Date difference in draft chat');
+  expect(html).toContain('Live and releases');
 });

@@ -92,6 +92,7 @@ class RegistryTests(AppTestCase):
         self.enterContext(patch.object(registry, "DRAFT_GROUPS", (*registry.DRAFT_GROUPS, self.adapter.group)))
         self.user_id = self.client.get("/api/v1/auth/me").json()["id"]
         self.rag = self.services.rag
+        assert self.client.patch(self.base + "/tools/switch", json={"name": "support.ticket", "enabled": True}).status_code == 204
 
     def ask(self, question, *steps, **options):
         self.provider.scripts[question] = steps
@@ -361,3 +362,19 @@ class RegistryTests(AppTestCase):
         with self.assertRaisesRegex(ServiceError, "invalid evidence"):
             asyncio.run(invalid.ainvoke({"ticket": 1}))
         assert not turn.evidence and not turn.web_urls and not turn.trace.passages
+
+    def test_web_pause_retains_configuration_and_blocks_pending_calls(self):
+        path = self.base + "/settings/integrations/firecrawl"
+        with patch.object(SCRAPERS["firecrawl"], "scrape"):
+            assert self.client.post(path, json={"api_key": "fixture"}).status_code == 204
+            assert self.client.post(path + "/test", json={"url": "https://example.org/"}).status_code == 204
+        assert self.client.patch(self.base + "/tools", json={"search_web": "firecrawl"}).status_code == 204
+        bound = registry.ToolRegistry(self.turn(), self.rag.tools, "news")
+        for enabled in (False, True):
+            assert self.client.patch(self.base + "/tools/switch", json={"name": "web", "enabled": enabled}).status_code == 204
+            current = registry.ToolRegistry(self.turn(), self.rag.tools, "news")
+            assert ("search_web" in current.operations) is enabled
+            assert self.client.get(self.base + "/tools").json()["search_web"] == "firecrawl"
+            if not enabled:
+                with self.assertRaises(ServiceError):
+                    bound.prepare([{"name": "search_web", "args": {"query": "news"}}])

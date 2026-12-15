@@ -5,7 +5,8 @@ import {useOrgId} from '@/features/organizations/organization-context';
 import {AddToolDrawer} from '@/features/tools/add-tool-drawer';
 import {webAssignments} from '@/features/tools/web-tools';
 import {ToolsTable} from '@/features/tools/tools-table';
-import {getTools, updateTools, type Policy} from '@/lib/api/tools';
+import {ConnectorDrawer} from '@/features/tools/connector-drawer';
+import {getTools, updateTools, switchTool, type Connector, type Policy} from '@/lib/api/tools';
 import {errorMessage} from '@/lib/api';
 import {useResource} from '@/lib/use-resource';
 import {Alert} from '@/ui/alert';
@@ -23,11 +24,14 @@ export function ToolsPage() {
   const [params, setParams] = useSearchParams();
   const initialProvider = params.get('integration') ?? '';
   const [panel, setPanel] = useState<'add' | 'configure' | 'remove' | 'activity' | null>(initialProvider ? 'configure' : null);
+  const [managed, setManaged] = useState('');
+  const connection = data?.connectors.find((item) => item.id === managed);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState('');
 
   function closePanel() {
     setPanel(null);
+    setManaged('');
     if (initialProvider) setParams({}, {replace: true});
   }
 
@@ -36,6 +40,19 @@ export function ToolsPage() {
     setFailure('');
     if (next) setPanel(next);
     else closePanel();
+  }
+
+  async function toggle(name: string, enabled: boolean, item?: Connector) {
+    setBusy(true);
+    setFailure('');
+    try {
+      await switchTool(org, name, enabled, item);
+    } catch (e) {
+      setFailure(errorMessage(e));
+    } finally {
+      reload();
+      setBusy(false);
+    }
   }
 
   async function save(change: Partial<Policy>, message: string) {
@@ -57,7 +74,7 @@ export function ToolsPage() {
     <ScrollPage>
       <PageHeader
         title="Tools"
-        description="Manage the tools your assistant can use."
+        description="Switch tools on or off for draft chat. Published answers and evaluations always use indexed knowledge."
         actions={
           data && (
             <>
@@ -118,6 +135,7 @@ export function ToolsPage() {
                 </SheetTrigger>
                 {(panel === 'add' || panel === 'configure') && (
                   <AddToolDrawer
+                    close={closePanel}
                     catalog={data}
                     configuring={panel === 'configure'}
                     initialProvider={initialProvider}
@@ -147,7 +165,11 @@ export function ToolsPage() {
         </Alert>
       )}
       {loading && <Skeleton role="status" aria-label="Loading tools" className="h-28 rounded-lg" />}
-      {data && <ToolsTable catalog={data} onConfigure={() => show('configure')} onRemove={() => show('remove')} />}
+      {!panel && failure && <Alert tone="danger">{failure}</Alert>}
+      <Sheet open={!!connection} onOpenChange={(open) => {if (!open && !busy) closePanel();}}>
+        {connection && <ConnectorDrawer key={connection.id} selection={connection} busy={busy} onBusy={setBusy} reload={reload} close={closePanel} />}
+      </Sheet>
+      {data && <ToolsTable catalog={data} busy={busy} onToggle={(...args) => void toggle(...args)} onManage={(item) => setManaged(item.id)} onConfigure={() => show('configure')} onRemove={() => show('remove')} />}
       {data && (
         <Dialog
           open={panel === 'remove'}
