@@ -5,6 +5,7 @@ import {useDocuments} from '@/features/documents/documents-context';
 import {useIngestion} from '@/features/ingestion/ingestion-context';
 import {UploadList} from '@/features/ingestion/upload-list';
 import {useJobs} from '@/features/jobs/jobs-context';
+import {useIsAdmin, useOrgId} from '@/features/organizations/organization-context';
 import {AddSourceDrawer} from '@/features/sources/add-source-drawer';
 import {SourcesCard} from '@/features/sources/sources-card';
 import {addWebsites} from '@/lib/api/sources';
@@ -14,10 +15,10 @@ import {Card, CardHeader} from '@/ui/card';
 import {toast} from '@/ui/toast';
 import {PageHeader} from '../shell/page-header';
 import {ScrollPage} from '../shell/scroll-page';
-import {useOrgId} from '@/features/organizations/organization-context';
 
-export function IngestionPage() {
+export function KnowledgePage() {
   const orgId = useOrgId();
+  const isAdmin = useIsAdmin();
   const {items, summary, addFiles, retry, remove, clearFinished} = useIngestion();
   const {websites} = useDocuments();
   const {reload: reloadJobs} = useJobs();
@@ -27,8 +28,18 @@ export function IngestionPage() {
   return (
     <ScrollPage>
       <PageHeader
-        title="Ingestion"
-        description="Manage the documents and websites in your draft knowledge base."
+        title="Knowledge"
+        description={
+          <>
+            Your sources stay indexed even when Draft chat retrieval is off.
+            {isAdmin && (
+              <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1">
+                <Link className="text-fg underline" to="/tools">Draft retrieval in Tools</Link>
+                <Link className="text-fg underline" to="/settings#indexing">Indexing settings</Link>
+              </div>
+            )}
+          </>
+        }
         actions={
           <>
             <Link to="/jobs" className={buttonVariants({variant: 'outline'})}>
@@ -69,7 +80,7 @@ export function IngestionPage() {
             reloadJobs();
             toast.success('Website scrape queued');
             if (!files.length && source_ids.length === 1) {
-              void navigate(`/ingestion/sources/${source_ids[0]}`);
+              void navigate(`/knowledge/sources/${source_ids[0]}`);
             }
           }
           addFiles(files);

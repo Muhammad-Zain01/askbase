@@ -1,5 +1,5 @@
 import {Check, ChevronsUpDown, Plus} from 'lucide-react';
-import {createPath, useLocation, useNavigate} from 'react-router';
+import {createPath, useLocation, useMatch, useNavigate} from 'react-router';
 import {CREATE_ORGANIZATION_PATH} from '@/app/routes';
 import {cn} from '@/lib/cn';
 import {Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger} from '@/ui/menu';
@@ -18,6 +18,7 @@ export function OrganizationSwitcher({onNavigate}: {onNavigate?: () => void}) {
   const {organizations, current, select} = useOrganizations();
   const navigate = useNavigate();
   const location = useLocation();
+  const source = useMatch('/knowledge/sources/:sourceId');
 
   return (
     <Menu>
@@ -31,6 +32,10 @@ export function OrganizationSwitcher({onNavigate}: {onNavigate?: () => void}) {
         <MenuLabel>Organizations</MenuLabel>
         {organizations.map((organization) => (
           <MenuItem key={organization.id} onSelect={() => {
+            // Drop the previous tenant's source ID before mounting the new workspace.
+            if (source && current.id !== organization.id) {
+              void navigate('/knowledge', {replace: true, flushSync: true});
+            }
             select(organization.id);
             onNavigate?.();
           }}>

@@ -18,6 +18,7 @@ from app.db.database import application_engine
 from app.repositories.conversation_repository import ConversationRepository
 from app.repositories.document_repository import DocumentRepository
 from app.repositories.settings_repository import SettingsRepository
+from app.repositories.vector_repository import Target
 from app.schemas.rag import ChatRequest
 from support import AppTestCase
 from app.services.rag_service import NO_ANSWER
@@ -66,6 +67,37 @@ class PipelineTests(AppTestCase):
         self.assertEqual((job["status"], job["completed"], job["attempts"]), ("completed", 3, 1))
         self.assertEqual(self.upload(execute=False).status_code, 202)
         self.assertEqual(self.client.get(f"{self.base}/documents").json()[0]["status"], "ready")
+
+    def test_draft_retrieval_switch_preserves_the_index_and_new_uploads(self):
+        other = self.base_of(self.create_org("Other"))
+        self.upload()
+        vectors = self.services.vectors
+        self.assertEqual(self.client.post(self.base + "/releases").status_code, 201)
+        live = vectors.passages(self.org_id, Target.live())
+        self.assertEqual(len(live), 1)
+
+        def snapshot():
+            docs = self.client.get(self.base + "/documents").json()
+            files = [self.stored_file(doc).read_bytes() for doc in docs]
+            jobs = self.client.get(self.base + "/jobs").json()
+            return docs, files, jobs, vectors.passages(self.org_id, Target.draft())
+
+        for enabled in (False, True):
+            with self.subTest(enabled=enabled):
+                before = snapshot()
+                change = self.client.patch(self.base + "/tools/switch", json={"name": "knowledge", "enabled": enabled})
+                self.assertEqual(change.status_code, 204)
+                self.assertEqual(snapshot(), before)
+                self.assertEqual(vectors.passages(self.org_id, Target.live()), live)
+                self.assertTrue(self.client.get(other + "/tools").json()["knowledge_enabled"])
+                if not enabled:
+                    self.upload("new.md", b"Second document.")
+                self.assertEqual(self.client.get(self.base + "/tools").json()["knowledge_enabled"], enabled)
+        self.assertEqual(self.publish_ingestion.call_count, 2)
+        self.assertEqual(len(self.provider.requests), 2)
+        result = chat_result(self.client.post(self.base + "/chat", json={"question": "How long?"}))
+        self.assertTrue(result["citations"])
+        self.assertEqual(self.publish_ingestion.call_count, 2)
 
     def test_retrieval_trace_includes_uncited_passages_and_survives_reload(self):
         self.upload()

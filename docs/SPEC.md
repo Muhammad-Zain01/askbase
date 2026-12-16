@@ -78,9 +78,14 @@ See the [engineering checklist](PROCESS.md) for code review, testing and verific
   over the window, each outcome by creation day and the latest votes on included exchanges.
   Only `no_answer` is unanswered. The live release, missing release and failed lookup are
   distinct. Report sharing independently. Omit content, keys and identities.
-- Ingestion searches filenames and website URLs locally within the current organization.
+- Knowledge (`/knowledge`) searches filenames and website URLs locally within the current organization.
   Type filters count standalone uploads and websites, excluding scraped pages as separate
-  uploads. Switching organizations clears the search and filters.
+  uploads. Switching organizations clears the search and filters and returns from
+  `/knowledge/sources/:sourceId` to the new organization's list. Setup and sign-in
+  preserve the requested Knowledge address. Uploads continue during navigation
+  within the same organization. Owners and admins see links to Tools and indexing
+  settings. All members can add sources independently of the Draft retrieval switch.
+  Changing the switch preserves indexed data and never starts a rebuild.
 - Selecting a website page opens its saved content in a drawer. Readers can expand it
   to fill the screen and return to the drawer. On narrow screens it opens at full width.
 - The login page lives at `/login`. Protected URLs redirect there when sign-in is required.

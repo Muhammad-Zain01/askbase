@@ -63,8 +63,8 @@ export function WebsiteSourcePage() {
 
   return (
     <ScrollPage>
-      <Link to="/ingestion" className={cn(buttonVariants({variant: 'ghost', size: 'sm'}), '-mb-2 -ml-2.5 w-fit')}>
-        <ArrowLeft aria-hidden /> Sources
+      <Link to="/knowledge" className={cn(buttonVariants({variant: 'ghost', size: 'sm'}), '-mb-2 -ml-2.5 w-fit')}>
+        <ArrowLeft aria-hidden /> Knowledge
       </Link>
       <PageHeader
         title={source ? new URL(source.url).hostname : 'Website source'}

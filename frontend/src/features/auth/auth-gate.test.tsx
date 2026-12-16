@@ -47,7 +47,7 @@ function screen(path: string, status: 'guest' | 'fresh' | 'signed-in', from?: st
 }
 
 describe('workspace entry', () => {
-  it.each(['/dashboard', '/ingestion', '/organizations/new', '/evaluations/questions?status=approved#review'])('redirects guests from %s and remembers the entire address', path => {
+  it.each(['/dashboard', '/knowledge', '/knowledge/sources/source-1', '/organizations/new', '/evaluations/questions?status=approved#review'])('redirects guests from %s and remembers the entire address', path => {
     const html = screen(path, 'guest');
     expect(html).toContain('data-redirect="/login"');
     expect(html).toContain('data-replace="true"');
@@ -65,8 +65,13 @@ describe('workspace entry', () => {
     expect(screen('/setup', 'guest')).toContain('data-redirect="/login"');
   });
 
+  it.each(['/knowledge', '/knowledge/sources/source-1'])('preserves %s across first-run setup', path => {
+    expect(screen(path, 'fresh')).toContain(`data-from="${path}"`);
+    expect(screen('/setup', 'signed-in', path)).toContain(`data-redirect="${path}"`);
+  });
+
   it('sends new installations to the owner step and skips it for signed-in users', () => {
-    expect(screen('/ingestion', 'fresh')).toContain('data-redirect="/setup"');
+    expect(screen('/knowledge', 'fresh')).toContain('data-redirect="/setup"');
     expect(screen('/login', 'fresh')).toContain('data-redirect="/setup"');
     const first = screen('/setup', 'fresh');
     expect(first).toContain('Step 1 of 4');
@@ -84,6 +89,6 @@ describe('workspace entry', () => {
       expect(screen('/login', 'signed-in', from)).toContain('data-redirect="/dashboard"');
     }
     expect(screen('/setup', 'signed-in')).toContain('data-redirect="/dashboard"');
-    expect(screen('/ingestion', 'signed-in')).toContain('Private workspace');
+    expect(screen('/knowledge', 'signed-in')).toContain('Private workspace');
   });
 });

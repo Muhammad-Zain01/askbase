@@ -32,10 +32,10 @@ function StartHere() {
       <p className="mt-1 text-sm text-muted">
         {hasDocuments
           ? 'Answers include links to the passages they use. You can return to this conversation later.'
-          : 'There are no documents to search yet. Add some on the Ingestion page first.'}
+          : 'There are no documents to search yet. Add some on the Knowledge page first.'}
       </p>
       {hasDocuments ? null : (
-        <Link to="/ingestion" className={buttonVariants({variant: 'outline', size: 'sm', className: 'mt-3'})}>
+        <Link to="/knowledge" className={buttonVariants({variant: 'outline', size: 'sm', className: 'mt-3'})}>
           <Upload aria-hidden />
           Add documents
         </Link>

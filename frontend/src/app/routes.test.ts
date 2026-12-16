@@ -8,7 +8,7 @@ describe('routeFor', () => {
     expect(routeFor('/chatter')).toBeUndefined();
     expect(routeFor('/evaluations')).toBeUndefined();
     expect(routeFor('/evaluations/reports/run-1')?.label).toBe('Reports');
-    expect(routeFor('/ingestion/sources/source-1')?.path).toBe('/ingestion');
+    expect(routeFor('/knowledge/sources/source-1')?.path).toBe('/knowledge');
   });
 
   it('distinguishes evaluation defaults from organization settings', () => {
@@ -20,7 +20,7 @@ describe('routeFor', () => {
 describe('sidebar groups', () => {
   it('separates everyday work from evaluation and organization management', () => {
     expect(GROUPS).toEqual(['Workspace', 'Evaluations', 'Organization']);
-    expect(pagesFor('Workspace', true).map(r => r.label)).toEqual(['Dashboard', 'Ingestion', 'Chat', 'Releases', 'Assistant', 'Tools', 'Visitors', 'Jobs']);
+    expect(pagesFor('Workspace', true).map(r => r.label)).toEqual(['Dashboard', 'Knowledge', 'Chat', 'Releases', 'Assistant', 'Tools', 'Visitors', 'Jobs']);
     expect(pagesFor('Evaluations', true).map(r => r.label)).toEqual(['Questions', 'Reports', 'Defaults']);
     expect(pagesFor('Organization', true).map(r => r.label)).toEqual(['Team', 'Settings']);
   });
@@ -31,7 +31,7 @@ describe('sidebar groups', () => {
     expect(visible).toHaveLength(allowed.length);
     expect(visible).toEqual(expect.arrayContaining(allowed));
     if (!admin) expect(visible.map(r => r.path)).toEqual([
-      '/dashboard', '/ingestion', '/chat', '/releases', '/visitors', '/jobs', '/evaluations/questions', '/evaluations/reports', '/team',
+      '/dashboard', '/knowledge', '/chat', '/releases', '/visitors', '/jobs', '/evaluations/questions', '/evaluations/reports', '/team',
     ]);
   });
 });

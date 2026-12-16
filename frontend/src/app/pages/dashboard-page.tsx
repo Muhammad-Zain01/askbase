@@ -52,7 +52,7 @@ function Summary({data, retry}: {data: Dashboard; retry: () => void}) {
       {data.completed === 0 && (
         <Card>
           <EmptyState title="No visitor activity in this period" description="Add a source to prepare your draft, or try a question in Chat.">
-            <Link className={buttonVariants({variant: 'primary'})} to="/ingestion">Manage sources</Link>
+            <Link className={buttonVariants({variant: 'primary'})} to="/knowledge">Manage sources</Link>
             <Link className={buttonVariants({variant: 'outline'})} to="/chat">Try Draft chat</Link>
           </EmptyState>
         </Card>

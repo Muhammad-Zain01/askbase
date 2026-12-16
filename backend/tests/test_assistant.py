@@ -335,7 +335,7 @@ class HostedPageTests(AssistantCase):
             client.patch(f"/api/v1/orgs/{org_id}/assistant", json={"allowed_origins": ["https://example.com", "http://localhost:3000"]})
             self.assertEqual(csp(f"/a/{org_id}"), "frame-ancestors 'self' https://example.com http://localhost:3000")
             self.assertEqual(csp("/a/unknown"), "frame-ancestors 'self'")
-            self.assertEqual(csp("/ingestion"), "frame-ancestors 'none'")
+            self.assertEqual(csp("/knowledge"), "frame-ancestors 'none'")
             self.assertEqual(client.get(f"/a/{org_id}").text, "<html>app</html>")
 
     def test_the_widget_script_is_served_and_other_files_are_not(self):

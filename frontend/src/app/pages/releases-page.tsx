@@ -46,7 +46,7 @@ export function ReleasesPage() {
       {!releases.loading && !releases.error && list.length === 0 ? (
         <Card>
           <EmptyState icon={<Rocket aria-hidden />} title="Nothing published yet" description="Add and index some sources, then publish the draft to create the first release.">
-            <Link to="/ingestion" className={buttonVariants({variant: 'outline', size: 'sm'})}>Go to Ingestion</Link>
+            <Link to="/knowledge" className={buttonVariants({variant: 'outline', size: 'sm'})}>Go to Knowledge</Link>
           </EmptyState>
         </Card>
       ) : null}

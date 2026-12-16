@@ -2,6 +2,8 @@ from pathlib import Path
 from time import monotonic, sleep
 from unittest.mock import patch
 
+from sqlalchemy import event
+
 from app.core.errors import ServiceError
 from app.repositories.vector_repository import Target
 from app.services.website_crawler import Response
@@ -52,6 +54,66 @@ class WebsiteSourceTests(AppTestCase):
                 return source
             sleep(0.025)
         self.fail('Website crawl did not finish')
+
+    def test_listing_sources_does_not_query_each_row(self):
+        other = self.create_org("Other")
+        statements = []
+
+        def count(*args):
+            statements.append(args[2])
+
+        event.listen(self.services.engine, "before_cursor_execute", count)
+        self.addCleanup(event.remove, self.services.engine, "before_cursor_execute", count)
+        counts = []
+        for size in (0, 1, 100, 101):
+            with self.database() as db:
+                db.execute("""
+                    insert into website_sources (id, org_id, url, mode, page_limit, status, truncated, created_at)
+                    select 'site-'||n, %s, 'https://example.org/'||n, 'single', 1, 'ready', false, '2026-01-01T00:00:00Z'
+                    from generate_series(1, %s) n on conflict do nothing
+                """, (self.org_id, size))
+                db.execute("""
+                    insert into website_pages (id, org_id, source_id, url, status, chunks)
+                    select 'page-'||n, %s, 'site-'||n, 'https://example.org/'||n, 'ready', 1
+                    from generate_series(1, %s) n on conflict do nothing
+                """, (self.org_id, size))
+                db.execute("""
+                    insert into documents (id, org_id, filename, content_hash, storage_path, size_bytes,
+                                           status, chunk_count, created_at, updated_at)
+                    select 'page-'||n, %s, n||'.md', 'hash-'||n, n||'.md', 1, 'ready', 1,
+                           '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z'
+                    from generate_series(1, %s) n on conflict do nothing
+                """, (self.org_id, size))
+            statements.clear()
+            sites = self.client.get(self.sources).json()
+            site_queries = len(statements)
+            documents = self.client.get(f'{self.base}/documents').json()
+            counts.append((site_queries, len(statements) - site_queries))
+            self.assertEqual(len(sites), size)
+            self.assertEqual(len(documents), size)
+            self.assertEqual({row['source_id'] for row in documents}, {site['id'] for site in sites})
+            self.assertTrue(all(site['indexed_count'] == 1 for site in sites))
+        self.assertEqual(counts, [(4, 3)] * 4)
+        for suffix in ('sources/websites', 'documents'):
+            self.assertEqual(self.client.get(f'{self.base_of(other)}/{suffix}').json(), [])
+        self.assertFalse(self.provider.requests)
+        self.publish_ingestion.assert_not_called()
+
+    def test_failed_discovery_does_not_create_sources_and_can_be_retried(self):
+        result = self.client.post(f'{self.sources}/discoveries', json={'url': ROOT, 'page_limit': 3})
+        job = result.json()['discovery_id']
+        url = f'{self.sources}/discoveries/{job}'
+        with patch('app.services.website_crawler.fetch', side_effect=RuntimeError("private-provider-sentinel")):
+            self.services.ingestion_jobs.execute(self.org_id, job)
+        failure = self.client.get(url)
+        self.assertEqual(failure.json()['status'], 'failed')
+        self.assertNotIn("private-provider-sentinel", failure.text)
+        self.assertEqual(self.client.get(self.sources).json(), [])
+        self.assertEqual(self.client.post(f'{self.base}/jobs/{job}/retry').json()['status'], 'queued')
+        with patch('app.services.website_crawler.fetch', side_effect=fixture_fetch):
+            self.services.ingestion_jobs.execute(self.org_id, job)
+        self.assertEqual(self.client.get(url).json()['urls'], [ROOT, ROOT + 'faq', ROOT + 'billing'])
+        self.assertFalse(self.provider.requests)
 
     def test_crawl_and_single_page_share_index_without_merging_documents(self):
         with patch('app.services.website_crawler.fetch', side_effect=fixture_fetch) as fetch:

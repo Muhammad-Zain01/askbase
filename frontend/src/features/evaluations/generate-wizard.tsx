@@ -106,7 +106,7 @@ function WizardBody({documents, defaultDocumentId, defaults, savedChunking, onGe
               {(props) => <Select {...props} value={draft.documentId} onValueChange={(documentId) => setDraft({...draft, documentId})} placeholder="Choose a document" options={documents.map((d) => ({value: d.id, label: d.filename}))} />}
             </Field>
             {draft.documentId ? index.loading ? <Skeleton className="h-5 w-2/3" /> : index.data ? <IndexStatus info={index.data} saved={savedChunking} /> : null : null}
-            {!documents.length ? <Alert tone="info">No document has been ingested yet. Upload one on the Ingestion page first.</Alert> : null}
+            {!documents.length ? <Alert tone="info">No document has been ingested yet. Upload one on the Knowledge page first.</Alert> : null}
           </div>
         ) : null}
 

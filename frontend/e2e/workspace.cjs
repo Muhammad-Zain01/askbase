@@ -11,8 +11,8 @@ async function press(root, name) {
 }
 const visible = (root, value) => root.getByText(value, {exact: true}).first().waitFor();
 
-async function setup(page) {
-  await page.goto(origin);
+async function setup(page, entry = '') {
+  await page.goto(origin + entry);
   await page.getByLabel('Your name').fill('Fixture Owner');
   await page.getByLabel('Email').fill('owner@example.org');
   await page.locator('input[autocomplete="new-password"]').fill(password);
@@ -24,8 +24,8 @@ async function setup(page) {
   const registration = page.waitForResponse(r => r.url().endsWith('/auth/register'));
   await press(page, 'Set up AskBase');
   assert.equal((await registration).status(), 201);
-  await page.waitForURL(origin + '/dashboard');
-  await visible(page, 'No visitor activity in this period');
+  await page.waitForURL(origin + (entry || '/dashboard'));
+  await visible(page, entry ? 'No sources yet' : 'No visitor activity in this period');
 }
 
 async function upload(page) {
@@ -229,7 +229,7 @@ async function retryUpload(page, jobId) {
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => resolve())));
   assert.equal(polls, 0);
   await delayedJobs(page, org, jobs[0]);
-  await page.goto(origin + '/ingestion');
+  await page.goto(origin + '/knowledge');
   await visible(page, 'Ready');
 }
 
@@ -349,7 +349,9 @@ async function main() {
   const requests = {};
   await observe(page, failures, requests);
   try {
-    if (journey.startsWith('E1-')) {
+    if (journey.startsWith('E2-')) {
+      await require('./knowledge.cjs')({page, origin, width, journey, password, press, visible, setup, checkLayout});
+    } else if (journey.startsWith('E1-')) {
       await require('./dashboard.cjs')({page, origin, width, journey, password, press, visible, setup, checkLayout});
     } else {
       await setup(page);

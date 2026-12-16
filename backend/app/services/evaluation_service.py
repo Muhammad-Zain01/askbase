@@ -15,7 +15,7 @@ from app.services.background_jobs import BackgroundJobs
 from app.services.retrieval_metrics import ranked_retrieval
 
 logger = logging.getLogger("uvicorn.error")
-NO_PASSAGES = "This document has no indexed passages. Add it again on the Ingestion page."
+NO_PASSAGES = "This document has no indexed passages. Add it again on the Knowledge page."
 
 
 class EvaluationService(BackgroundJobs):

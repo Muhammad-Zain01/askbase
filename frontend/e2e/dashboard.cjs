@@ -60,7 +60,7 @@ module.exports = async function dashboard({page, origin, width, journey, passwor
     await page.waitForURL(origin + '/dashboard');
     await visible(page, empty);
     await page.getByRole('link', {name: 'Manage sources'}).press('Enter');
-    await page.waitForURL(origin + '/ingestion');
+    await page.waitForURL(origin + '/knowledge');
     await visible(page, 'No sources yet');
     if (width === 360) {
       await press(page, 'Open navigation');
@@ -71,7 +71,7 @@ module.exports = async function dashboard({page, origin, width, journey, passwor
     await page.waitForURL(origin + '/dashboard');
     await visible(page, empty);
     await page.goBack();
-    await page.waitForURL(origin + '/ingestion');
+    await page.waitForURL(origin + '/knowledge');
     await visible(page, 'No sources yet');
     await logout();
     const deep = origin + '/evaluations/questions?status=approved#review';

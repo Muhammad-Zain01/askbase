@@ -1,6 +1,6 @@
 import {useEffect, useMemo} from 'react';
 import {createPath, Navigate, Outlet, useLocation, useMatch} from 'react-router';
-import {LOGIN_PATH, returnPath, SETUP_PATH} from '@/app/routes';
+import {LOGIN_PATH, returnPath, routeFor, SETUP_PATH} from '@/app/routes';
 import {getAuthStatus, logOut} from '@/lib/api';
 import {sessionEvents} from '@/lib/api/http';
 import {useResource} from '@/lib/use-resource';
@@ -41,7 +41,8 @@ export function AuthGate() {
   }
 
   if (data.setupRequired) {
-    return setup ? <Outlet context={reload} /> : <Navigate replace to={SETUP_PATH} />;
+    const state = routeFor(location.pathname)?.path === '/knowledge' ? {from: createPath(location)} : null;
+    return setup ? <Outlet context={reload} /> : <Navigate replace to={SETUP_PATH} state={state} />;
   }
   if (login) return <Outlet context={reload} />;
   return <Navigate replace to={LOGIN_PATH} state={setup ? null : {from: createPath(location)}} />;

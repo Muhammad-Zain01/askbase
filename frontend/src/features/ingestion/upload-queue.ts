@@ -1,4 +1,4 @@
-// The list of files added on the Ingestion page and where each one is. Pure state, so it is tested without React.
+// The list of files added on the Knowledge page and where each one is. Pure state, so it is tested without React.
 // Files are uploaded one at a time, in the order they were added.
 
 export type UploadStatus = 'queued' | 'uploading' | 'submitted' | 'failed' | 'rejected';

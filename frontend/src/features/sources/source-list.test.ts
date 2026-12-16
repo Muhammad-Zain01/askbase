@@ -20,6 +20,15 @@ describe('source list', () => {
     expect(matches.map(sourceName)).toEqual([website.url, file.filename]);
   });
 
+  it.each([0, 1, 100, 101])('counts %i sources without their children, even on tied dates', size => {
+    const files = Array.from({length: Math.max(0, size - 1)}, (_, index) => ({...file, id: String(index)}));
+    const sites = size ? [{...website, created_at: file.createdAt, page_count: 3, indexed_count: 3}] : [];
+    const children = size ? ['a', 'b', 'c'].map(id => ({...file, id, sourceId: website.id})) : [];
+    const {counts, matches} = sourceList([...files, ...children], sites, 'all', '');
+    expect(counts).toEqual({all: size, document: files.length, website: sites.length});
+    expect(matches.map(row => row.value.id)).toEqual([...files, ...sites].map(row => row.id));
+  });
+
   it('combines the type filter with trimmed case-insensitive name and URL searches', () => {
     expect(sourceList(documents, [website], 'document', ' GUIDE ').matches.map(sourceName)).toEqual([file.filename]);
     expect(sourceList(documents, [website], 'website', 'Example').matches.map(sourceName)).toEqual([website.url]);

@@ -85,7 +85,7 @@ function JobProgress({job}: {job: BackgroundJob}) {
 function jobLink(job: BackgroundJob) {
   if (!isEvaluationJob(job)) {
     if (!job.target_available || job.kind === 'discover_website' || job.kind === 'reindex_draft') return null;
-    return job.kind === 'ingest_file' ? '/ingestion' : `/ingestion/sources/${encodeURIComponent(job.target_id)}`;
+    return job.kind === 'ingest_file' ? '/knowledge' : `/knowledge/sources/${encodeURIComponent(job.target_id)}`;
   }
   if (job.kind === 'evaluate') return `/evaluations/reports/${encodeURIComponent(job.target_id)}`;
   const query = job.document_id ? `?${new URLSearchParams({document: job.document_id})}` : '';
@@ -146,7 +146,7 @@ export function JobsPage() {
       {!jobs.loading && !jobs.error && list.length === 0 ? (
         <Card>
           <EmptyState icon={<ListTodo aria-hidden />} title="No jobs yet" description="Add a source, generate questions, or run an evaluation to see its status here.">
-            <Link to="/ingestion" className={buttonVariants({variant: 'outline', size: 'sm'})}>Go to Ingestion</Link>
+            <Link to="/knowledge" className={buttonVariants({variant: 'outline', size: 'sm'})}>Go to Knowledge</Link>
           </EmptyState>
         </Card>
       ) : null}

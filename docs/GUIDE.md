@@ -71,7 +71,8 @@ empty Compose volumes using the same PostgreSQL major version. Do not mix versio
   available history. A longer retention setting cannot bring back deleted history.
   A conversation that spans two days counts once. Votes belong to the date of the
   exchange. Sharing and the current release are shown separately.
-- **Manage your sources.** Search filenames and URLs on Ingestion, or filter the list to documents or websites. Select a website page to read its saved Markdown in a drawer. Choose **Full page** to expand it. You can also inspect file ingestion attempts and delete sources or individual website pages. Reuploading the same file reuses its document record.
+- **Manage your sources.** Search filenames and URLs on **Knowledge**, or filter the list to documents or websites. Select a website page to read its saved Markdown in a drawer. Choose **Full page** to expand it. You can also inspect file ingestion attempts and delete sources or individual website pages. Reuploading the same file reuses its document record.
+- **Control retrieval.** Owners and admins can follow **Draft retrieval in Tools** from Knowledge to change what Draft chat can search. Turning it off keeps the index intact. You can still add sources. Use **Indexing settings** to change how documents are processed.
 - **Chat with citations.** Save conversations and open cited passages with their source URL or PDF page number when available.
 - **Inspect retrieval.** See which passages were retrieved, their ranks and similarity scores, what reached the model, and how long retrieval took.
 - **Track background work.** The Jobs page shows progress, errors, and retry options for file ingestion, website discovery and indexing, question generation, and evaluation runs.
@@ -96,7 +97,7 @@ Owners and admins can copy the widget snippet and create server keys under **Ass
 
 ### Try a website
 
-1. Open **Ingestion → Add source → Web pages** and paste a public URL. Select **Single page** or **Choose pages from website**, review the pages and start indexing.
+1. Open **Knowledge → Add source → Web pages** and paste a public URL. Select **Single page** or **Choose pages from website**, review the pages and start indexing.
 2. When indexing finishes in **Jobs**, open **Chat** and ask a question the page answers. For example, if you added a pricing page, ask “What does the free plan include?”
 3. Open the citation to read the supporting passage, or select **Inspect retrieval** to see the other passages retrieved for that answer.
 4. In **Evaluations → Questions**, add or generate questions, approve them, and run an evaluation. Open **Reports** to inspect the results.
@@ -167,7 +168,7 @@ Each turn allows four tool calls overall, including up to three web calls by def
 
 Use **Configure** on the Web search row to change providers or capabilities. **Save changes** updates the agent’s instructions and available actions for the next Draft message, even in an existing conversation. **Remove** disables all web capabilities and keeps the connection. Changing a key or its website settings clears that provider’s assignments until you test it and select its tools again.
 
-To keep a page, choose **Ingestion → Add source → Web pages** and opt into the provider for a single page. Publish the indexed draft when ready. The default website reader works without an integration.
+To keep a page, choose **Knowledge → Add source → Web pages** and opt into the provider for a single page. Publish the indexed draft when ready. The default website reader works without an integration.
 
 ## How it works
 

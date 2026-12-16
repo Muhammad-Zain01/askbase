@@ -76,8 +76,8 @@ Tools run in the workspace's draft chat today. Published assistants answer from 
 <table>
   <tr>
     <td width="50%" align="center">
-      <img src="docs/screenshots/ingestion.png" alt="Ingestion page listing indexed documents"><br>
-      <b>📚 Ingestion</b><br><sub>Manage the documents and websites in your draft.</sub>
+      <img src="docs/screenshots/ingestion.png" alt="Knowledge page listing indexed documents"><br>
+      <b>📚 Knowledge</b><br><sub>Manage the documents and websites in your draft.</sub>
     </td>
     <td width="50%" align="center">
       <img src="docs/screenshots/chat.png" alt="Chat with cited answers"><br>
@@ -120,7 +120,7 @@ cd askbase
 
 Then open **http://127.0.0.1:8000**, create your organization and add your provider key.
 
-To try AskBase, open **Ingestion → Add source → Web pages** and paste a public URL. Once indexing finishes, open **Chat**, ask a question about the page and check the citation.
+To try AskBase, open **Knowledge → Add source → Web pages** and paste a public URL. Once indexing finishes, open **Chat**, ask a question about the page and check the citation.
 
 The same installer works on a VPS. It only listens on the server's loopback address, so see [VPS access](docs/GUIDE.md#vps-access) for how to reach it.
 

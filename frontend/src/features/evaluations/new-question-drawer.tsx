@@ -41,7 +41,7 @@ function NewQuestionBody({documents, defaultDocumentId, onSave, onClose}: {docum
         {error && <Alert tone="danger" title="Could not refresh documents" action={<Button variant="outline" size="sm" onClick={refresh}>Try again</Button>}>{error}</Alert>}
         {!documents.length && !error && (loading
           ? <Skeleton className="h-12" role="status" aria-label="Loading documents" />
-          : <Alert tone="info">Upload and ingest a document on the Ingestion page first.</Alert>)}
+          : <Alert tone="info">Upload and ingest a document on the Knowledge page first.</Alert>)}
       </div>
     </SheetContent>
   );

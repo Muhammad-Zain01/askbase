@@ -30,6 +30,7 @@ from app.core.providers import PROVIDERS
 from app.repositories.vector_repository import Target, VectorRepository
 from app.workers.worker import run_worker
 from dashboard_fixture import check_dashboard, dashboard_fixture
+from knowledge_fixture import check_knowledge, website
 from support import ProviderHandler
 from tests.postgres import test_schema
 
@@ -37,6 +38,7 @@ from tests.postgres import test_schema
 ATTEMPTS = {
     "E0-A": (3, 5), "E0-B": (2, 3), "E0-C": (3, 7), "E0-D": (2, 0),
     "E1-A": (0, 0), "E1-B": (1, 0), "E1-C": (0, 0), "E1-D": (0, 0),
+    "E2-A": (5, 0), "E2-B": (3, 0), "E2-C": (5, 0), "E2-D": (3, 0),
 }
 FRONTEND = Path(__file__).resolve().parents[2] / "frontend"
 
@@ -54,21 +56,22 @@ def configure_provider(url: str) -> None:
         PROVIDERS[name] = replace(provider, url=url)
 
 
-def worker(config: Settings, provider_url: str, ready) -> None:
+def worker(config: Settings, provider_url: str, ready, case: str) -> None:
     configure_provider(provider_url)
 
     @worker_ready.connect(weak=False)
     def mark_ready(**kwargs):
         ready.set()
 
-    run_worker(config)
+    with patch("app.services.website_crawler.fetch", website(case)):
+        run_worker(config)
 
 
 @contextmanager
-def running_worker(config: Settings, provider_url: str):
+def running_worker(config: Settings, provider_url: str, case: str):
     context = get_context("spawn")
     ready = context.Event()
-    child = context.Process(target=worker, args=(config, provider_url, ready))
+    child = context.Process(target=worker, args=(config, provider_url, ready, case))
     child.start()
     try:
         if not ready.wait(30):
@@ -231,7 +234,7 @@ def run(case: str, width: int) -> None:
             return encoded
 
         resources.enter_context(patch("app.agent_events.stream.frame", capture))
-        with (running_worker(config, provider_url), serving(config) as origin,
+        with (running_worker(config, provider_url, case), serving(config) as origin,
               dashboard_fixture(origin, config.database_url, case), metrics(url)):
             subprocess.run(["node", str(FRONTEND / "e2e/workspace.cjs"), origin, case, str(width)],
                            check=True, timeout=120)
@@ -241,10 +244,14 @@ def run(case: str, width: int) -> None:
         assert sum(kind == "run.failed" for _, kind in frames) == {"E0-B": 1, "E0-C": 2}.get(case, 0)
         if case.startswith("E1-"):
             check_dashboard(engine, case)
+        elif case.startswith("E2-"):
+            check_knowledge(engine, vectors, case)
         else:
             verify(engine, vectors, case)
         print(case, width, "dispatches", dict(calls), "model", dict(Counter(p for p, _ in provider.requests)))
-        assert calls["askbase.ingest"] == {"E0-A": 1, "E0-B": 1, "E0-C": 1, "E0-D": 2, "E1-B": 1}.get(case, 0)
+        assert calls["askbase.ingest"] == {
+            "E0-A": 1, "E0-B": 1, "E0-C": 1, "E0-D": 2, "E1-B": 1, "E2-A": 4, "E2-B": 2, "E2-C": 5, "E2-D": 2,
+        }.get(case, 0)
         assert calls["askbase.evaluate"] == int(case == "E0-A")
         embeddings, chat = ATTEMPTS[case]
         assert Counter(path for path, _ in provider.requests) == Counter({

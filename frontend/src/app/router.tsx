@@ -10,7 +10,7 @@ import {EvaluationQuestionsPage} from './pages/evaluation-questions-page';
 import {EvaluationReportsPage} from './pages/evaluation-reports-page';
 import {EvaluationSettingsPage} from './pages/evaluation-settings-page';
 import {HostedAssistantPage} from './pages/hosted-assistant-page';
-import {IngestionPage} from './pages/ingestion-page';
+import {KnowledgePage} from './pages/knowledge-page';
 import {JobsPage} from './pages/jobs-page';
 import {ReleasesPage} from './pages/releases-page';
 import {VisitorsPage} from './pages/visitors-page';
@@ -29,7 +29,7 @@ import {Workspace} from './shell/workspace';
 // One page per entry in routes.ts. Adding a route there without a page here is a compile error.
 const PAGES: Record<PagePath, ReactElement> = {
   '/dashboard': <DashboardPage />,
-  '/ingestion': <IngestionPage />,
+  '/knowledge': <KnowledgePage />,
   '/chat': <ChatPage />,
   '/releases': <ReleasesPage />,
   '/tools': <ToolsPage />,
@@ -60,7 +60,7 @@ export const router = createBrowserRouter([
             element: <AppShell />,
             children: [
               {index: true, element: <Navigate to={HOME_PATH} replace />},
-              {path: '/ingestion/sources/:sourceId', element: <WebsiteSourcePage />},
+              {path: '/knowledge/sources/:sourceId', element: <WebsiteSourcePage />},
               {path: '/visitors/conversations/:conversationId', element: <VisitorConversationPage />},
               ...ROUTES.map((route) => ({path: route.pattern ?? route.path, element: route.admin ? <AdminOnly>{PAGES[route.path]}</AdminOnly> : PAGES[route.path]})),
               {path: '*', element: <Navigate to={HOME_PATH} replace />},

@@ -56,6 +56,13 @@ class EvaluationHarness(AppTestCase):
 
 
 class EvaluationTests(EvaluationHarness):
+    def test_missing_index_directs_members_to_knowledge(self):
+        with patch.object(self.services.vectors, 'passages', return_value=[]):
+            response = self.client.get(f'{self.base}/evaluations/passages', params={'document_id': self.doc['id']})
+        self.assertEqual(response.status_code, 422)
+        self.assertEqual(response.json()['detail'], 'This document has no indexed passages. Add it again on the Knowledge page.')
+        self.publish.assert_not_called()
+
     def test_published_job_id_is_claimed_once(self):
         response = self.client.post(f'{self.base}/evaluations/datasets', json={'document_id': self.doc['id']})
         queued = response.json()

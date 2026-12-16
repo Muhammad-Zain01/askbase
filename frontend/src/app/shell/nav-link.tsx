@@ -6,7 +6,7 @@ import type {AppRoute} from '../routes';
 /** A page link in the navigation, with a count when it has work in progress. The current page is a raised key. */
 export function SidebarLink({route, activeJobs = 0, onNavigate}: {route: AppRoute; activeJobs?: number; onNavigate?: () => void}) {
   const {summary} = useIngestion();
-  const count = route.path === '/ingestion' ? summary.pending : activeJobs;
+  const count = route.path === '/knowledge' ? summary.pending : activeJobs;
   const Icon = route.icon;
   return (
     <NavLink
@@ -20,7 +20,7 @@ export function SidebarLink({route, activeJobs = 0, onNavigate}: {route: AppRout
       <Icon className="size-4 text-muted group-aria-[current=page]:text-fg" aria-hidden />
       <span className="truncate">{route.label}</span>
       {count > 0 ? (
-        <span className="ml-auto inline-flex h-4 min-w-4 items-center justify-center rounded-sm bg-primary px-1 text-[10px] font-semibold tabular-nums text-primary-text" aria-label={route.path === '/ingestion' ? `${count} uploading` : `${count} active`}>
+        <span className="ml-auto inline-flex h-4 min-w-4 items-center justify-center rounded-sm bg-primary px-1 text-[10px] font-semibold tabular-nums text-primary-text" aria-label={route.path === '/knowledge' ? `${count} uploading` : `${count} active`}>
           {count}
         </span>
       ) : null}
