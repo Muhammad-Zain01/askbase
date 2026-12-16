@@ -15,7 +15,7 @@ describe('session boundaries', () => {
     expect(renderToStaticMarkup(<RouterProvider router={router} />)).toContain('Loading assistant');
   });
 
-  it.each(['/ingestion', '/assistant', '/unknown/path'])('checks the session for %s', async path => {
+  it.each(['/dashboard', '/ingestion', '/assistant', '/unknown/path'])('checks the session for %s', async path => {
     await router.navigate(path);
     expect(renderToStaticMarkup(<RouterProvider router={router} />)).toContain('Opening workspace');
   });

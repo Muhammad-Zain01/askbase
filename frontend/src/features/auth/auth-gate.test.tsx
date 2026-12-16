@@ -47,7 +47,7 @@ function screen(path: string, status: 'guest' | 'fresh' | 'signed-in', from?: st
 }
 
 describe('workspace entry', () => {
-  it.each(['/ingestion', '/organizations/new', '/evaluations/questions?status=approved#review'])('redirects guests from %s and remembers the entire address', path => {
+  it.each(['/dashboard', '/ingestion', '/organizations/new', '/evaluations/questions?status=approved#review'])('redirects guests from %s and remembers the entire address', path => {
     const html = screen(path, 'guest');
     expect(html).toContain('data-redirect="/login"');
     expect(html).toContain('data-replace="true"');
@@ -77,13 +77,13 @@ describe('workspace entry', () => {
     expect(additional).not.toMatch(/type="password"|Cancel/);
   });
 
-  it('resumes a local page after login and defaults to ingestion for direct or external destinations', () => {
+  it('resumes a local page after login and defaults to Dashboard for direct or external destinations', () => {
     const path = '/evaluations/questions?status=approved#review';
     expect(screen('/login', 'signed-in', path)).toContain(`data-redirect="${path}"`);
     for (const from of [undefined, 'https://example.org/', '//example.org/']) {
-      expect(screen('/login', 'signed-in', from)).toContain('data-redirect="/ingestion"');
+      expect(screen('/login', 'signed-in', from)).toContain('data-redirect="/dashboard"');
     }
-    expect(screen('/setup', 'signed-in')).toContain('data-redirect="/ingestion"');
+    expect(screen('/setup', 'signed-in')).toContain('data-redirect="/dashboard"');
     expect(screen('/ingestion', 'signed-in')).toContain('Private workspace');
   });
 });

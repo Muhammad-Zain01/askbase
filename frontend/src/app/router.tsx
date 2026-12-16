@@ -1,5 +1,6 @@
 import type {ReactElement} from 'react';
 import {createBrowserRouter, Navigate} from 'react-router';
+import {DashboardPage} from './pages/dashboard-page';
 import {ToolsPage} from './pages/tools-page';
 import {AssistantPage} from './pages/assistant-page';
 import {ChatPage} from './pages/chat-page';
@@ -27,6 +28,7 @@ import {Workspace} from './shell/workspace';
 
 // One page per entry in routes.ts. Adding a route there without a page here is a compile error.
 const PAGES: Record<PagePath, ReactElement> = {
+  '/dashboard': <DashboardPage />,
   '/ingestion': <IngestionPage />,
   '/chat': <ChatPage />,
   '/releases': <ReleasesPage />,

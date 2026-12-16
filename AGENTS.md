@@ -31,6 +31,10 @@ draft or any release. Visitor history can be promoted into evaluation questions.
   Use `Table stack` for dense tables that need to wrap on narrow screens. Sidebar groups
   and page access are defined in `src/app/routes.ts`. The header contains the account menu.
   Follow the design rules below.
+- Dashboard is the signed-in home. Keep `HOME_PATH` and route tests aligned. Use one
+  `useDashboard` request per organization and period. Aggregate in `DashboardRepository`,
+  resolve the live alias through `VectorRepository` after SQL closes, and keep daily chart
+  values available by keyboard. Never count pending exchanges or sum daily distinct visitors.
 - The sign-in and setup layouts share `features/auth/auth-layout.tsx`. First-run and
   organization creation steps share `features/organizations/setup-wizard.tsx`. Keep `/login`,
   `/setup` and `/organizations/new` outside `AppShell`. `AuthGate` protects the workspace

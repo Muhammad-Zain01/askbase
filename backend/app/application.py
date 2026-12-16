@@ -14,6 +14,7 @@ from app.routers.assistant_router import router as assistant_router
 from app.routers.auth_router import router as auth_router
 from app.routers.conversation_router import router as conversation_router
 from app.routers.evaluation_router import router as evaluation_router
+from app.routers.dashboard_router import router as dashboard_router
 from app.routers.history_router import router as history_router
 from app.routers.jobs_router import router as jobs_router
 from app.routers.member_router import router as member_router
@@ -49,7 +50,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     install_origin_guard(app, config.public_url)
     for router in (
         tool_router, auth_router, member_router, organization_router, rag_router, session_router,
-        conversation_router, settings_router, release_router, assistant_router, history_router,
+        dashboard_router, conversation_router, settings_router, release_router, assistant_router, history_router,
         evaluation_router, source_router, jobs_router, visitor_router,
     ):
         app.include_router(router)

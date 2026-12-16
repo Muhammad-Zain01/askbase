@@ -64,6 +64,7 @@ Tools run in the workspace's draft chat today. Published assistants answer from 
 
 | | |
 | --- | --- |
+| **Dashboard** | See the live release, daily visitor activity, unanswered questions and feedback. |
 | **Releases** | Work on a private draft, publish a fixed copy and roll back when needed. |
 | **Sharing** | A hosted chat page, a website widget and an HTTP API. |
 | **Visitor history** | Review conversations and feedback, and turn questions into test cases. |

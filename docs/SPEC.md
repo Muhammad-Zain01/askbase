@@ -68,6 +68,16 @@ See the [engineering checklist](PROCESS.md) for code review, testing and verific
 - The sidebar groups workspace tools, evaluations and organization management. It can be
   hidden and opens as a drawer on small screens. The header shows the current location
   and account menu.
+- Dashboard is home for every workspace member. The logo, root, successful setup and
+  default sign-in lead to `/dashboard`. Preserve authorized deep links including queries
+  and fragments. Public chat and membership-free setup stay outside the workspace.
+- `GET /api/v1/orgs/{org_id}/dashboard?days=7` accepts 7 or 30 UTC calendar days through
+  one server timestamp. Report retained completed exchanges only, starting at the latest
+  of the requested start, organization creation and current retention cutoff. Unavailable
+  days have null counts. Label partial days, including today. Count distinct conversations
+  over the window, each outcome by creation day and the latest votes on included exchanges.
+  Only `no_answer` is unanswered. The live release, missing release and failed lookup are
+  distinct. Report sharing independently. Omit content, keys and identities.
 - Ingestion searches filenames and website URLs locally within the current organization.
   Type filters count standalone uploads and websites, excluding scraped pages as separate
   uploads. Switching organizations clears the search and filters.

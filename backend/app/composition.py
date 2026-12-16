@@ -19,6 +19,7 @@ from app.repositories.assistant_repository import ApiKeyRepository, AssistantRep
 from app.repositories.auth_repository import MemberRepository, UserRepository
 from app.repositories.connector_repository import ConnectorRepository
 from app.repositories.conversation_repository import ConversationRepository
+from app.repositories.dashboard_repository import DashboardRepository
 from app.repositories.document_repository import DocumentRepository
 from app.repositories.evaluation_repository import EvaluationRepository
 from app.repositories.ingestion_job_repository import IngestionJobRepository
@@ -33,6 +34,7 @@ from app.repositories.visitor_repository import VisitorRepository
 from app.services.assistant_service import AssistantService
 from app.services.auth_service import AuthService
 from app.services.conversation_service import ConversationService
+from app.services.dashboard_service import DashboardService
 from app.services.document_service import DocumentService
 from app.services.evaluation_service import EvaluationService
 from app.services.history_service import HistoryService
@@ -132,6 +134,7 @@ class ApiServices:
     assistants: AssistantService
     conversations: ConversationService
     visitors: VisitorService
+    dashboard: DashboardService
     history: HistoryService
     updates: VisitorUpdates
     visitor_limit: RateLimiter
@@ -173,6 +176,7 @@ async def api_services(config: Settings) -> AsyncGenerator[ApiServices, None]:
                 assistant_records, shared.organization_records, shared.vectors, shared.rag, visitor_records,
                 updates, presence,
             ),
+            dashboard=DashboardService(DashboardRepository(engine), shared.vectors),
             history=HistoryService(visitor_records, assistant_records, shared.evaluations, presence, shared.vectors),
             updates=updates,
             visitor_limit=visitor_limit,

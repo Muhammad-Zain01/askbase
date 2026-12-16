@@ -1,7 +1,7 @@
 // The pages of the app: one list for the sidebar, the title bar and the router, so they cannot drift apart.
-import {Wrench, BarChart3, Bot, ListChecks, ListTodo, MessagesSquare, MessageSquareQuote, Rocket, Settings, UserRound, SlidersHorizontal, Database, Users, type LucideIcon} from 'lucide-react';
+import {LayoutDashboard, Wrench, BarChart3, Bot, ListChecks, ListTodo, MessagesSquare, MessageSquareQuote, Rocket, Settings, UserRound, SlidersHorizontal, Database, Users, type LucideIcon} from 'lucide-react';
 
-export type PagePath = '/ingestion' | '/chat' | '/releases' | '/assistant' | '/tools' | '/visitors' | '/account' | '/team' | '/evaluations/questions' | '/evaluations/reports' | '/evaluations/settings' | '/jobs' | '/settings';
+export type PagePath = '/dashboard' | '/ingestion' | '/chat' | '/releases' | '/assistant' | '/tools' | '/visitors' | '/account' | '/team' | '/evaluations/questions' | '/evaluations/reports' | '/evaluations/settings' | '/jobs' | '/settings';
 
 export interface AppRoute {
   path: PagePath;
@@ -17,6 +17,7 @@ export interface AppRoute {
 }
 
 export const ROUTES: readonly AppRoute[] = [
+  {path: '/dashboard', label: 'Dashboard', icon: LayoutDashboard, group: 'Workspace'},
   {path: '/ingestion', label: 'Ingestion', icon: Database, group: 'Workspace'},
   {path: '/chat', pattern: '/chat/:sessionId?', label: 'Chat', icon: MessagesSquare, group: 'Workspace'},
   {path: '/releases', label: 'Releases', icon: Rocket, group: 'Workspace'},
@@ -36,7 +37,7 @@ export const LOGIN_PATH = '/login';
 export const SETUP_PATH = '/setup';
 export const CREATE_ORGANIZATION_PATH = '/organizations/new';
 
-export const HOME_PATH: PagePath = '/ingestion';
+export const HOME_PATH: PagePath = '/dashboard';
 
 export const GROUPS: AppRoute['group'][] = [...new Set(ROUTES.map((route) => route.group))];
 

@@ -66,6 +66,11 @@ empty Compose volumes using the same PostgreSQL major version. Do not mix versio
 ## Features
 
 - **Import documents and websites.** Upload text-based PDF, Markdown, or plain text files. For websites, enter a full HTTP or HTTPS URL to import one page or discover pages to scrape. The drawer flags invalid addresses next to the URL field. Review the sources before sending them for indexing.
+- **Check activity.** Dashboard opens after setup or sign-in. Choose 7 or 30 days.
+  Open **Daily values** to read each UTC date by keyboard. Shaded days are outside
+  available history. A longer retention setting cannot bring back deleted history.
+  A conversation that spans two days counts once. Votes belong to the date of the
+  exchange. Sharing and the current release are shown separately.
 - **Manage your sources.** Search filenames and URLs on Ingestion, or filter the list to documents or websites. Select a website page to read its saved Markdown in a drawer. Choose **Full page** to expand it. You can also inspect file ingestion attempts and delete sources or individual website pages. Reuploading the same file reuses its document record.
 - **Chat with citations.** Save conversations and open cited passages with their source URL or PDF page number when available.
 - **Inspect retrieval.** See which passages were retrieved, their ranks and similarity scores, what reached the model, and how long retrieval took.
@@ -254,7 +259,9 @@ PYTHONPATH=. .venv/bin/python tests/workspace.py E0-A 1440
 Choose `E0-A` for setup, indexing, chat, releases and evaluation, `E0-B` for settings
 validation and session recovery, `E0-C` for chat stream and response API failures,
 or `E0-D` for a failed embedding, denied cross-organization retry and successful owner retry. Run each at
-both widths, `1440` and `360`. The API and independent worker use a temporary schema,
+both widths. For Dashboard select `E1-A` for login and navigation, `E1-B` for
+retained activity and vote replacement, `E1-C` for a delayed response during a tenant
+switch and an alias outage, or `E1-D` for empty and populated activity. Use both widths, `1440` and `360`. The API and independent worker use a temporary schema,
 temporary files, the worker broker and a local model fixture. Remove the disposable
 services after the run, including any remaining rate counters and broker metadata.
 

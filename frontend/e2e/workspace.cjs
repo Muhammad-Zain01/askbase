@@ -24,8 +24,8 @@ async function setup(page) {
   const registration = page.waitForResponse(r => r.url().endsWith('/auth/register'));
   await press(page, 'Set up AskBase');
   assert.equal((await registration).status(), 201);
-  await page.waitForURL(origin + '/ingestion');
-  await visible(page, 'No sources yet');
+  await page.waitForURL(origin + '/dashboard');
+  await visible(page, 'No visitor activity in this period');
 }
 
 async function upload(page) {
@@ -318,7 +318,16 @@ async function checkLayout(page) {
 async function observe(page, failures, requests) {
   page.setDefaultTimeout(12000);
   page.on('pageerror', error => failures.push(error.name));
-  page.on('console', message => { if (message.type() === 'error') failures.push('console error'); });
+  page.on('console', message => {
+    if (message.type() !== 'error') return;
+    const status = message.text().match(/status of (\d{3})/)?.[1];
+    failures.push(status ? 'console HTTP ' + status : 'console error');
+  });
+  page.on('response', response => {
+    if (response.status() < 400) return;
+    const key = new URL(response.url()).pathname.replace(/[a-f0-9-]{32,}/g, ':id');
+    console.log('HTTP', response.status(), key);
+  });
   await page.route('**/*', route => {
     const url = new URL(route.request().url());
     if (url.origin !== origin) {
@@ -340,12 +349,18 @@ async function main() {
   const requests = {};
   await observe(page, failures, requests);
   try {
-    await setup(page);
-    const uploadResult = await upload(page);
-    if (journey === 'E0-A') await evaluate(page);
-    else if (journey === 'E0-B') await sessionRecovery(page);
-    else if (journey === 'E0-C') await streamRecovery(page, failures, requests);
-    else await retryUpload(page, uploadResult.job_id);
+    if (journey.startsWith('E1-')) {
+      await require('./dashboard.cjs')({page, origin, width, journey, password, press, visible, setup, checkLayout});
+    } else {
+      await setup(page);
+      await page.getByRole('link', {name: 'Manage sources'}).press('Enter');
+      await visible(page, 'No sources yet');
+      const uploadResult = await upload(page);
+      if (journey === 'E0-A') await evaluate(page);
+      else if (journey === 'E0-B') await sessionRecovery(page);
+      else if (journey === 'E0-C') await streamRecovery(page, failures, requests);
+      else await retryUpload(page, uploadResult.job_id);
+    }
     await checkLayout(page);
     assert.deepEqual(failures, []);
   } finally {

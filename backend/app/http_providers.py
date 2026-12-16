@@ -20,6 +20,7 @@ from app.controllers.source_controller import SourceController
 from app.controllers.visitor_controller import VisitorController
 from app.core.config import Settings
 from app.core.visitor_updates import VisitorUpdates
+from app.services.dashboard_service import DashboardService
 from app.services.tool_service import ToolService
 
 
@@ -57,6 +58,10 @@ async def get_conversation_controller(api: Api) -> ConversationController:
 
 async def get_evaluation_controller(api: Api) -> EvaluationController:
     return EvaluationController(api.shared.evaluations)
+
+
+async def get_dashboard(api: Api) -> DashboardService:
+    return api.dashboard
 
 
 async def get_history_controller(api: Api) -> HistoryController:
@@ -106,6 +111,7 @@ AssistantControllerDep = Annotated[AssistantController, Depends(get_assistant_co
 AuthControllerDep = Annotated[AuthController, Depends(get_auth_controller)]
 ConversationControllerDep = Annotated[ConversationController, Depends(get_conversation_controller)]
 EvaluationControllerDep = Annotated[EvaluationController, Depends(get_evaluation_controller)]
+DashboardDep = Annotated[DashboardService, Depends(get_dashboard)]
 HistoryControllerDep = Annotated[HistoryController, Depends(get_history_controller)]
 JobsControllerDep = Annotated[JobsController, Depends(get_jobs_controller)]
 MemberControllerDep = Annotated[MemberController, Depends(get_member_controller)]

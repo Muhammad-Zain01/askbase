@@ -29,11 +29,15 @@ from app.core.config import Settings
 from app.core.providers import PROVIDERS
 from app.repositories.vector_repository import Target, VectorRepository
 from app.workers.worker import run_worker
+from dashboard_fixture import check_dashboard, dashboard_fixture
 from support import ProviderHandler
 from tests.postgres import test_schema
 
 # Independently expected (embedding, chat) HTTP attempts, including rejected requests.
-ATTEMPTS = {"E0-A": (3, 5), "E0-B": (2, 3), "E0-C": (3, 7), "E0-D": (2, 0)}
+ATTEMPTS = {
+    "E0-A": (3, 5), "E0-B": (2, 3), "E0-C": (3, 7), "E0-D": (2, 0),
+    "E1-A": (0, 0), "E1-B": (1, 0), "E1-C": (0, 0), "E1-D": (0, 0),
+}
 FRONTEND = Path(__file__).resolve().parents[2] / "frontend"
 
 
@@ -227,16 +231,20 @@ def run(case: str, width: int) -> None:
             return encoded
 
         resources.enter_context(patch("app.agent_events.stream.frame", capture))
-        with running_worker(config, provider_url), serving(config) as origin, metrics(url):
+        with (running_worker(config, provider_url), serving(config) as origin,
+              dashboard_fixture(origin, config.database_url, case), metrics(url)):
             subprocess.run(["node", str(FRONTEND / "e2e/workspace.cjs"), origin, case, str(width)],
                            check=True, timeout=120)
         starts = [run for run, kind in frames if kind == "run.started"]
         ends = [run for run, kind in frames if kind in ("run.failed", "run.completed", "run.cancelled")]
-        assert starts == ends and len(starts) == {"E0-A": 2, "E0-B": 2, "E0-C": 4, "E0-D": 0}[case]
+        assert starts == ends and len(starts) == {"E0-A": 2, "E0-B": 2, "E0-C": 4}.get(case, 0)
         assert sum(kind == "run.failed" for _, kind in frames) == {"E0-B": 1, "E0-C": 2}.get(case, 0)
-        verify(engine, vectors, case)
+        if case.startswith("E1-"):
+            check_dashboard(engine, case)
+        else:
+            verify(engine, vectors, case)
         print(case, width, "dispatches", dict(calls), "model", dict(Counter(p for p, _ in provider.requests)))
-        assert calls["askbase.ingest"] == (2 if case == "E0-D" else 1)
+        assert calls["askbase.ingest"] == {"E0-A": 1, "E0-B": 1, "E0-C": 1, "E0-D": 2, "E1-B": 1}.get(case, 0)
         assert calls["askbase.evaluate"] == int(case == "E0-A")
         embeddings, chat = ATTEMPTS[case]
         assert Counter(path for path, _ in provider.requests) == Counter({

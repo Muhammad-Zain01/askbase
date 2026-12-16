@@ -148,6 +148,14 @@ class RoleTests(AuthCase):
         self.admin = self.join("ada@example.com", "admin")
         self.member = self.join("max@example.com")
 
+    def test_every_role_can_read_operational_activity_for_its_organization(self):
+        for client in (self.client, self.admin, self.member):
+            self.assertEqual(client.get(self.base + "/dashboard").status_code, 200)
+        other = self.create_org("Owner only")
+        for client in (self.member, self.admin):
+            self.assertEqual(client.get(self.base_of(other) + "/dashboard").status_code, 404)
+            self.assertEqual(client.get(self.base + "/dashboard").status_code, 200)
+
     def test_members_use_the_workspace_but_cannot_change_it(self):
         self.assertEqual(self.member.get(f"{self.base}/documents").status_code, 200)
         self.assertEqual(self.member.get(f"{self.base}/releases").status_code, 200)
