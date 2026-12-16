@@ -5,7 +5,7 @@ import {ReleasesTable} from './releases-table';
 
 const live: Release = {
   number: 2, name: 'December update', createdAt: '2026-12-13', passageCount: 12, live: true,
-  settings: {chatModel: 'a/b', embeddingModel: 'c/d', chunkSize: 1000, chunkOverlap: 150, topK: 5},
+  settings: {chatModel: 'a/b', embeddingModel: 'c/d', chunkSize: 1000, chunkOverlap: 150, searchMode: 'semantic', topK: 5},
 };
 const previous = {...live, number: 1, name: null, live: false};
 

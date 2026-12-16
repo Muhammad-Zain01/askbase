@@ -13,6 +13,7 @@ const saved: AppSettings = {
   embeddingModels: ['openai/text-embedding-3-small', 'openai/text-embedding-3-large'],
   chunkSize: 1000,
   chunkOverlap: 150,
+  searchMode: 'semantic',
   updatedAt: '2026-12-01T13:08:47+00:00',
 };
 
@@ -20,7 +21,7 @@ const values = (changes: Partial<SettingsFormValues> = {}): SettingsFormValues =
 
 describe('formFromSettings', () => {
   it('shows the default model as a blank field', () => {
-    expect(formFromSettings(saved)).toEqual({provider: 'openrouter', apiKey: '', chatModel: '', embeddingModel: 'openai/text-embedding-3-small', chunkSize: '1000', chunkOverlap: '150'});
+    expect(formFromSettings(saved)).toEqual({provider: 'openrouter', apiKey: '', chatModel: '', embeddingModel: 'openai/text-embedding-3-small', chunkSize: '1000', chunkOverlap: '150', searchMode: 'semantic'});
   });
 });
 
@@ -58,6 +59,7 @@ describe('affectsIndex', () => {
     expect(affectsIndex({embeddingModel: 'openai/text-embedding-3-large'})).toBe(true);
     expect(affectsIndex({chunkSize: 500})).toBe(true);
     expect(affectsIndex({chunkOverlap: 0})).toBe(true);
+    expect(affectsIndex({searchMode: 'hybrid'})).toBe(true);
     expect(affectsIndex({chatModel: 'a/b'})).toBe(false);
     expect(affectsIndex({})).toBe(false);
   });
@@ -69,6 +71,7 @@ describe('settingsChanges', () => {
   });
 
   it('sends only what changed, with a blank model as null', () => {
+    expect(settingsChanges(saved, values({searchMode: 'hybrid'}))).toEqual({searchMode: 'hybrid'});
     expect(settingsChanges(saved, values({chunkSize: '1200'}))).toEqual({chunkSize: 1200});
     expect(settingsChanges({...saved, chatModel: 'openai/gpt-6'}, values({chatModel: '  '}))).toEqual({chatModel: null});
     expect(settingsChanges(saved, values({embeddingModel: 'openai/text-embedding-3-large'}))).toEqual({embeddingModel: 'openai/text-embedding-3-large'});

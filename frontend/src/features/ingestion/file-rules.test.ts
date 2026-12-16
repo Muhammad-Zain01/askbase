@@ -1,16 +1,23 @@
 import {describe, expect, it} from 'vitest';
-import {MAX_FILE_BYTES, validateFile} from './file-rules';
+import {fileFormat, MAX_FILE_BYTES, validateFile} from './file-rules';
 
 describe('validateFile', () => {
   it('accepts supported types regardless of case', () => {
-    for (const name of ['guide.pdf', 'README.MD', 'notes.markdown', 'faq.txt']) {
+    for (const name of ['guide.pdf', 'README.MD', 'notes.markdown', 'faq.txt', 'Plan.DOCX', 'prices.xlsx', 'deck.pptx', 'list.csv']) {
       expect(validateFile({name, size: 10})).toBeNull();
     }
   });
 
   it('rejects other types', () => {
-    expect(validateFile({name: 'report.docx', size: 10})).toMatch(/Unsupported file type/);
+    for (const name of ['old.doc', 'old.xls', 'old.ppt', 'photo.png']) {
+      expect(validateFile({name, size: 10})).toMatch(/Unsupported file type/);
+    }
     expect(validateFile({name: 'pdf', size: 10})).toMatch(/Unsupported file type/);
+  });
+
+  it('names the format', () => {
+    expect(['Plan.DOCX', 'prices.xlsx', 'deck.pptx', 'list.csv', 'a.pdf', 'a.md', 'a.txt'].map(fileFormat))
+      .toEqual(['Word', 'Excel', 'PowerPoint', 'CSV', 'PDF', 'Markdown', 'Text']);
   });
 
   it('rejects empty and oversized files', () => {

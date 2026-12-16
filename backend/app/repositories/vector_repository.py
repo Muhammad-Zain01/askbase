@@ -19,9 +19,14 @@ from qdrant_client.http.exceptions import UnexpectedResponse
 
 from app.core.errors import ServiceError
 from app.core.process_lock import OrgLocks
+from app.core.sparse_text import encode_passage, encode_query
 from app.schemas.rag import Citation, StoredPassage
 
 COPY_BATCH = 256
+# The embedding is the unnamed vector. Hybrid collections also hold a keyword vector under this name.
+DENSE, KEYWORDS = "", "keywords"
+# Each side of a hybrid search offers this many passages per result wanted, so they can agree on one.
+CANDIDATES_PER_RESULT = 4
 
 
 @dataclass(frozen=True)
@@ -84,6 +89,10 @@ def _name(org_id: str, target: Target) -> str:
     return _release(org_id, target.release)
 
 
+def _sparse(weights: dict[int, float]) -> models.SparseVector:
+    return models.SparseVector(indices=list(weights), values=list(weights.values()))
+
+
 class VectorRepository:
     def __init__(self, client: QdrantClient, data_dir: Path, max_chunks: int):
         self.client = client
@@ -105,19 +114,51 @@ class VectorRepository:
         return self.client.collection_exists(name) and self.client.count(name).count > 0
 
     def search(self, org_id: str, target: Target, vector: list[float], top_k: int,
-               document_id: str | None = None) -> list[Citation]:
-        result = self.client.query_points(
-            collection_name=_name(org_id, target),
-            query=vector,
-            query_filter=self.document_filter(document_id) if document_id else None,
-            limit=top_k,
-            with_payload=True,
-        )
+               document_id: str | None = None, *, keywords: str | None = None) -> list[Citation]:
+        """The closest passages, best first. With `keywords` the order combines meaning and exact words, while
+        `score` stays the similarity of meaning, so it reads the same in both modes."""
+        name = _name(org_id, target)
+        scope = self.document_filter(document_id) if document_id else None
+        terms = encode_query(keywords) if keywords else {}
+        if terms:
+            points = self._hybrid(name, vector, _sparse(terms), scope, top_k)
+        else:
+            points = self.client.query_points(
+                collection_name=name, query=vector, query_filter=scope, limit=top_k, with_payload=True).points
         return [
             Citation(id=index, point_id=str(point.id), score=point.score, **point.payload)
-            for index, point in enumerate(result.points, start=1)
+            for index, point in enumerate(points, start=1)
             if point.payload
         ]
+
+    def _hybrid(self, name: str, vector: list[float], terms: models.SparseVector, scope: models.Filter | None,
+                top_k: int) -> list[models.ScoredPoint]:
+        """Adds both scores, each scaled to 0-1 across the candidates. Fusing ranks instead would let a passage that
+        shares one common word outrank the only passage holding the exact code that was asked for."""
+        limit = top_k * CANDIDATES_PER_RESULT
+        meaning, words = (response.points for response in self.client.query_batch_points(name, requests=[
+            models.QueryRequest(query=vector, filter=scope, limit=limit, with_payload=True),
+            models.QueryRequest(query=terms, using=KEYWORDS, filter=scope, limit=limit),
+        ]))
+        candidates = {point.id: point for point in meaning}
+        missing = [point.id for point in words if point.id not in candidates]
+        if missing:
+            # Passages found only by their words still need their similarity of meaning.
+            candidates.update((point.id, point) for point in self.client.query_points(
+                collection_name=name, query=vector, limit=len(missing), with_payload=True,
+                query_filter=models.Filter(must=[models.HasIdCondition(has_id=missing)]),
+            ).points)
+        if not candidates:
+            return []
+        low = min(point.score for point in candidates.values())
+        spread = max(point.score for point in candidates.values()) - low or 1
+        best = words[0].score if words else 1
+        matched = {point.id: point.score / best for point in words}
+
+        def combined(point: models.ScoredPoint) -> float:
+            return (point.score - low) / spread + matched.get(point.id, 0)
+
+        return sorted(candidates.values(), key=lambda point: (-combined(point), str(point.id)))[:top_k]
 
     @staticmethod
     def document_filter(document_id):
@@ -159,7 +200,7 @@ class VectorRepository:
 
     # --- The draft ---------------------------------------------------------------------------------------------
 
-    def _ensure_draft(self, org_id: str, vector_size: int) -> None:
+    def _ensure_draft(self, org_id: str, vector_size: int, hybrid: bool) -> None:
         name = _draft(org_id)
         if self.client.collection_exists(name):
             return
@@ -167,6 +208,7 @@ class VectorRepository:
             self.client.create_collection(
                 collection_name=name,
                 vectors_config=models.VectorParams(size=vector_size, distance=models.Distance.COSINE),
+                sparse_vectors_config={KEYWORDS: models.SparseVectorParams(modifier=models.Modifier.IDF)} if hybrid else None,
             )
         except UnexpectedResponse:
             # Another API worker may have created it after our existence check.
@@ -174,18 +216,18 @@ class VectorRepository:
                 raise
 
     def store(self, org_id: str, vector_size: int, fingerprint: str, passages: list[StoredPassage],
-              vectors: list[list[float]]) -> None:
+              vectors: list[list[float]], *, hybrid: bool) -> None:
         filename = passages[0].filename
         points = [
             models.PointStruct(
                 id=point_id(fingerprint, filename, passage.chunk),
-                vector=vector,
+                vector={DENSE: vector, KEYWORDS: _sparse(encode_passage(passage.text))} if hybrid else vector,
                 payload=passage.model_dump(),
             )
             for passage, vector in zip(passages, vectors, strict=True)
         ]
         with self.write_lock(org_id):
-            self._ensure_draft(org_id, vector_size)
+            self._ensure_draft(org_id, vector_size, hybrid)
             self.client.upsert(_draft(org_id), points=points, wait=True)
             # Reuploading with the new splitter may produce fewer chunks than before.
             stale_ids = [
@@ -220,8 +262,9 @@ class VectorRepository:
                 raise ServiceError(409, "Add and index at least one source before publishing.")
             if self.client.collection_exists(target):
                 raise ServiceError(409, f"Release {number} already exists.")
-            configuration = self.client.get_collection(source).config.params.vectors
-            self.client.create_collection(collection_name=target, vectors_config=configuration)
+            configuration = self.client.get_collection(source).config.params
+            self.client.create_collection(collection_name=target, vectors_config=configuration.vectors,
+                                          sparse_vectors_config=configuration.sparse_vectors)
             copied, offset = 0, None
             try:
                 while True:

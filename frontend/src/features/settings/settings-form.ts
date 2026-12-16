@@ -2,7 +2,7 @@
 // backend/app/schemas/settings.py and settings_repository.py, so mistakes show before saving.
 import type {AppSettings, SettingsChanges} from '@/lib/api';
 
-import type {ProviderId} from '@/lib/api/setup';
+import type {ProviderId, SearchMode} from '@/lib/api/setup';
 
 export const CHUNK_SIZE_MIN = 200;
 export const CHUNK_SIZE_MAX = 8000;
@@ -16,12 +16,15 @@ export interface SettingsFormValues {
   embeddingModel: string;
   chunkSize: string;
   chunkOverlap: string;
+  searchMode: SearchMode;
 }
+
+export const SEARCH_MODE_LABEL: Record<SearchMode, string> = {hybrid: 'Meaning and keywords', semantic: 'Meaning only'};
 
 export type SettingsFormErrors = Partial<Record<keyof SettingsFormValues, string>>;
 
 export function formFromSettings(settings: AppSettings): SettingsFormValues {
-  return {provider: settings.provider, apiKey: '', chatModel: settings.chatModel ?? '', embeddingModel: settings.embeddingModel, chunkSize: String(settings.chunkSize), chunkOverlap: String(settings.chunkOverlap)};
+  return {provider: settings.provider, apiKey: '', chatModel: settings.chatModel ?? '', embeddingModel: settings.embeddingModel, chunkSize: String(settings.chunkSize), chunkOverlap: String(settings.chunkOverlap), searchMode: settings.searchMode};
 }
 
 /** A whole number, or null for anything else ('', '12.5', '1e3', 'abc'). */
@@ -52,7 +55,7 @@ export function validateSettings(values: SettingsFormValues): SettingsFormErrors
 
 /** True when saving these changes means every document must be indexed again (the backend queues that job). */
 export const affectsIndex = (changes: SettingsChanges) =>
-  changes.provider !== undefined || changes.embeddingModel !== undefined || changes.chunkSize !== undefined || changes.chunkOverlap !== undefined;
+  changes.provider !== undefined || changes.embeddingModel !== undefined || changes.chunkSize !== undefined || changes.chunkOverlap !== undefined || changes.searchMode !== undefined;
 
 /** Only the fields that differ from what is saved, ready to send. Assumes the values are valid. */
 export function settingsChanges(saved: AppSettings, values: SettingsFormValues): SettingsChanges {
@@ -66,5 +69,6 @@ export function settingsChanges(saved: AppSettings, values: SettingsFormValues):
   if (size !== saved.chunkSize) changes.chunkSize = size;
   const overlap = Number(values.chunkOverlap.trim());
   if (overlap !== saved.chunkOverlap) changes.chunkOverlap = overlap;
+  if (values.searchMode !== saved.searchMode) changes.searchMode = values.searchMode;
   return changes;
 }

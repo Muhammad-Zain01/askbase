@@ -4,6 +4,7 @@ import {Card, CardHeader} from '@/ui/card';
 import {DescriptionList} from '@/ui/description-list';
 import {pluralize} from '@/lib/format';
 import {targetLabel} from '@/features/releases/target';
+import {SEARCH_MODE_LABEL} from '@/features/settings/settings-form';
 import {describeIndex, runTotals} from './report';
 
 const seconds = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
@@ -37,7 +38,7 @@ export function RunConditions({run, results, documentName}: {run: EvalRun; resul
     {label: 'Instructions', value: rag.instructions || 'None'},
     {label: 'Retrieval', value: (
         <>
-          Top {rag.top_k} passages · <span className="font-mono text-xs">{rag.embedding_model}</span>
+          Top {rag.top_k} passages · {SEARCH_MODE_LABEL[rag.search_mode]} · <span className="font-mono text-xs">{rag.embedding_model}</span>
         </>
       ),
     },

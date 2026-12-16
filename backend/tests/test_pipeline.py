@@ -121,7 +121,7 @@ class PipelineTests(AppTestCase):
         self.assertEqual(self.db.count(self.draft).count, first)
 
     def test_validation_and_provider_format_errors(self):
-        self.assertEqual(self.upload("data.csv", b"1,2").status_code, 415)
+        self.assertEqual(self.upload("data.json", b"{}").status_code, 415)
         for filename, data in (("blank.txt", b"   "), ("bad.txt", b"\xff")):
             response = self.upload(filename, data)
             self.assertEqual(response.status_code, 202)

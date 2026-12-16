@@ -1,3 +1,4 @@
+import {SearchModeSchema} from './setup';
 import {z} from 'zod';
 import {json, orgBase, request, requestNoContent} from './http';
 
@@ -98,6 +99,8 @@ const RunConfigSchema = z.object({
       embedding_model: z.string(),
       chunk_size: z.number(),
       chunk_overlap: z.number(),
+      /** Missing from reports saved before the setting existed, which searched by meaning only. */
+      search_mode: SearchModeSchema.default('semantic'),
       top_k: z.number(),
       instructions: z.string(),
     }),

@@ -32,7 +32,7 @@ describe('auth', () => {
     const fetch = respond(201, {id: 'u1', email: 'a@b.co', name: 'Ann'});
     const body = {name: 'Ann', email: 'a@b.co', password: 'long enough pw', organization: {
       name: 'Acme', settings: {provider: 'openai' as const, api_key: 'test-key', chat_model: 'openai/gpt-5-mini',
-        embedding_model: 'openai/text-embedding-3-small', chunk_size: 750, chunk_overlap: 100},
+        embedding_model: 'openai/text-embedding-3-small', chunk_size: 750, chunk_overlap: 100, search_mode: 'hybrid' as const},
     }};
     await register(body);
     expect(sent(fetch)).toEqual(body);

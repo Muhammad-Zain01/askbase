@@ -1,9 +1,11 @@
 import {Field, Input} from '@/ui/input';
 import {Select} from '@/ui/select';
 import {SettingsRow} from './settings-row';
-import type {ProviderId, SetupOptions} from '@/lib/api/setup';
+import {SearchModeSchema, type ProviderId, type SearchMode, type SetupOptions} from '@/lib/api/setup';
 import {DEFAULT_MODEL_VALUE, modelChoiceOptions} from './chat-models';
-import {CHUNK_SIZE_MAX, CHUNK_SIZE_MIN, type SettingsFormErrors, type SettingsFormValues} from './settings-form';
+import {CHUNK_SIZE_MAX, CHUNK_SIZE_MIN, SEARCH_MODE_LABEL, type SettingsFormErrors, type SettingsFormValues} from './settings-form';
+
+const SEARCH_MODES: SearchMode[] = ['hybrid', 'semantic'];
 
 /** `rows` lays the fields out as settings rows (inside a card) instead of a stacked form. */
 export function ProviderFields({options, values, configured, allowDefault, rows, onChange, errors}: {
@@ -66,6 +68,10 @@ export function IndexingFields({embeddingModels, values, rows, onChange, errors}
       <Item label="Embedding model" hint="Turns passages into vectors for search.">
         {(props) => <Select {...props} value={values.embeddingModel} options={embeddingModels.map((model) => ({value: model, label: model}))}
           onValueChange={(embeddingModel) => onChange({embeddingModel})} />}
+      </Item>
+      <Item label="Search" hint="Keywords help find exact names, codes and numbers.">
+        {(props) => <Select {...props} value={values.searchMode} options={SEARCH_MODES.map((mode) => ({value: mode, label: SEARCH_MODE_LABEL[mode]}))}
+          onValueChange={(value) => onChange({searchMode: SearchModeSchema.parse(value)})} />}
       </Item>
       {rows ? <>{chunkSize}{chunkOverlap}</> : <div className="grid gap-4 sm:grid-cols-2">{chunkSize}{chunkOverlap}</div>}
     </div>

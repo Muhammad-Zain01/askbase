@@ -11,14 +11,14 @@ from sqlalchemy.schema import CreateSchema, DropSchema
 from app.db.database import create_database_engine, postgres_url
 
 
-def migrate(engine, *, downgrade=False):
+def migrate(engine, *, downgrade=False, to="head"):
     config = Config(str(Path(__file__).resolve().parents[1] / "alembic.ini"))
     with engine.begin() as connection:
         config.attributes["connection"] = connection
         if downgrade:
             command.downgrade(config, "base")
         else:
-            command.upgrade(config, "head")
+            command.upgrade(config, to)
 
 
 @contextmanager

@@ -1,3 +1,4 @@
+import {fileFormat} from '@/features/ingestion/file-rules';
 import {ExternalLink, FileText, Globe, MoreHorizontal, Trash2} from 'lucide-react';
 import {cn} from '@/lib/cn';
 import {isWebsiteActive} from '@/lib/api/sources';
@@ -40,8 +41,7 @@ export function SourcesTable({
           const status = website ? WEBSITE_STATUS[row.value.status] : DOCUMENT_STATUS[row.value.status];
           const error = website ? row.value.error : row.value.lastError;
           const busy = website ? isWebsiteActive(row.value) : row.value.status === 'processing';
-          const format = /\.pdf$/i.test(label) ? 'PDF' : /\.(md|markdown)$/i.test(label) ? 'Markdown' : 'Text';
-          const type = website ? WEBSITE_MODE[row.value.mode] : `${format} · ${formatBytes(row.value.sizeBytes)}`;
+          const type = website ? WEBSITE_MODE[row.value.mode] : `${fileFormat(label)} · ${formatBytes(row.value.sizeBytes)}`;
           const indexed = website
             ? `${row.value.indexed_count} of ${pluralize(row.value.page_count, 'page')}`
             : pluralize(row.value.chunkCount, 'passage');

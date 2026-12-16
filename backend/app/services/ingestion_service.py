@@ -13,7 +13,7 @@ from app.core.process_lock import OrgLocks
 from app.repositories.document_repository import DocumentRepository
 
 from app.repositories.vector_repository import VectorRepository
-from app.services.document_service import DocumentService
+from app.services.document_service import SUPPORTED_EXTENSIONS, UNSUPPORTED_FILE, DocumentService
 from app.services.model_service import ModelService
 from app.services.settings_service import SettingsService
 
@@ -39,8 +39,8 @@ class IngestionService:
         if len(content) > self.settings.max_file_size:
             raise ServiceError(413, "Upload a file of 2 MiB or less.")
         suffix = Path(filename).suffix.lower()
-        if suffix not in (".pdf", ".md", ".markdown", ".txt"):
-            raise ServiceError(415, "Upload a PDF, Markdown, or plain text file.")
+        if suffix not in SUPPORTED_EXTENSIONS:
+            raise ServiceError(415, UNSUPPORTED_FILE)
         self.require_provider(org_id)
         fingerprint = hashlib.sha256(content).hexdigest()
         document_id = str(uuid5(NAMESPACE_URL, f"{org_id}:{fingerprint}:{filename}"))
@@ -130,7 +130,8 @@ class IngestionService:
             embeddings = self.models.embed(org_id, [passage.text for passage in passages], pipeline.embedding_model, pipeline.provider)
             progress("indexing", 2)
             with self.vectors.corpus_lock(org_id):
-                self.vectors.store(org_id, EMBEDDING_MODELS[pipeline.embedding_model], fingerprint, passages, embeddings)
+                self.vectors.store(org_id, EMBEDDING_MODELS[pipeline.embedding_model], fingerprint, passages, embeddings,
+                                   hybrid=pipeline.search_mode == "hybrid")
                 self.records.finish(org_id, document_id, attempt_id, chunks=len(passages))
         except Exception as exc:
             error = self.index_error(exc)

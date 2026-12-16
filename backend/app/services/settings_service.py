@@ -48,4 +48,4 @@ class SettingsService:
             raise ServiceError(422, "Choose an assistant model supported by this organization's provider.")
         return PipelineSettings(provider=provider, chat_model=chat_model, embedding_model=values["embedding_model"],
                                 chunk_size=values["chunk_size"], chunk_overlap=values["chunk_overlap"],
-                                top_k=assistant["top_k"], instructions=assistant["instructions"])
+                                search_mode=values["search_mode"], top_k=assistant["top_k"], instructions=assistant["instructions"])

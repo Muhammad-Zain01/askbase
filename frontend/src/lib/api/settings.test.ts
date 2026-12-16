@@ -14,6 +14,7 @@ const saved = {
   embedding_models: ['openai/text-embedding-3-small', 'openai/text-embedding-3-large'],
   chunk_size: 1000,
   chunk_overlap: 150,
+  search_mode: 'hybrid',
   updated_at: '2026-12-01T13:08:47+00:00',
 };
 
@@ -37,6 +38,7 @@ describe('getSettings', () => {
       embeddingModels: ['openai/text-embedding-3-small', 'openai/text-embedding-3-large'],
       chunkSize: 1000,
       chunkOverlap: 150,
+      searchMode: 'hybrid',
       updatedAt: '2026-12-01T13:08:47+00:00',
     });
   });

@@ -1,6 +1,9 @@
 import {z} from 'zod';
 import {request} from './http';
 
+export const SearchModeSchema = z.enum(['semantic', 'hybrid']);
+export type SearchMode = z.infer<typeof SearchModeSchema>;
+
 export const ProviderIdSchema = z.enum(['openrouter', 'openai']);
 export type ProviderId = z.infer<typeof ProviderIdSchema>;
 
@@ -28,6 +31,7 @@ export interface OrganizationSetup {
     embedding_model: string;
     chunk_size: number;
     chunk_overlap: number;
+    search_mode: SearchMode;
   };
 }
 

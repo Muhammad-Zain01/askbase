@@ -1,5 +1,5 @@
 import {z} from 'zod';
-import {ProviderIdSchema, type ProviderId} from './setup';
+import {ProviderIdSchema, SearchModeSchema, type ProviderId, type SearchMode} from './setup';
 import {json, orgBase, request} from './http';
 
 const AppSettingsSchema = z
@@ -14,6 +14,7 @@ const AppSettingsSchema = z
     embedding_models: z.array(z.string()),
     chunk_size: z.number().int(),
     chunk_overlap: z.number().int(),
+    search_mode: SearchModeSchema,
     updated_at: z.string(),
   })
   .transform((row) => ({
@@ -30,6 +31,7 @@ const AppSettingsSchema = z
     embeddingModels: row.embedding_models,
     chunkSize: row.chunk_size,
     chunkOverlap: row.chunk_overlap,
+    searchMode: row.search_mode,
     updatedAt: row.updated_at,
   }));
 
@@ -43,6 +45,7 @@ export interface SettingsChanges {
   embeddingModel?: string;
   chunkSize?: number;
   chunkOverlap?: number;
+  searchMode?: SearchMode;
 }
 
 export function getSettings(orgId: string, signal?: AbortSignal): Promise<AppSettings> {
@@ -58,5 +61,6 @@ export function updateSettings(orgId: string, changes: SettingsChanges, signal?:
   if (changes.embeddingModel !== undefined) body['embedding_model'] = changes.embeddingModel;
   if (changes.chunkSize !== undefined) body['chunk_size'] = changes.chunkSize;
   if (changes.chunkOverlap !== undefined) body['chunk_overlap'] = changes.chunkOverlap;
+  if (changes.searchMode !== undefined) body['search_mode'] = changes.searchMode;
   return request(`${orgBase(orgId)}/settings`, json('PATCH', body), AppSettingsSchema, signal);
 }
