@@ -58,3 +58,4 @@ class DraftConnector(Base):
     revision: Mapped[str] = mapped_column(Text)
     definitions: Mapped[dict] = mapped_column(JSON)
     enabled: Mapped[list] = mapped_column(JSON)
+    changed: Mapped[list[str]] = mapped_column(JSON, server_default="[]")

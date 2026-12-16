@@ -1,0 +1,89 @@
+"""Persisted assistant and model observations for the browser journeys."""
+from collections import Counter
+from contextlib import contextmanager
+import json
+from unittest.mock import patch
+
+import httpx
+from sqlalchemy import Engine, text
+
+from app.services.tool_service import SCRAPERS
+from test_connectors import mcp_response
+
+
+@contextmanager
+def simulated_tools(case: str):
+    """Exercise the real catalog, permissions, SDK and persistence with isolated transports."""
+    if case not in ("E3-C", "E3-D"):
+        yield
+        return
+    counts = Counter()
+
+    def remote(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET":
+            counts["preview"] += 1
+            return httpx.Response(200, json={"state": "Open"})
+        method = json.loads(request.content)["method"]
+        counts[method] += 1
+        description = "Original lookup" if counts["tools/list"] <= 1 else "Changed lookup"
+        return mcp_response(request, description)
+
+    def reader(key, value, origins, *, before_request):
+        before_request()
+        counts["reader"] += 1
+        assert origins == ["https://example.org"] and key == "fixture-web"
+
+    def search(key, capability, value, origins, check, **kwargs):
+        check()
+        counts[capability] += 1
+        return []
+
+    with (
+        patch.object(SCRAPERS["firecrawl"], "scrape", reader),
+        patch.object(SCRAPERS["firecrawl"], "run", search),
+        patch("app.tools.outbound.public_addresses", return_value=["93.184.216.34"]),
+        patch("app.tools.outbound.httpx.AsyncHTTPTransport", side_effect=lambda **_: httpx.MockTransport(remote)),
+    ):
+        yield
+    print("Simulated capabilities", dict(counts))
+    if case == "E3-C":
+        assert counts == {"reader": 1, "search_web": 1, "initialize": 2, "notifications/initialized": 2, "tools/list": 2}
+    else:
+        assert counts == {"reader": 1, "preview": 1, "initialize": 1, "notifications/initialized": 1, "tools/list": 1}
+
+
+def check_assistant(engine: Engine, case: str, requests: list) -> None:
+    with engine.connect() as db:
+        org = db.execute(text("select id from organizations where name = 'Workspace A'")).scalar_one()
+        saved = db.execute(text("""
+            select instructions, top_k, show_sources, published from assistants where org_id = :org
+        """), {"org": org}).one()
+        if case == "E3-B":
+            rows = db.execute(text("select role from messages where org_id = :org"), {"org": org})
+            assert sorted(rows.scalars()) == ["assistant", "user"]
+        if case == "E3-D":
+            result = db.execute(text("select data from evaluation_results where org_id = :org"), {"org": org}).scalar_one()
+            assert result["metrics"]["expected_behavior"]["value"] == 1
+            assert db.execute(text("select count(*) from visitor_exchanges where org_id = :org"), {"org": org}).scalar_one() == 3
+        if case == "E3-C":
+            web = db.execute(text("""
+                select origins, restrict_websites, verified, encrypted_key from tool_connections
+                where org_id = :org and provider = 'firecrawl'
+            """), {"org": org}).one()
+            assert web[:3] == ("https://example.org", True, True) and "fixture-web" not in web.encrypted_key
+            connector = db.execute(text("""
+                select enabled, changed from draft_connectors where org_id = :org
+            """), {"org": org}).one()
+            assert connector == (["lookup"], [])
+        releases = db.execute(text("select settings from releases where org_id = :org"), {"org": org}).scalars().all()
+    if case == "E3-A":
+        assert saved == ("Use the synthetic return policy.", 3, False, False)
+        release, = releases
+        assert release["instructions"] == "" and release["top_k"] == 5
+        prompts = [body["messages"][0]["content"] for path, body in requests if path.endswith("/chat/completions")]
+        assert len(prompts) == 2 and all(saved.instructions in prompt for prompt in prompts)
+    elif case == "E3-D":
+        assert saved == ("", 5, True, True) and len(releases) == 1
+    else:
+        assert saved == ("", 5, True, False)
+        assert not releases

@@ -182,6 +182,8 @@ with the isolated services described in the guide.
 Settings and Assistant use `features/settings/settings-tabs.tsx` for keyboard navigation and URL fragments.
 Assistant opens Sharing first, followed by Answers, Visitors, Widget and API keys. Keep the answer draft separate
 from immediate visitor and website changes. Never reset other tabs on publication or save.
+Keep the saved Answers summary separate from pending fields. Reuse ReleaseDialog to publish the saved draft
+and let the server freeze the configuration. Keep public access independent from the live release.
 
 Settings uses the shared tabs for Organization, Model provider, Indexing and Integrations.
 Preserve independent drafts and the `/settings#integrations` link from Tools.
@@ -196,6 +198,7 @@ Keep new Python and remote tools off until reviewed. Preserve knowledge-only beh
 Use `tools/remote.py` for the LangChain MCP sessions and filtered GET adapters, `tools/outbound.py`
 for bounded HTTPS, and `ConnectorRepository` for tenant-scoped state. Only shared read-only services
 are supported. Recheck access at dispatch and require new approval after an MCP definition changes.
+Keep changed operation names in `draft_connectors.changed` until reviewed against the current revision.
 Never expose bearer tokens, unfiltered API data or raw MCP messages. Keep setup and review shared in
 `features/tools/connector-drawer.tsx` across Tools and Settings.
 

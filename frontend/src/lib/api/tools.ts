@@ -31,7 +31,7 @@ const ConnectorSchema = z.object({
   id: z.string(), name: z.string(), revision: z.string(), url: z.string(),
   kind: z.enum(['api', 'mcp']), fields: z.array(z.string()),
   tools: z.array(z.object({
-    name: z.string(), description: z.string(), model_name: z.string(), enabled: z.boolean(),
+    name: z.string(), description: z.string(), model_name: z.string(), enabled: z.boolean(), changed: z.boolean(),
     parameters: z.record(z.string(), z.unknown()),
   })),
 });
@@ -85,6 +85,9 @@ export const refreshConnector = (org: string, id: string) =>
   requestNoContent(connectors(org) + '/' + encodeURIComponent(id) + '/refresh', {method: 'POST'});
 export const removeConnector = (org: string, id: string) =>
   requestNoContent(connectors(org) + '/' + encodeURIComponent(id), {method: 'DELETE'});
+export const approveChangedTool = (org: string, connector: Connector, name: string) =>
+  requestNoContent(connectors(org) + '/' + encodeURIComponent(connector.id),
+    json('PATCH', {name, enabled: true, reviewed: true, revision: connector.revision}));
 export const switchTool = (org: string, name: string, enabled: boolean, connector?: Connector) =>
   connector
     ? requestNoContent(connectors(org) + '/' + encodeURIComponent(connector.id), json('PATCH', {name, enabled, revision: connector.revision}))

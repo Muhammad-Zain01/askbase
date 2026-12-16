@@ -136,6 +136,10 @@ The Assistant page opens on Sharing, followed by Answers, Visitors, Widget and A
 Answer changes apply to the draft until publication. Visitor settings and widget permissions take
 effect on save. Sharing controls access immediately. Editing or saving one tab keeps pending changes
 in the others intact. The status beside the page title opens Sharing.
+Answers shows the saved model and its source, instructions, retrieval limit and Draft tool
+switches separately from the live release. Owners and admins can publish the saved draft
+without saving pending edits or changing public access. Use the existing catalog once per
+Answers visit and keep settings available if the tool summary fails.
 
 One LangChain `create_agent` loop on LangGraph serves every channel and evaluation. It chooses among authorized tools by intent and can describe its available capabilities directly. It calls `retrieve_knowledge` for indexed evidence. The server binds the organization, knowledge target, settings and optional document filter. Each turn can use four tool calls and five model calls within 60 seconds. Searches share evidence IDs and a conservative 8,000-byte evidence limit. A factual answer must cite supplied evidence. Inline citations determine the displayed sources. Unknown citation markers cause abstention. Conversational replies use server-owned text and enabled capabilities. A repeated or over-budget request after useful evidence triggers a final answer attempt without tools. Greetings need no search. Unsupported models fail explicitly.
 
@@ -191,7 +195,9 @@ address for TLS. Services with individual rights need per-user authorization and
 Never launch local MCP processes. AskBase is an MCP host. Use LangChain MCP adapter sessions over Streamable
 HTTP. Discover read-only operations with supported flat input schemas. Scope model names to the connection.
 New tools stay off until enabled. Refresh removes missing tools, keeps unchanged assignments and turns changed
-definitions off. Compare definitions again before invocation. A failed refresh leaves the saved catalog intact.
+definitions off. Remember changed operation names per connection across reloads. Only an explicit
+approval matching the latest revision may re-enable them. Reject stale approvals and keep the
+last confirmed switch state while reloading the catalog. Compare definitions again before invocation. A failed refresh leaves the saved catalog intact.
 
 Custom API tools use GET with administrator-defined query types, a required test and a filtered preview.
 Only selected top-level scalar fields can reach the preview or evidence. Never store sample input or previews

@@ -14,6 +14,10 @@ export function activeCapabilities(catalog: ToolCatalog) {
   return capabilities.filter(({id}) => catalog[id] !== null);
 }
 
+export function connectionStatus(provider: Integration) {
+  return provider.verified ? 'Verified' : provider.connected ? 'Needs test' : 'Not connected';
+}
+
 export function newsUnavailable(provider: Integration) {
   return provider.id === 'contextdev' && provider.restrict_websites && provider.origins.length > 3;
 }

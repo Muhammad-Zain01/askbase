@@ -20,7 +20,7 @@ import {ScrollPage} from '../shell/scroll-page';
 
 export function ToolsPage() {
   const org = useOrgId();
-  const {data, error, loading, reload} = useResource(org, (signal) => getTools(org, signal));
+  const {data, error, loading, refreshing, reload} = useResource(org, (signal) => getTools(org, signal));
   const [params, setParams] = useSearchParams();
   const initialProvider = params.get('integration') ?? '';
   const [panel, setPanel] = useState<'add' | 'configure' | 'remove' | 'activity' | null>(initialProvider ? 'configure' : null);
@@ -28,6 +28,7 @@ export function ToolsPage() {
   const connection = data?.connectors.find((item) => item.id === managed);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState('');
+  const blocked = busy || refreshing || !!error;
 
   function closePanel() {
     setPanel(null);
@@ -43,6 +44,7 @@ export function ToolsPage() {
   }
 
   async function toggle(name: string, enabled: boolean, item?: Connector) {
+    if (blocked) return;
     setBusy(true);
     setFailure('');
     try {
@@ -80,7 +82,7 @@ export function ToolsPage() {
             <>
               <Dialog open={panel === 'activity'} onOpenChange={(open) => show(open ? 'activity' : null)}>
                 <DialogTrigger asChild>
-                  <Button variant="outline">
+                  <Button variant="outline" disabled={blocked}>
                     <SlidersHorizontal aria-hidden />
                     Activity settings
                   </Button>
@@ -128,7 +130,7 @@ export function ToolsPage() {
               </Dialog>
               <Sheet open={panel === 'add' || panel === 'configure'} onOpenChange={(open) => show(open ? 'add' : null)}>
                 <SheetTrigger asChild>
-                  <Button>
+                  <Button disabled={blocked}>
                     <Plus aria-hidden />
                     Add tool
                   </Button>
@@ -161,15 +163,15 @@ export function ToolsPage() {
             </Button>
           }
         >
-          {error}
+          {error} {data && 'Last known settings are shown. Refresh before making changes.'}
         </Alert>
       )}
       {loading && <Skeleton role="status" aria-label="Loading tools" className="h-28 rounded-lg" />}
       {!panel && failure && <Alert tone="danger">{failure}</Alert>}
       <Sheet open={!!connection} onOpenChange={(open) => {if (!open && !busy) closePanel();}}>
-        {connection && <ConnectorDrawer key={connection.id} selection={connection} busy={busy} onBusy={setBusy} reload={reload} close={closePanel} />}
+        {connection && <ConnectorDrawer key={connection.id} selection={connection} allowReview busy={busy || refreshing} onBusy={setBusy} reload={reload} close={closePanel} />}
       </Sheet>
-      {data && <ToolsTable catalog={data} busy={busy} onToggle={(...args) => void toggle(...args)} onManage={(item) => setManaged(item.id)} onConfigure={() => show('configure')} onRemove={() => show('remove')} />}
+      {data && <ToolsTable catalog={data} busy={blocked} onToggle={(...args) => void toggle(...args)} onManage={(item) => setManaged(item.id)} onConfigure={() => show('configure')} onRemove={() => show('remove')} />}
       {data && (
         <Dialog
           open={panel === 'remove'}

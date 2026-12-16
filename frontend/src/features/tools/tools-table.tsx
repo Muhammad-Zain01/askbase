@@ -2,7 +2,8 @@ import {BookOpen, Code, Globe, Plug, Server, Settings2, Trash2, type LucideIcon}
 import {Link} from 'react-router';
 import {Switch} from '@/ui/switch';
 import type {Connector, ToolCatalog} from '@/lib/api/tools';
-import {activeCapabilities} from './web-tools';
+import {Badge} from '@/ui/badge';
+import {activeCapabilities, connectionStatus} from './web-tools';
 import {Button} from '@/ui/button';
 import {buttonVariants} from '@/ui/button-variants';
 import {Table, TableBody, TableCell, TableFrame, TableHead, TableHeaderCell, TableRow} from '@/ui/table';
@@ -31,9 +32,15 @@ export function ToolsTable({catalog, onConfigure, onRemove, onToggle, onManage, 
   const integrations = catalog.integrations.filter((item) => active.some(({id}) => catalog[id] === item.id));
   const summary = active.map(({name}) => name).join(' · ');
   const topicSearch = catalog.search_web || catalog.search_news;
-  function toggle(label: string, name: string, enabled: boolean, item?: Connector) {
-    return <Switch checked={enabled} disabled={busy} aria-label={label + ' in draft chat'}
-      onClick={() => onToggle(name, !enabled, item)} />;
+  function toggle(label: string, name: string, enabled: boolean, item?: Connector, changed = false) {
+    return (
+      <div className="flex flex-wrap items-center gap-2">
+        <Switch checked={enabled} disabled={busy || changed} aria-label={label + ' in draft chat'}
+          onClick={() => onToggle(name, !enabled, item)} />
+        <span className="text-xs text-muted">{enabled ? 'On' : 'Off'}</span>
+        {changed && <Badge tone="warning">Definition changed</Badge>}
+      </div>
+    );
   }
 
   return (
@@ -70,16 +77,23 @@ export function ToolsTable({catalog, onConfigure, onRemove, onToggle, onManage, 
               <TableCell>
                 <ToolName icon={Globe} name="Web search" detail={topicSearch ? summary : summary + ' · General and news search are off'} />
               </TableCell>
-              <TableCell data-label="Integration">{integrations.map((item) => item.name).join(', ')}</TableCell>
-              <TableCell data-label="Available in">{catalog.scraper ? 'Draft chat, single-page imports' : 'Draft chat'}</TableCell>
+              <TableCell data-label="Integration">
+                {integrations.map((item) => item.name).join(', ')}
+                <div className="mt-1 flex flex-wrap gap-1">
+                  {integrations.map(item => <Badge key={item.id} dot tone={item.verified ? 'success' : 'warning'}>{connectionStatus(item)}</Badge>)}
+                </div>
+              </TableCell>
+              <TableCell data-label="Available in">{catalog.web_enabled
+                ? (catalog.scraper ? 'Draft chat, single-page imports' : 'Draft chat')
+                : (catalog.scraper ? 'Single-page imports only' : 'Paused')}</TableCell>
               <TableCell data-label="Draft chat">{toggle('Web search', 'web', catalog.web_enabled)}</TableCell>
               <TableCell className="text-right">
                 <div className="flex justify-end gap-1">
-                  <Button variant="ghost" size="sm" aria-label="Configure web search" onClick={onConfigure}>
+                  <Button variant="ghost" size="sm" disabled={busy} aria-label="Configure web search" onClick={onConfigure}>
                     <Settings2 aria-hidden />
                     Configure
                   </Button>
-                  <Button variant="ghost" size="icon-sm" aria-label="Remove web search" onClick={onRemove}>
+                  <Button variant="ghost" size="icon-sm" disabled={busy} aria-label="Remove web search" onClick={onRemove}>
                     <Trash2 aria-hidden />
                   </Button>
                 </div>
@@ -97,15 +111,16 @@ export function ToolsTable({catalog, onConfigure, onRemove, onToggle, onManage, 
           ))}
           {catalog.connectors.flatMap((item) => item.tools.map((op) => {
             const label = item.kind === 'api' ? item.name : op.name;
+            const action = op.changed ? 'Review' : 'Manage';
             return (
               <TableRow key={op.model_name}>
                 <TableCell><ToolName icon={item.kind === 'api' ? Plug : Server} name={label} detail={op.description} /></TableCell>
                 <TableCell data-label="Integration" className="break-words">{item.kind === 'api' ? 'Custom API' : 'MCP · ' + item.name}</TableCell>
                 <TableCell data-label="Available in">Draft chat</TableCell>
-                <TableCell data-label="Draft chat">{toggle(item.name + ' ' + op.name, op.name, op.enabled, item)}</TableCell>
+                <TableCell data-label="Draft chat">{toggle(item.name + ' ' + op.name, op.name, op.enabled, item, op.changed)}</TableCell>
                 <TableCell className="text-right">
-                  <Button variant="ghost" size="sm" disabled={busy} aria-label={'Manage ' + item.name + ' ' + op.name} onClick={() => onManage(item)}>
-                    <Settings2 aria-hidden />Manage
+                  <Button variant="ghost" size="sm" disabled={busy} aria-label={action + ' ' + item.name + ' ' + op.name} onClick={() => onManage(item)}>
+                    <Settings2 aria-hidden />{action}
                   </Button>
                 </TableCell>
               </TableRow>

@@ -78,3 +78,26 @@ it('renders one removable URL field per widget website and supports local ports'
   expect(html).not.toContain('aria-invalid="true"');
   expect(render('#widget').match(/type="url"/g)).toHaveLength(1);
 });
+
+it('separates the saved Draft from public sharing and links to configuration', () => {
+  const html = render('#answers', {liveRelease: 4, instructions: 'Stay concise.'});
+  expect(html).toContain('Next Draft turn');
+  expect(html).toContain('Organization default');
+  expect(html).toContain('5 passages per search');
+  expect(html).toContain('Live release 4');
+  expect(html).toContain('Public access off');
+  expect(html).toContain('Saved instructions');
+  expect(html).toContain('Publish saved draft');
+  for (const path of ['/tools', '/knowledge', '/settings#provider', '/releases']) {
+    expect(html).toContain(`href="${path}"`);
+  }
+  expect(render('#sharing')).not.toContain('Next Draft turn');
+});
+
+it('labels the saved override and handles a single passage and an unpublished draft', () => {
+  const html = render('#answers', {chatModel: 'example/answer', effectiveChatModel: 'example/answer', topK: 1});
+  expect(html).toContain('Assistant override');
+  expect(html).toContain('1 passage per search');
+  expect(html).toContain('No live release');
+  expect(html).toContain('No additional instructions');
+});

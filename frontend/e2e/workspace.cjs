@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const {chromium} = require('playwright');
-const [origin, journey, size] = process.argv.slice(2);
+const [origin, journey, size, model] = process.argv.slice(2);
 const width = Number(size);
 const password = 'synthetic browser fixture';
 const button = (root, name) => root.getByRole('button', {name, exact: true});
@@ -349,7 +349,11 @@ async function main() {
   const requests = {};
   await observe(page, failures, requests);
   try {
-    if (journey.startsWith('E2-')) {
+    if (journey.startsWith('E3-')) {
+      await require('./assistant.cjs')({
+        page, origin, width, journey, password, press, visible, setup, checkLayout, accessFixture, upload, send, failures, requests, observe, model,
+      });
+    } else if (journey.startsWith('E2-')) {
       await require('./knowledge.cjs')({page, origin, width, journey, password, press, visible, setup, checkLayout});
     } else if (journey.startsWith('E1-')) {
       await require('./dashboard.cjs')({page, origin, width, journey, password, press, visible, setup, checkLayout});

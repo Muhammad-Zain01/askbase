@@ -18,7 +18,7 @@ function renderQuestions(status: EvalJobOverview['status'], kind: EvalJobOvervie
   return renderToStaticMarkup(
     <MemoryRouter>
       <Tooltip.Provider>
-        <JobsContext.Provider value={{data: [job], loading: false, stale: false, error: undefined, reload: () => {}, activeCount: 1}}>
+        <JobsContext.Provider value={{data: [job], loading: false, stale: false, refreshing: false, error: undefined, reload: () => {}, activeCount: 1}}>
           <EvaluationQuestionsPage />
         </JobsContext.Provider>
       </Tooltip.Provider>

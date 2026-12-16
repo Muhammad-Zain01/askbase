@@ -13,7 +13,7 @@ export type ReleaseAction = {kind: 'publish'} | {kind: 'live' | 'delete'; releas
 export function ReleaseDialog({action, onClose, onSuccess}: {
   action: ReleaseAction;
   onClose: () => void;
-  onSuccess: () => void;
+  onSuccess: (live: Release | null) => void;
 }) {
   const orgId = useOrgId();
   const [name, setName] = useState('');
@@ -32,11 +32,12 @@ export function ReleaseDialog({action, onClose, onSuccess}: {
       if (action.kind === 'delete') {
         await deleteRelease(orgId, action.release.number);
         toast.success(`${releaseLabel(action.release)} deleted`);
+        onSuccess(null);
       } else {
         const release = action.kind === 'publish' ? await publishRelease(orgId, name) : await makeReleaseLive(orgId, action.release.number);
         toast.success(`${releaseLabel(release)} is live`);
+        onSuccess(release);
       }
-      onSuccess();
       onClose();
     } catch (caught) {
       setError(errorMessage(caught));
@@ -51,7 +52,7 @@ export function ReleaseDialog({action, onClose, onSuccess}: {
           <DialogTitle>{publishing ? label : `${label}?`}</DialogTitle>
           <DialogDescription className="break-words">
             {publishing ? (
-              'This saves a copy of the current draft and makes it live for visitors immediately.'
+              'This makes a copy of the saved draft live immediately. Unsaved edits stay private. Public access stays as configured.'
             ) : deleting ? (
               <>Permanently delete <strong>{releaseLabel(action.release)}</strong> and its passages? You won’t be able to make it live again. Your draft and live release stay unchanged.</>
             ) : (

@@ -121,11 +121,11 @@ it('only shows the credit cap for Firecrawl and shows limits for selected action
 it('shows independent draft switches for built-in, Python and remote tools with identical names', () => {
   const connector = {
     id: 'one', kind: 'mcp' as const, name: 'Support', url: 'https://support.example.org/mcp', revision: 'r1', fields: [],
-    tools: [{name: 'lookup', description: 'Read status', model_name: 'support_lookup', enabled: false, parameters: {}}],
+    tools: [{name: 'lookup', description: 'Read status', model_name: 'support_lookup', enabled: false, changed: true, parameters: {}}],
   };
   const data = {...catalog, knowledge_enabled: false, web_enabled: false, search_web: firecrawl.id,
     python_tools: [{label: 'Date difference', name: 'dates.difference', description: 'Count days', enabled: true}],
-    connectors: [connector, {...connector, id: 'two', name: 'Sales', tools: [{...connector.tools[0]!, model_name: 'sales_lookup', enabled: true}]}],
+    connectors: [connector, {...connector, id: 'two', name: 'Sales', tools: [{...connector.tools[0]!, model_name: 'sales_lookup', enabled: true, changed: false}]}],
   };
   const html = renderToStaticMarkup(
     <MemoryRouter>
@@ -138,4 +138,8 @@ it('shows independent draft switches for built-in, Python and remote tools with 
   expect(html).toContain('Sales lookup in draft chat');
   expect(html).toContain('Date difference in draft chat');
   expect(html).toContain('Live and releases');
+  expect(html).toContain('Definition changed');
+  expect(html).toContain('Verified');
+  expect(html).toContain('Off');
+  expect(html).toContain('On');
 });

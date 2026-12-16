@@ -5,7 +5,7 @@ import socket
 import subprocess
 from collections import Counter
 from contextlib import ExitStack, closing, contextmanager
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 from http.server import ThreadingHTTPServer
 from multiprocessing import get_context
@@ -29,16 +29,43 @@ from app.core.config import Settings
 from app.core.providers import PROVIDERS
 from app.repositories.vector_repository import Target, VectorRepository
 from app.workers.worker import run_worker
+from assistant_fixture import check_assistant, simulated_tools
 from dashboard_fixture import check_dashboard, dashboard_fixture
+from dispatch_fixture import ControlledProvider, check_offers, observe_dispatch, race_scripts
 from knowledge_fixture import check_knowledge, website
 from support import ProviderHandler
 from tests.postgres import test_schema
 
-# Independently expected (embedding, chat) HTTP attempts, including rejected requests.
-ATTEMPTS = {
-    "E0-A": (3, 5), "E0-B": (2, 3), "E0-C": (3, 7), "E0-D": (2, 0),
-    "E1-A": (0, 0), "E1-B": (1, 0), "E1-C": (0, 0), "E1-D": (0, 0),
-    "E2-A": (5, 0), "E2-B": (3, 0), "E2-C": (5, 0), "E2-D": (3, 0),
+
+@dataclass(frozen=True, kw_only=True)
+class Expected:
+    """External HTTP attempts include rejected requests. Dispatches count submissions, not worker retries."""
+
+    embeddings: int = 0
+    chat: int = 0
+    streams: int = 0
+    failed: int = 0
+    ingestion: int = 0
+    evaluation: int = 0
+
+
+CASES = {
+    "E0-A": Expected(embeddings=3, chat=5, streams=2, ingestion=1, evaluation=1),
+    "E0-B": Expected(embeddings=2, chat=3, streams=2, failed=1, ingestion=1),
+    "E0-C": Expected(embeddings=3, chat=7, streams=4, failed=2, ingestion=1),
+    "E0-D": Expected(embeddings=2, ingestion=2),
+    "E1-A": Expected(),
+    "E1-B": Expected(embeddings=1, ingestion=1),
+    "E1-C": Expected(),
+    "E1-D": Expected(),
+    "E2-A": Expected(embeddings=5, ingestion=4),
+    "E2-B": Expected(embeddings=3, ingestion=2),
+    "E2-C": Expected(embeddings=5, ingestion=5),
+    "E2-D": Expected(embeddings=3, ingestion=2),
+    "E3-A": Expected(embeddings=2, chat=2, streams=1, ingestion=1),
+    "E3-B": Expected(chat=4, streams=3, failed=2),
+    "E3-C": Expected(),
+    "E3-D": Expected(embeddings=7, chat=13, streams=5, ingestion=1, evaluation=1),
 }
 FRONTEND = Path(__file__).resolve().parents[2] / "frontend"
 
@@ -63,7 +90,7 @@ def worker(config: Settings, provider_url: str, ready, case: str) -> None:
     def mark_ready(**kwargs):
         ready.set()
 
-    with patch("app.services.website_crawler.fetch", website(case)):
+    with patch("app.services.website_crawler.fetch", website(case)), observe_dispatch(case, worker=True):
         run_worker(config)
 
 
@@ -109,12 +136,13 @@ def serving(config: Settings):
 
 
 @contextmanager
-def model(fail_upload: bool):
-    with ThreadingHTTPServer(("127.0.0.1", 0), ProviderHandler) as provider:
+def model(case: str):
+    handler = ControlledProvider if case == "E3-B" else ProviderHandler
+    with ThreadingHTTPServer(("127.0.0.1", 0), handler) as provider:
         provider.requests = []
         provider.credentials = []
-        provider.scripts = {}
-        provider.fail_embedding = fail_upload
+        provider.scripts = race_scripts() if case == "E3-B" else {}
+        provider.fail_embedding = case == "E0-D"
         thread = Thread(target=provider.serve_forever)
         thread.start()
         try:
@@ -214,7 +242,7 @@ def run(case: str, width: int) -> None:
                           data_dir=directory, redis_url=broker, qdrant_url=url)
         vectors = VectorRepository(client, directory, config.max_chunks)
         resources.callback(cleanup, engine, vectors)
-        provider = resources.enter_context(model(case == "E0-D"))
+        provider = resources.enter_context(model(case))
         provider_url = f"http://127.0.0.1:{provider.server_port}/api/v1"
         configure_provider(provider_url)
         calls = Counter()
@@ -235,27 +263,27 @@ def run(case: str, width: int) -> None:
 
         resources.enter_context(patch("app.agent_events.stream.frame", capture))
         with (running_worker(config, provider_url, case), serving(config) as origin,
-              dashboard_fixture(origin, config.database_url, case), metrics(url)):
-            subprocess.run(["node", str(FRONTEND / "e2e/workspace.cjs"), origin, case, str(width)],
+              dashboard_fixture(origin, config.database_url, case), simulated_tools(case), metrics(url), observe_dispatch(case)):
+            subprocess.run(["node", str(FRONTEND / "e2e/workspace.cjs"), origin, case, str(width), provider_url],
                            check=True, timeout=120)
         starts = [run for run, kind in frames if kind == "run.started"]
         ends = [run for run, kind in frames if kind in ("run.failed", "run.completed", "run.cancelled")]
-        assert starts == ends and len(starts) == {"E0-A": 2, "E0-B": 2, "E0-C": 4}.get(case, 0)
-        assert sum(kind == "run.failed" for _, kind in frames) == {"E0-B": 1, "E0-C": 2}.get(case, 0)
+        expected = CASES[case]
+        assert starts == ends and len(starts) == expected.streams
+        assert sum(kind == "run.failed" for _, kind in frames) == expected.failed
         if case.startswith("E1-"):
             check_dashboard(engine, case)
         elif case.startswith("E2-"):
             check_knowledge(engine, vectors, case)
+        elif case.startswith("E3-"):
+            check_assistant(engine, case, provider.requests)
+            check_offers(case, provider.requests)
         else:
             verify(engine, vectors, case)
         print(case, width, "dispatches", dict(calls), "model", dict(Counter(p for p, _ in provider.requests)))
-        assert calls["askbase.ingest"] == {
-            "E0-A": 1, "E0-B": 1, "E0-C": 1, "E0-D": 2, "E1-B": 1, "E2-A": 4, "E2-B": 2, "E2-C": 5, "E2-D": 2,
-        }.get(case, 0)
-        assert calls["askbase.evaluate"] == int(case == "E0-A")
-        embeddings, chat = ATTEMPTS[case]
+        assert calls == Counter({"askbase.ingest": expected.ingestion, "askbase.evaluate": expected.evaluation})
         assert Counter(path for path, _ in provider.requests) == Counter({
-            "/api/v1/embeddings": embeddings, "/api/v1/chat/completions": chat,
+            "/api/v1/embeddings": expected.embeddings, "/api/v1/chat/completions": expected.chat,
         })
     with closing(QdrantClient(url=url, check_compatibility=False)) as check:
         assert check.get_collections() == before
@@ -263,7 +291,7 @@ def run(case: str, width: int) -> None:
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("case", choices=ATTEMPTS)
+    parser.add_argument("case", choices=CASES)
     parser.add_argument("width", type=int, choices=[360, 1440])
     args = parser.parse_args()
     run(args.case, args.width)

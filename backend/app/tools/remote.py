@@ -203,6 +203,7 @@ def view(item):
                 name=name,
                 model_name=model_name(item, name),
                 enabled=name in item.enabled,
+                changed=name in item.changed,
                 description=definition["description"],
                 parameters=definition["parameters"],
             )

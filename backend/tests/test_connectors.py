@@ -5,6 +5,32 @@ import httpx
 from support import AppTestCase, call, chat_frames, chat_result, final
 
 
+def mcp_response(request: httpx.Request, description: str) -> httpx.Response:
+    data = json.loads(request.content)
+    if "id" not in data:
+        return httpx.Response(202)
+    tool = {
+        "name": "lookup",
+        "description": description,
+        "annotations": {"readOnlyHint": True},
+        "inputSchema": {
+            "type": "object",
+            "properties": {"number": {"type": "integer"}},
+            "required": ["number"],
+        },
+    }
+    results = {
+        "initialize": {
+            "protocolVersion": "2025-11-25",
+            "capabilities": {"tools": {}},
+            "serverInfo": {"name": "test", "version": "1"},
+        },
+        "tools/list": {"tools": [tool, {**tool, "name": "write", "annotations": {}}]},
+        "tools/call": {"content": [{"type": "text", "text": "Open"}]},
+    }
+    return httpx.Response(200, json={"jsonrpc": "2.0", "id": data["id"], "result": results[data["method"]]})
+
+
 class ConnectorTests(AppTestCase):
     def setUp(self):
         super().setUp()
@@ -23,29 +49,7 @@ class ConnectorTests(AppTestCase):
         self.sent.append(request)
         if request.method == "GET":
             return httpx.Response(200, json={"status": "Open", "private": "excluded"})
-        data = json.loads(request.content)
-        if "id" not in data:
-            return httpx.Response(202)
-        tool = {
-            "name": "lookup",
-            "description": self.description,
-            "annotations": {"readOnlyHint": True},
-            "inputSchema": {
-                "type": "object",
-                "properties": {"number": {"type": "integer"}},
-                "required": ["number"],
-            },
-        }
-        results = {
-            "initialize": {
-                "protocolVersion": "2025-11-25",
-                "capabilities": {"tools": {}},
-                "serverInfo": {"name": "test", "version": "1"},
-            },
-            "tools/list": {"tools": [tool, {**tool, "name": "write", "annotations": {}}]},
-            "tools/call": {"content": [{"type": "text", "text": "Open"}]},
-        }
-        return httpx.Response(200, json={"jsonrpc": "2.0", "id": data["id"], "result": results[data["method"]]})
+        return mcp_response(request, self.description)
 
     def connect(self, name="Orders", **changes):
         data = {
@@ -98,6 +102,52 @@ class ConnectorTests(AppTestCase):
         assert self.toggle(second).status_code == 409
         assert all(not c["tools"][0]["enabled"] for c in self.client.get(self.path).json()["connectors"])
         assert self.client.delete(url).status_code == 204
+
+    def test_admin_switches_do_not_lose_concurrent_changes(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+
+        from support import PASSWORD
+
+        account = {"email": "admin@example.org", "password": PASSWORD}
+        user = self.client.post(self.base + "/members", json=account).json()["user_id"]
+        assert self.client.patch(self.base + "/members/" + user, json={"role": "admin"}).status_code == 204
+        assert self.client.post("/api/v1/auth/login", json=account).status_code == 200
+        barrier = Barrier(2)
+
+        def toggle(name: str, enabled: bool) -> int:
+            barrier.wait(timeout=5)
+            return self.client.patch(self.path + "/switch", json={"name": name, "enabled": enabled}).status_code
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            first = pool.submit(toggle, "knowledge", False)
+            second = pool.submit(toggle, "dates.difference", True)
+            assert first.result(timeout=10) == second.result(timeout=10) == 204
+        catalog = self.client.get(self.path).json()
+        assert not catalog["knowledge_enabled"]
+        assert next(op["enabled"] for op in catalog["python_tools"] if op["name"] == "dates.difference")
+        assert not self.sent and not self.provider.requests
+
+    def test_changed_operation_requires_review_of_the_latest_definition(self):
+        original = self.connect()["connector"]
+        assert self.toggle(original).status_code == 204
+        url = self.path + "/connectors/" + original["id"]
+        self.description = "Read the updated shipment status."
+        for _ in range(2):
+            assert self.client.post(url + "/refresh").status_code == 204
+        before = len(self.sent)
+        item, = self.client.get(self.path).json()["connectors"]
+        tool, = item["tools"]
+        assert tool["changed"] and not tool["enabled"]
+        assert self.toggle(item).status_code == 409
+        review = {"name": "lookup", "enabled": True, "reviewed": True}
+        assert self.client.patch(url, json={**review, "revision": original["revision"]}).status_code == 409
+        assert not self.client.get(self.path).json()["connectors"][0]["tools"][0]["enabled"]
+        assert self.client.patch(url, json={**review, "revision": item["revision"]}).status_code == 204
+        approved = self.client.get(self.path).json()["connectors"][0]["tools"][0]
+        assert approved["enabled"] and not approved["changed"]
+        assert len(self.sent) == before
+        assert not self.provider.requests
 
     def test_refresh_cannot_restore_an_assignment_or_a_removed_connection(self):
         from concurrent.futures import ThreadPoolExecutor
@@ -296,17 +346,23 @@ class ConnectorTests(AppTestCase):
 
         self.connect()
         for _ in range(2):
+            sent = len(self.sent)
             counts.append(0)
             event.listen(self.services.engine, "before_cursor_execute", count)
             try:
                 result = self.client.get(self.path)
                 assert result.status_code == 200 and "test-credential" not in result.text
+                assert len(self.sent) == sent and not self.provider.requests
             finally:
                 event.remove(self.services.engine, "before_cursor_execute", count)
             if len(counts) == 1:
                 for i in range(7):
                     self.connect("Server" + str(i))
         assert 0 < counts[0] == counts[1]
+        assert len(result.json()["connectors"]) == 8
+        assert self.client.post(self.path + "/connectors", json={
+            "name": "Ninth", "kind": "mcp", "url": "https://ninth.example.org/mcp", "shared_read_only": True,
+        }).status_code == 409
         with self.database() as db:
             rows = db.execute(
                 "select encrypted_token from draft_connectors where org_id=%s", (self.org_id,)

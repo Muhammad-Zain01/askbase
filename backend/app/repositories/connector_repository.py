@@ -53,6 +53,10 @@ class ConnectorRepository(OrgRepository):
                 raise ServiceError(404, "Tool not found.")
             enabled = set(item.enabled)
             if change.enabled:
+                if change.name in item.changed:
+                    if not change.reviewed:
+                        raise ServiceError(409, "Review the changed definition in Tools before enabling it.")
+                    item.changed = [name for name in item.changed if name != change.name]
                 enabled.add(change.name)
             else:
                 enabled.discard(change.name)
@@ -62,7 +66,14 @@ class ConnectorRepository(OrgRepository):
         with self.write(org_id) as db:
             item = self._get(db, org_id, previous.id, previous.revision)
             if definitions != item.definitions:
-                item.enabled = [name for name in item.enabled if definitions.get(name) == item.definitions[name]]
+                # Invalidate approval even for a currently disabled operation. A subsequent
+                # refresh must not clear a pending review when another definition changes.
+                changed = {
+                    name for name in definitions.keys() & item.definitions.keys()
+                    if definitions[name] != item.definitions[name]
+                }
+                item.changed = sorted((changed | set(item.changed)) & definitions.keys())
+                item.enabled = [name for name in item.enabled if name in definitions and name not in item.changed]
                 item.definitions = definitions
                 item.revision = uuid4().hex
 

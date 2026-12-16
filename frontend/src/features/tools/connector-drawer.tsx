@@ -2,7 +2,7 @@ import {Plus, X} from 'lucide-react';
 import {useState} from 'react';
 import {useOrgId} from '@/features/organizations/organization-context';
 import {errorMessage} from '@/lib/api';
-import {addConnector, refreshConnector, removeConnector, type Connector, type ConnectorInput, type ConnectionResult, type ParameterType} from '@/lib/api/tools';
+import {addConnector, approveChangedTool, refreshConnector, removeConnector, type Connector, type ConnectorInput, type ConnectionResult, type ParameterType} from '@/lib/api/tools';
 import {Alert} from '@/ui/alert';
 import {Badge} from '@/ui/badge';
 import {Button} from '@/ui/button';
@@ -38,7 +38,8 @@ function connectionInput(kind: Connector['kind'], form: FormData, rows: Paramete
   return {...base, kind, parameters, sample, description: read('description'), fields};
 }
 
-export function ConnectorDrawer({selection, reload, busy, onBusy, close}: {
+export function ConnectorDrawer({selection, reload, busy, onBusy, close, allowReview = false}: {
+  allowReview?: boolean;
   selection: Connector | Connector['kind'];
   reload: () => void;
   busy: boolean;
@@ -83,12 +84,19 @@ export function ConnectorDrawer({selection, reload, busy, onBusy, close}: {
           {item.tools.map((tool) => (
             <div key={tool.name} className="space-y-2 border-t border-border pt-3">
               <div className="flex flex-wrap items-center gap-2"><span className="font-mono break-all">{tool.name}</span>
+                {tool.changed && <Badge tone="warning">Definition changed</Badge>}
                 <Badge dot tone={tool.enabled ? 'success' : 'neutral'}>{tool.enabled ? 'On' : 'Off'}</Badge>
               </div>
               <p className="break-words text-xs">{tool.description}</p>
               <details><summary className="cursor-pointer text-xs font-medium">Input schema</summary>
                 <pre className="mt-2 overflow-auto rounded-md bg-surface-alt p-3 font-mono text-xs">{JSON.stringify(tool.parameters, null, 2)}</pre>
               </details>
+              {tool.changed && allowReview && (
+                <Button size="sm" variant="outline" disabled={busy} onClick={() => void run(async () => {
+                  await approveChangedTool(org, item, tool.name);
+                  toast.success('Updated tool enabled for Draft chat');
+                })}>Approve and enable {tool.name}</Button>
+              )}
             </div>
           ))}
           {error && <Alert tone="danger">{error}</Alert>}

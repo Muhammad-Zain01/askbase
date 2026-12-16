@@ -143,3 +143,34 @@ def test_draft_tools_upgrade_preserves_existing_web_policy():
         migrate(engine)
         policy = ToolRepository(engine).policy("a")
         assert policy["draft_switches"] == {} and policy["search_news"] == "contextdev"
+
+
+def test_connector_review_upgrade_keeps_assignments_and_tenant_keys():
+    from alembic import command
+    from alembic.config import Config
+
+    with isolated_schema(initialize=False) as engine:
+        config = Config(str(Path(__file__).resolve().parents[1] / "alembic.ini"))
+        with engine.begin() as db:
+            config.attributes["connection"] = db
+            command.upgrade(config, "pg_0002")
+            for org in ("a", "b"):
+                db.exec_driver_sql(
+                    "insert into organizations (id, name, created_at, updated_at) values (%s,%s,'now','now')", (org, org)
+                )
+                db.exec_driver_sql("""
+                    insert into draft_connectors (org_id, id, kind, name, url, revision, definitions, enabled)
+                    values (%s, 'same', 'mcp', 'Orders', 'https://example.org', %s, '{"lookup":{}}', '["lookup"]')
+                """, (org, org * 32))
+            for target in ("head", "pg_0002", "head"):
+                if target == "head":
+                    command.upgrade(config, target)
+                else:
+                    command.downgrade(config, target)
+                for org in ("a", "b"):
+                    saved = db.exec_driver_sql(
+                        "select * from draft_connectors where org_id=%s and id='same'", (org,)
+                    ).mappings().one()
+                    assert saved["revision"] == org * 32 and saved["enabled"] == ["lookup"]
+                    if target == "head":
+                        assert saved["changed"] == []

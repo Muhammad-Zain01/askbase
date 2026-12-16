@@ -11,7 +11,7 @@ import {OperationLimits} from './operation-limits';
 import {Select} from '@/ui/select';
 import {SheetClose, SheetContent} from '@/ui/sheet';
 import {Switch} from '@/ui/switch';
-import {activeCapabilities, capabilities, newsUnavailable, providerDraft, webAssignments, type Draft} from './web-tools';
+import {activeCapabilities, capabilities, connectionStatus, newsUnavailable, providerDraft, webAssignments, type Draft} from './web-tools';
 
 export function ToolChoices({added, onSelect}: {added: boolean; onSelect: () => void}) {
   return (
@@ -30,10 +30,6 @@ export function ToolChoices({added, onSelect}: {added: boolean; onSelect: () => 
       <ChevronRight className="size-4 shrink-0 text-muted" aria-hidden />
     </button>
   );
-}
-
-function status(provider: Integration) {
-  return provider.verified ? 'Verified' : provider.connected ? 'Needs test' : 'Not connected';
 }
 
 export function WebSettings({providers, provider, select, enabled, toggle, limit, setLimit, busy, connection, edit, limits, setLimits}: {
@@ -58,10 +54,10 @@ export function WebSettings({providers, provider, select, enabled, toggle, limit
           <Link className="text-xs text-fg underline" to="/settings#integrations">Manage integrations</Link>
         </div>
         <Select id="web-integration" disabled={busy} placeholder="Choose an integration" value={provider?.id ?? ''}
-          options={providers.map((item) => ({value: item.id, label: item.name, detail: status(item)}))} onValueChange={select} />
+          options={providers.map((item) => ({value: item.id, label: item.name, detail: connectionStatus(item)}))} onValueChange={select} />
         {provider && (
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <Badge dot tone={provider.verified ? 'success' : 'neutral'}>{status(provider)}</Badge>
+            <Badge dot tone={provider.verified ? 'success' : 'neutral'}>{connectionStatus(provider)}</Badge>
             {!connection && (
               <Button size="xs" variant="outline" disabled={busy} onClick={edit}>Edit connection</Button>
             )}

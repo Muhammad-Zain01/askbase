@@ -3,6 +3,7 @@ import json
 from app.core.errors import ServiceError
 from app.repositories.vector_repository import Target
 from app.schemas.rag import ChatRequest
+from dispatch_fixture import expect_dispatch
 from support import AppTestCase, agent_message, call, chat_frames, chat_result, final
 
 
@@ -26,6 +27,49 @@ def test_model_script_replays_each_turn_independently():
 
 
 class AgentTests(AppTestCase):
+    def test_draft_switch_matrix_matches_prompt_capabilities_and_dispatch(self):
+        self.upload()
+        query = "Show the policy and calculate the date interval."
+        for knowledge, dates in ((False, False), (False, True), (True, False), (True, True)):
+            with self.subTest(knowledge=knowledge, dates=dates):
+                for name, enabled in (("knowledge", knowledge), ("dates.difference", dates)):
+                    change = self.client.patch(self.base + "/tools/switch", json={"name": name, "enabled": enabled})
+                    self.assertEqual(change.status_code, 204)
+                expected = {}
+                calls = []
+                if knowledge:
+                    expected["retrieve_knowledge"] = 1
+                    calls.extend(call("retrieve_knowledge", "policy", query="policy")["tool_calls"])
+                if dates:
+                    expected["date_difference"] = 1
+                    calls.extend(call("date_difference", "days", start="2024-02-28", end="2024-03-01")["tool_calls"])
+                self.provider.scripts[query] = [{"role": "assistant", "content": json.dumps({
+                    "kind": "conversation", "intent": "capabilities", "answer": "Untrusted text", "citation_ids": [],
+                })}]
+                with expect_dispatch({}, "Capabilities"):
+                    response = chat_result(self.client.post(self.base + "/chat", json={"question": query}))
+                answer = response["answer"]
+                assert ("Date difference" in answer) == dates and ("indexed knowledge" in answer) == knowledge
+                assert ("All tools are off" in answer) == (not calls) and "Untrusted text" not in answer
+                request = self.provider.requests[-1][1]
+                prompt = request["messages"][0]["content"]
+                assert ("date_difference" in prompt) == dates and ("retrieve_knowledge" in prompt) == knowledge
+                assert {tool["function"]["name"] for tool in request.get("tools", [])} == set(expected)
+                if calls:
+                    ids = list(range(1, len(calls) + 1))
+                    result = final("Result " + " ".join(f"[{i}]" for i in ids), ids)
+                    self.provider.scripts[query] = [
+                        {"role": "assistant", "content": None, "tool_calls": calls}, *([result] * len(calls))
+                    ]
+                else:
+                    self.provider.scripts[query] = [call("retrieve_knowledge", query="policy")]
+                with expect_dispatch(expected, "Draft"):
+                    response = self.client.post(self.base + "/chat", json={"question": query})
+                if calls:
+                    assert len(chat_result(response)["citations"]) == len(calls)
+                else:
+                    assert chat_frames(response)[-1]["type"] == "run.failed"
+
     def test_parallel_budget_checked_before_dispatch_and_failed_turn_is_atomic(self):
         batch = call("retrieve_knowledge", query="policy")
         batch["tool_calls"] = [call("retrieve_knowledge", str(i), query=str(i))["tool_calls"][0] for i in range(5)]

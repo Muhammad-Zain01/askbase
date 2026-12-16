@@ -17,6 +17,8 @@ export interface Resource<T> {
   loading: boolean;
   /** True while `keepPrevious` data from an earlier key is still shown and the current key is loading. */
   stale: boolean;
+  /** A manual reload or poll is pending while the last settled value is still shown. */
+  refreshing: boolean;
   reload: () => void;
 }
 
@@ -74,6 +76,7 @@ export function useResource<T>(
     data: shown?.data,
     error: current?.error,
     loading: key !== null && shown === null,
+    refreshing: current !== null && current.revision !== reloads,
     stale: key !== null && current === null && shown !== null,
     reload,
   };

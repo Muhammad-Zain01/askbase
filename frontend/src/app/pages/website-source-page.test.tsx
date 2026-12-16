@@ -18,7 +18,7 @@ const page = {
   id: 'intro', title: 'Introduction', url: 'https://example.org/intro', resolved_url: 'https://example.org/start',
   status: 'ready' as const, chunks: 3, error: null,
 };
-const resource = {loading: false, stale: false, error: undefined, reload: vi.fn()};
+const resource = {loading: false, stale: false, refreshing: false, error: undefined, reload: vi.fn()};
 
 it('shows the pages list without loading or selecting the first page', () => {
   const load = vi.mocked(useResource).mockClear();

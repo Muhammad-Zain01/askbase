@@ -20,15 +20,7 @@ export type FormSection = 'answers' | 'visitors' | 'widget';
 const headings = {
   answers: {
     title: 'How the assistant answers',
-    description: (
-      <>
-        Try changes in draft chat. Visitors see them after you{' '}
-        <Link to="/releases" className="text-fg underline">
-          publish a release
-        </Link>
-        .
-      </>
-    ),
+    description: 'Saving updates Draft chat. Publish a new release to change how visitors get answers.',
   },
   visitors: {
     title: 'Visitor settings',

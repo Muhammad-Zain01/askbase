@@ -27,6 +27,7 @@ class DraftSwitch(StrictInput):
 
 
 class RemoteSwitch(DraftSwitch):
+    reviewed: StrictBool = False
     revision: str = Field(pattern="^[a-f0-9]{32}$")
 
 
@@ -89,6 +90,7 @@ class RemoteTool(BaseModel):
     description: str
     parameters: dict
     enabled: bool
+    changed: bool
 
 
 class ConnectorView(BaseModel):

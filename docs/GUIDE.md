@@ -115,7 +115,7 @@ Visitor follow-ups use the last answer’s ID as `previous_exchange_id`. Do not 
 ### Assistant tabs
 
 - **Sharing** turns public access on or off and provides the hosted link. A live release is required.
-- **Answers** sets the instructions, answer model and number of passages per search. Test in draft chat and publish a release to share those changes.
+- **Answers** sets the instructions, answer model and number of passages per search. **Next Draft turn** shows the saved values. Save your edits and try them in Draft chat. **Publish saved draft** makes the saved settings and indexed content live. It leaves unsaved edits in the form and keeps public access unchanged.
 - **Visitors** controls citations and how long to keep visitor history. Saving a shorter period deletes older exchanges immediately.
 - **Widget** provides the embed code. Enter one address per field under **Allowed websites**. Use **+ Add website** for another address or **×** to remove one, then save.
 - **API keys** creates and revokes keys for server applications. Copy a new key when it appears.
@@ -142,7 +142,9 @@ The service receives the lookup arguments. The model provider may receive the re
 - For **MCP server**, enter a unique name and a public Streamable HTTP endpoint such as
   `https://tools.example.org/mcp`. Choose **Discover and save**. Review each description and input schema
   and enable the operations you need in **Tools**. Only explicitly read-only tools with supported scalar
-  inputs appear. **Manage → Refresh tools** updates the list. Review changed tools before enabling them again.
+  inputs appear. **Manage → Refresh tools** updates the list. Changed tools switch off.
+  In **Tools**, choose **Review**, inspect the new description and input schema and select
+  **Approve and enable** only if you trust this revision.
 - For **Custom API**, enter a fixed endpoint such as `https://orders.example.org/status`. Describe the
   lookup, add any required query parameters and sample values, then enter comma-separated response fields.
   For example, test the integer parameter `number` with `42` and select `status, expected_delivery`.

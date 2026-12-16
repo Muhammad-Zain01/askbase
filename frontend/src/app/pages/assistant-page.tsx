@@ -2,6 +2,7 @@ import {useState} from 'react';
 import {Link} from 'react-router';
 import {ApiKeysCard} from '@/features/assistant/api-keys-card';
 import {BehaviourForm, type FormSection} from '@/features/assistant/behaviour-form';
+import {DraftSummary} from '@/features/assistant/draft-summary';
 import {PublishingCard} from '@/features/assistant/publishing-card';
 import {useAssistant} from '@/features/assistant/use-assistant';
 import {useOrgId} from '@/features/organizations/organization-context';
@@ -87,6 +88,10 @@ function AssistantSettings({initial}: {initial: Assistant}) {
       <SettingsTabs id="assistant" label="Assistant settings" items={sections}>
         {(section) => (
           <>
+            {section === 'answers' && (
+              <DraftSummary saved={saved} disabled={saving !== null}
+                onPublished={liveRelease => setSaved(current => ({...current, liveRelease}))} />
+            )}
             {/* Preserve each draft independently, including when publishing changes the assistant timestamp. */}
             {(['answers', 'visitors', 'widget'] as const).map((name) => (
               <div key={name} hidden={name !== section}>
