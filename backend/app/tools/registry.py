@@ -194,7 +194,8 @@ class ToolRegistry:
             if reply.invalid_tool_calls:
                 raise ServiceError(502, "The model returned an invalid tool call.")
             if reply.tool_calls:
-                if self.finalizing:
+                # A tool request on the final, tools-disabled call cannot earn another model turn.
+                if self.finalizing or self.used["total"] >= MAX_CALLS or not self.turn.remaining:
                     raise BudgetExceeded()
                 try:
                     self.prepare(reply.tool_calls)

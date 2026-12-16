@@ -173,6 +173,11 @@ Follow-ups pass only the previous exchange ID. Resolve at most four retained, co
 `VisitorPresence` tracks open widget and hosted chats using short-lived leases. Evaluations (Phase 5), the assistant, hosted page, widget,
 keys and rate limits (Phase 4), and drafts, releases and the live alias (Phase 3) are in place.
 
+Workspace conversations keep target selection in the conversation store. Save requested and
+resolved targets in the answer trace. Live follows publication while a release number stays fixed.
+Keep activity free of raw arguments on the wire and in history. Offer the retrieval inspector
+only for answers with indexed passages. Keep tool citations independent of this control.
+
 Both browser chat POSTs return AgentDock SSE. The response API remains JSON. Chat cancellation must not save partial turns.
 Use `core/errors.py` for safe error messages and recovery categories. Keep `ServiceError` text
 application-owned. Never interpolate provider messages, input values or exception names into responses.

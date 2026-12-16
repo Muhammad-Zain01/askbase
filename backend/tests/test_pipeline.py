@@ -132,12 +132,12 @@ class PipelineTests(AppTestCase):
         for question in ("Hi", "Hello", "Thanks"):
             response = self.client.post(f"{self.base}/chat", json={"question": question})
             self.assertEqual(response.status_code, 200, response.text)
-            self.assertEqual(chat_result(response)["answer"], "Hello! How can I help with your documents?")
+            self.assertEqual(chat_result(response)["answer"], "Hello! How can I help?")
             self.assertEqual(chat_result(response)["citations"], [])
         self.upload()
         with patch.object(self.services.vectors, "search", return_value=[]):
             response = self.client.post(f"{self.base}/chat", json={"question": "Hi"})
-        self.assertEqual(chat_result(response)["answer"], "Hello! How can I help with your documents?")
+        self.assertEqual(chat_result(response)["answer"], "Hello! How can I help?")
         self.assertEqual(chat_result(response)["citations"], [])
 
     def test_reupload_with_smaller_chunking_removes_the_obsolete_tail(self):

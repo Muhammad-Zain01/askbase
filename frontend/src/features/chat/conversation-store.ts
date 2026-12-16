@@ -1,6 +1,7 @@
 // Every conversation open in this visit, keyed by session id, with NEW_CONVERSATION for one not yet saved.
 // Pure state, so it is tested without React. Each conversation keeps its own draft, answer in progress and error,
 // so switching sessions while an answer is on its way loses nothing.
+import {DRAFT, type Target} from '@/features/releases/target';
 import type {ChatMessage} from './conversation';
 
 /** The key for the conversation that has no session yet; the backend creates one with its first question. */
@@ -10,6 +11,7 @@ export type MessagesStatus = 'loading' | 'ready' | 'error';
 
 export interface Conversation {
   status: MessagesStatus;
+  target: Target;
   /** Why the saved messages could not be loaded. */
   loadError: string | null;
   messages: ChatMessage[];
@@ -28,6 +30,7 @@ export type ConversationAction =
   | {type: 'load-failed'; key: string; error: string}
   /** Forgets a conversation, so it is loaded again the next time it is shown. */
   | {type: 'forgotten'; key: string}
+  | {type: 'target-changed'; key: string; target: Target}
   | {type: 'draft-changed'; key: string; draft: string}
   | {type: 'progress'; key: string; activity: ChatMessage['activity']}
   | {type: 'send-started'; key: string; message: ChatMessage}
@@ -36,7 +39,7 @@ export type ConversationAction =
   | {type: 'send-failed'; key: string; messageId: string; error: string | null}
   | {type: 'send-error-dismissed'; key: string};
 
-export const EMPTY_CONVERSATION: Conversation = {status: 'ready', loadError: null, messages: [], draft: '', pending: false, sendError: null};
+export const EMPTY_CONVERSATION: Conversation = {target: DRAFT, status: 'ready', loadError: null, messages: [], draft: '', pending: false, sendError: null};
 export const LOADING_CONVERSATION: Conversation = {...EMPTY_CONVERSATION, status: 'loading'};
 
 /** What to show for a key: a saved session not loaded yet is loading; the new conversation starts empty. */
@@ -50,9 +53,13 @@ function change(conversations: Conversations, key: string, update: (conversation
 
 export function conversationsReducer(conversations: Conversations, action: ConversationAction): Conversations {
   switch (action.type) {
-    case 'loaded':
-      // Keep anything typed while the messages were loading.
-      return change(conversations, action.key, (current) => ({...current, status: 'ready', loadError: null, messages: action.messages}));
+    case 'loaded': {
+      const trace = action.messages.findLast(message => message.role === 'assistant')?.retrieval;
+      const target = trace?.requested_target ?? trace?.target ?? DRAFT;
+      return change(conversations, action.key, (current) => ({...current, target, status: 'ready', loadError: null, messages: action.messages}));
+    }
+    case 'target-changed':
+      return change(conversations, action.key, (current) => ({...current, target: action.target, sendError: null}));
     case 'load-failed':
       return change(conversations, action.key, (current) => ({...current, status: 'error', loadError: action.error}));
     case 'forgotten': {

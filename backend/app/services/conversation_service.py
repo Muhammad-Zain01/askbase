@@ -1,6 +1,7 @@
 from hashlib import sha256
 from uuid import uuid4
 
+from app.agent_events.wire import saved_activity
 from app.core.process_lock import ProcessLock
 
 from app.repositories.conversation_repository import ConversationRepository
@@ -39,10 +40,14 @@ class ConversationService:
 
     def messages(self, org_id, session_id, limit, offset):
         rows = self.repository.messages(org_id, session_id, limit, offset)
-        if not self.rag.tools.activity_visible(org_id):
-            for row in rows:
-                if row["retrieval"]:
-                    row["retrieval"].pop("activity", None)
+        visible = self.rag.tools.activity_visible(org_id)
+        for row in rows:
+            trace = row["retrieval"]
+            if trace and "activity" in trace:
+                if visible:
+                    trace["activity"] = saved_activity(trace["activity"])
+                else:
+                    trace.pop("activity")
         return rows
 
     def prepare(self, org_id: str, user_id: str, request: ChatRequest):
@@ -80,6 +85,7 @@ class ConversationService:
                                      previous_urls=previous_urls[:10], user_id=user_id)
             events.check()
             response.retrieval.activity = events.activity
+            response.retrieval.requested_target = str(target)
             response.retrieval.target = str(resolved)
             response.retrieval.status = response.status
             message_id = self.repository.save_turn(org_id, session_id, request.question, response.answer,

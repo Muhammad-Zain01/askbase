@@ -32,7 +32,6 @@ export function ToolActivity({items = []}: {items?: Activity[]}) {
             </span>
           ) : null}
           {item.elapsed !== undefined ? <span className="tabular-nums"> · {item.elapsed} ms</span> : null}
-          {item.input.query ? <div className="break-words">{item.input.query}</div> : null}
         </div>
       </div>
     );

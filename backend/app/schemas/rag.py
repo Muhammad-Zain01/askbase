@@ -39,6 +39,7 @@ class RetrievalTrace(BaseModel):
     latency_ms: float
     passages: list[RetrievedPassage]
     activity: list[dict] = Field(default_factory=list)
+    requested_target: str | None = None
     target: str | None = None
     status: str | None = None
 

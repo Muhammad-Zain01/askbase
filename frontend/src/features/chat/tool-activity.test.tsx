@@ -21,7 +21,7 @@ it('shows the provider and progress of each web call without raw results', () =>
 it('renders the approved label for a new tool without exposing its arguments', () => {
   const item = ActivitySchema.parse({
     toolCallId: 'local', name: 'lookup_ticket', status: 'complete', count: 1,
-    input: {label: 'Look up ticket', provider: 'Support', ticket: 'private'},
+    input: {label: 'Look up ticket', provider: 'Support', ticket: 'private', query: 'private query'},
   });
   const html = renderToStaticMarkup(<ToolActivity items={[item]} />);
   expect(html).toContain('Look up ticket · Support · complete');

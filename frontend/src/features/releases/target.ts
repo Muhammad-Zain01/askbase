@@ -10,6 +10,7 @@ export const releaseTarget = (number: number): Target => `r${number}`;
 
 /** "Draft", or "Release 2" for `r2`. */
 export function targetLabel(target: Target): string {
+  if (target === 'live') return 'Live';
   return target === DRAFT ? 'Draft' : `Release ${target.replace(/^r/, '')}`;
 }
 

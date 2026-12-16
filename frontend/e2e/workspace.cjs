@@ -349,7 +349,11 @@ async function main() {
   const requests = {};
   await observe(page, failures, requests);
   try {
-    if (journey.startsWith('E3-')) {
+    if (journey.startsWith('E4-')) {
+      await require('./chat.cjs')({
+        page, origin, journey, password, press, visible, setup, checkLayout, upload, send, failures, requests, observe, model,
+      });
+    } else if (journey.startsWith('E3-')) {
       await require('./assistant.cjs')({
         page, origin, width, journey, password, press, visible, setup, checkLayout, accessFixture, upload, send, failures, requests, observe, model,
       });

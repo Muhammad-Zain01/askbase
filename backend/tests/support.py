@@ -40,6 +40,16 @@ def agent_message(messages, scripts):
     results = [m for m in messages[start:] if m["role"] == "tool"]
     if question in scripts:
         return scripts[question][len(results)]
+    if question == "How many days from 2026-01-01 to 2026-01-08?":
+        if not results:
+            return call("date_difference", start="2026-01-01", end="2026-01-08")
+        evidence = json.loads(results[-1]["content"])
+        for passage in evidence:
+            if passage["text"] == "2026-01-08 minus 2026-01-01 is 7 calendar days.":
+                return final(f"Seven days. [{passage['id']}]", [passage["id"]])
+        return final("No evidence.", [], "insufficient_information")
+    if question == "Unsupported fact?":
+        return final("Invented [1]", [1])
     if question in ("Hi", "Hello", "Thanks"):
         return final("Hello! How can I help with your documents?", [], "conversation")
     if not results:
@@ -47,8 +57,9 @@ def agent_message(messages, scripts):
     if question == "How long are returns accepted?":
         passages = json.loads(results[-1]["content"])
         for passage in passages:
-            if "Returns are accepted within 30 days." in passage["text"]:
-                return final("30 days. [1]", [passage["id"]])
+            for days in (30, 45):
+                if f"Returns are accepted within {days} days." in passage["text"]:
+                    return final(f"{days} days. [{passage['id']}]", [passage["id"]])
         return final("No evidence.", [], "insufficient_information")
     if question == "Invalid JSON?":
         return {"role": "assistant", "content": "broken"}

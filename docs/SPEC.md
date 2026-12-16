@@ -154,7 +154,11 @@ One LangChain `create_agent` loop on LangGraph serves every channel and evaluati
 - The response endpoint returns the answer, answer status, citations and the release number.
 - The separate AskBase website hosts public guides and API examples. Key creation and
   organization-specific snippets remain in Assistant.
-- Internal chat can target the draft or the live release.
+- Internal chat targets Draft, Live or a fixed release. Draft can start without indexed content.
+  Safe conversational replies need no search. Without tools the assistant declines facts.
+  Each completed turn records the requested target and resolved snapshot in its trace.
+  Reloading a session restores its last selection. Live follows publication on the next question.
+  A missing fixed release requires an explicit new choice. A new session starts on Draft.
 - The assistant row is created with the organization (off, no instructions, no allowed
   websites). Instructions and top-k are part of the release settings snapshot, so a release
   keeps answering the way it was published; the draft uses the current values.
@@ -172,7 +176,10 @@ One LangChain `create_agent` loop on LangGraph serves every channel and evaluati
   are stored. Visitors and keys are rate limited in Redis (`VISITOR_RATE_LIMIT` questions per
   minute, default 20), per caller address or per key.
 
-The AgentDock event contract carries ordered lifecycle events. The server filters activity before assigning sequence numbers. Only validated final text and response metadata are sent to browsers.
+The AgentDock event contract carries ordered lifecycle events. The server filters activity before assigning sequence numbers.
+Workspace activity includes approved operation labels, state, count and duration when available.
+Omit tool arguments from streamed and restored activity. Keep the inspector tied to one answer
+with ranked indexed passages. Tool citations remain available without an indexed search. Only validated final text and response metadata are sent to browsers.
 
 ### Shared tool execution
 

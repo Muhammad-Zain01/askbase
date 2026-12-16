@@ -5,7 +5,7 @@ import {ApiError, call, isAbort, json, readableMessage} from './http';
 export const ActivitySchema = z.object({
   toolCallId: z.string(),
   name: z.string(),
-  input: z.object({query: z.string().optional(), provider: z.string().optional(), label: z.string().optional()}),
+  input: z.object({provider: z.string().optional(), label: z.string().optional()}),
   status: z.enum(['running', 'complete', 'failed', 'stopped']),
   count: z.number().optional(),
   elapsed: z.number().optional(),

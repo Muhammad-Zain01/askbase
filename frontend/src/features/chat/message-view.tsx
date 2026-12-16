@@ -1,13 +1,14 @@
 import type {ReactNode} from 'react';
 import {Copy, Search} from 'lucide-react';
 import type {Citation} from '@/lib/api';
+import {targetLabel} from '@/features/releases/target';
 import {Button} from '@/ui/button';
 import {Skeleton} from '@/ui/skeleton';
 import {toast} from '@/ui/toast';
 import {Tooltip} from '@/ui/tooltip';
 import {ToolActivity} from './tool-activity';
 import {AnswerText} from './answer-text';
-import type {ChatMessage} from './conversation';
+import {hasIndexedPassages, type ChatMessage} from './conversation';
 import {AssistantHeader, AssistantMessage, PendingStatus, SourceChip, UserMessage} from './message-parts';
 import {sourceDetail} from './source-detail';
 
@@ -49,6 +50,12 @@ export function MessageView({message, onOpenCitation, actions, name, onInspect, 
   return (
     <AssistantMessage
       name={name}
+      meta={message.retrieval?.target && (
+        <span className="text-xs text-muted">
+          {message.retrieval.requested_target === 'live' && 'Live · '}{targetLabel(message.retrieval.target)}
+          {message.retrieval.status === 'no_answer' && ' · Insufficient evidence'}
+        </span>
+      )}
       actions={
         <>
           <Tooltip label="Copy answer">
@@ -56,7 +63,7 @@ export function MessageView({message, onOpenCitation, actions, name, onInspect, 
               <Copy aria-hidden />
             </Button>
           </Tooltip>
-          {message.retrieval && onInspect ? (
+          {hasIndexedPassages(message) && onInspect ? (
             <Tooltip label="Inspect retrieval">
               <Button variant="ghost" size="icon-sm" aria-label="Inspect retrieval" aria-pressed={inspected} className={inspected ? 'text-fg' : undefined} onClick={() => onInspect(message)}>
                 <Search aria-hidden />

@@ -1,5 +1,12 @@
 const assert = require('node:assert/strict');
 
+exports.signal = async function signal(model, action, turn) {
+  const url = new URL('/' + action + '/' + turn, model);
+  assert.equal(url.hostname, '127.0.0.1');
+  const response = await fetch(url, {method: action === 'resume' ? 'POST' : 'GET', signal: AbortSignal.timeout(18000)});
+  assert.equal(response.status, 204, action + ' ' + turn);
+};
+
 async function chat(client, org, question, target = 'draft') {
   const response = await client.request.post(org + '/chat', {data: {question, target}});
   assert.equal(response.status(), 200);
@@ -15,12 +22,7 @@ exports.race = async function race({page, origin, org, password, model}) {
   const member = (await added.json()).user_id;
   const other = await page.context().browser().newContext();
   const toggle = page.getByRole('switch', {name: 'Date difference in draft chat'});
-  const signal = async (action, turn) => {
-    const url = new URL('/' + action + '/' + turn, model);
-    assert.equal(url.hostname, '127.0.0.1');
-    const response = await fetch(url, {method: action === 'wait' ? 'GET' : 'POST', signal: AbortSignal.timeout(18000)});
-    assert.equal(response.status, 204);
-  };
+  const signal = (action, turn) => exports.signal(model, action, turn);
   async function change(enabled) {
     await toggle.click({trial: true});
     await toggle.press('Enter');

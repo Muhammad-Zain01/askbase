@@ -1,5 +1,5 @@
-import {useEffect, useCallback, useMemo, useReducer, useRef, useState, type ReactNode} from 'react';
-import {DRAFT, type Target} from '@/features/releases/target';
+import {useEffect, useCallback, useMemo, useReducer, useRef, type ReactNode} from 'react';
+import type {Target} from '@/features/releases/target';
 import {useSessions} from '@/features/sessions/sessions-context';
 import {askQuestion, errorMessage, isAbort, listMessages} from '@/lib/api';
 import {ChatContext} from './chat-context';
@@ -14,7 +14,7 @@ import {useOrgId} from '@/features/organizations/organization-context';
 export function ChatProvider({children}: {children: ReactNode}) {
   const [conversations, dispatch] = useReducer(conversationsReducer, {});
   const orgId = useOrgId();
-  const [target, setTarget] = useState<Target>(DRAFT);
+  const setTarget = useCallback((key: string, target: Target) => dispatch({type: 'target-changed', key, target}), []);
   const {refresh: refreshSessions} = useSessions();
   // Conversations with a question on its way, so one cannot be sent twice.
   const sending = useRef(new Map<string, AbortController>());
@@ -35,7 +35,7 @@ export function ChatProvider({children}: {children: ReactNode}) {
   }, [orgId]);
 
   const send = useCallback(
-    async (key: string, text: string) => {
+    async (key: string, text: string, target: Target) => {
       const question = text.trim();
       if (!question || sending.current.has(key)) return null;
       const controller = new AbortController();
@@ -57,13 +57,13 @@ export function ChatProvider({children}: {children: ReactNode}) {
         sending.current.delete(key);
       }
     },
-    [orgId, target, refreshSessions],
+    [orgId, refreshSessions],
   );
 
   const setDraft = useCallback((key: string, draft: string) => dispatch({type: 'draft-changed', key, draft}), []);
   const dismissError = useCallback((key: string) => dispatch({type: 'send-error-dismissed', key}), []);
   const forget = useCallback((key: string) => dispatch({type: 'forgotten', key}), []);
 
-  const value = useMemo(() => ({conversations, target, setTarget, load, setDraft, send, stop, dismissError, forget}), [conversations, target, load, setDraft, send, stop, dismissError, forget]);
+  const value = useMemo(() => ({conversations, setTarget, load, setDraft, send, stop, dismissError, forget}), [conversations, setTarget, load, setDraft, send, stop, dismissError, forget]);
   return <ChatContext.Provider value={value}>{children}</ChatContext.Provider>;
 }

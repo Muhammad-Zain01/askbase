@@ -5,14 +5,13 @@ import {conversationFor, NEW_CONVERSATION, type Conversation, type Conversations
 export interface ChatValue {
   conversations: Conversations;
   /** What answers the next question: the draft, or a release. */
-  target: Target;
-  setTarget: (target: Target) => void;
+  setTarget: (key: string, target: Target) => void;
   /** Loads a saved session's messages. Cancelled through `signal`. */
   load: (key: string, signal: AbortSignal) => Promise<void>;
   setDraft: (key: string, draft: string) => void;
   /** Sends the question. Resolves to the session it now belongs to, or null if it failed. */
   stop: (key: string) => void;
-  send: (key: string, question: string) => Promise<string | null>;
+  send: (key: string, question: string, target: Target) => Promise<string | null>;
   dismissError: (key: string) => void;
   /** Forgets a conversation (after deleting it, or to load it again). */
   forget: (key: string) => void;

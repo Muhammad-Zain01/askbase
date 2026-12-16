@@ -11,6 +11,10 @@ export interface ChatMessage {
   retrieval?: RetrievalTrace;
 }
 
+export function hasIndexedPassages(message: ChatMessage) {
+  return message.retrieval?.passages.some(passage => (passage.kind ?? 'indexed') === 'indexed') ?? false;
+}
+
 /** From backend/app/schemas/rag.py (ChatRequest). */
 export const MAX_QUESTION_LENGTH = 1000;
 

@@ -126,15 +126,18 @@ class RagService:
                     for op in registry.operations.values() if op.kind != "indexed"
                 )
             replies = {
-                "greeting": "Hello! How can I help with your documents?",
+                "greeting": "Hello! How can I help?",
                 "thanks": "You're welcome!",
                 "farewell": "Goodbye!",
-                "clarification": "Could you clarify what you would like me to look up?",
+                "clarification": "What would you like help with?",
                 "capabilities": "Available here — " + ", ".join(capabilities) + "." if capabilities else "All tools are off.",
             }
             return ChatResponse(answer=replies[output.intent], status="conversation")
         if output.kind != "answer" or not inline or not set(inline) <= by_id.keys():
-            return ChatResponse(answer=NO_ANSWER, status="no_answer")
+            reason = NO_ANSWER
+            if registry is not None and not registry.operations:
+                reason = "All tools are off. I can chat, but I can’t verify facts without a source."
+            return ChatResponse(answer=reason, status="no_answer")
         return ChatResponse(answer=output.answer, citations=[by_id[i] for i in inline])
 
     def evaluate(self, org_id, target, question, settings, document_id=None):

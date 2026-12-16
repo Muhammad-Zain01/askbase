@@ -27,6 +27,34 @@ def test_model_script_replays_each_turn_independently():
 
 
 class AgentTests(AppTestCase):
+    def test_no_tools_allows_greetings_and_declines_unsupported_facts(self):
+        self.client.patch(self.base + "/tools/switch", json={"name": "knowledge", "enabled": False})
+        self.provider.scripts["Policy?"] = [final("Invented [1]", [1])]
+        with expect_dispatch({}, "Empty"):
+            for question, status, text in (
+                ("Hi", "conversation", "Hello! How can I help?"),
+                ("Policy?", "no_answer", "All tools are off"),
+            ):
+                result = chat_result(self.client.post(self.base + "/chat", json={"question": question}))
+                assert result["status"] == status and text in result["answer"]
+                assert not result["citations"] and "Invented" not in result["answer"]
+        assert [path for path, _ in self.provider.requests] == ["/api/v1/chat/completions"] * 2
+
+    def test_session_retains_live_selection_and_resolved_release_per_answer(self):
+        self.upload()
+        session = None
+        for target in ("draft", "live", "r1", "live"):
+            if target == "live":
+                assert self.client.post(self.base + "/releases").status_code == 201
+            answer = chat_result(self.client.post(self.base + "/chat", json={
+                "target": target, "session_id": session, "question": "Hello",
+            }))
+            session = answer["session_id"]
+        rows = self.client.get(f"{self.base}/sessions/{session}/messages").json()
+        assert [(r["retrieval"]["requested_target"], r["retrieval"]["target"]) for r in rows[1::2]] == [
+            ("draft", "draft"), ("live", "r1"), ("r1", "r1"), ("live", "r2"),
+        ]
+
     def test_draft_switch_matrix_matches_prompt_capabilities_and_dispatch(self):
         self.upload()
         query = "Show the policy and calculate the date interval."
@@ -69,6 +97,22 @@ class AgentTests(AppTestCase):
                     assert len(chat_result(response)["citations"]) == len(calls)
                 else:
                     assert chat_frames(response)[-1]["type"] == "run.failed"
+
+    def test_four_allowed_calls_and_fifth_attempt(self):
+        self.upload()
+        query = "Compare four topics"
+        calls = [call("retrieve_knowledge", str(i), query=f"policy {i}") for i in range(5)]
+        for steps, status in ((calls[:4] + [final("30 days. [1]", [1])], "answered"), (calls, "no_answer")):
+            self.provider.scripts[query] = steps
+            self.provider.requests.clear()
+            with expect_dispatch({"retrieve_knowledge": 4}, status):
+                response = self.client.post(self.base + "/chat", json={"question": query})
+            attempts = [body for path, body in self.provider.requests if path.endswith("/chat/completions")]
+            assert len(attempts) == 5 and not attempts[-1].get("tools")
+            assert chat_result(response)["status"] == status
+            events = chat_frames(response)
+            assert [e["type"] for e in events].count("tool.completed") == 4
+            assert len([e for e in events if e["type"].startswith("run.")]) == 2
 
     def test_parallel_budget_checked_before_dispatch_and_failed_turn_is_atomic(self):
         batch = call("retrieve_knowledge", query="policy")
@@ -113,6 +157,20 @@ class AgentTests(AppTestCase):
             rag.chat(self.org_id, ChatRequest(question="How long?"), Target.live(), release=1)
         self.assertEqual(caught.exception.status_code, 409)
 
+    def test_history_filters_old_activity_fields_and_respects_visibility(self):
+        from unittest.mock import patch
+
+        trace = {"passages": [], "latency_ms": 1, "activity": [{
+            "name": "retrieve_knowledge", "toolCallId": "id", "status": "complete",
+            "input": {"query": "private-query", "label": "Search"}, "output": "private-result",
+        }]}
+        with patch.object(self.api.conversations.repository, "messages", return_value=[{"retrieval": trace}]):
+            rows = self.api.conversations.messages(self.org_id, "s", 100, 0)
+            assert "private" not in json.dumps(rows)
+            assert rows[0]["retrieval"]["activity"][0]["input"] == {"label": "Search"}
+            self.client.patch(self.base + "/tools", json={"workspace_activity": False})
+            assert "activity" not in self.api.conversations.messages(self.org_id, "s", 100, 0)[0]["retrieval"]
+
     def test_event_observer_only_reports_permitted_data(self):
         from app.agent_events.wire import Events
 
@@ -126,7 +184,7 @@ class AgentTests(AppTestCase):
             events.finish("msg", response.answer, {"status": response.status})
             assert [e["sequence"] for e in frames] == list(range(1, len(frames) + 1))
             assert len(events.activity) == int(visible)
-            assert ("private-query" in json.dumps(frames)) == (visible and not public)
+            assert "private-query" not in json.dumps(frames)
             assert "Returns are accepted" not in json.dumps(frames)
             if visible:
                 assert frames[1]["toolCall"]["toolCallId"] == frames[3]["result"]["toolCallId"]

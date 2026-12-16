@@ -101,6 +101,24 @@ class ToolTests(AssistantCase):
         assert self.client.patch(self.base + "/tools", json={"visitor_activity": True}).status_code == 403
         assert self.client.delete(self.base + "/settings/integrations/example").status_code == 403
 
+    def test_expired_visitor_window_allows_retry_without_persisting_the_denial(self):
+        self.go_live()
+        limiter = self.api.visitor_limit
+        limiter.limit = 1
+        path = self.public() + "/chat"
+        chat = {"question": "Hello"}
+        assert chat_result(self.client.post(path, json=chat))["status"] == "conversation"
+        attempts = len(self.provider.requests)
+        assert self.client.post(path, json=chat).status_code == 429
+        assert len(self.provider.requests) == attempts
+        assert self.client.get(self.base + "/visitors").json()["total"] == 1
+        key, = limiter.redis.scan_iter(f"askbase:rate:visitor:{self.org_id}:*")
+        assert 0 < limiter.redis.ttl(key) <= 60
+        assert limiter.redis.expireat(key, 1)
+        assert chat_result(self.client.post(path, json=chat))["status"] == "conversation"
+        assert len(self.provider.requests) == attempts + 1
+        assert self.client.get(self.base + "/visitors").json()["total"] == 2
+
     def test_visibility_is_enforced_on_the_wire(self):
         self.go_live()
         key = self.create_key()["key"]
@@ -121,7 +139,8 @@ class ToolTests(AssistantCase):
                     assert bool(answer["citations"]) == sources
                     assert ("[1]" in answer["answer"]) == sources
                 workspace = self.client.post(self.base + "/chat", json={"question": "Private query"})
-                assert ("Private query" in workspace.text) != visible
+                assert "Private query" not in workspace.text
+                assert any(e["type"] == "tool.called" for e in chat_frames(workspace)) != visible
 
 
 class WebToolTests(AssistantCase):

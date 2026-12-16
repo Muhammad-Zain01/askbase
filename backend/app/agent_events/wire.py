@@ -21,6 +21,18 @@ PROGRESS = {
 }
 
 
+def saved_activity(items: list[dict]) -> list[dict]:
+    """Project older records through today's activity boundary before returning history."""
+    fields = ("name", "toolCallId", "status", "elapsed", "count")
+    result = []
+    for item in items:
+        public = {key: item[key] for key in fields if key in item}
+        metadata = item.get("input", {})
+        public["input"] = {key: metadata[key] for key in ("label", "provider") if key in metadata}
+        result.append(public)
+    return result
+
+
 def frame(event):
     return "data: " + json.dumps(event, ensure_ascii=False, separators=(",", ":")) + "\n\n"
 
@@ -78,11 +90,8 @@ class Events:
             if not self.visible or request.tool is None:
                 return await handler(request)
             name = request.tool.name
-            query = request.tool_call["args"].get("query")
             data = {}
             if not self.public:
-                if name == "retrieve_knowledge" and isinstance(query, str):
-                    data["query"] = query[:180]
                 metadata = request.tool.metadata or {}
                 if label := metadata.get("label"):
                     data["label"] = label

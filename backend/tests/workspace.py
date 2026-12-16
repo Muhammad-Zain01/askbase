@@ -30,8 +30,11 @@ from app.core.providers import PROVIDERS
 from app.repositories.vector_repository import Target, VectorRepository
 from app.workers.worker import run_worker
 from assistant_fixture import check_assistant, simulated_tools
+from chat_fixture import check_activity, check_chat, simulated_judge
 from dashboard_fixture import check_dashboard, dashboard_fixture
-from dispatch_fixture import ControlledProvider, check_offers, observe_dispatch, race_scripts
+from dispatch_fixture import (
+    ControlledProvider, PausedAnswer, check_offers, observe_cancellation, observe_dispatch, race_scripts,
+)
 from knowledge_fixture import check_knowledge, website
 from support import ProviderHandler
 from tests.postgres import test_schema
@@ -62,6 +65,10 @@ CASES = {
     "E2-B": Expected(embeddings=3, ingestion=2),
     "E2-C": Expected(embeddings=5, ingestion=5),
     "E2-D": Expected(embeddings=3, ingestion=2),
+    "E4-C": Expected(embeddings=5, chat=9, streams=5, ingestion=1),
+    "E4-D": Expected(embeddings=13, chat=24, streams=8, ingestion=2, evaluation=2),
+    "E4-B": Expected(embeddings=5, chat=14, streams=7, ingestion=1),
+    "E4-A": Expected(chat=4, streams=3),
     "E3-A": Expected(embeddings=2, chat=2, streams=1, ingestion=1),
     "E3-B": Expected(chat=4, streams=3, failed=2),
     "E3-C": Expected(),
@@ -90,7 +97,8 @@ def worker(config: Settings, provider_url: str, ready, case: str) -> None:
     def mark_ready(**kwargs):
         ready.set()
 
-    with patch("app.services.website_crawler.fetch", website(case)), observe_dispatch(case, worker=True):
+    with (patch("app.services.website_crawler.fetch", website(case)), observe_dispatch(case, worker=True),
+          simulated_judge(case)):
         run_worker(config)
 
 
@@ -137,11 +145,13 @@ def serving(config: Settings):
 
 @contextmanager
 def model(case: str):
-    handler = ControlledProvider if case == "E3-B" else ProviderHandler
+    handler = ControlledProvider if case in ("E3-B", "E4-C") else ProviderHandler
     with ThreadingHTTPServer(("127.0.0.1", 0), handler) as provider:
         provider.requests = []
         provider.credentials = []
         provider.scripts = race_scripts() if case == "E3-B" else {}
+        if case == "E4-C":
+            provider.scripts = {"stop": PausedAnswer(), "disconnect": PausedAnswer()}
         provider.fail_embedding = case == "E0-D"
         thread = Thread(target=provider.serve_forever)
         thread.start()
@@ -243,6 +253,8 @@ def run(case: str, width: int) -> None:
         vectors = VectorRepository(client, directory, config.max_chunks)
         resources.callback(cleanup, engine, vectors)
         provider = resources.enter_context(model(case))
+        if case == "E4-C":
+            terminal = resources.enter_context(observe_cancellation(provider))
         provider_url = f"http://127.0.0.1:{provider.server_port}/api/v1"
         configure_provider(provider_url)
         calls = Counter()
@@ -258,6 +270,8 @@ def run(case: str, width: int) -> None:
         def capture(event):
             encoded = frame(event)
             assert "private-provider-sentinel" not in encoded and "AuthenticationError" not in encoded
+            if case == "E4-B":
+                check_activity(event, frames)
             frames.append((event["runId"], event["type"]))
             return encoded
 
@@ -269,12 +283,25 @@ def run(case: str, width: int) -> None:
         starts = [run for run, kind in frames if kind == "run.started"]
         ends = [run for run, kind in frames if kind in ("run.failed", "run.completed", "run.cancelled")]
         expected = CASES[case]
-        assert starts == ends and len(starts) == expected.streams
+        if case == "E4-C":
+            assert [run for run, _ in terminal] == starts
+            assert [kind for _, kind in terminal] == [
+                "run.completed", "run.cancelled", "run.completed", "run.cancelled", "run.completed",
+            ]
+            assert len(set(ends)) == len(ends)
+            assert [run for run, kind in terminal if kind == "run.completed"] == [
+                run for run, kind in frames if kind == "run.completed"
+            ]
+        else:
+            assert starts == ends
+        assert len(set(starts)) == len(starts) == expected.streams
         assert sum(kind == "run.failed" for _, kind in frames) == expected.failed
         if case.startswith("E1-"):
             check_dashboard(engine, case)
         elif case.startswith("E2-"):
             check_knowledge(engine, vectors, case)
+        elif case.startswith("E4-"):
+            check_chat(engine, case, frames, provider.requests)
         elif case.startswith("E3-"):
             check_assistant(engine, case, provider.requests)
             check_offers(case, provider.requests)

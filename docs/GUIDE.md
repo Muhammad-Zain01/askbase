@@ -73,7 +73,8 @@ empty Compose volumes using the same PostgreSQL major version. Do not mix versio
   exchange. Sharing and the current release are shown separately.
 - **Manage your sources.** Search filenames and URLs on **Knowledge**, or filter the list to documents or websites. Select a website page to read its saved Markdown in a drawer. Choose **Full page** to expand it. You can also inspect file ingestion attempts and delete sources or individual website pages. Reuploading the same file reuses its document record.
 - **Control retrieval.** Owners and admins can follow **Draft retrieval in Tools** from Knowledge to change what Draft chat can search. Turning it off keeps the index intact. You can still add sources. Use **Indexing settings** to change how documents are processed.
-- **Chat with citations.** Save conversations and open cited passages with their source URL or PDF page number when available.
+- **Chat with citations.** Try a greeting or ask what the assistant can do. An admin can enable Date difference in Tools to try a task without files. Ask how many days fall between two dates. Open a citation for its evidence or use **Inspect retrieval** on an indexed answer to review ranked passages.
+- **Choose a target.** Draft uses current settings. Live follows the latest publication. A numbered release keeps the same snapshot. Reopen a conversation to continue from its last saved choice. If a release is unavailable, select another target. Stop cancels a pending turn. If a connection drops, reopen the conversation before retrying.
 - **Inspect retrieval.** See which passages were retrieved, their ranks and similarity scores, what reached the model, and how long retrieval took.
 - **Track background work.** The Jobs page shows progress, errors, and retry options for file ingestion, website discovery and indexing, question generation, and evaluation runs.
 - **Evaluate the pipeline.** Generate questions from the indexed text with an evidence review, or write your own. Rate supporting passages and approve questions before running an evaluation. Reports show Ragas judge verdicts and Recall@k, MRR@k, and nDCG@k for reviewed passage labels. Compare runs that tested the same questions, including draft against a release.
@@ -264,7 +265,12 @@ validation and session recovery, `E0-C` for chat stream and response API failure
 or `E0-D` for a failed embedding, denied cross-organization retry and successful owner retry. Run each at
 both widths. For Dashboard select `E1-A` for login and navigation, `E1-B` for
 retained activity and vote replacement, `E1-C` for a delayed response during a tenant
-switch and an alias outage, or `E1-D` for empty and populated activity. Use both widths, `1440` and `360`. The API and independent worker use a temporary schema,
+switch and an alias outage, or `E1-D` for empty and populated activity.
+Use `E4-A` for a first turn without files, `E4-B` for the inspector and activity
+settings, `E4-C` for cancellation and disconnects, and `E4-D` for Draft versus
+published answers and visitor promotion. The latter uses two temporary loopback
+sites to test the widget and simulates the judge while running the real evaluation worker.
+Use both widths, `1440` and `360`. The API and independent worker use a temporary schema,
 temporary files, the worker broker and a local model fixture. Remove the disposable
 services after the run, including any remaining rate counters and broker metadata.
 

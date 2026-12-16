@@ -1,17 +1,19 @@
 import {useEffect, useRef, useState} from 'react';
 import {Link, useNavigate, useParams} from 'react-router';
-import {History, PanelRight, Upload} from 'lucide-react';
+import {History, PanelRight} from 'lucide-react';
 import {useChat, useConversation} from '@/features/chat/chat-context';
 import {chatPath} from '@/features/chat/chat-path';
 import {CitationSheet} from '@/features/chat/citation-sheet';
 import {Composer} from '@/features/chat/composer';
-import type {ChatMessage} from '@/features/chat/conversation';
+import {hasIndexedPassages, type ChatMessage} from '@/features/chat/conversation';
 import {NEW_CONVERSATION, type Conversation} from '@/features/chat/conversation-store';
 import {MessagesSkeleton, MessageView, PendingAnswer} from '@/features/chat/message-view';
 import {RetrievalInspector, RetrievalPassages} from '@/features/chat/retrieval-inspector';
 import {useMediaQuery} from '@/features/chat/use-media-query';
-import {useDocuments} from '@/features/documents/documents-context';
-import {TargetSelect} from '@/features/releases/target-select';
+import {StartHere} from '@/features/chat/start-here';
+import {targetLabel, targetOptions} from '@/features/releases/target';
+import {useReleases} from '@/features/releases/use-releases';
+import {Select} from '@/ui/select';
 import {SessionList} from '@/features/sessions/session-list';
 import {useSessions} from '@/features/sessions/sessions-context';
 import type {Citation} from '@/lib/api';
@@ -22,29 +24,7 @@ import {InfoTip} from '@/ui/info-tip';
 import {Sheet, SheetContent} from '@/ui/sheet';
 import {Tooltip} from '@/ui/tooltip';
 
-/** Shown in a new conversation before its first question. */
-function StartHere() {
-  const {summary: library, documents} = useDocuments();
-  const hasDocuments = documents === null || library.ready > 0;
-  return (
-    <div className="mx-auto my-auto w-full max-w-sm pb-[15vh] text-center">
-      <h2 className="text-base font-medium">Ask about your documents</h2>
-      <p className="mt-1 text-sm text-muted">
-        {hasDocuments
-          ? 'Answers include links to the passages they use. You can return to this conversation later.'
-          : 'There are no documents to search yet. Add some on the Knowledge page first.'}
-      </p>
-      {hasDocuments ? null : (
-        <Link to="/knowledge" className={buttonVariants({variant: 'outline', size: 'sm', className: 'mt-3'})}>
-          <Upload aria-hidden />
-          Add documents
-        </Link>
-      )}
-    </div>
-  );
-}
-
-function ConversationBody({conversation, onRetry, onOpenCitation, onInspect, inspectedId}: {conversation: Conversation; onRetry: () => void; onOpenCitation: (citation: Citation) => void; onInspect: (message: ChatMessage) => void; inspectedId: string | undefined}) {
+function ConversationBody({conversation, live, onRetry, onOpenCitation, onInspect, inspectedId}: {conversation: Conversation; live?: boolean; onRetry: () => void; onOpenCitation: (citation: Citation) => void; onInspect: (message: ChatMessage) => void; inspectedId: string | undefined}) {
   if (conversation.status === 'loading') return <MessagesSkeleton />;
   if (conversation.status === 'error') {
     return (
@@ -66,7 +46,7 @@ function ConversationBody({conversation, onRetry, onOpenCitation, onInspect, ins
       </Alert>
     );
   }
-  if (!conversation.messages.length && !conversation.pending) return <StartHere />;
+  if (!conversation.messages.length && !conversation.pending) return <StartHere target={conversation.target} live={live} />;
   return (
     <div className="space-y-5" role="log" aria-label="Conversation" aria-live="polite">
       {conversation.messages.map((message) => (
@@ -81,7 +61,14 @@ export function ChatPage() {
   const {sessionId = null} = useParams();
   const key = sessionId ?? NEW_CONVERSATION;
   const conversation = useConversation(key);
-  const {target, setTarget, setDraft, send, stop, dismissError, forget} = useChat();
+  const {target} = conversation;
+  const releases = useReleases();
+  const live = releases.data?.some(release => release.live);
+  const options = targetOptions(releases.data ?? []);
+  if (live) options.splice(1, 0, {value: 'live', label: 'Live', detail: 'follows publication'});
+  const unavailable = !options.some(option => option.value === target);
+  if (unavailable) options.push({value: target, label: targetLabel(target)});
+  const {setTarget, setDraft, send, stop, dismissError, forget} = useChat();
   const {sessions} = useSessions();
   const navigate = useNavigate();
   const [openCitation, setOpenCitation] = useState<Citation | null>(null);
@@ -103,16 +90,16 @@ export function ChatPage() {
   }, [key, conversation.messages.length, conversation.pending]);
 
   const submit = async () => {
-    const savedAs = await send(key, conversation.draft);
+    const savedAs = await send(key, conversation.draft, target);
     // A new conversation is saved now: give it its own address, unless the person has gone to another one.
     if (savedAs && key === NEW_CONVERSATION && shown.current === NEW_CONVERSATION) void navigate(chatPath(savedAs), {replace: true});
   };
 
   const title = sessionId ? (sessions?.find((session) => session.id === sessionId)?.title ?? 'Conversation') : 'New chat';
 
-  // The answer the inspector shows: the one chosen, else the newest that has a retrieval trace.
+  // Keep a selection when a newer answer arrives. Only indexed answers have ranked passages.
   const inspected =
-    conversation.messages.find((message) => message.id === inspectedId && message.retrieval) ?? conversation.messages.findLast((message) => message.role === 'assistant' && message.retrieval);
+    conversation.messages.find((message) => message.id === inspectedId && hasIndexedPassages(message)) ?? conversation.messages.findLast(hasIndexedPassages);
   const inspect = (message: ChatMessage) => {
     setInspectedId(message.id);
     setInspectorOpen(true);
@@ -129,25 +116,29 @@ export function ChatPage() {
           </Button>
           <h1 className="truncate text-sm font-medium">{title}</h1>
           <InfoTip label="chat answers" side="bottom">
-            <p>Answers come only from your indexed documents, with the passages they are based on. Choose the draft to ask the working copy, or a release to ask exactly what was published.</p>
+            <p>Draft can use enabled tools. Live follows the current publication. Choose a numbered release to keep asking about the same snapshot.</p>
           </InfoTip>
           <div className="ml-auto shrink-0">
-            <TargetSelect aria-label="Answer from" value={target} onValueChange={setTarget} className="h-7 w-auto min-w-36 text-xs" />
+            <Select aria-label="Answer from" options={options} value={target} onValueChange={value => setTarget(key, value)} disabled={conversation.pending || conversation.status !== 'ready'} className="h-7 w-36 text-xs" />
           </div>
-          <Tooltip label="Retrieval inspector">
+          {inspected && <Tooltip label="Retrieval inspector">
             <Button variant="ghost" size="icon-sm" aria-label="Retrieval inspector" aria-pressed={inspectorOpen} className={inspectorOpen ? 'bg-fg/6 text-fg' : undefined} onClick={() => setInspectorOpen(!inspectorOpen)}>
               <PanelRight aria-hidden />
             </Button>
-          </Tooltip>
+          </Tooltip>}
         </header>
         <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto">
           <div className="mx-auto flex min-h-full w-full max-w-[720px] flex-col gap-5 px-4 py-5">
-            <ConversationBody conversation={conversation} onRetry={() => forget(key)} onOpenCitation={setOpenCitation} onInspect={inspect} inspectedId={inspected?.id} />
+            <ConversationBody conversation={conversation} live={live} onRetry={() => forget(key)} onOpenCitation={setOpenCitation} onInspect={inspect} inspectedId={inspected?.id} />
           </div>
         </div>
 
         <div className="shrink-0 px-4 pb-3 pt-2">
           <div className="mx-auto max-w-[720px] space-y-2">
+            {releases.error && (
+              <Alert tone="danger" action={<Button variant="outline" size="xs" onClick={releases.reload}>Try again</Button>}>Could not load releases.</Alert>
+            )}
+            {unavailable && releases.data && <Alert tone="warning">This target is unavailable. Choose another one to continue.</Alert>}
             {conversation.sendError ? (
               <Alert
                 tone="danger"
@@ -166,14 +157,14 @@ export function ChatPage() {
               onSubmit={() => void submit()}
               onStop={() => stop(key)}
               pending={conversation.pending}
-              disabled={conversation.status !== 'ready'}
+              disabled={conversation.status !== 'ready' || unavailable}
             />
           </div>
         </div>
       </div>
 
-      {inspectorOpen && docked ? <RetrievalInspector retrieval={inspected?.retrieval ?? null} citations={inspected?.citations ?? []} onClose={() => setInspectorOpen(false)} /> : null}
-      <Sheet open={inspectorOpen && !docked} onOpenChange={setInspectorOpen}>
+      {inspected && inspectorOpen && docked ? <RetrievalInspector retrieval={inspected?.retrieval ?? null} citations={inspected?.citations ?? []} onClose={() => setInspectorOpen(false)} /> : null}
+      <Sheet open={!!inspected && inspectorOpen && !docked} onOpenChange={setInspectorOpen}>
         <SheetContent title="Retrieval inspector" description="Passages ranked by similarity for this answer.">
           {inspected?.retrieval ? <RetrievalPassages retrieval={inspected.retrieval} citations={inspected.citations} /> : <p className="text-xs text-muted">Ask a question to see the passages it was built from.</p>}
         </SheetContent>

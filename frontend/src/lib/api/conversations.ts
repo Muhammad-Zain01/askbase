@@ -17,6 +17,9 @@ export const CitationSchema = z.object({
 });
 
 const RetrievalTraceSchema = z.object({
+  status: z.enum(['answered', 'conversation', 'no_answer']).nullish(),
+  requested_target: z.string().regex(/^(draft|live|r[1-9]\d*)$/).nullish(),
+  target: z.string().regex(/^(draft|r[1-9]\d*)$/).nullish(),
   activity: z.array(ActivitySchema).optional(),
   latency_ms: z.number().nonnegative(),
   passages: z.array(CitationSchema.extend({search: z.number().int().positive().optional(), rank: z.number().int().positive(), sent_to_model: z.boolean()})),
