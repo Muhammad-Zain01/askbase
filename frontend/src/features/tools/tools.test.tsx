@@ -1,9 +1,11 @@
 import {renderToStaticMarkup} from 'react-dom/server';
 import {MemoryRouter} from 'react-router';
 import {expect, it} from 'vitest';
+import type {DocumentTool} from '@/lib/api/document-tools';
 import type {Integration, ToolCatalog} from '@/lib/api/tools';
 import {newsUnavailable, providerDraft, webAssignments} from './web-tools';
 import {ToolChoices, WebSettings} from './add-tool-drawer';
+import {NothingShared, SetupSteps} from './document-tool-drawer';
 import {ToolsTable} from './tools-table';
 
 const firecrawl: Integration = {
@@ -39,6 +41,33 @@ it('offers a single Web search tool before configuration', () => {
   expect(html).toContain('Set up');
   expect(html).not.toContain('combobox');
   expect(html).not.toContain('role="switch"');
+});
+
+const notion: DocumentTool = {id: 'notion', name: 'Notion', connected: true, enabled: true, account: 'Acme workspace'};
+const drive: DocumentTool = {id: 'google_drive', name: 'Google Drive', connected: true, enabled: false, account: 'bot@acme.example'};
+
+it('offers Notion and Google Drive beside Web search', () => {
+  const html = renderToStaticMarkup(<ToolChoices added={false} onSelect={() => {}} documents={[notion, drive]} />);
+  expect(html.match(/<button/g)).toHaveLength(3);
+  expect(html.match(/Added/g)).toHaveLength(1);
+  expect(html).toContain('Google Drive');
+});
+
+it('lists only document tools that are turned on', () => {
+  const html = renderToStaticMarkup(
+    <MemoryRouter>
+      <ToolsTable catalog={catalog} documents={[notion, drive]} onRemove={() => {}} onConfigure={() => {}} />
+    </MemoryRouter>,
+  );
+  expect(html).toContain('Acme workspace');
+  expect(html).toContain('Remove Notion');
+  expect(html).not.toContain('Google Drive');
+});
+
+it('explains where to get each key and what to share', () => {
+  expect(renderToStaticMarkup(<SetupSteps id="notion" />)).toContain('API token');
+  expect(renderToStaticMarkup(<SetupSteps id="google_drive" />)).toContain('service account');
+  expect(renderToStaticMarkup(<NothingShared tool={drive} account="bot@acme.example" />)).toContain('bot@acme.example');
 });
 
 it('groups active capabilities in one row and makes reader-only access explicit', () => {

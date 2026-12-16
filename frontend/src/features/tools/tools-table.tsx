@@ -1,6 +1,8 @@
 import {BookOpen, Globe, Settings2, Trash2, type LucideIcon} from 'lucide-react';
 import {Link} from 'react-router';
+import type {DocumentTool} from '@/lib/api/document-tools';
 import type {ToolCatalog} from '@/lib/api/tools';
+import {documentTools} from './document-tools';
 import {activeCapabilities} from './web-tools';
 import {Badge} from '@/ui/badge';
 import {Button} from '@/ui/button';
@@ -19,8 +21,11 @@ function ToolName({icon: Icon, name, detail}: {icon: LucideIcon; name: string; d
   );
 }
 
-export function ToolsTable({catalog, onConfigure, onRemove}: {
+export function ToolsTable({catalog, documents = [], onConfigure, onRemove, onConfigureDocument, onRemoveDocument}: {
   catalog: ToolCatalog;
+  documents?: DocumentTool[];
+  onConfigureDocument?: (tool: DocumentTool) => void;
+  onRemoveDocument?: (tool: DocumentTool) => void;
   onConfigure: () => void;
   onRemove: () => void;
 }) {
@@ -82,6 +87,27 @@ export function ToolsTable({catalog, onConfigure, onRemove}: {
               </TableCell>
             </TableRow>
           )}
+          {documents.filter((tool) => tool.enabled).map((tool) => (
+            <TableRow key={tool.id}>
+              <TableCell>
+                <ToolName icon={documentTools[tool.id].icon} name={tool.name} detail={documentTools[tool.id].detail} />
+              </TableCell>
+              <TableCell data-label="Integration" className="[overflow-wrap:anywhere]">{tool.account}</TableCell>
+              <TableCell data-label="Available in">Draft chat</TableCell>
+              <TableCell><Badge tone="success" dot>Active</Badge></TableCell>
+              <TableCell className="text-right">
+                <div className="flex justify-end gap-1">
+                  <Button variant="ghost" size="sm" aria-label={`Configure ${tool.name}`} onClick={() => onConfigureDocument?.(tool)}>
+                    <Settings2 aria-hidden />
+                    Configure
+                  </Button>
+                  <Button variant="ghost" size="icon-sm" aria-label={`Remove ${tool.name}`} onClick={() => onRemoveDocument?.(tool)}>
+                    <Trash2 aria-hidden />
+                  </Button>
+                </div>
+              </TableCell>
+            </TableRow>
+          ))}
         </TableBody>
       </Table>
     </TableFrame>

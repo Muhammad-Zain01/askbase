@@ -44,3 +44,16 @@ class ToolConnection(Base):
     @property
     def credentials(self) -> tuple[str, list[str] | None]:
         return self.encrypted_key, self.websites if self.restrict_websites else None
+
+
+class DocumentConnection(Base):
+    """A tested key for a service that holds the team's documents. Rows exist only for keys that worked."""
+
+    __tablename__ = "document_connections"
+    org_id: Mapped[str] = mapped_column(Text, ForeignKey("organizations.id"), primary_key=True)
+    provider: Mapped[str] = mapped_column(Text, primary_key=True)
+    encrypted_key: Mapped[str] = mapped_column(Text)
+    # What the key belongs to, shown to admins: a workspace name or a service account address.
+    account: Mapped[str] = mapped_column(Text)
+    enabled: Mapped[bool] = mapped_column(Boolean)
+    tested_at: Mapped[str] = mapped_column(Text)

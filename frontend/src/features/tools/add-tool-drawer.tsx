@@ -1,33 +1,57 @@
-import {ChevronRight, Globe} from 'lucide-react';
+import {ChevronRight, Globe, type LucideIcon} from 'lucide-react';
 import {useState, type ReactNode} from 'react';
 import {Link} from 'react-router';
+import type {DocumentTool, DocumentToolId} from '@/lib/api/document-tools';
 import type {Integration, Policy, ToolCatalog, WebLimits, WebTool} from '@/lib/api/tools';
 import {Alert} from '@/ui/alert';
 import {Badge} from '@/ui/badge';
 import {Button} from '@/ui/button';
 import {ConnectionEditor} from '@/features/settings/connection-editor';
+import {documentTools} from './document-tools';
 import {OperationLimits} from './operation-limits';
 import {Select} from '@/ui/select';
 import {SheetClose, SheetContent} from '@/ui/sheet';
 import {Switch} from '@/ui/switch';
 import {activeCapabilities, capabilities, newsUnavailable, providerDraft, webAssignments, type Draft} from './web-tools';
 
-export function ToolChoices({added, onSelect}: {added: boolean; onSelect: () => void}) {
+function ToolChoice({icon: Icon, name, detail, added, onSelect}: {
+  icon: LucideIcon;
+  name: string;
+  detail: string;
+  added: boolean;
+  onSelect: () => void;
+}) {
   return (
     <button type="button" onClick={onSelect}
       className="focus-ring flex w-full items-center gap-3 rounded-lg border border-border p-4 text-left hover:bg-fg/4">
-      <Globe aria-hidden className="size-5 shrink-0 text-muted" />
+      <Icon aria-hidden className="size-5 shrink-0 text-muted" />
       <span className="min-w-0 flex-1">
         <span className="flex flex-wrap items-center gap-2 text-sm font-medium">
-          Web search {added && <Badge tone="success" dot>Added</Badge>}
+          {name} {added && <Badge tone="success" dot>Added</Badge>}
         </span>
-        <span className="mt-1 block text-xs text-muted">
-          Search the web, read pages and research topics with Context.dev or Firecrawl.
-        </span>
+        <span className="mt-1 block text-xs text-muted">{detail}</span>
       </span>
       <span className="text-xs font-medium">{added ? 'Configure' : 'Set up'}</span>
       <ChevronRight className="size-4 shrink-0 text-muted" aria-hidden />
     </button>
+  );
+}
+
+export function ToolChoices({added, onSelect, documents = [], onSelectDocument}: {
+  added: boolean;
+  onSelect: () => void;
+  documents?: DocumentTool[];
+  onSelectDocument?: (id: DocumentToolId) => void;
+}) {
+  return (
+    <div className="space-y-2">
+      <ToolChoice icon={Globe} name="Web search" added={added} onSelect={onSelect}
+        detail="Search the web, read pages and research topics with Context.dev or Firecrawl." />
+      {documents.map((tool) => (
+        <ToolChoice key={tool.id} icon={documentTools[tool.id].icon} name={tool.name} detail={documentTools[tool.id].detail}
+          added={tool.enabled} onSelect={() => onSelectDocument?.(tool.id)} />
+      ))}
+    </div>
   );
 }
 
@@ -128,8 +152,10 @@ export function WebSettings({providers, provider, select, enabled, toggle, limit
   );
 }
 
-export function AddToolDrawer({catalog, configuring, busy, error, onSave, reload, onBusy, initialProvider}: {
+export function AddToolDrawer({catalog, documents, onSelectDocument, configuring, busy, error, onSave, reload, onBusy, initialProvider}: {
   catalog: ToolCatalog;
+  documents?: DocumentTool[];
+  onSelectDocument: (id: DocumentToolId) => void;
   configuring: boolean;
   busy: boolean;
   error: string;
@@ -160,7 +186,7 @@ export function AddToolDrawer({catalog, configuring, busy, error, onSave, reload
   if (!setup) {
     return (
       <SheetContent title="Add tool" description="Choose a tool to set up for your assistant.">
-        <ToolChoices added={added} onSelect={() => setSetup(true)} />
+        <ToolChoices added={added} onSelect={() => setSetup(true)} documents={documents} onSelectDocument={onSelectDocument} />
       </SheetContent>
     );
   }
