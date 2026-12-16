@@ -49,6 +49,17 @@ class DependencyTests(AppTestCase):
             auth.me.assert_called_once_with(user)
         self.assertNotEqual(self.client.get("/api/v1/auth/me").json(), user)
 
+    def test_unexpected_dependency_failure_is_redacted_and_request_local(self):
+        auth = Mock()
+        auth.authenticate.side_effect = RuntimeError("private-sentinel")
+        with patch.dict(self.app.dependency_overrides, {get_auth_controller: lambda: auth}):
+            with self.assertLogs("uvicorn.error", level="WARNING") as logs:
+                response = self.client.get("/api/v1/auth/me")
+            self.assertEqual(response.status_code, 500)
+            self.assertIn("category=unexpected", logs.output[0])
+            self.assertNotIn("private-sentinel", response.text + str(logs.output))
+        self.assertEqual(self.client.get("/api/v1/auth/me").status_code, 200)
+
     def test_concurrent_requests_keep_tenant_and_controller_separate(self):
         org_ids = [self.org_id, self.create_org("Other")]
         barrier = Barrier(2)

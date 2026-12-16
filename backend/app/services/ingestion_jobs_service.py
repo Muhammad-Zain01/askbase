@@ -1,6 +1,6 @@
 import logging
 
-from app.core.errors import ServiceError, safe_error_message
+from app.core.errors import ServiceError, failure_kind, safe_error_message
 from app.repositories.ingestion_job_repository import DISCOVERY, FILE, REINDEX, WEBSITE
 from app.schemas.rag import UploadAccepted
 from app.services.background_jobs import BackgroundJobs
@@ -122,7 +122,7 @@ class IngestionJobsService(BackgroundJobs):
                 limit = job["details"]["page_limit"]
                 discovery = WebsiteCrawler(job["title"]).discover(limit, lambda count: progress("fetching", count, limit))
         except Exception as exc:
-            logger.warning("Ingestion job %s failed (%s)", job_id, type(exc).__name__)
+            logger.warning("Ingestion job %s failed (%s)", job_id, failure_kind(exc))
             error = safe_error_message(exc)
             if job["kind"] == WEBSITE:
                 source_status, source_error = "failed", error

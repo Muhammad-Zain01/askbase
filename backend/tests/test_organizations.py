@@ -172,6 +172,8 @@ class IsolationTests(AppTestCase):
 
     def test_evaluations_are_scoped_to_the_organization(self):
         service = self.services.evaluations
+        # This test claims its own job. Do not also enqueue it for an independent worker.
+        publish = self.enterContext(patch.object(service, "publish"))
         document = self.client.get(f"{self.base}/documents").json()[0]
         evaluations = f"{self.base}/evaluations"
         ids = self.client.post(f"{evaluations}/datasets", json={"document_id": document["id"]}).json()
@@ -197,3 +199,4 @@ class IsolationTests(AppTestCase):
         self.assertEqual(self.client.get(f"{theirs}/passages?document_id={document['id']}").status_code, 404)
         self.client.patch(f"{theirs}/settings", json={**self.client.get(f"{theirs}/settings").json(), "question_count": 3})
         self.assertEqual(self.client.get(f"{evaluations}/settings").json()["question_count"], 25)
+        publish.assert_called_once_with(self.org_id, ids["job_id"])

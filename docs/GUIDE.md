@@ -209,6 +209,14 @@ npm --prefix frontend ci
 Vite serves [the app](http://127.0.0.1:5173). FastAPI serves [API docs](http://127.0.0.1:8000/docs).
 Ctrl+C stops local processes and leaves PostgreSQL, Redis and Qdrant running.
 
+## Recover a failed request
+
+A model key error leaves your session active. An administrator can check the
+connection in Settings. Check Jobs for upload or evaluation progress and the
+saved conversation for a chat result before retrying a timeout. The provider
+may have processed the request and charged for it. Test a connection again
+only when you are ready to make another request.
+
 ## Run the checks
 
 Set `TEST_DATABASE_URL` to a disposable PostgreSQL database where the test role can create
@@ -226,5 +234,28 @@ npm --prefix frontend run build
 ```
 
 Set `TEST_WORKER_REDIS_URL` to a separate disposable broker for the Celery process test. To run paid web checks, supply dedicated `FIRECRAWL_API_KEY` and `CONTEXTDEV_API_KEY` environment variables and run `ASKBASE_TEST_LIVE_WEB=1 backend/.venv/bin/python -m pytest backend/tests/test_live_web.py`. These twelve checks include crawls and research and can spend credits.
+
+### Workspace browser tests
+
+Use a disposable checkout without a real `.env`, provider keys or tracing configuration.
+Build the frontend first. The runner needs Node, a locally available Playwright module
+(resolvable by Node, for example through `NODE_PATH`) and its matching Chromium browser.
+It does not install either. Set all four test URLs above to dedicated services on
+`127.0.0.1` with unique, non-default ports. Start with empty Qdrant and Redis instances.
+Run one journey at a time, separately from pytest. Give each invocation an empty
+worker broker database, for example by selecting a fresh database number on the
+dedicated test Redis instance in `TEST_WORKER_REDIS_URL`.
+
+```bash
+cd backend
+PYTHONPATH=. .venv/bin/python tests/workspace.py E0-A 1440
+```
+
+Choose `E0-A` for setup, indexing, chat, releases and evaluation, `E0-B` for settings
+validation and session recovery, `E0-C` for chat stream and response API failures,
+or `E0-D` for a failed embedding, denied cross-organization retry and successful owner retry. Run each at
+both widths, `1440` and `360`. The API and independent worker use a temporary schema,
+temporary files, the worker broker and a local model fixture. Remove the disposable
+services after the run, including any remaining rate counters and broker metadata.
 
 See [SPEC.md](SPEC.md) for product requirements and [PROCESS.md](PROCESS.md) for the pre-commit and pre-push checklists.

@@ -3,7 +3,7 @@ import type {ChatMessage} from '@/features/chat/conversation';
 import {CitationSheet} from '@/features/chat/citation-sheet';
 import {Composer} from '@/features/chat/composer';
 import {MessageView, PendingAnswer} from '@/features/chat/message-view';
-import {askVisitorQuestion, errorMessage, type Citation} from '@/lib/api';
+import {askVisitorQuestion, errorMessage, isAbort, type Citation} from '@/lib/api';
 import {useVisitorPresence} from './use-visitor-presence';
 import {RatingButtons} from './rating-buttons';
 import {Alert} from '@/ui/alert';
@@ -26,7 +26,7 @@ export function VisitorChat({orgId, name, showSources, opened: chatOpened}: {org
 
   const ask = async () => {
     const question = draft.trim();
-    if (!question || pending) return;
+    if (!question || controller.current) return;
     setMessages((current) => [...current, userMessage(`q${counter.current++}`, question)]);
     setDraft('');
     setError(null);
@@ -39,8 +39,9 @@ export function VisitorChat({orgId, name, showSources, opened: chatOpened}: {org
     } catch (caught) {
       setMessages((current) => current.slice(0, -1));
       setDraft((current) => current || question);
-      setError(controller.current.signal.aborted ? 'Stopped.' : errorMessage(caught));
+      if (!isAbort(caught)) setError(errorMessage(caught));
     } finally {
+      controller.current = null;
       setPending(false);
       requestAnimationFrame(() => end.current?.scrollIntoView({block: 'end'}));
     }
@@ -69,7 +70,7 @@ export function VisitorChat({orgId, name, showSources, opened: chatOpened}: {org
       </div>
       <div className="shrink-0 px-4 pb-3 pt-2">
         <div className="mx-auto max-w-[720px]">
-          <Composer onStop={() => controller.current?.abort()} value={draft} onChange={setDraft} onSubmit={() => void ask()} pending={pending} />
+          <Composer onStop={() => controller.current?.abort()} value={draft} onChange={(value) => { setDraft(value); setError(null); }} onSubmit={() => void ask()} pending={pending} />
         </div>
       </div>
       <CitationSheet citation={opened} onClose={() => setOpened(null)} />

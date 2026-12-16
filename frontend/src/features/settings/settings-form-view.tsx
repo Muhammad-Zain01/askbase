@@ -36,10 +36,15 @@ export function SettingsFormView({section, saved, options, onSave, saving, disab
     setSaveError('');
   };
 
-  const submit = async (event: FormEvent) => {
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (!dirty || saving || disabled) return;
     setSubmitted(true);
-    if (!dirty || disabled || Object.keys(errors).length) return;
+    if (Object.keys(errors).length) {
+      const form = event.currentTarget;
+      requestAnimationFrame(() => form.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus());
+      return;
+    }
     setSaveError('');
     try {
       await onSave(changes);

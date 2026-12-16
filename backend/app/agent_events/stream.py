@@ -7,7 +7,7 @@ from threading import BoundedSemaphore
 from fastapi.responses import StreamingResponse
 
 from app.agent_events.wire import Events, frame
-from app.core.errors import safe_error_message
+from app.core.errors import PUBLIC_FAILURE, safe_error_message
 
 
 class ChatPool:
@@ -54,7 +54,7 @@ def stream_turn(execute, *, public: bool, visible: bool, pool: ChatPool):
             except asyncio.CancelledError:
                 events.emit("run.cancelled", reason="Stopped")
             except Exception as exc:
-                message = "The assistant could not answer. Try again." if public else safe_error_message(exc)
+                message = PUBLIC_FAILURE if public else safe_error_message(exc)
                 events.emit("run.failed", code="answer_failed", message=message)
 
         task = pool.submit(produce)

@@ -1,0 +1,254 @@
+"""Explicit browser suite. Run from backend with PYTHONPATH=. and disposable services."""
+import argparse
+import os
+import socket
+import subprocess
+from collections import Counter
+from contextlib import ExitStack, closing, contextmanager
+from dataclasses import replace
+from datetime import datetime, timedelta, timezone
+from http.server import ThreadingHTTPServer
+from multiprocessing import get_context
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from threading import Thread
+from time import monotonic, sleep
+from unittest.mock import patch
+from urllib.parse import urlsplit
+
+import uvicorn
+from celery.signals import before_task_publish, worker_ready
+from httpx import Client
+from qdrant_client import QdrantClient
+from redis import Redis
+from sqlalchemy import Engine, event, text
+
+from app.agent_events.wire import frame
+from app.application import create_app
+from app.core.config import Settings
+from app.core.providers import PROVIDERS
+from app.repositories.vector_repository import Target, VectorRepository
+from app.workers.worker import run_worker
+from support import ProviderHandler
+from tests.postgres import test_schema
+
+# Independently expected (embedding, chat) HTTP attempts, including rejected requests.
+ATTEMPTS = {"E0-A": (3, 5), "E0-B": (2, 3), "E0-C": (3, 7), "E0-D": (2, 0)}
+FRONTEND = Path(__file__).resolve().parents[2] / "frontend"
+
+
+def service(name: str) -> str:
+    url = os.environ[name]
+    parsed = urlsplit(url)
+    if parsed.hostname != "127.0.0.1" or not parsed.port or parsed.port in (5432, 5433, 6333, 6379, 6380):
+        raise ValueError(f"{name} must point to an isolated loopback port")
+    return url
+
+
+def configure_provider(url: str) -> None:
+    for name, provider in PROVIDERS.items():
+        PROVIDERS[name] = replace(provider, url=url)
+
+
+def worker(config: Settings, provider_url: str, ready) -> None:
+    configure_provider(provider_url)
+
+    @worker_ready.connect(weak=False)
+    def mark_ready(**kwargs):
+        ready.set()
+
+    run_worker(config)
+
+
+@contextmanager
+def running_worker(config: Settings, provider_url: str):
+    context = get_context("spawn")
+    ready = context.Event()
+    child = context.Process(target=worker, args=(config, provider_url, ready))
+    child.start()
+    try:
+        if not ready.wait(30):
+            raise RuntimeError("Worker did not become ready")
+        yield
+    finally:
+        child.terminate()
+        child.join(20)
+        if child.is_alive():
+            child.kill()
+            child.join()
+        if child.exitcode != 0:
+            raise RuntimeError(f"Worker exit status {child.exitcode}")
+
+
+@contextmanager
+def serving(config: Settings):
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        server = uvicorn.Server(uvicorn.Config(create_app(config), access_log=False, log_level="warning"))
+        thread = Thread(target=server.run, kwargs={"sockets": [listener]})
+        thread.start()
+        try:
+            deadline = monotonic() + 15
+            while not server.started:
+                if not thread.is_alive() or monotonic() > deadline:
+                    raise RuntimeError("API did not become ready")
+                sleep(0.05)
+            yield f"http://127.0.0.1:{listener.getsockname()[1]}"
+        finally:
+            server.should_exit = True
+            thread.join(15)
+            if thread.is_alive():
+                raise RuntimeError("API did not drain")
+
+
+@contextmanager
+def model(fail_upload: bool):
+    with ThreadingHTTPServer(("127.0.0.1", 0), ProviderHandler) as provider:
+        provider.requests = []
+        provider.credentials = []
+        provider.scripts = {}
+        provider.fail_embedding = fail_upload
+        thread = Thread(target=provider.serve_forever)
+        thread.start()
+        try:
+            yield provider
+        finally:
+            provider.shutdown()
+            thread.join()
+
+
+def verify(engine: Engine, vectors: VectorRepository, case: str) -> None:
+    with engine.begin() as db:
+        org = db.execute(text("select id from organizations where name = 'Workspace A'")).scalar_one()
+
+        def rows(sql: str):
+            return db.execute(text(sql + " where org_id = :org"), {"org": org}).all()
+
+        assert rows("select status, attempts from ingestion_jobs") == [("completed", 2 if case == "E0-D" else 1)]
+        assert rows("select status, chunk_count from documents") == [("ready", 1)]
+        if case in ("E0-B", "E0-C"):
+            assert sorted(rows("select role from messages")) == [("assistant",), ("user",)]
+            assert rows("select status from visitor_exchanges") == ([("answered",)] if case == "E0-C" else [])
+        if case == "E0-A":
+            assert rows("select status from evaluation_runs") == [("completed",)]
+            result, = rows("select status, data from evaluation_results")
+            assert result.status == "completed" and result.data["metrics"]["expected_behavior"]["value"] == 1
+            assert sorted(rows("select number, point_count from releases")) == [(1, 1), (2, 1)]
+            assert rows("select release, feedback from visitor_exchanges") == [(2, "up")]
+            # Keep the rated exchange inside retention but outside a seven-day window.
+            aged = (datetime.now(timezone.utc) - timedelta(days=10)).isoformat()
+            db.execute(text("update visitor_exchanges set created_at = :at where org_id = :org"),
+                       {"org": org, "at": aged})
+            assert rows("select created_at, feedback from visitor_exchanges") == [(aged, "up")]
+            messages = rows("select role, citations from messages")
+            assert sorted(row.role for row in messages) == ["assistant", "user"]
+            citation, = next(row.citations for row in messages if row.role == "assistant")
+            assert citation["filename"] == "policy.md"
+            assert citation["text"] == "Returns are accepted within 30 days."
+            assert rows("select review_status from evaluation_cases") == [("approved",)]
+            assert rows("select status from evaluation_jobs") == [("completed",)]
+        else:
+            assert not rows("select id from evaluation_jobs")
+    passage, = vectors.passages(org, Target.draft())
+    assert passage["text"] == "Returns are accepted within 30 days."
+
+
+def cleanup(engine: Engine, vectors: VectorRepository) -> None:
+    with engine.connect() as db:
+        orgs = db.execute(text("select id from organizations")).scalars().all()
+    for org in orgs:
+        vectors.clear_live(org)
+        for number in (1, 2):
+            if vectors.release_exists(org, number):
+                vectors.delete_release(org, number)
+        vectors.reset_draft(org)
+
+
+@contextmanager
+def metrics(qdrant_url: str):
+    """Measure actual API-side statements and outgoing vector requests during the journey."""
+    counts = Counter()
+    send = Client.send
+
+    def count_statement(*args):
+        counts["sql"] += 1
+
+    def count_request(client, request, **kwargs):
+        if str(request.url).startswith(qdrant_url + "/"):
+            counts["qdrant " + request.method] += 1
+        return send(client, request, **kwargs)
+
+    event.listen(Engine, "before_cursor_execute", count_statement)
+    try:
+        with patch.object(Client, "send", count_request):
+            yield
+    finally:
+        event.remove(Engine, "before_cursor_execute", count_statement)
+        print("API", dict(counts))
+
+
+def run(case: str, width: int) -> None:
+    service("TEST_DATABASE_URL")
+    broker = service("TEST_WORKER_REDIS_URL")
+    if broker == service("TEST_REDIS_URL"):
+        raise ValueError("Use a separate test broker")
+    url = service("TEST_QDRANT_URL")
+    with ExitStack() as resources:
+        redis = resources.enter_context(closing(Redis.from_url(broker)))
+        if redis.dbsize():
+            raise RuntimeError("Use an empty dedicated test broker")
+        client = resources.enter_context(closing(QdrantClient(url=url, check_compatibility=False)))
+        before = client.get_collections()
+        if before.collections:
+            raise RuntimeError("Use a dedicated empty Qdrant instance and run journeys serially")
+        directory = Path(resources.enter_context(TemporaryDirectory()))
+        engine = resources.enter_context(test_schema())
+        config = Settings(database_url=engine.url.set(drivername="postgresql").render_as_string(hide_password=False),
+                          data_dir=directory, redis_url=broker, qdrant_url=url)
+        vectors = VectorRepository(client, directory, config.max_chunks)
+        resources.callback(cleanup, engine, vectors)
+        provider = resources.enter_context(model(case == "E0-D"))
+        provider_url = f"http://127.0.0.1:{provider.server_port}/api/v1"
+        configure_provider(provider_url)
+        calls = Counter()
+
+        def published(sender, **kwargs):
+            calls[sender] += 1
+
+        before_task_publish.connect(published)
+        resources.callback(before_task_publish.disconnect, published)
+        # Chromium can discard SSE response bodies once the client closes its reader.
+        # Check the real serialized events at the server and visible outcomes in Chromium.
+        frames = []
+        def capture(event):
+            encoded = frame(event)
+            assert "private-provider-sentinel" not in encoded and "AuthenticationError" not in encoded
+            frames.append((event["runId"], event["type"]))
+            return encoded
+
+        resources.enter_context(patch("app.agent_events.stream.frame", capture))
+        with running_worker(config, provider_url), serving(config) as origin, metrics(url):
+            subprocess.run(["node", str(FRONTEND / "e2e/workspace.cjs"), origin, case, str(width)],
+                           check=True, timeout=120)
+        starts = [run for run, kind in frames if kind == "run.started"]
+        ends = [run for run, kind in frames if kind in ("run.failed", "run.completed", "run.cancelled")]
+        assert starts == ends and len(starts) == {"E0-A": 2, "E0-B": 2, "E0-C": 4, "E0-D": 0}[case]
+        assert sum(kind == "run.failed" for _, kind in frames) == {"E0-B": 1, "E0-C": 2}.get(case, 0)
+        verify(engine, vectors, case)
+        print(case, width, "dispatches", dict(calls), "model", dict(Counter(p for p, _ in provider.requests)))
+        assert calls["askbase.ingest"] == (2 if case == "E0-D" else 1)
+        assert calls["askbase.evaluate"] == int(case == "E0-A")
+        embeddings, chat = ATTEMPTS[case]
+        assert Counter(path for path, _ in provider.requests) == Counter({
+            "/api/v1/embeddings": embeddings, "/api/v1/chat/completions": chat,
+        })
+    with closing(QdrantClient(url=url, check_compatibility=False)) as check:
+        assert check.get_collections() == before
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("case", choices=ATTEMPTS)
+    parser.add_argument("width", type=int, choices=[360, 1440])
+    args = parser.parse_args()
+    run(args.case, args.width)

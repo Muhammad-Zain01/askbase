@@ -156,12 +156,15 @@ def test_failed_backup_restarts_previous_stack(checkout):
 
 
 def test_login_settings_are_applied_without_printing_invalid_values():
+    # macOS temporary directories already contain the word "private".
+    marker = "test-login-credential-sentinel"
     with patch("app.core.config.load_dotenv"), patch.dict(os.environ, {
-        "DATABASE_URL": "postgresql://example:private@localhost/test",
+        "DATABASE_URL": f"postgresql://example:{marker}@localhost/test",
         "SESSION_DAYS": "7", "SIGN_IN_AUDIT_DAYS": "14", "LOGIN_RATE_LIMIT": "3",
     }, clear=True):
         settings = Settings.from_env()
-        assert "private" not in repr(settings)
+        assert marker in settings.database_url
+        assert marker not in repr(settings)
         assert (settings.session_days, settings.sign_in_audit_days, settings.login_rate_limit) == (7, 14, 3)
         os.environ["LOGIN_RATE_LIMIT"] = "bad-input"
         with pytest.raises(ValueError, match=r"^LOGIN_RATE_LIMIT must be a positive integer\.$"):

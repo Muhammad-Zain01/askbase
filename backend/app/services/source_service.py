@@ -1,6 +1,6 @@
 import logging
 
-from app.core.errors import ServiceError, safe_error_message
+from app.core.errors import ServiceError, failure_kind, safe_error_message
 from app.repositories.source_repository import ACTIVE, PAGE_WORK
 from app.services.website_crawler import WebsiteCrawler
 
@@ -84,7 +84,7 @@ class SourceService:
                 self.process_page(org_id, source, page, crawler, report)
             except Exception as exc:
                 error = safe_error_message(exc)
-                logger.warning("Website page %s failed (%s)", page["id"], type(exc).__name__)
+                logger.warning("Website page %s failed (%s)", page["id"], failure_kind(exc))
                 optional_page = source["mode"] == "crawl" and page["url"] != source["url"]
                 status = "skipped" if optional_page and isinstance(exc, ServiceError) and exc.status_code == 415 else "failed"
                 self.repository.update_page(org_id, page["id"], status=status, error=error)

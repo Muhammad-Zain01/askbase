@@ -1,11 +1,12 @@
-export function streamFixture(body: unknown) {
-  if (!body || typeof body !== 'object' || !('answer' in body)) return JSON.stringify(body);
+export function streamFixture(body: unknown, status: number): Response {
+  if (body === undefined) return new Response(null, {status});
+  if (!body || typeof body !== 'object' || !('answer' in body)) return Response.json(body, {status});
   const {answer, ...data} = body;
   const content = [
     {type: 'text', text: answer},
     {type: 'custom', name: 'askbase.answer', data},
   ];
-  return [
+  const frames = [
     {type: 'run.started'},
     {type: 'message.completed', messageId: 'm', role: 'assistant', content},
     {type: 'run.completed', content, finishReason: 'stop'},
@@ -26,4 +27,5 @@ export function streamFixture(body: unknown) {
         '\n\n',
     )
     .join('');
+  return new Response(frames, {status, headers: {'Content-Type': 'text/event-stream'}});
 }

@@ -33,7 +33,7 @@ export type ConversationAction =
   | {type: 'send-started'; key: string; message: ChatMessage}
   /** `sessionId` is where the conversation lives now: a new conversation moves to the session the backend created. */
   | {type: 'send-succeeded'; key: string; sessionId: string; answer: ChatMessage}
-  | {type: 'send-failed'; key: string; messageId: string; error: string}
+  | {type: 'send-failed'; key: string; messageId: string; error: string | null}
   | {type: 'send-error-dismissed'; key: string};
 
 export const EMPTY_CONVERSATION: Conversation = {status: 'ready', loadError: null, messages: [], draft: '', pending: false, sendError: null};
@@ -61,7 +61,7 @@ export function conversationsReducer(conversations: Conversations, action: Conve
       return rest;
     }
     case 'draft-changed':
-      return change(conversations, action.key, (current) => ({...current, draft: action.draft}));
+      return change(conversations, action.key, (current) => ({...current, draft: action.draft, sendError: null}));
     case 'progress':
       return change(conversations, action.key, (current) => ({...current, activity: action.activity}));
     case 'send-started':

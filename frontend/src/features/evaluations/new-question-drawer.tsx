@@ -1,7 +1,9 @@
 import {useState} from 'react';
 import type {CaseInput, Passage} from '@/lib/api/evaluations';
 import type {DocumentRecord} from '@/lib/api/documents';
+import {useDocuments} from '@/features/documents/documents-context';
 import {Alert} from '@/ui/alert';
+import {Button} from '@/ui/button';
 import {Field} from '@/ui/input';
 import {Select} from '@/ui/select';
 import {Sheet, SheetContent} from '@/ui/sheet';
@@ -12,7 +14,14 @@ import {usePassages} from './use-evaluation-data';
 const BLANK: CaseInput = {question: '', reference_answer: '', evidence: [], kind: 'answer', review_status: 'pending'};
 
 function NewQuestionBody({documents, defaultDocumentId, onSave, onClose}: {documents: DocumentRecord[]; defaultDocumentId: string; onSave: (documentId: string, body: CaseInput) => Promise<void>; onClose: () => void}) {
-  const [documentId, setDocumentId] = useState(documents.some((d) => d.id === defaultDocumentId) ? defaultDocumentId : (documents[0]?.id ?? ''));
+  const {loading, error, refresh} = useDocuments();
+  const [documentId, setDocumentId] = useState('');
+  // The drawer can open before the first list arrives. Pin the initial choice
+  // once available so a later refresh cannot move a draft to another document.
+  if (!documentId && documents[0]) {
+    const initial = documents.find((item) => item.id === defaultDocumentId) ?? documents[0];
+    setDocumentId(initial.id);
+  }
   const passages = usePassages(documentId);
   const texts: Passage[] = passages.data ?? [];
 
@@ -29,7 +38,10 @@ function NewQuestionBody({documents, defaultDocumentId, onSave, onClose}: {docum
             <CaseEditor key={documentId} title="New question" initial={BLANK} passages={texts} onCancel={onClose} onSave={(body) => onSave(documentId, body)} />
           </div>
         ) : null}
-        {!documents.length ? <Alert tone="info">Upload and ingest a document on the Ingestion page first.</Alert> : null}
+        {error && <Alert tone="danger" title="Could not refresh documents" action={<Button variant="outline" size="sm" onClick={refresh}>Try again</Button>}>{error}</Alert>}
+        {!documents.length && !error && (loading
+          ? <Skeleton className="h-12" role="status" aria-label="Loading documents" />
+          : <Alert tone="info">Upload and ingest a document on the Ingestion page first.</Alert>)}
       </div>
     </SheetContent>
   );

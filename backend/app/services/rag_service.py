@@ -12,7 +12,7 @@ from langchain_core.messages import AIMessage
 from openai import APIStatusError
 from pydantic import ValidationError
 
-from app.core.errors import ServiceError
+from app.core.errors import TIMEOUT, ServiceError
 from app.repositories.vector_repository import Target
 from app.services.retrieval_service import RetrievalService
 from app.schemas.rag import ChatRequest, ChatResponse, Citation, ModelAnswer
@@ -78,7 +78,7 @@ class RagService:
         except (BudgetExceeded, ModelCallLimitExceededError):
             return ChatResponse(answer=NO_ANSWER, status="no_answer"), None
         except TimeoutError as exc:
-            raise ServiceError(504, "The assistant timed out. Try again.") from exc
+            raise ServiceError(504, TIMEOUT) from exc
         except APIStatusError as exc:
             if exc.status_code in (400, 404):
                 raise ServiceError(502, "Choose an available model supporting tools and JSON responses.") from exc

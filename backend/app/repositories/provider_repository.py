@@ -53,7 +53,9 @@ class ProviderRepository(OrgRepository):
         with self.read() as session:
             item = session.get(ProviderCredential, (org_id, provider))
             if item is None:
-                raise ServiceError(503, f"Add an API key for {PROVIDERS[provider].name} in organization Settings.")
+                name = PROVIDERS[provider].name
+                raise ServiceError(503, f"Ask an admin to add the {name} API key for chat and embedding "
+                                        "in organization Settings.")
             encrypted_key = item.encrypted_key
         return self.decrypt(encrypted_key)
 

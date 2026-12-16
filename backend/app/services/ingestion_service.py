@@ -4,11 +4,8 @@ import os
 from pathlib import Path
 from uuid import NAMESPACE_URL, uuid4, uuid5
 
-from openai import APIError
-from qdrant_client.http.exceptions import ResponseHandlingException, UnexpectedResponse
-
 from app.core.config import EMBEDDING_MODELS, Settings
-from app.core.errors import ServiceError
+from app.core.errors import ServiceError, safe_error_message
 from app.core.process_lock import OrgLocks
 from app.repositories.document_repository import DocumentRepository
 
@@ -141,13 +138,7 @@ class IngestionService:
         return len(passages)
 
     @staticmethod
-    def index_error(exc):
-        if isinstance(exc, ServiceError):
-            return exc.detail
-        if isinstance(exc, APIError):
-            return f"Model request failed ({type(exc).__name__}, status={getattr(exc, 'status_code', None)})."
-        if isinstance(exc, (ResponseHandlingException, UnexpectedResponse)):
-            return "Qdrant indexing failed."
+    def index_error(exc: Exception) -> str:
         if isinstance(exc, FileNotFoundError):
             return "The saved upload is missing. Upload the file again."
-        return f"Ingestion failed ({type(exc).__name__})."
+        return safe_error_message(exc, role="embedding")

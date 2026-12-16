@@ -6,7 +6,7 @@ const ORG = 'org-1';
 const BASE = '/api/v1/orgs/org-1';
 
 const respond = (status: number, body: unknown) =>
-  vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(body === undefined ? null : streamFixture(body), {status}));
+  vi.spyOn(globalThis, 'fetch').mockResolvedValue(streamFixture(body, status));
 
 const sentBody = (fetch: ReturnType<typeof respond>, call = 0): unknown => JSON.parse(fetch.mock.calls[call]![1]!.body as string);
 

@@ -312,6 +312,16 @@ history retention to every exchange.
 - Public endpoints expose only the live release of a published assistant.
 - Passwords, session tokens, response API keys and model provider credentials are never stored or logged in
   readable form.
+- A provider credential rejection does not invalidate a workspace session. Workspace
+  users see recovery advice for failed operations. Public assistant errors omit provider
+  and organization settings. Validation errors identify the field without copying its value.
+- Job failures, evaluation errors and terminal chat events use safe descriptions.
+  New judge errors identify the recovery category without exposing exception names.
+  A timeout after dispatch can still incur a charge. The UI must not repeat a request
+  automatically to recover its result. A malformed reply cannot confirm a save.
+- Jobs polls while work is queued or running. It refreshes after submissions, on
+  entering Jobs and when the browser regains focus. Retry failures remain visible.
+  Cancelling chat restores the draft without presenting a provider failure.
 
 ## Definition of success
 

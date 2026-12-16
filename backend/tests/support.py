@@ -1,8 +1,10 @@
 import json
 import os
+import re
 import threading
 import unittest
 from dataclasses import replace
+from hashlib import sha256
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -42,6 +44,12 @@ def agent_message(messages, scripts):
         return final("Hello! How can I help with your documents?", [], "conversation")
     if not results:
         return call("retrieve_knowledge", query=question)
+    if question == "How long are returns accepted?":
+        passages = json.loads(results[-1]["content"])
+        for passage in passages:
+            if "Returns are accepted within 30 days." in passage["text"]:
+                return final("30 days. [1]", [passage["id"]])
+        return final("No evidence.", [], "insufficient_information")
     if question == "Invalid JSON?":
         return {"role": "assistant", "content": "broken"}
     if question == "Invalid citation?":
@@ -60,6 +68,15 @@ def call(name, call_id="call_1", **arguments):
         {"id": call_id, "type": "function", "function": {"name": name, "arguments": json.dumps(arguments)}}]}
 
 
+def embedding(text: str, dimensions: int) -> list[float]:
+    """Stable word overlap for ranking fixtures, independent of Python's randomized hash."""
+    vector = [0.0] * dimensions
+    for word in re.findall(r"\w+", text.casefold()) or [""]:
+        index = int.from_bytes(sha256(word.encode()).digest()[:4], "big") % dimensions
+        vector[index] += 1.0
+    return vector
+
+
 class ProviderHandler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
@@ -68,20 +85,28 @@ class ProviderHandler(BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         self.server.requests.append((self.path, body))
         self.server.credentials.append(self.headers.get("Authorization"))
-        if body.get("model") == "test/missing-model":
-            encoded = json.dumps({"error": {"message": "No endpoints found", "code": 404}}).encode()
-            self.send_response(404)
+        reject = self.path.endswith("/embeddings") and getattr(self.server, "fail_embedding", False)
+        if self.path.endswith("/chat/completions"):
+            reject = body["messages"][-1]["content"] == "Reject this request"
+        if reject or body.get("model") == "test/missing-model":
+            status = 401 if reject else 404
+            message = "private-provider-sentinel" if reject else "No endpoints found"
+            self.server.fail_embedding = False
+            encoded = json.dumps({"error": {"message": message, "code": status}}).encode()
+            self.send_response(status)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(encoded)))
             self.end_headers()
             self.wfile.write(encoded)
             return
         if self.path.endswith("/embeddings"):
+            model = body["model"]
+            dimensions = EMBEDDING_MODELS[model if "/" in model else "openai/" + model]
             result = {
-                "object": "list", "model": body["model"],
+                "object": "list", "model": model,
                 "data": [
-                    {"index": i, "object": "embedding", "embedding": [1.0] + [0.0] * (EMBEDDING_MODELS[body["model"] if "/" in body["model"] else "openai/" + body["model"]] - 1)}
-                    for i, _ in enumerate(body["input"])
+                    {"index": i, "object": "embedding", "embedding": embedding(text, dimensions)}
+                    for i, text in enumerate(body["input"])
                 ],
                 "usage": {"prompt_tokens": 10, "total_tokens": 10},
             }

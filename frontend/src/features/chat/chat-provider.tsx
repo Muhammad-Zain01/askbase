@@ -51,7 +51,7 @@ export function ChatProvider({children}: {children: ReactNode}) {
         refreshSessions();
         return result.sessionId;
       } catch (error) {
-        dispatch({type: 'send-failed', key, messageId: asked.id, error: isAbort(error) ? 'Stopped.' : errorMessage(error)});
+        dispatch({type: 'send-failed', key, messageId: asked.id, error: isAbort(error) ? null : errorMessage(error)});
         return null;
       } finally {
         sending.current.delete(key);

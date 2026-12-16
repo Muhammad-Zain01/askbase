@@ -3,6 +3,7 @@ import {errorMessage, isAbort} from '@/lib/api';
 
 interface Entry<T> {
   key: string;
+  revision: number;
   data?: T;
   error?: string;
 }
@@ -49,10 +50,10 @@ export function useResource<T>(
     if (key === null) return;
     const controller = new AbortController();
     loader.current(controller.signal).then(
-      (data) => setEntry({key, data}),
+      (data) => { if (!controller.signal.aborted) setEntry({key, revision: reloads, data}); },
       (error: unknown) => {
         if (controller.signal.aborted || isAbort(error)) return;
-        setEntry((previous) => ({key, data: previous?.key === key ? previous.data : undefined, error: errorMessage(error)}));
+        setEntry((previous) => ({key, revision: reloads, data: previous?.key === key ? previous.data : undefined, error: errorMessage(error)}));
       },
     );
     return () => controller.abort();
@@ -60,12 +61,14 @@ export function useResource<T>(
 
   const current = key !== null && entry?.key === key ? entry : null;
   const shown = current ?? (options.keepPrevious && key !== null ? entry : null);
-  const interval = poll ? poll(shown?.data) : null;
+  // Start the next delay only after this request settles. A slow response must
+  // never be cancelled by the timer that is supposed to follow it.
+  const interval = poll && current?.revision === reloads ? poll(current.data) : null;
   useEffect(() => {
     if (!interval) return;
-    const timer = window.setInterval(() => setReloads((count) => count + 1), interval);
-    return () => window.clearInterval(timer);
-  }, [interval]);
+    const timer = window.setTimeout(reload, interval);
+    return () => window.clearTimeout(timer);
+  }, [interval, reload]);
 
   return {
     data: shown?.data,

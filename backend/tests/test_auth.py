@@ -51,6 +51,14 @@ class AccountTests(AuthCase):
         self.assertIn("httponly", cookie)
         self.assertIn("samesite=lax", cookie)
 
+    def test_login_validation_preserves_location_without_echoing_credentials(self):
+        browser = self.browser()
+        response = browser.post("/api/v1/auth/login", json={"email": {}, "password": "private-sentinel"})
+        self.assertEqual(response.status_code, 422)
+        self.assertEqual(response.json()["detail"][0]["loc"], ["body", "email"])
+        self.assertNotIn("private-sentinel", response.text)
+        self.assertEqual(browser.get("/api/v1/auth/me").status_code, 401)
+
     def test_sign_in_and_out(self):
         client = self.browser()
         self.assertEqual(client.get("/api/v1/orgs").status_code, 401)

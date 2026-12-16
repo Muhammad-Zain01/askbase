@@ -5,7 +5,7 @@ import os
 from importlib.metadata import version
 from threading import Lock
 
-from app.core.errors import ServiceError, is_provider_outage, known_cause
+from app.core.errors import ServiceError, failure_kind, is_provider_outage, known_cause, safe_error_message
 from app.core.providers import PROVIDERS
 from app.repositories.provider_repository import ProviderRepository
 from app.services.evaluation_generation import grounded_cases, question_generator
@@ -19,6 +19,17 @@ os.environ.setdefault("RAGAS_DO_NOT_TRACK", "true")
 # error (never as a zero score), so a limit that is too low shows up in reports instead of silently lowering scores.
 GENERATOR_MAX_TOKENS = 4096
 JUDGE_MAX_TOKENS = 8192
+
+
+def judge_failure(error: Exception) -> str:
+    # Keep optional judge dependencies lazy and isolate their exception vocabulary here.
+    from instructor.core.exceptions import IncompleteOutputException, InstructorRetryException
+
+    if isinstance(error, IncompleteOutputException):
+        return "incomplete_output"
+    if isinstance(error, InstructorRetryException) and known_cause(error) is None:
+        return "invalid_output"
+    return failure_kind(error)
 
 
 class RagasService:
@@ -53,7 +64,7 @@ class RagasService:
         except Exception as exc:
             if known_cause(exc) is not None:
                 raise  # the provider, Qdrant or this app already has a readable message for it
-            raise ServiceError(502, f"The generator model could not produce usable questions ({type(exc).__name__}). Try a different generator model or fewer questions, then retry.") from exc
+            raise ServiceError(502, "The generator model could not produce usable questions. Try a different generator model or fewer questions, then retry.") from exc
 
     def _generate(self, org_id, passages, config, usage=None):
         from langchain_core.documents import Document
@@ -141,6 +152,6 @@ class RagasService:
                 except Exception as exc:
                     if is_provider_outage(exc):
                         raise  # every other question would fail the same way: let the job stop and say why
-                    scores[name] = {"value": None, "status": "error", "error_type": type(exc).__name__,
-                                    "reason": f"Judge failed ({type(exc).__name__})."}
+                    scores[name] = {"value": None, "status": "error", "error_type": judge_failure(exc),
+                                    "reason": safe_error_message(exc)}
         return scores

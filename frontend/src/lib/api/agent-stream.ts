@@ -1,6 +1,6 @@
 import {AgentStore, consumeAgentStream, decodeAgentEventStream, type ChatAdapter} from '@agentdock-ai/react';
 import {z} from 'zod';
-import {ApiError, call, json} from './http';
+import {ApiError, call, isAbort, json, readableMessage} from './http';
 
 export const ActivitySchema = z.object({
   toolCallId: z.string(),
@@ -11,6 +11,7 @@ export const ActivitySchema = z.object({
   elapsed: z.number().optional(),
 });
 export type Activity = z.infer<typeof ActivitySchema>;
+const INTERRUPTED = 'The answer stream was interrupted. Check the conversation before retrying.';
 export type Progress = (activity: Activity[]) => void;
 
 // The application owns saved messages. AgentDock owns the live run until the server commits the turn.
@@ -20,6 +21,9 @@ export async function streamAnswer<T>(path: string, body: {question: string; pre
     async *sendMessage({signal}) {
       const response = await call(path, json('POST', body), signal);
       if (!response.body) throw new ApiError('The response stream was empty.');
+      if (response.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase() !== 'text/event-stream') {
+        throw new ApiError(INTERRUPTED);
+      }
       yield* decodeAgentEventStream(response.body, {signal});
     },
   };
@@ -45,8 +49,9 @@ export async function streamAnswer<T>(path: string, body: {question: string; pre
     signal?.throwIfAborted();
     const {events} = store.getSnapshot();
     const end = events.at(-1);
-    if (end?.type === 'run.failed') throw new ApiError(end.message);
-    if (end?.type !== 'run.completed') throw new ApiError('The answer was interrupted.');
+    if (end?.type === 'run.failed') throw new ApiError(readableMessage(end.message) ?? 'The assistant could not answer. Try again.');
+    if (end?.type === 'run.cancelled') throw new DOMException('Stopped', 'AbortError');
+    if (end?.type !== 'run.completed') throw new ApiError(INTERRUPTED);
     const meta = end.content.find((part) => part.type === 'custom' && part.name === 'askbase.answer');
     const answer = end.content
       .filter((part) => part.type === 'text')
@@ -56,6 +61,11 @@ export async function streamAnswer<T>(path: string, body: {question: string; pre
     const result = schema.safeParse({...meta.data, answer});
     if (!result.success) throw new ApiError('The response did not match the expected answer format.');
     return result.data;
+  } catch (error) {
+    signal?.throwIfAborted();
+    if (error instanceof ApiError || isAbort(error)) throw error;
+    // The protocol decoder may include raw frame contents in its diagnostic.
+    throw new ApiError(INTERRUPTED);
   } finally {
     stop();
   }

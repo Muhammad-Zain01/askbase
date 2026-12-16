@@ -60,3 +60,29 @@ describe('request', () => {
     await expect(listDocuments('org-1')).rejects.toThrow(/does not understand/);
   });
 });
+
+describe('response boundaries', () => {
+  it.each(['   ', '[object Object]', 'undefined', 'NaN'])('rejects placeholder detail %j', (msg) => {
+    for (const detail of [msg, [{msg: 'Value error, ' + msg}]]) {
+      expect(describeFailure(422, {detail})).toContain('HTTP 422');
+    }
+  });
+
+  it.each([401, 403, 404, 409, 422, 429, 503])('keeps HTTP %i when the proxy replaces JSON', async (status) => {
+    const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('<html>private</html>', {status}));
+    await expect(listDocuments('org-1')).rejects.toMatchObject({status, message: expect.not.stringMatching(/private|undefined|NaN|object Object/)});
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+
+  it('rejects HTML in place of an empty successful mutation', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('<html>private</html>'));
+    await expect(requestNoContent('/save', {method: 'POST'})).rejects.toThrow(/does not understand/);
+  });
+
+  it.each([200, 422])('preserves cancellation while reading an HTTP %i body', async (status) => {
+    const response = new Response(null, {status});
+    vi.spyOn(response, 'json').mockRejectedValue(new DOMException('Stopped', 'AbortError'));
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(response);
+    await expect(listDocuments('org-1')).rejects.toMatchObject({name: 'AbortError'});
+  });
+});

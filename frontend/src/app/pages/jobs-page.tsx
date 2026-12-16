@@ -107,6 +107,7 @@ const KIND_OPTIONS = [
 export function JobsPage() {
   const orgId = useOrgId();
   const jobs = useJobs();
+  const [retryError, setRetryError] = useState<string | null>(null);
   const [retrying, setRetrying] = useState<string | null>(null);
   const [status, setStatus] = useState<JobStatusFilter>('all');
   const [kind, setKind] = useState<JobKindFilter>('all');
@@ -116,12 +117,13 @@ export function JobsPage() {
   const retry = async (job: BackgroundJob) => {
     if (retrying) return;
     setRetrying(job.id);
+    setRetryError(null);
     try {
       const result = await retryBackgroundJob(orgId, job.id);
-      if (result.status === 'failed') toast.error(result.error ?? 'Could not queue the job.');
+      if (result.status === 'failed') setRetryError(result.error ?? 'Could not queue the job.');
       else toast.success('Job queued for retry');
     } catch (caught) {
-      toast.error(errorMessage(caught));
+      setRetryError(errorMessage(caught));
     } finally {
       jobs.reload();
       setRetrying(null);
@@ -134,6 +136,7 @@ export function JobsPage() {
         title="Jobs"
         info="Background work: ingestion, question generation and evaluation runs. Queued and running jobs appear first."
       />
+      {retryError && <Alert tone="danger" title="Could not retry job">{retryError}</Alert>}
       {jobs.error ? (
         <Alert tone="danger" title="Could not refresh jobs" action={<Button variant="outline" size="sm" onClick={jobs.reload}>Try again</Button>}>
           {jobs.error}

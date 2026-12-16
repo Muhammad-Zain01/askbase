@@ -168,6 +168,10 @@ Follow-ups pass only the previous exchange ID. Resolve at most four retained, co
 keys and rate limits (Phase 4), and drafts, releases and the live alias (Phase 3) are in place.
 
 Both browser chat POSTs return AgentDock SSE. The response API remains JSON. Chat cancellation must not save partial turns.
+Use `core/errors.py` for safe error messages and recovery categories. Keep `ServiceError` text
+application-owned. Never interpolate provider messages, input values or exception names into responses.
+Run the browser journeys in `backend/tests/workspace.py` and `frontend/e2e/workspace.cjs`
+with the isolated services described in the guide.
 
 Settings and Assistant use `features/settings/settings-tabs.tsx` for keyboard navigation and URL fragments.
 Assistant opens Sharing first, followed by Answers, Visitors, Widget and API keys. Keep the answer draft separate

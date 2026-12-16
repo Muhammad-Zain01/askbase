@@ -408,7 +408,8 @@ class ErrorMessageTests(unittest.TestCase):
     def test_an_unknown_error_gets_a_generic_message_without_its_text(self):
         from app.core.errors import safe_error_message
         message = safe_error_message(ValueError('private text'))
-        self.assertIn('ValueError', message)
+        self.assertNotIn('ValueError', message)
+        self.assertIn('try again', message)
         self.assertNotIn('private', message)
 
 
@@ -568,7 +569,8 @@ class EvaluationReviewTests(EvaluationHarness):
             item.start(); self.addCleanup(item.stop)
         scores = self.service.adapter.score(self.org_id, {'kind': 'answer', 'question': 'Q', 'reference_answer': 'R'}, execution, config)
         self.assertEqual(scores['faithfulness']['status'], 'error')
-        self.assertEqual(scores['faithfulness']['error_type'], 'Boom')
+        self.assertEqual(scores['faithfulness']['error_type'], 'unexpected')
+        self.assertNotIn('Boom', scores['faithfulness']['reason'])
         self.assertNotIn('private', scores['faithfulness']['reason'])
 
     def test_generation_failures_inside_ragas_become_an_actionable_message(self):
@@ -584,6 +586,7 @@ class EvaluationReviewTests(EvaluationHarness):
             with self.assertRaises(ServiceError) as caught:
                 self.service.adapter.generate(self.org_id, [{'text': 'T', 'chunk': 1}], config)
         self.assertIn('generator model', caught.exception.detail)
+        self.assertNotIn('RuntimeError', caught.exception.detail)
         self.assertNotIn('private', caught.exception.detail)
         # A provider error keeps its own message instead of being replaced.
         class RateLimited(BrokenGenerator):

@@ -53,3 +53,12 @@ it('scopes discovery, activation, review and removal and discards secrets in res
     [path + '/switch', 'PATCH', {name: 'dates.difference', enabled: false}],
   ]);
 });
+
+it('requires a confirmed connection test without replaying an ambiguous result', async () => {
+  const request = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response('<html>private</html>'))
+    .mockResolvedValueOnce(new Response(null, {status: 204}));
+  await expect(testConnection('org', 'firecrawl', 'https://example.org')).rejects.toThrow(/Check the result/);
+  expect(request).toHaveBeenCalledOnce();
+  await expect(testConnection('org', 'firecrawl', 'https://example.org/new')).resolves.toBeUndefined();
+  expect(request).toHaveBeenCalledTimes(2);
+});

@@ -103,14 +103,18 @@ export function scoreBand(value: number | null | undefined): {band: ScoreBand; l
 /** Why a judge failed, in words that say what to do. An error is never a zero: that score was not measured. */
 export function explainJudgeError(errorType: string | undefined): string {
   switch (errorType) {
+    case 'incomplete_output':
     case 'IncompleteOutputException':
       return 'The judge model’s reply was cut off before it finished. Run again, or choose a judge model that can write longer replies.';
+    case 'timeout':
     case 'TimeoutError':
     case 'APITimeoutError':
     case 'ReadTimeout':
-      return 'The judge took too long to reply. Raise the request timeout in Settings and run again.';
+      return 'The judge reached its timeout. The request may have been charged. Check its status before retrying.';
+    case 'rate_limit':
     case 'RateLimitError':
       return 'The provider asked us to slow down. Wait a moment and run again.';
+    case 'invalid_output':
     case 'ValidationError':
     case 'InstructorRetryException':
       return 'The judge’s reply could not be understood. Run again, or try a different judge model.';

@@ -12,14 +12,14 @@ MAX_RETENTION_DAYS = 3650
 
 def normalize_origin(value: str) -> str:
     """`https://example.com` or `http://localhost:3000`: a scheme, a host and an optional port, nothing else."""
-    parts = urlsplit(value.strip())
     try:
-        port = parts.port
+        parts = urlsplit(value.strip())
+        _ = parts.port  # Validate the port before returning the origin.
     except ValueError:
-        port = -1
-    if (parts.scheme not in ("http", "https") or not parts.hostname or port == -1
+        raise ValueError("Enter a website origin such as https://example.com.") from None
+    if (parts.scheme not in ("http", "https") or not parts.hostname
             or parts.path not in ("", "/") or parts.query or parts.fragment or parts.username or parts.password):
-        raise ValueError(f"{value.strip()!r} is not a website origin. Use a form such as https://example.com.")
+        raise ValueError("Enter a website origin such as https://example.com.")
     return f"{parts.scheme}://{parts.netloc.lower()}"
 
 

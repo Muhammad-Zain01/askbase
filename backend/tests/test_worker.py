@@ -8,9 +8,71 @@ from time import monotonic, sleep
 from unittest import skipUnless
 from unittest.mock import patch
 
+from sqlalchemy import event
+
 from support import AppTestCase, ProviderHandler, REDIS_URL
 
 BROKER = os.environ.get("TEST_WORKER_REDIS_URL")
+
+
+class IngestionFailureTests(AppTestCase):
+    def test_job_history_is_bounded_and_query_count_is_independent_of_size(self):
+        other = self.create_org("Other")
+        statements = []
+
+        def count(*args):
+            statements.append(args[2])
+
+        event.listen(self.services.engine, "before_cursor_execute", count)
+        self.addCleanup(event.remove, self.services.engine, "before_cursor_execute", count)
+        sizes = []
+        for size in (0, 1, 100, 101):
+            with self.database() as db:
+                db.execute("""
+                    insert into ingestion_jobs
+                        (org_id, id, kind, target_id, title, status, completed, total, attempts, created_at, finished_at)
+                    select %s, 'job-' || n, 'ingest_file', 'doc-' || n, 'example', 'failed', 0, 1, 1,
+                           '2026-01-01T00:00:00Z', '2026-01-01T00:01:00Z'
+                    from generate_series(1, %s) n on conflict do nothing
+                """, (self.org_id, size))
+            statements.clear()
+            response = self.client.get(self.base + "/jobs?history_limit=100")
+            self.assertEqual(response.status_code, 200)
+            sizes.append(len(statements))
+            ids = [row["id"] for row in response.json()]
+            self.assertEqual(len(set(ids)), min(size, 100))
+            self.assertEqual(ids, [row["id"] for row in self.client.get(self.base + "/jobs").json()])
+        self.assertEqual(len(set(sizes)), 1, sizes)
+        self.assertGreater(sizes[0], 0)
+        self.assertEqual(self.client.get(self.base_of(other) + "/jobs").json(), [])
+        self.assertEqual(self.provider.requests, [])
+
+    def test_missing_key_stops_submission_and_identifies_the_embedding_connection(self):
+        with self.database() as connection:
+            connection.execute("DELETE FROM provider_credentials WHERE org_id = %s", (self.org_id,))
+        response = self.upload()
+        self.assertEqual(response.status_code, 503)
+        self.assertIn("embedding", response.json()["detail"])
+        self.assertIn("admin", response.json()["detail"])
+        self.publish_ingestion.assert_not_called()
+        self.assertEqual(self.provider.requests, [])
+
+    def test_queue_outage_redacts_broker_and_requires_explicit_retry(self):
+        self.publish_ingestion.side_effect = OSError("private-queue-sentinel")
+        with self.assertLogs(level="WARNING") as logs:
+            result = self.upload(execute=False)
+        job_id = result.json()["job_id"]
+        jobs = self.services.ingestion_jobs
+        job = jobs.repository.get(self.org_id, job_id)
+        self.assertEqual(job["status"], "failed")
+        self.assertIn("Retry", job["error"])
+        self.assertNotIn("private-queue-sentinel", str(logs.output) + job["error"])
+        self.publish_ingestion.assert_called_once()
+        self.publish_ingestion.side_effect = None
+        jobs.retry(self.org_id, job_id)
+        jobs.execute(self.org_id, job_id)
+        self.assertEqual(jobs.repository.get(self.org_id, job_id)["status"], "completed")
+        self.assertEqual(self.publish_ingestion.call_count, 2)
 
 
 @skipUnless(BROKER and BROKER != REDIS_URL, "Set a separate TEST_WORKER_REDIS_URL for the worker process")

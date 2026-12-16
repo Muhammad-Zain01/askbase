@@ -40,6 +40,13 @@ describe('metricState for reports saved before error types were recorded', () =>
 });
 
 describe('explainJudgeError', () => {
+  it('explains safe categories without encouraging an uncertain paid retry', () => {
+    expect(explainJudgeError('timeout')).toMatch(/charged/);
+    expect(explainJudgeError('rate_limit')).toMatch(/slow down/);
+    expect(explainJudgeError('incomplete_output')).toMatch(/cut off/);
+    expect(explainJudgeError('invalid_output')).toMatch(/understood/);
+  });
+
   it('says what to do for known failures and still helps for unknown ones', () => {
     expect(explainJudgeError('TimeoutError')).toMatch(/timeout/);
     expect(explainJudgeError('RateLimitError')).toMatch(/slow down/);

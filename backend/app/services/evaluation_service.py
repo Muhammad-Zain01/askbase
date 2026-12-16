@@ -5,7 +5,7 @@ from time import perf_counter
 from uuid import uuid4
 
 from app.core.providers import PROVIDERS, accepts_chat_model
-from app.core.errors import ServiceError, is_provider_outage, safe_error_message
+from app.core.errors import ServiceError, failure_kind, is_provider_outage, safe_error_message
 from app.models.evaluation import EvaluationCase as Case, EvaluationDataset as Dataset, EvaluationJob as Job, EvaluationRun as Run
 from app.repositories.base import utc_now
 from app.repositories.vector_repository import Target
@@ -207,7 +207,7 @@ class EvaluationService(BackgroundJobs):
                     self._evaluate(job, run, knowledge)
             self.repository.update(Job, org_id, job["id"], status="completed", finished_at=utc_now())
         except Exception as exc:
-            logger.error("Evaluation job %s failed (%s)", job["id"], type(exc).__name__)
+            logger.error("Evaluation job %s failed (%s)", job["id"], failure_kind(exc))
             self.repository.update(target, org_id, job["target_id"], status="failed")
             self.repository.update(Job, org_id, job["id"], status="failed", error=safe_error_message(exc), finished_at=utc_now())
 
@@ -301,7 +301,7 @@ class EvaluationService(BackgroundJobs):
                     raise  # a bad key or no credits would fail every question: stop, keep what finished, let the user retry
                 status = "error"
                 data["error"] = safe_error_message(exc)
-                data["error_type"] = type(exc).__name__
+                data["error_type"] = failure_kind(exc)
             self.repository.save_result(org_id, run["id"], case["id"], status, data)
             done.add(case["id"])
             self.repository.update(Job, org_id, job["id"], completed=len(done))

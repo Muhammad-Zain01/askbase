@@ -52,6 +52,9 @@ describe('conversationsReducer', () => {
     state = conversationsReducer(state, {type: 'send-failed', key: 's-1', messageId: 'q', error: 'OpenRouter rate limited the request.'});
     expect(state['s-1']).toMatchObject({messages: [], draft: 'How long?', pending: false, sendError: 'OpenRouter rate limited the request.'});
 
+    state = conversationsReducer(state, {type: 'draft-changed', key: 's-1', draft: 'Corrected'});
+    expect(state['s-1']?.sendError).toBeNull();
+
     let typed = conversationsReducer({}, {type: 'send-started', key: 's-1', message: question('q', 'How long?')});
     typed = conversationsReducer(typed, {type: 'draft-changed', key: 's-1', draft: 'Something else'});
     typed = conversationsReducer(typed, {type: 'send-failed', key: 's-1', messageId: 'q', error: 'x'});
