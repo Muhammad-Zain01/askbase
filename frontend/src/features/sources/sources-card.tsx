@@ -111,7 +111,7 @@ export function SourcesCard({onAdd}: {onAdd: () => void}) {
           <Button variant="outline" size="sm" onClick={() => { setFilter('all'); setSearch(''); }}>Clear filters</Button>
         </EmptyState>
       ) : !issue ? (
-        <EmptyState icon={<Library aria-hidden />} title="No sources yet" description="Upload a PDF, Markdown or text file, or add a website. Once indexed, it is ready to search in Chat.">
+        <EmptyState icon={<Library aria-hidden />} title="No sources yet" description="Upload a PDF, Office, CSV, Markdown or text file, or add a website. Once indexed, it is ready to search in Chat.">
           <Button size="sm" variant="outline" onClick={onAdd}>Add your first source</Button>
         </EmptyState>
       ) : null}

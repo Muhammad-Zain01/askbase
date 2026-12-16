@@ -54,7 +54,7 @@ function WizardForm({firstRun, onComplete, onCancel, options}: WizardProps & {op
   const [name, setName] = useState('');
   const [values, setValues] = useState<SettingsFormValues>({
     provider: options.providers[0].id, chatModel: options.providers[0].chat_models[0], apiKey: '',
-    embeddingModel: options.embedding_models[0], chunkSize: String(options.chunk_size), chunkOverlap: String(options.chunk_overlap),
+    embeddingModel: options.embedding_models[0], chunkSize: String(options.chunk_size), chunkOverlap: String(options.chunk_overlap), searchMode: 'hybrid',
   });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -89,7 +89,7 @@ function WizardForm({firstRun, onComplete, onCancel, options}: WizardProps & {op
     try {
       await onComplete({name: name.trim(), settings: {
         provider: values.provider, chat_model: values.chatModel, api_key: values.apiKey.trim(),
-        embedding_model: values.embeddingModel, chunk_size: Number(values.chunkSize), chunk_overlap: Number(values.chunkOverlap),
+        embedding_model: values.embeddingModel, chunk_size: Number(values.chunkSize), chunk_overlap: Number(values.chunkOverlap), search_mode: values.searchMode,
       }}, {...owner, name: owner.name.trim(), email: owner.email.trim()});
     } catch (caught) {
       setError(errorMessage(caught));

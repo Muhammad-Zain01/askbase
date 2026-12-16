@@ -1,7 +1,12 @@
+from typing import Literal
+
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator, model_validator
 
 from app.core.config import EMBEDDING_MODELS
 from app.core.providers import PROVIDERS, ProviderId, accepts_chat_model, provider_model
+
+# Semantic compares meaning only. Hybrid also matches exact words and codes.
+SearchMode = Literal["semantic", "hybrid"]
 
 
 class SettingsUpdate(BaseModel):
@@ -12,6 +17,7 @@ class SettingsUpdate(BaseModel):
     embedding_model: str | None = None
     chunk_size: int | None = Field(default=None, ge=200, le=8000, strict=True)
     chunk_overlap: int | None = Field(default=None, ge=0, le=7999, strict=True)
+    search_mode: SearchMode | None = None
 
     @field_validator("chat_model")
     @classmethod
@@ -26,7 +32,7 @@ class SettingsUpdate(BaseModel):
             raise ValueError("Enter a valid provider API key.")
         return value
 
-    @field_validator("provider", "embedding_model", "chunk_size", "chunk_overlap")
+    @field_validator("provider", "embedding_model", "chunk_size", "chunk_overlap", "search_mode")
     @classmethod
     def not_null(cls, value):
         if value is None:
@@ -49,6 +55,7 @@ class OrganizationSetup(BaseModel):
     embedding_model: str = "openai/text-embedding-3-small"
     chunk_size: int = Field(default=1000, ge=200, le=8000, strict=True)
     chunk_overlap: int = Field(default=150, ge=0, le=7999, strict=True)
+    search_mode: SearchMode = "hybrid"
 
     @model_validator(mode="after")
     def validate_setup(self):
@@ -93,11 +100,12 @@ class SettingsResponse(BaseModel):
     embedding_models: list[str]
     chunk_size: int
     chunk_overlap: int
+    search_mode: SearchMode
     updated_at: str
 
 
 # The settings that decide what is stored in the index. Changing one means the draft must be indexed again.
-INDEXING_FIELDS = {"provider", "embedding_model", "chunk_size", "chunk_overlap"}
+INDEXING_FIELDS = {"provider", "embedding_model", "chunk_size", "chunk_overlap", "search_mode"}
 
 
 class PipelineSettings(BaseModel):
@@ -107,6 +115,8 @@ class PipelineSettings(BaseModel):
     embedding_model: str
     chunk_size: int
     chunk_overlap: int
+    # Releases and reports saved before this setting existed searched by meaning only.
+    search_mode: SearchMode = "semantic"
     top_k: int
     instructions: str
 

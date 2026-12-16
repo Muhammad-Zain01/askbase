@@ -18,6 +18,7 @@ class OrganizationSettings(Base):
     __table_args__ = (
         CheckConstraint("chunk_size >= 200 AND chunk_size <= 8000"),
         CheckConstraint("chunk_overlap >= 0 AND chunk_overlap < chunk_size"),
+        CheckConstraint("search_mode IN ('semantic', 'hybrid')", name="ck_organization_settings_search_mode"),
     )
     org_id: Mapped[str] = mapped_column(Text, ForeignKey("organizations.id"), primary_key=True)
     provider: Mapped[str] = mapped_column(Text)
@@ -25,6 +26,7 @@ class OrganizationSettings(Base):
     embedding_model: Mapped[str] = mapped_column(Text)
     chunk_size: Mapped[int] = mapped_column(Integer)
     chunk_overlap: Mapped[int] = mapped_column(Integer)
+    search_mode: Mapped[str] = mapped_column(Text, server_default="semantic")
     updated_at: Mapped[str] = mapped_column(Text)
 
 

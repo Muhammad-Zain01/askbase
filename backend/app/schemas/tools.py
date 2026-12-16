@@ -54,6 +54,36 @@ class Connection(BaseModel):
         return origins
 
 
+class DocumentKey(BaseModel):
+    """A key to test and store. Leave it out to test the saved key and turn the tool on again."""
+    model_config = ConfigDict(extra="forbid")
+    key: SecretStr | None = Field(None, min_length=1, max_length=10_000)
+
+    @field_validator("key")
+    @classmethod
+    def clean(cls, value):
+        if value is None:
+            return None
+        text = value.get_secret_value().strip()
+        # A Google key is a JSON file. Any other key is one printable word, safe to send in a header.
+        if not text or (not text.startswith("{") and any(not "!" <= c <= "~" for c in text)):
+            raise ValueError("Enter a valid key.")
+        return SecretStr(text)
+
+
+class DocumentTool(BaseModel):
+    id: str
+    name: str
+    connected: bool
+    enabled: bool
+    account: str | None
+
+
+class DocumentToolConnected(BaseModel):
+    account: str
+    has_documents: bool
+
+
 class ConnectionCheck(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     capability: str = "scraper"

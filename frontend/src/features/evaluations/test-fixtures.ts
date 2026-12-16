@@ -5,7 +5,7 @@ export const runConfig = ({rag, ...changes}: Partial<Omit<RunConfig, 'rag'>> & {
   provider: 'openrouter', ranking: 'first_knowledge_query', judge_model: 'test/judge', metrics: ['faithfulness'], ragas_version: '0.4.4', judge_max_tokens: 8192, timeout: 60, retries: 2,
   prompt_hash: 'abcdef0123456789', dataset_fingerprint: 'questions-1', target: 'draft',
   ...changes,
-  rag: {provider: 'openrouter', chat_model: 'test/model', embedding_model: 'test/embed', chunk_size: 1000, chunk_overlap: 150, top_k: 5, instructions: '', ...rag},
+  rag: {provider: 'openrouter', chat_model: 'test/model', embedding_model: 'test/embed', chunk_size: 1000, chunk_overlap: 150, search_mode: 'semantic', top_k: 5, instructions: '', ...rag},
 });
 
 export const evalRun = (changes: Partial<EvalRun> = {}): EvalRun => ({

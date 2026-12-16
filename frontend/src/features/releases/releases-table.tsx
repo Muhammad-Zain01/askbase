@@ -46,7 +46,7 @@ export function ReleasesTable({releases, onMakeLive, onDelete}: {
               <TableCell className="hidden truncate font-mono text-xs @min-[42rem]:table-cell" title={release.settings.chatModel}>{release.settings.chatModel}</TableCell>
               <TableCell className="hidden truncate font-mono text-xs @min-[56rem]:table-cell" title={release.settings.embeddingModel}>{release.settings.embeddingModel}</TableCell>
               <TableCell className="hidden truncate font-mono text-xs text-muted @min-[60rem]:table-cell">
-                {release.settings.chunkSize}/{release.settings.chunkOverlap} · top {release.settings.topK}
+                {release.settings.chunkSize}/{release.settings.chunkOverlap} · top {release.settings.topK}{release.settings.searchMode === 'hybrid' ? ' · hybrid' : ''}
               </TableCell>
               <TableCell>
                 {release.live || !onMakeLive ? null : (

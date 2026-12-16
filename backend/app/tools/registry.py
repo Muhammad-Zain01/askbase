@@ -11,6 +11,7 @@ from pydantic import ValidationError
 
 from app.core.errors import ServiceError
 from app.schemas.rag import Citation
+from app.tools.documents import document_group
 from app.tools.knowledge import knowledge_operation
 from app.tools.runtime import (
     MAX_CALLS,
@@ -21,7 +22,7 @@ from app.tools.runtime import (
 from app.tools.web import web_group
 
 # Only the built-in knowledge operation is available outside authenticated workspace Draft chat.
-DRAFT_GROUPS = (web_group,)
+DRAFT_GROUPS = (web_group, document_group)
 
 
 class ToolRegistry:

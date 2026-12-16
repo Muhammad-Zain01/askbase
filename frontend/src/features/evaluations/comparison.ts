@@ -2,6 +2,7 @@
 import type {EvalResult, EvalRun} from '@/lib/api/evaluations';
 import {metricState} from './metrics';
 import {targetLabel} from '@/features/releases/target';
+import {SEARCH_MODE_LABEL} from '@/features/settings/settings-form';
 import {describeIndex} from './report';
 
 /** Settings that decide how answers are graded. If they differ, a score difference may just be a different judge. */
@@ -63,6 +64,7 @@ export function differences(run: EvalRun, baseline: EvalRun): Difference[] {
     {label: 'Answer model', current: run.config.rag.chat_model, baseline: baseline.config.rag.chat_model},
     {label: 'Instructions', current: shorten(run.config.rag.instructions), baseline: shorten(baseline.config.rag.instructions)},
     {label: 'Index chunking', current: index(run), baseline: index(baseline)},
+    {label: 'Search', current: SEARCH_MODE_LABEL[run.config.rag.search_mode], baseline: SEARCH_MODE_LABEL[baseline.config.rag.search_mode]},
     {label: 'Passages retrieved (top-k)', current: String(run.config.rag.top_k), baseline: String(baseline.config.rag.top_k)},
     {label: 'Embedding model', current: run.config.rag.embedding_model, baseline: baseline.config.rag.embedding_model},
     {label: 'Answer prompt', current: run.config.prompt_hash.slice(0, 8), baseline: baseline.config.prompt_hash.slice(0, 8)},

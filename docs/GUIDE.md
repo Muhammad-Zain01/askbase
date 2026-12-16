@@ -65,9 +65,9 @@ empty Compose volumes using the same PostgreSQL major version. Do not mix versio
 
 ## Features
 
-- **Import documents and websites.** Upload text-based PDF, Markdown, or plain text files. For websites, enter a full HTTP or HTTPS URL to import one page or discover pages to scrape. The drawer flags invalid addresses next to the URL field. Review the sources before sending them for indexing.
+- **Import documents and websites.** Upload text-based PDF, Word (.docx), Excel (.xlsx), PowerPoint (.pptx), CSV, Markdown, or plain text files of up to 2 MiB. Spreadsheet rows keep their column names. Hidden sheets, hidden slides and speaker notes are not indexed. For websites, enter a full HTTP or HTTPS URL to import one page or discover pages to scrape. The drawer flags invalid addresses next to the URL field. Review the sources before sending them for indexing.
 - **Manage your sources.** Search filenames and URLs on Ingestion, or filter the list to documents or websites. Select a website page to read its saved Markdown in a drawer. Choose **Full page** to expand it. You can also inspect file ingestion attempts and delete sources or individual website pages. Reuploading the same file reuses its document record.
-- **Chat with citations.** Save conversations and open cited passages with their source URL or PDF page number when available.
+- **Chat with citations.** Save conversations and open cited passages with their source URL, PDF page or slide number when available.
 - **Inspect retrieval.** See which passages were retrieved, their ranks and similarity scores, what reached the model, and how long retrieval took.
 - **Track background work.** The Jobs page shows progress, errors, and retry options for file ingestion, website discovery and indexing, question generation, and evaluation runs.
 - **Evaluate the pipeline.** Generate questions from the indexed text with an evidence review, or write your own. Rate supporting passages and approve questions before running an evaluation. Reports show Ragas judge verdicts and Recall@k, MRR@k, and nDCG@k for reviewed passage labels. Compare runs that tested the same questions, including draft against a release.
@@ -77,7 +77,7 @@ empty Compose volumes using the same PostgreSQL major version. Do not mix versio
 - **Review visitor conversations.** Use Conversations to see each session and its activity, or Messages to filter individual questions and feedback. Both views open a transcript with visitor bubbles on the right and assistant bubbles on the left. In a completed exchange, choose **Use as a test** from the three-dot menu to open the evaluation question drawer.
 - **Inspect a visitor reply’s sources.** Click a source below the answer to open the cited passage from the release that answered. The drawer keeps the source location visible if the release has been removed.
 - **Learn from visitors.** Every visitor question is kept for a period you set, with the answer, the release that gave it, and any thumbs up or down. The Visitors page lists them, flags unanswered questions, and turns a question into a draft evaluation question once you write its reference answer.
-- **Adjust the settings.** Each organization chooses its chat model, embedding model, chunk size and overlap. Indexing settings apply the next time a source is indexed.
+- **Adjust the settings.** Each organization chooses its chat model, embedding model, search mode, chunk size and overlap. Indexing settings apply the next time a source is indexed.
 
 ## Navigation
 
@@ -116,7 +116,7 @@ Visitor follow-ups use the last answer’s ID as `previous_exchange_id`. Do not 
 
 ### Settings tabs
 
-**Organization** changes the workspace name. **Model provider** manages the provider, API key and chat model. **Indexing** controls the embedding model, chunk size and overlap. **Integrations** connects external tools. Switching tabs keeps unfinished edits while Settings is open. Each form saves only its own changes.
+**Organization** changes the workspace name. **Model provider** manages the provider, API key and chat model. **Indexing** controls the embedding model, search mode, chunk size and overlap. **Meaning and keywords** also matches exact names, codes and numbers, and **Meaning only** compares embeddings alone. Changing it rebuilds the draft, which calls your embedding provider again. To measure the effect, publish a release first, then evaluate the draft against it. **Integrations** connects external tools. Switching tabs keeps unfinished edits while Settings is open. Each form saves only its own changes.
 
 ### Tools and integrations
 
@@ -133,6 +133,17 @@ Each integration remembers its own switches and limits when you switch providers
 Each turn allows four tool calls overall, including up to three web calls by default. Only web operations count toward the web limit. AskBase checks the entire group of parallel calls before starting any of them. Set **Web calls per turn** from one to four. A turn can include one crawl or research request, which can cost several credits. Web tools are available only in workspace Draft chat. **Activity settings** controls who sees tool activity.
 
 Use **Configure** on the Web search row to change providers or capabilities. **Save changes** updates the agent’s instructions and available actions for the next Draft message, even in an existing conversation. **Remove** disables all web capabilities and keeps the connection. Changing a key or its website settings clears that provider’s assignments until you test it and select its tools again.
+
+#### Notion and Google Drive
+
+Open **Tools → Add tool** and choose **Notion** or **Google Drive**. AskBase tests the key before saving it, then turns the tool on for Draft chat. Pages and files are read when a question needs them and are not added to the index. Visitors, releases and evaluations never use these tools. Everyone in the organization can search what you share with the connection, so share only suitable content.
+
+- **Notion.** Create a connection with API token access in [Notion's developer settings](https://app.notion.com/developers/connections) and copy its token. Open each page you want to share, choose **••• → Connections** and add the connection. Child pages are included. Notion searches page titles, so use descriptive names.
+- **Google Drive.** Enable the Google Drive API in a Google Cloud project, create a service account and add a JSON key. Choose the downloaded file in AskBase, then share a Drive folder with the service account's email address as **Viewer**. Docs, Sheets, Slides, PDF, Office and text files up to 10 MB can be read. Your Google organization may block service account keys.
+
+Ask “Search Notion for the leave policy and summarize it”. Each turn allows up to three document calls within the overall limit of four tool calls. **Remove** turns a tool off and keeps its key. **Configure → Disconnect** deletes the key.
+
+#### Keep a web page
 
 To keep a page, choose **Ingestion → Add source → Web pages** and opt into the provider for a single page. Publish the indexed draft when ready. The default website reader works without an integration.
 

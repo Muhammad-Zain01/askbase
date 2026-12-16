@@ -51,6 +51,11 @@ describe('differences', () => {
     ]);
   });
 
+  it('lists a different search mode', () => {
+    const [draft, live] = [other({}, {rag: {search_mode: 'hybrid'}}), other()];
+    expect(differences(draft, live)).toContainEqual({label: 'Search', current: 'Meaning and keywords', baseline: 'Meaning only'});
+  });
+
   it('compares how the document was really indexed, when both runs recorded it', () => {
     const corpus = (size: number) => [{document_id: 'doc', index_version: 'v', chunk_size: size, chunk_overlap: 150}];
     const rows = differences(run({corpus: corpus(600)}), other({corpus: corpus(1000)}));

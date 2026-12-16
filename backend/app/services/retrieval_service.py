@@ -37,7 +37,8 @@ class RetrievalService:
                 return []
         vector = self.models.embed(org, [query], settings.embedding_model, settings.provider)[0]
         with snapshot():
-            return self.vectors.search(org, target, vector, settings.top_k, turn.document_id)
+            return self.vectors.search(org, target, vector, settings.top_k, turn.document_id,
+                                       keywords=query if settings.search_mode == "hybrid" else None)
 
     def inspect_draft(self, org_id, document_id):
         # Diagnostics show the current persisted chunks, even while a new rebuild is queued.

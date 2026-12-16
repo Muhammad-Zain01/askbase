@@ -57,7 +57,7 @@ export function SettingsFormView({section, saved, options, onSave, saving, disab
         <CardHeader title={section === 'provider' ? 'Model provider' : 'Indexing'}
           description={<>{section === 'provider'
             ? 'Changing providers rebuilds the draft and affects chat, indexing and evaluations.'
-            : 'Changing the embedding model or passage sizes rebuilds the draft.'} Follow progress in <Link to="/jobs" className="text-fg underline">Jobs</Link>.</>} />
+            : 'Changing the embedding model, search or passage sizes rebuilds the draft.'} Follow progress in <Link to="/jobs" className="text-fg underline">Jobs</Link>.</>} />
         <fieldset disabled={saving} className="min-w-0">
           {section === 'provider' ? (
             <ProviderFields rows options={options} values={values} configured={saved.configuredProviders} allowDefault

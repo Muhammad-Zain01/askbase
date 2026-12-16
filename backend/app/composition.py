@@ -18,6 +18,7 @@ from app.db.database import application_engine
 from app.repositories.assistant_repository import ApiKeyRepository, AssistantRepository
 from app.repositories.auth_repository import MemberRepository, UserRepository
 from app.repositories.conversation_repository import ConversationRepository
+from app.repositories.document_connection_repository import DocumentConnectionRepository
 from app.repositories.document_repository import DocumentRepository
 from app.repositories.evaluation_repository import EvaluationRepository
 from app.repositories.ingestion_job_repository import IngestionJobRepository
@@ -33,6 +34,7 @@ from app.services.assistant_service import AssistantService
 from app.services.auth_service import AuthService
 from app.services.conversation_service import ConversationService
 from app.services.document_service import DocumentService
+from app.services.document_tool_service import DocumentToolService
 from app.services.evaluation_service import EvaluationService
 from app.services.history_service import HistoryService
 from app.services.ingestion_jobs_service import IngestionJobsService
@@ -81,7 +83,7 @@ def shared_services(config: Settings) -> Generator[Services, None, None]:
         queue = stack.enter_context(closing(create_celery(config.redis_url)))
         qdrant = stack.enter_context(closing(QdrantClient(url=config.qdrant_url, timeout=5, check_compatibility=False)))
         web_limit = stack.enter_context(closing(RateLimiter(
-            config.redis_url, config.web_rate_limit, message="Too many web requests. Wait a minute.",
+            config.redis_url, config.web_rate_limit, message="Too many web or document requests. Wait a minute.",
         )))
 
         records = DocumentRepository(engine)
@@ -94,7 +96,8 @@ def shared_services(config: Settings) -> Generator[Services, None, None]:
         releases = ReleaseService(ReleaseRepository(engine), vectors, settings, jobs, config.release_retention)
         member_records = MemberRepository(engine)
         members = MemberService(member_records)
-        tools = ToolService(providers, ToolRepository(engine), members, web_limit)
+        tools = ToolService(providers, ToolRepository(engine), members, web_limit,
+                            DocumentToolService(providers, DocumentConnectionRepository(engine), web_limit))
         rag = RagService(models, RetrievalService(models, releases, vectors), tools)
         ingestion = IngestionService(DocumentService(config), models, vectors, records, config, settings)
         sources = SourceService(SourceRepository(engine), ingestion, tools)

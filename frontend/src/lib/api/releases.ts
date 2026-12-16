@@ -1,4 +1,5 @@
 import {z} from 'zod';
+import {SearchModeSchema} from './setup';
 import {json, orgBase, request, requestNoContent} from './http';
 
 const ReleaseSchema = z
@@ -13,6 +14,7 @@ const ReleaseSchema = z
       embedding_model: z.string(),
       chunk_size: z.number().int(),
       chunk_overlap: z.number().int(),
+      search_mode: SearchModeSchema,
       top_k: z.number().int(),
     }),
   })
@@ -29,6 +31,7 @@ const ReleaseSchema = z
       embeddingModel: row.settings.embedding_model,
       chunkSize: row.settings.chunk_size,
       chunkOverlap: row.settings.chunk_overlap,
+      searchMode: row.settings.search_mode,
       topK: row.settings.top_k,
     },
   }));

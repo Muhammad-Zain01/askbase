@@ -1,6 +1,7 @@
 from app.core.errors import ServiceError
 from app.core.rate_limit import RateLimiter
 from app.models.tools import WEB_FIELDS
+from app.services.document_tool_service import DocumentToolService
 from app.services.member_service import MemberService
 from app.repositories.tool_repository import ToolRepository
 from app.schemas.web import WebLimits
@@ -13,7 +14,9 @@ SCRAPERS = {"firecrawl": Firecrawl(), "contextdev": ContextDev()}
 
 
 class ToolService:
-    def __init__(self, providers, repository: ToolRepository, members: MemberService, limiter: RateLimiter):
+    def __init__(self, providers, repository: ToolRepository, members: MemberService, limiter: RateLimiter,
+                 documents: DocumentToolService):
+        self.documents = documents
         self.limiter = limiter
         self.providers = providers
         self.repository = repository

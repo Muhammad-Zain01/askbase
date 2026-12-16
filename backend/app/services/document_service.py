@@ -9,19 +9,32 @@ from pypdf.errors import PyPdfError
 from app.core.config import Settings
 from app.core.errors import ServiceError
 from app.schemas.rag import StoredPassage
+from app.services.office_text import OFFICE_READERS, csv_pages, office_pages
+
+TEXT_EXTENSIONS = (".txt", ".md", ".markdown")
+SUPPORTED_EXTENSIONS = (".pdf", *OFFICE_READERS, ".csv", *TEXT_EXTENSIONS)
+UNSUPPORTED_FILE = "Upload a PDF, Word (.docx), Excel (.xlsx), PowerPoint (.pptx), CSV, Markdown or plain text file."
 
 
 def extract_pages(filename: str, content: bytes):
     extension = Path(filename).suffix.lower()
-    if extension in (".txt", ".md", ".markdown"):
+    if extension in TEXT_EXTENSIONS:
         try:
             yield None, content.decode("utf-8-sig")
         except UnicodeDecodeError as exc:
             raise ServiceError(422, "Save this document as UTF-8 and try again.") from exc
         return
 
+    if extension == ".csv":
+        yield from csv_pages(content)
+        return
+
+    if extension in OFFICE_READERS:
+        yield from office_pages(extension, content)
+        return
+
     if extension != ".pdf":
-        raise ServiceError(415, "Upload a PDF, Markdown, or plain text file.")
+        raise ServiceError(415, UNSUPPORTED_FILE)
 
     try:
         reader = PdfReader(BytesIO(content))

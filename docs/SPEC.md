@@ -91,12 +91,19 @@ See the [engineering checklist](PROCESS.md) for code review, testing and verific
   - `org_<id>_live` (alias, holds no data)
 - Collection names are derived in one Qdrant access layer. No other code builds them.
 - Publishing copies the draft's points and vectors into a new release collection without
-  re-embedding, records a settings snapshot (provider, chunk size, overlap, embedding model, chat model,
+  re-embedding, records a settings snapshot (provider, search mode, chunk size, overlap, embedding model, chat model,
   instructions, top-k), then moves the alias.
 - A release retention limit keeps the last N releases (default 5, `RELEASE_RETENTION`). The
   live release and queued or running evaluation targets are protected. Release numbers
   only grow, even if the newest release is deleted after a rollback.
-- Changing provider, chunk size, overlap or embedding model on the draft requires re-ingesting the
+- Uploads accept PDF, DOCX, XLSX, PPTX, CSV, Markdown and plain text up to 2 MiB. Office archives may
+  unpack to at most 50 MiB. Each spreadsheet and CSV row is stored with its column names, and slides use
+  the page number. Hidden sheets, hidden slides and speaker notes are excluded.
+- `search_mode` is `hybrid` (default for new organizations) or `semantic`. A hybrid draft stores a keyword
+  vector beside each embedding. Search scales both scores to 0-1 across the candidates and adds them. The
+  displayed score stays the cosine similarity. Releases keep the mode they were published with, and
+  releases or reports saved before the setting existed are semantic.
+- Changing provider, search mode, chunk size, overlap or embedding model on the draft requires re-ingesting the
   draft. Saving such a change queues a `reindex_draft` job that empties the draft and indexes
   every ready document again from its saved file; the draft stays locked meanwhile and
   publishing is refused until the job has completed. It affects visitors only after a new
@@ -161,11 +168,17 @@ The server binds the signed-in member, organization and target. The per-turn reg
 
 Validate a parallel batch before any handler runs. Unknown operations, invalid arguments, repeated requests, revoked access and exceeded limits block dispatch. Check membership and assignments again at execution. Each operation consumes one global call and only its declared category budgets. Reserve space for parallel results and distinguish evidence by operation and source identity. Only web evidence can authorize follow-up page reads. Display approved activity labels independently of citations. The ticket adapter exists only in tests.
 
+### Document tools
+
+Admins and owners can connect Notion and Google Drive from Add tool. Each organization has one encrypted connection per provider. A key is tested before it is stored, and a failed test changes nothing. Keys are never returned. Removing a tool turns it off and keeps the key. Disconnecting deletes the key.
+
+Only authenticated workspace Draft chat can call document tools. Every member of the organization can search the content shared with its connection. Notion searches page titles. Google Drive uses a read-only service account. Documents are read live and are not indexed. The agent can read only documents found in the same turn, and long documents contribute their most relevant passages within the evidence budget. A turn allows up to three document calls within the overall four-call limit. Each organization has a shared per-minute limit for tests and calls. Replacing, disabling or deleting a connection stops calls that were prepared with the earlier one.
+
 ### Chat events and web tools
 
 Browser chats stream tool lifecycle events while the answer is prepared. Only the validated final answer is displayed. Stop cancels pending work. The key-based response API still returns a single JSON object.
 
-Admins and owners manage web service keys under Settings → Integrations. Connect and test are separate from enabling a tool. The drawer tests any of the six capabilities. Page reading verifies a connection for activation. Other tests check for usable results within saved limits. A failed test leaves existing assignments intact. Changing the test input clears feedback. Tools lists built-in and added tools with their integration, scope and status. The Add tool drawer lists Web search as one tool. Configure lists both providers with their verification status. An admin can connect, edit allowed websites and test a provider inside the drawer. Each provider remembers its own capability switches and request limits. Only verified connections can be activated. Saving the tool assigns the selected capabilities to one provider and clears the other assignments in one transaction. The server builds the prompt and callable tools from the saved settings on every message, including follow-ups. Removing a tool keeps its connection. Admins can set workspace and visitor visibility independently in Activity settings. Public activity is hidden by default. If enabled it contains generic labels and status only. Workspace activity defaults on. Removing a key immediately removes its selection.
+Admins and owners manage web service keys under Settings → Integrations. Connect and test are separate from enabling a tool. The drawer tests any of the six capabilities. Page reading verifies a connection for activation. Other tests check for usable results within saved limits. A failed test leaves existing assignments intact. Changing the test input clears feedback. Tools lists built-in and added tools with their integration, scope and status. The Add tool drawer lists Web search as one tool, alongside Notion and Google Drive. Configure lists both providers with their verification status. An admin can connect, edit allowed websites and test a provider inside the drawer. Each provider remembers its own capability switches and request limits. Only verified connections can be activated. Saving the tool assigns the selected capabilities to one provider and clears the other assignments in one transaction. The server builds the prompt and callable tools from the saved settings on every message, including follow-ups. Removing a tool keeps its connection. Admins can set workspace and visitor visibility independently in Activity settings. Public activity is hidden by default. If enabled it contains generic labels and status only. Workspace activity defaults on. Removing a key immediately removes its selection.
 
 Draft chat offers optional web search, news search, page reads, site maps, crawls and research through Firecrawl or Context.dev. The agent can start with any enabled tool without a preliminary knowledge search. Topic searches use terms from the current message. Site tools require a user-supplied HTTPS URL. Page reads can also open results supplied to the model in this turn or the most recent web results in saved draft history for that conversation. Only the page reader can also serve single-page ingestion. Live chat, specific releases and evaluations cannot call web tools.
 

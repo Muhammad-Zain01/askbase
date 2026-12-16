@@ -24,7 +24,7 @@ describe('organizations', () => {
   it('creates an organization with provider and indexing settings', async () => {
     const fetch = respond(201, row);
     const setup = {name: 'Acme', settings: {provider: 'openai' as const, api_key: 'test-key', chat_model: 'openai/gpt-5-mini',
-      embedding_model: 'openai/text-embedding-3-small', chunk_size: 750, chunk_overlap: 100}};
+      embedding_model: 'openai/text-embedding-3-small', chunk_size: 750, chunk_overlap: 100, search_mode: 'hybrid' as const}};
     await createOrganization(setup);
     expect(fetch.mock.calls[0]![0]).toBe('/api/v1/orgs');
     expect(JSON.parse(fetch.mock.calls[0]![1]!.body as string)).toEqual(setup);
