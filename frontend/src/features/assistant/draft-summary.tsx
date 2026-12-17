@@ -58,13 +58,13 @@ export function DraftSummary({saved, disabled, onPublished}: {
             </Alert>
           )}
           <div className="flex flex-wrap gap-3 text-xs">
-            <Link className="text-fg underline" to="/tools">Tools</Link>
-            <Link className="text-fg underline" to="/knowledge">Knowledge</Link>
-            <Link className="text-fg underline" to="/settings#provider">Model settings</Link>
+            <Link className="text-link" to="/tools">Tools</Link>
+            <Link className="text-link" to="/knowledge">Knowledge</Link>
+            <Link className="text-link" to="/settings#provider">Model settings</Link>
           </div>
         </CardContent>
         <CardFooter className="flex-wrap justify-between gap-2">
-          <Link to="/releases" className="text-xs text-fg underline">
+          <Link to="/releases" className="text-xs text-link">
             {saved.liveRelease === null ? 'No live release' : `Live release ${saved.liveRelease}`}
           </Link>
           <Button variant="outline" size="sm" disabled={disabled} onClick={() => setPublishing(true)}>Publish saved draft</Button>

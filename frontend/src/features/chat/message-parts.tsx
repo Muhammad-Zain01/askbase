@@ -41,8 +41,8 @@ export function AssistantMessage({label = 'Answer', name, meta, children, action
 /** A compact source: number, title and where it is. Spreads button props so it can be a sheet trigger. */
 export function SourceChip({number, title, detail, className, ...props}: {number: number; title: string; detail: string} & ButtonHTMLAttributes<HTMLButtonElement>) {
   return (
-    <button type="button" className={cn('focus-ring inline-flex h-6 max-w-full items-center gap-1.5 rounded-md border border-border bg-surface px-1.5 text-xs transition-colors hover:border-fg/30 hover:bg-fg/[0.03]', className)} {...props}>
-      <span className="grid h-4 min-w-4 shrink-0 place-items-center rounded-sm bg-fg/6 px-1 font-mono text-2xs text-muted">{number}</span>
+    <button type="button" className={cn('focus-ring inline-flex h-7 max-w-full items-center gap-1.5 rounded-md border border-border bg-surface px-2 text-xs transition-colors hover:border-primary/40 hover:bg-primary/5', className)} {...props}>
+      <span className="grid h-5 min-w-5 shrink-0 place-items-center rounded-sm bg-primary/8 px-1 font-mono text-2xs text-primary">{number}</span>
       <span className="truncate font-medium">{title}</span>
       <span className="min-w-0 max-w-40 shrink truncate text-muted">{detail}</span>
     </button>

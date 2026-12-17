@@ -20,7 +20,7 @@ export function Breadcrumb({items}: {items: Crumb[]}) {
                     {item.label}
                   </span>
                 ) : (
-                  <button type="button" onClick={item.onClick} className="focus-ring rounded-sm text-muted hover:text-fg">
+                  <button type="button" onClick={item.onClick} className="focus-ring rounded-sm text-muted hover:text-primary">
                     {item.label}
                   </button>
                 )}

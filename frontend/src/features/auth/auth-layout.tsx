@@ -18,13 +18,13 @@ export function SetupLayout({children}: {children: ReactNode}) {
 export function AuthLayout({title, description, children}: {title: string; description?: string; children: ReactNode}) {
   return (
     <main className="flex h-full flex-col items-center overflow-y-auto bg-background px-4 py-10">
-      <div className="my-auto w-full max-w-[360px] space-y-5">
+      <div className="my-auto w-full max-w-[400px] space-y-6">
         <div className="flex justify-center"><BrandLockup /></div>
-        <Card>
-          <CardContent className="space-y-4">
+        <Card className="rounded-xl shadow-pop">
+          <CardContent className="space-y-5 p-7">
             <div>
-              <h1 className="text-base font-semibold tracking-[-0.01em]">{title}</h1>
-              {description ? <p className="mt-0.5 text-sm text-muted">{description}</p> : null}
+              <h1 className="text-lg font-semibold tracking-tight">{title}</h1>
+              {description ? <p className="mt-1 text-sm text-muted">{description}</p> : null}
             </div>
             {children}
           </CardContent>

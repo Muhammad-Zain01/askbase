@@ -96,7 +96,7 @@ export function WebsiteSourcePage() {
         <>
           <dl className="grid grid-cols-2 divide-x divide-y divide-border rounded-lg border border-border bg-surface sm:grid-cols-[minmax(0,2fr)_repeat(3,minmax(0,1fr))] sm:divide-y-0">
             <Stat label="URL" className="col-span-2 sm:col-span-1">
-              <a href={source.url} target="_blank" rel="noreferrer" className="focus-ring block truncate rounded-sm font-mono text-xs underline decoration-fg/30 underline-offset-2 hover:decoration-fg" title={source.url}>
+              <a href={source.url} target="_blank" rel="noreferrer" className="focus-ring block truncate rounded-sm font-mono text-xs text-link" title={source.url}>
                 {source.url}
               </a>
             </Stat>

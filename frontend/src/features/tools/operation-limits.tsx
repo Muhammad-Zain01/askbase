@@ -32,7 +32,7 @@ export function OperationLimits({capability, provider, limits, maxima, change, b
       {visible.map(({key, label}) => (
         <div key={key} className="flex items-center gap-2">
           <label htmlFor={key} className="text-xs text-muted">{label}</label>
-          <Select id={key} className="h-7 w-16" disabled={busy} value={String(limits[key])}
+          <Select id={key} className="h-8 w-16" disabled={busy} value={String(limits[key])}
             options={Array.from({length: maxima[key]}, (_, i) => ({value: String(i + 1), label: String(i + 1)}))}
             onValueChange={(value) => change({...limits, [key]: Number(value)})} />
         </div>

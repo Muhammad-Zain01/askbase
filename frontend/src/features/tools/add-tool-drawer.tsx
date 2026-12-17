@@ -51,7 +51,7 @@ export function WebSettings({providers, provider, select, enabled, toggle, limit
       <div className="space-y-2">
         <div className="flex items-center justify-between gap-2">
           <label htmlFor="web-integration" className="text-sm font-medium">Integration</label>
-          <Link className="text-xs text-fg underline" to="/settings#integrations">Manage integrations</Link>
+          <Link className="text-xs text-link" to="/settings#integrations">Manage integrations</Link>
         </div>
         <Select id="web-integration" disabled={busy} placeholder="Choose an integration" value={provider?.id ?? ''}
           options={providers.map((item) => ({value: item.id, label: item.name, detail: connectionStatus(item)}))} onValueChange={select} />

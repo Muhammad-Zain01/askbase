@@ -4,7 +4,7 @@ import type {ReactNode} from 'react';
 export function ScrollPage({children}: {children: ReactNode}) {
   return (
     <div className="h-full overflow-y-auto">
-      <div className="mx-auto max-w-[1240px] space-y-5 px-4 pt-5 pb-12 sm:px-6">{children}</div>
+      <div className="mx-auto max-w-[1240px] space-y-6 px-4 pt-6 pb-14 sm:px-8 sm:pt-8">{children}</div>
     </div>
   );
 }

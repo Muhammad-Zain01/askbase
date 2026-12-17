@@ -17,7 +17,7 @@ export function Tabs<T extends string>({id, value, onValueChange, items, classNa
     <div
       role="tablist"
       aria-label={ariaLabel}
-      className={cn('flex gap-4 overflow-x-auto overflow-y-hidden shadow-[inset_0_-1px_0_var(--border)]', className)}
+      className={cn('flex gap-5 overflow-x-auto overflow-y-hidden shadow-[inset_0_-1px_0_var(--border)]', className)}
       onKeyDown={(event) => {
         const move = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
         if (!move) return;
@@ -38,10 +38,10 @@ export function Tabs<T extends string>({id, value, onValueChange, items, classNa
             aria-selected={active}
             tabIndex={active ? 0 : -1}
             onClick={() => onValueChange(item.value)}
-            className={cn('focus-ring flex h-8 shrink-0 items-center gap-1.5 border-b-2 px-0.5 text-sm font-medium transition-colors', active ? 'border-fg text-fg' : 'border-transparent text-muted hover:text-fg')}
+            className={cn('focus-ring flex h-10 shrink-0 items-center gap-2 border-b-2 px-0.5 text-sm font-medium transition-colors', active ? 'border-primary text-primary' : 'border-transparent text-muted hover:text-fg')}
           >
             {item.label}
-            {item.count !== undefined ? <span className="rounded-sm bg-fg/7 px-1 text-2xs leading-4 tabular-nums text-muted">{item.count}</span> : null}
+            {item.count !== undefined ? <span className="rounded-full bg-fg/7 px-1.5 text-2xs leading-5 tabular-nums text-muted">{item.count}</span> : null}
           </button>
         );
       })}

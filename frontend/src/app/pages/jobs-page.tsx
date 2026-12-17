@@ -156,8 +156,8 @@ export function JobsPage() {
             actions={<span role="status" className="text-xs tabular-nums text-muted">{shown.length === list.length ? pluralize(list.length, 'job') : `${shown.length} of ${pluralize(list.length, 'job')}`}</span>}
           >
             <div className="flex flex-wrap items-center gap-2">
-              <Select aria-label="Filter by status" prefix="Status:" value={status} onValueChange={(value) => setStatus(value as JobStatusFilter)} options={STATUS_OPTIONS} className="h-7 w-40 text-xs" />
-              <Select aria-label="Filter by type" prefix="Type:" value={kind} onValueChange={(value) => setKind(value as JobKindFilter)} options={KIND_OPTIONS} className="h-7 w-40 text-xs" />
+              <Select aria-label="Filter by status" prefix="Status:" value={status} onValueChange={(value) => setStatus(value as JobStatusFilter)} options={STATUS_OPTIONS} className="h-8 w-40 text-xs" />
+              <Select aria-label="Filter by type" prefix="Type:" value={kind} onValueChange={(value) => setKind(value as JobKindFilter)} options={KIND_OPTIONS} className="h-8 w-40 text-xs" />
             </div>
           </CardHeader>
           {shown.length ? (

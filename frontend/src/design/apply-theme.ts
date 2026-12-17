@@ -19,6 +19,7 @@ export function applyTheme(root: HTMLElement, theme: Theme) {
   set('r-sm', `${radius.sm}px`);
   set('r-md', `${radius.md}px`);
   set('r-lg', `${radius.lg}px`);
+  set('r-xl', `${radius.xl}px`);
   set('f-heading', fonts.heading);
   set('f-body', fonts.body);
   set('f-mono', fonts.mono);

@@ -70,7 +70,7 @@ export function SettingsFormView({section, active, saved, options, onSave, savin
         <CardHeader title={section === 'provider' ? 'Model provider' : 'Indexing'}
           description={<>{section === 'provider'
             ? 'Change the answer provider without rebuilding Draft. Evaluation defaults stay separate.'
-            : 'Changing the embedding provider, model or passage sizes rebuilds Draft. Live stays available.'} Follow progress in <Link to="/jobs" className="text-fg underline">Jobs</Link>.</>} />
+            : 'Changing the embedding provider, model or passage sizes rebuilds Draft. Live stays available.'} Follow progress in <Link to="/jobs" className="text-link">Jobs</Link>.</>} />
         <fieldset disabled={saving} className="min-w-0">
           {section === 'provider' ? (
             <ProviderFields rows options={options} values={values} credentials={saved.credentials} orgId={orgId} active={active} allowDefault
@@ -81,7 +81,7 @@ export function SettingsFormView({section, active, saved, options, onSave, savin
         </fieldset>
         {section === 'indexing' && previous && <div className="border-t border-border p-(--pad)">
           <Alert title="Draft is unavailable until indexing succeeds">
-            Check <Link to="/jobs" className="text-fg underline">Jobs</Link> to retry a failed rebuild or load the previous settings and save again.
+            Check <Link to="/jobs" className="text-link">Jobs</Link> to retry a failed rebuild or load the previous settings and save again.
             <Button className="mt-2" variant="outline" size="sm" type="button" onClick={() => change({
               embeddingProvider: previous.embedding_provider, embeddingModel: previous.embedding_model,
               embeddingSlot: previous.embedding_slot, embeddingApiKey: '',

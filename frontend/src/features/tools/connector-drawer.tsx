@@ -3,6 +3,7 @@ import {useState} from 'react';
 import {useOrgId} from '@/features/organizations/organization-context';
 import {errorMessage} from '@/lib/api';
 import {addConnector, approveChangedTool, refreshConnector, removeConnector, type Connector, type ConnectorInput, type ConnectionResult, type ParameterType} from '@/lib/api/tools';
+import {Checkbox} from '@/ui/checkbox';
 import {Alert} from '@/ui/alert';
 import {Badge} from '@/ui/badge';
 import {Button} from '@/ui/button';
@@ -171,7 +172,7 @@ export function ConnectorDrawer({selection, reload, busy, onBusy, close, allowRe
             </Field>
           </>}
           <label className="flex items-start gap-2 text-xs">
-            <input name="shared" type="checkbox" required className="mt-0.5 accent-primary" />
+            <Checkbox name="shared" required className="mt-0.5" />
             I trust this read-only service and all members of this organization may access its results.
           </label>
           {error && <Alert tone="danger">{error}</Alert>}

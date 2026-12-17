@@ -35,8 +35,8 @@ export function StartHere({target, live}: {target: Target; live?: boolean}) {
       {draft && live === false && <p className="text-xs text-muted">No live release yet.</p>}
       {draft && (
         <div className="flex justify-center gap-3 text-xs">
-          {ready === false && <Link to="/knowledge" className="text-fg underline">Add knowledge</Link>}
-          {admin && <Link to="/tools" className="text-fg underline">Manage tools</Link>}
+          {ready === false && <Link to="/knowledge" className="text-link">Add knowledge</Link>}
+          {admin && <Link to="/tools" className="text-link">Manage tools</Link>}
         </div>
       )}
     </div>

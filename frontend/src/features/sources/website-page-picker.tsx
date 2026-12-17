@@ -6,6 +6,7 @@ import {retryBackgroundJob} from '@/lib/api/jobs';
 import {getWebsiteDiscovery, type WebsiteInput} from '@/lib/api/sources';
 import {pluralize} from '@/lib/format';
 import {useResource} from '@/lib/use-resource';
+import {Checkbox} from '@/ui/checkbox';
 import {Alert} from '@/ui/alert';
 import {Button} from '@/ui/button';
 import {useOrgId} from '@/features/organizations/organization-context';
@@ -76,11 +77,10 @@ export function WebsitePagePicker({input, finding, discoveryError, onFind, onSel
           <div className="max-h-56 overflow-y-auto rounded-md border border-border bg-surface">
             {discovery.urls.map((url) => (
               <label key={url} className="flex min-h-8 cursor-pointer items-start gap-2 border-b border-border px-2.5 py-1.5 last:border-b-0 hover:bg-fg/[0.025]">
-                <input
-                  type="checkbox"
+                <Checkbox
                   checked={selected.includes(url)}
-                  onChange={(event) => onSelection(event.target.checked ? [...selected, url] : selected.filter((item) => item !== url))}
-                  className="focus-ring mt-px size-3.5 shrink-0 rounded-sm accent-primary"
+                  onCheckedChange={(checked) => onSelection(checked === true ? [...selected, url] : selected.filter((item) => item !== url))}
+                  className="mt-0.5"
                 />
                 <span className="break-all font-mono text-xs">{url}</span>
               </label>

@@ -206,9 +206,9 @@ export function EvaluationQuestionsPage() {
       <Card>
         <CardHeader className="gap-y-2 py-2">
           <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-            <Input className="h-7 w-full sm:w-56" leading={<Search aria-hidden />} value={search} onChange={(event) => onSearch(event.target.value)} placeholder="Search questions" aria-label="Search questions" type="search" />
+            <Input className="h-8 w-full sm:w-56" leading={<Search aria-hidden />} value={search} onChange={(event) => onSearch(event.target.value)} placeholder="Search questions" aria-label="Search questions" type="search" />
             <Select
-              className="h-7 w-auto min-w-40 max-w-56 text-xs"
+              className="h-8 w-auto min-w-40 max-w-56 text-xs"
               aria-label="Document"
               value={filters.documentId || ALL}
               onValueChange={(id) => change({document: id === ALL ? undefined : id, rows: undefined})}

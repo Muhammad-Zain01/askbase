@@ -114,14 +114,14 @@ function WizardForm({firstRun, onComplete, onCancel, options}: WizardProps & {op
 
   const [title, description] = DETAILS[step];
   return (
-    <div className="grid overflow-hidden rounded-lg border border-border bg-surface sm:grid-cols-[210px_1fr]">
+    <div className="grid overflow-hidden rounded-xl border border-border bg-surface shadow-xs sm:grid-cols-[240px_1fr]">
       <aside className="border-b border-border bg-surface-alt p-(--pad) sm:border-r sm:border-b-0">
-        <h1 className="text-base font-semibold tracking-[-0.01em]">{firstRun ? 'Set up AskBase' : 'Create an organization'}</h1>
+        <h1 className="text-lg font-semibold tracking-tight">{firstRun ? 'Set up AskBase' : 'Create an organization'}</h1>
         <ol aria-label="Setup steps" className="mt-4 flex gap-3 sm:flex-col sm:gap-4">
           {steps.map((label, i) => (
             <li key={label} aria-current={i === index ? 'step' : undefined} className="flex items-start gap-2.5">
-              <span aria-hidden className={cn('grid size-5 shrink-0 place-items-center rounded-sm text-2xs font-semibold tabular-nums',
-                i < index ? 'bevel-neutral text-fg' : i === index ? 'bg-primary text-primary-text' : 'border border-border text-muted')}>
+              <span aria-hidden className={cn('grid size-6 shrink-0 place-items-center rounded-full text-2xs font-semibold tabular-nums',
+                i < index ? 'bg-primary/10 text-primary' : i === index ? 'bg-primary text-primary-text' : 'border border-border text-muted')}>
                 {i < index ? <Check className="size-3" /> : i + 1}
               </span>
               <span className="hidden min-w-0 sm:block">
@@ -136,7 +136,7 @@ function WizardForm({firstRun, onComplete, onCancel, options}: WizardProps & {op
       <form key={step} onSubmit={(event) => void submit(event)} className="flex min-w-0 flex-col">
         <div aria-live="polite" className="border-b border-border px-(--pad) py-3">
           <p className="text-xs text-muted">Step {index + 1} of {steps.length}</p>
-          <h2 className="text-base font-semibold tracking-[-0.01em]">{title}</h2>
+          <h2 className="text-lg font-semibold tracking-tight">{title}</h2>
           <p className="mt-0.5 text-sm text-muted">{description}</p>
         </div>
         <div className="flex-1 space-y-4 p-(--pad)">

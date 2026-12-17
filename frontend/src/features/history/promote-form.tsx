@@ -36,7 +36,7 @@ export function PromoteForm({exchange, onDone}: {exchange: Exchange; onDone: () 
       <Alert tone="success" title="Added to your evaluation questions">
         <span>
           Review and approve it on the{' '}
-          <Link to="/evaluations/questions" className="font-medium underline underline-offset-4">
+          <Link to="/evaluations/questions" className="text-link font-medium">
             Questions page
           </Link>
           .

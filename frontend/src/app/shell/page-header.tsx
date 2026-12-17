@@ -8,10 +8,10 @@ export function PageHeader({title, description, info, actions, actionClassName}:
     <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between md:gap-6">
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-1.5">
-          <h1 className="min-w-0 text-xl font-semibold tracking-[-0.02em] [overflow-wrap:anywhere]">{title}</h1>
+          <h1 className="min-w-0 text-xl font-semibold tracking-tight [overflow-wrap:anywhere]">{title}</h1>
           {info ? <InfoTip label={title} side="bottom">{info}</InfoTip> : null}
         </div>
-        {description ? <div className="mt-0.5 max-w-2xl text-sm text-muted">{description}</div> : null}
+        {description ? <div className="mt-1 max-w-2xl text-sm text-muted">{description}</div> : null}
       </div>
       {actions ? <div className={cn('flex max-w-full shrink-0 flex-wrap items-center gap-2', actionClassName)}>{actions}</div> : null}
     </div>

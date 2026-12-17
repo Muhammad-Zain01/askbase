@@ -40,7 +40,7 @@ export function VisitorConversationPage() {
   return (
     <ScrollPage>
       <div className="mx-auto max-w-[760px] space-y-4">
-        <Link to={back} className="focus-ring inline-flex items-center gap-1.5 rounded-sm text-xs font-medium text-muted hover:text-fg">
+        <Link to={back} className="focus-ring inline-flex items-center gap-1.5 rounded-sm text-xs font-medium text-muted hover:text-primary">
           <ArrowLeft className="size-3.5" aria-hidden /> {selectedId ? 'Messages' : 'Conversations'}
         </Link>
         <div className="flex flex-wrap items-start justify-between gap-3">
@@ -59,7 +59,7 @@ export function VisitorConversationPage() {
               const selected = turn.id === selectedId;
               return (
                 <li key={turn.id} ref={selected ? target : undefined} aria-current={selected ? 'true' : undefined}
-                  className={cn('scroll-m-4 space-y-4 px-4 py-4', selected && 'bg-accent/5 shadow-[inset_2px_0_0_var(--accent)]')}>
+                  className={cn('scroll-m-4 space-y-4 px-4 py-4', selected && 'bg-primary/5 shadow-[inset_2px_0_0_var(--primary)]')}>
                   <ExchangeDetails exchange={turn} onPromoted={conversation.reload} />
                 </li>
               );

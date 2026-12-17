@@ -34,8 +34,8 @@ export function KnowledgePage() {
             Your sources stay indexed even when Draft chat retrieval is off.
             {isAdmin && (
               <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1">
-                <Link className="text-fg underline" to="/tools">Draft retrieval in Tools</Link>
-                <Link className="text-fg underline" to="/settings#indexing">Indexing settings</Link>
+                <Link className="text-link" to="/tools">Draft retrieval in Tools</Link>
+                <Link className="text-link" to="/settings#indexing">Indexing settings</Link>
               </div>
             )}
           </>

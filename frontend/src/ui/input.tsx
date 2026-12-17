@@ -4,7 +4,7 @@ import {InfoTip} from './info-tip';
 
 /** The flat box every text control shares: border, focus ring, invalid and disabled states. */
 export const controlBox =
-  'recessed rounded-md text-fg transition-[border-color,box-shadow] hover:border-(--edge-strong) focus-within:border-accent focus-within:shadow-[0_0_0_3px_color-mix(in_srgb,var(--accent)_16%,transparent)] has-[[aria-invalid=true]]:border-danger has-[:is(input,textarea):disabled]:cursor-not-allowed has-[:is(input,textarea):disabled]:opacity-55';
+  'recessed rounded-md text-fg transition-[border-color,box-shadow] hover:border-(--edge-strong) focus-within:border-accent focus-within:shadow-[0_0_0_3px_color-mix(in_srgb,var(--accent)_15%,transparent)] has-[[aria-invalid=true]]:border-danger has-[:is(input,textarea):disabled]:cursor-not-allowed has-[:is(input,textarea):disabled]:opacity-55';
 
 const bare = 'h-full w-full min-w-0 bg-transparent text-sm outline-none placeholder:text-muted/70 disabled:cursor-not-allowed';
 
@@ -17,10 +17,10 @@ export interface InputProps extends ComponentPropsWithRef<'input'> {
 
 export function Input({className, leading, trailing, ...props}: InputProps) {
   return (
-    <div className={cn(controlBox, 'flex h-(--control-h) items-center gap-2 px-2.5', className)}>
-      {leading ? <span className="flex shrink-0 items-center text-muted [&_svg]:size-3.5">{leading}</span> : null}
+    <div className={cn(controlBox, 'flex h-(--control-h) items-center gap-2 px-3', className)}>
+      {leading ? <span className="flex shrink-0 items-center text-muted [&_svg]:size-4">{leading}</span> : null}
       <input className={bare} {...props} />
-      {trailing ? <span className="flex shrink-0 items-center text-xs text-muted [&_svg]:size-3.5">{trailing}</span> : null}
+      {trailing ? <span className="flex shrink-0 items-center text-xs text-muted [&_svg]:size-4">{trailing}</span> : null}
     </div>
   );
 }
@@ -41,7 +41,7 @@ export function Field({label, hint, info, error, optional, className, children}:
   const Wrapper = linked ? 'div' : 'label';
   const Name = linked ? 'label' : 'span';
   return (
-    <Wrapper className={cn('block space-y-1.5', className)}>
+    <Wrapper className={cn('block space-y-2', className)}>
       <span className="flex items-center gap-1 text-xs font-medium">
         <Name {...(linked ? {htmlFor: id} : {})}>{label}</Name>
         {info && linked ? <InfoTip label={label}>{info}</InfoTip> : null}

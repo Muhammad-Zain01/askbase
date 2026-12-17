@@ -62,7 +62,7 @@ function Trend({data}: {data: Usage}) {
         <div>Daily spend · {currency}</div>
         <div className="flex h-16 items-end gap-1 border-b border-border">
           {amounts.map((item, i) => <div key={i} className="flex h-full min-w-0 flex-1 flex-col-reverse">
-            <div className="bg-fg" style={{height: 100 * Number(item?.reported ?? 0) / peak + '%'}} />
+            <div className="bg-primary" style={{height: 100 * Number(item?.reported ?? 0) / peak + '%'}} />
             <div className="bg-muted" style={{height: 100 * Number(item?.estimated ?? 0) / peak + '%'}} />
           </div>)}
         </div>
@@ -91,7 +91,7 @@ export function UsageCard({days}: {days: DashboardDays}) {
               <div className="font-semibold tabular-nums">{total.attempts} · {total.local} local</div></div>
             {(['reported', 'estimated'] as const).map(basis => <div key={basis}>
               <div className="flex items-center gap-1.5 text-xs capitalize text-muted">
-                <span className={`size-2 rounded-sm ${basis === 'reported' ? 'bg-fg' : 'bg-muted'}`} />
+                <span className={`size-2 rounded-sm ${basis === 'reported' ? 'bg-primary' : 'bg-muted'}`} />
                 {basis} ({total[basis]})
               </div>
               <div className="font-semibold"><Amounts row={total} basis={basis} /></div>

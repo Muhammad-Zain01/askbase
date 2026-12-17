@@ -6,7 +6,7 @@ import {controlBox} from './input';
 export function Textarea({className, maxLength, value, ...props}: TextareaHTMLAttributes<HTMLTextAreaElement>) {
   const length = typeof value === 'string' ? value.length : undefined;
   return (
-    <div className={cn(controlBox, 'px-2.5 py-1.5', className)}>
+    <div className={cn(controlBox, 'px-3 py-2', className)}>
       <textarea className="block min-h-16 w-full resize-y bg-transparent text-sm outline-none placeholder:text-muted/70" maxLength={maxLength} value={value} {...props} />
       {maxLength && length !== undefined ? (
         <p className="mt-1 text-right text-2xs tabular-nums text-muted">

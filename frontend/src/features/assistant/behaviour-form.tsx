@@ -5,6 +5,7 @@ import {DEFAULT_MODEL_VALUE, modelChoiceOptions} from '@/features/settings/chat-
 import {SettingsRow} from '@/features/settings/settings-row';
 import {useProviderModels} from '@/features/settings/use-provider-models';
 import {errorMessage, MAX_INSTRUCTIONS, MAX_ORIGINS, RETENTION_MAX, RETENTION_MIN, TOP_K_MAX, TOP_K_MIN, type Assistant, type AssistantChanges} from '@/lib/api';
+import {Checkbox} from '@/ui/checkbox';
 import {Alert} from '@/ui/alert';
 import {Button} from '@/ui/button';
 import {Card, CardFooter, CardHeader} from '@/ui/card';
@@ -123,7 +124,7 @@ export function BehaviourForm({section, orgId, saved, saving, disabled, onSave}:
                 hint={
                   <>
                     Show citations in public chat and API responses. Manage tool activity in{' '}
-                    <Link to="/tools" className="text-fg underline">
+                    <Link to="/tools" className="text-link">
                       Tools
                     </Link>
                     .
@@ -132,13 +133,7 @@ export function BehaviourForm({section, orgId, saved, saving, disabled, onSave}:
               >
                 {(props) => (
                   <label className="flex min-h-(--control-h) items-center gap-2 text-sm">
-                    <input
-                      {...props}
-                      type="checkbox"
-                      className="size-3.5 accent-primary"
-                      checked={values.showSources}
-                      onChange={(event) => change({showSources: event.target.checked})}
-                    />
+                    <Checkbox {...props} checked={values.showSources} onCheckedChange={(checked) => change({showSources: checked === true})} />
                     Show sources to visitors
                   </label>
                 )}
@@ -194,7 +189,7 @@ export function BehaviourForm({section, orgId, saved, saving, disabled, onSave}:
               ) : (
                 <p className="p-(--pad) text-sm text-muted">
                   Turn on public access in{' '}
-                  <Link to="/assistant#sharing" className="text-fg underline">
+                  <Link to="/assistant#sharing" className="text-link">
                     Sharing
                   </Link>{' '}
                   to get the embed code.
@@ -257,7 +252,7 @@ function AnswerModel({
       hint={
         <>
           Use the model from{' '}
-          <Link to="/settings#provider" className="text-fg underline">
+          <Link to="/settings#provider" className="text-link">
             Settings
           </Link>{' '}
           or choose one for this assistant.

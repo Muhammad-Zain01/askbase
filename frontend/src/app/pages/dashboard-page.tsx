@@ -39,13 +39,13 @@ function Summary({data, retry}: {data: Dashboard; retry: () => void}) {
       <div className="grid gap-3 min-[350px]:grid-cols-2 lg:grid-cols-4">
         <Metric label="Live release" value={release}>
           <Badge dot tone={data.published ? 'success' : 'neutral'}>{data.published ? 'Sharing on' : 'Sharing off'}</Badge>
-          <Link to="/releases" className="text-fg underline">Releases</Link>
+          <Link to="/releases" className="text-link">Releases</Link>
         </Metric>
         <Metric label="Active conversations" value={data.active_conversations}>
           {pluralize(data.completed, 'completed exchange')}
         </Metric>
         <Metric label="Unanswered questions" value={data.unanswered}>
-          <Link to="/visitors" className="text-fg underline">View visitor history</Link>
+          <Link to="/visitors" className="text-link">View visitor history</Link>
         </Metric>
         <Metric label="Feedback" value={rated ? `${data.up} up · ${data.down} down` : 'Unrated'}>
           {pluralize(rated, 'rated exchange')}

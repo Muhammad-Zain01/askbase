@@ -73,14 +73,14 @@ export function SourcesCard({onAdd}: {onAdd: () => void}) {
                 leading={<Search aria-hidden />}
                 aria-label="Search sources"
                 placeholder="Search sources"
-                className="h-7 w-full min-w-40 sm:w-56"
+                className="h-8 w-full min-w-40 sm:w-56"
                 type="search"
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
               />
             </>
           ) : (
-            <h2 className="text-base font-semibold tracking-[-0.01em]">Sources</h2>
+            <h2 className="text-base font-semibold tracking-tight">Sources</h2>
           )}
         </div>
       </CardHeader>

@@ -26,7 +26,7 @@ export function Integrations() {
         title="Integrations"
         description="Connect and test a service here, then add its tool from the Tools page."
         actions={
-          <Link className="text-xs underline" to="/tools">
+          <Link className="text-link text-xs" to="/tools">
             Open Tools
           </Link>
         }

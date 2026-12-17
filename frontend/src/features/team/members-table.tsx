@@ -64,7 +64,7 @@ export function MembersTable({members, me, myRole, onChanged}: {members: Member[
                   <TableCell className="w-40">
                     {manageable ? (
                       <Select
-                        className="h-7 w-28 text-xs"
+                        className="h-8 w-28 text-xs"
                         aria-label={`Role of ${member.name}`}
                         value={member.role}
                         onValueChange={(role) => void run(() => changeRole(orgId, member.userId, role as Role), `${member.name} is now ${ROLE_LABEL[role as Role].toLowerCase()}`)}

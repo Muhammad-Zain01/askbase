@@ -80,7 +80,7 @@ function VisitorMessages() {
           {data && data.releases.length > 0 ? (
             <Select
               aria-label="Release"
-              className="h-7 w-36 text-xs"
+              className="h-8 w-36 text-xs"
               value={release === null ? ALL_RELEASES : String(release)}
               onValueChange={(value) => choose(setRelease)(value === ALL_RELEASES ? null : Number(value))}
               options={[{value: ALL_RELEASES, label: 'All releases'}, ...data.releases.map((number) => ({value: String(number), label: `Release ${number}`}))]}

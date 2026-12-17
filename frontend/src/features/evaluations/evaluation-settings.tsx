@@ -5,6 +5,7 @@ import {useId, useState, type FormEvent, type ReactNode} from 'react';
 import {errorMessage} from '@/lib/api/http';
 import {METRICS, type EvalSettings, type MetricId} from '@/lib/api/evaluations';
 import {modelChoiceOptions} from '@/features/settings/chat-models';
+import {Checkbox} from '@/ui/checkbox';
 import {Alert} from '@/ui/alert';
 import {Badge} from '@/ui/badge';
 import {Button} from '@/ui/button';
@@ -115,7 +116,7 @@ export function EvaluationSettings({saved, onSave}: {saved: EvalSettings; onSave
               return (
                 <div key={metric} className="flex items-center gap-2 px-(--pad)">
                   <label className="flex cursor-pointer items-center gap-3 py-2.5">
-                    <input type="checkbox" className="size-3.5" checked={form.metrics.includes(metric)} onChange={(event) => toggle(metric, event.target.checked)} />
+                    <Checkbox checked={form.metrics.includes(metric)} onCheckedChange={(checked) => toggle(metric, checked === true)} />
                     <span className="font-medium">{info.label}</span>
                   </label>
                   <InfoTip label={info.label}>

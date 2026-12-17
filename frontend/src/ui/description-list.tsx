@@ -6,7 +6,7 @@ export function DescriptionList({items, className}: {items: {label: string; valu
   return (
     <dl className={cn('grid grid-cols-[minmax(7rem,auto)_1fr] gap-x-6 text-sm', className)}>
       {items.map((item) => (
-        <div key={item.label} className="col-span-2 grid grid-cols-subgrid border-b border-border py-2 last:border-0">
+        <div key={item.label} className="col-span-2 grid grid-cols-subgrid border-b border-border py-2.5 last:border-0">
           <dt className="text-muted">{item.label}</dt>
           <dd className="min-w-0 truncate">{item.value}</dd>
         </div>

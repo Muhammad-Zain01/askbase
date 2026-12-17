@@ -24,7 +24,7 @@ function TestFeedback({item, state, inline, capability}: {capability: WebTool; i
   const reader = capability === 'scraper';
   const name = capabilities.find((option) => option.id === capability)?.name;
   const tools = !inline && (
-    <Link to="/tools" className="inline-flex items-center gap-1 text-xs text-fg underline">
+    <Link to="/tools" className="inline-flex items-center gap-1 text-xs text-link">
       Manage in Tools <ArrowRight className="size-3" aria-hidden />
     </Link>
   );

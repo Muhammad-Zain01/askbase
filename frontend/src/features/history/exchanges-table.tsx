@@ -45,7 +45,7 @@ export function ExchangesTable({items, stale}: {items: Exchange[]; stale: boolea
               <TableCell className="hidden whitespace-nowrap font-mono text-xs text-muted sm:table-cell">r{item.release}</TableCell>
               <TableCell className="text-right">
                 <Link to={visitorConversationPath(item.conversationId, item.id)} aria-label={`Open conversation for ${item.question}`}
-                  className="focus-ring inline-grid size-7 place-items-center rounded-md text-muted hover:bg-fg/6 hover:text-fg">
+                  className="focus-ring inline-grid size-8 place-items-center rounded-md text-muted hover:bg-fg/6 hover:text-fg">
                   <ChevronRight className="size-4" aria-hidden />
                 </Link>
               </TableCell>

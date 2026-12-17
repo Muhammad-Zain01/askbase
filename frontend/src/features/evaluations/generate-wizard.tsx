@@ -35,7 +35,7 @@ function Steps({current}: {current: WizardStep}) {
     <ol className="flex items-center gap-2 border-b border-border pb-3" aria-label="Steps">
       {WIZARD_STEPS.map((step, index) => (
         <li key={step.id} aria-current={index === at ? 'step' : undefined} className="flex flex-1 items-center gap-2 text-xs last:flex-none">
-          <span className={cn('grid size-5 shrink-0 place-items-center rounded-sm text-2xs font-semibold tabular-nums', index < at ? 'bevel-neutral text-fg' : index === at ? 'bg-primary text-primary-text' : 'border border-border text-muted')}>
+          <span className={cn('grid size-6 shrink-0 place-items-center rounded-full text-2xs font-semibold tabular-nums', index < at ? 'bg-primary/10 text-primary' : index === at ? 'bg-primary text-primary-text' : 'border border-border text-muted')}>
             {index < at ? <Check className="size-3" aria-hidden /> : index + 1}
           </span>
           <span className={cn(index === at ? 'font-semibold text-fg' : 'text-muted')}>{step.label}</span>

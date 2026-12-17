@@ -35,7 +35,7 @@ export function ExchangeSources({exchange}: {exchange: Exchange}) {
               </SheetTrigger>
               <SheetContent title={title} description={`${location} · Release ${exchange.release}`}>
                 {source.source_url?.match(/^https?:\/\//i) ? (
-                  <a href={source.source_url} target="_blank" rel="noreferrer" className="mb-3 block text-xs wrap-anywhere text-fg underline decoration-fg/30 underline-offset-2 hover:decoration-fg">{source.source_url}</a>
+                  <a href={source.source_url} target="_blank" rel="noreferrer" className="mb-3 block text-xs wrap-anywhere text-link">{source.source_url}</a>
                 ) : null}
                 <SourcePassage exchangeId={exchange.id} sourceIndex={index} />
               </SheetContent>

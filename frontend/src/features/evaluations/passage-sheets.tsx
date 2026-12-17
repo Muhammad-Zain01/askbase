@@ -22,7 +22,7 @@ function PassageText({text, quote}: {text: string; quote: string}) {
   return (
     <p className="whitespace-pre-wrap break-words rounded-md border border-border bg-surface-alt px-3 py-2.5 text-sm leading-relaxed">
       {before}
-      {match ? <mark className="rounded-sm bg-accent/20 px-0.5 text-fg">{match}</mark> : null}
+      {match ? <mark className="rounded-sm bg-primary/20 px-0.5 text-fg">{match}</mark> : null}
       {after}
     </p>
   );

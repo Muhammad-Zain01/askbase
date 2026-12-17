@@ -13,7 +13,7 @@ export function PassageCard({header, badges, text}: {header: ReactNode; badges?:
       {badges ? <div className="flex flex-wrap gap-1">{badges}</div> : null}
       <p className={cn('whitespace-pre-wrap wrap-anywhere text-xs leading-relaxed', long && !expanded && 'line-clamp-4')}>{text}</p>
       {long ? (
-        <button type="button" onClick={() => setExpanded(!expanded)} aria-expanded={expanded} className="focus-ring rounded-sm text-2xs font-medium text-fg underline decoration-fg/30 underline-offset-2 hover:decoration-fg">
+        <button type="button" onClick={() => setExpanded(!expanded)} aria-expanded={expanded} className="focus-ring rounded-sm text-2xs font-medium text-link">
           {expanded ? 'Show less' : 'Show more'}
         </button>
       ) : null}

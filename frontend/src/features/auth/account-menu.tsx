@@ -10,7 +10,7 @@ export function AccountMenu() {
   const {user, signOut} = useAuth();
   return (
     <Menu>
-      <MenuTrigger aria-label="Account menu" className="pressable focus-ring flex h-7 items-center gap-1 rounded-md px-1 hover:bg-fg/6 data-[state=open]:bg-fg/6">
+      <MenuTrigger aria-label="Account menu" className="pressable focus-ring flex h-8 items-center gap-1.5 rounded-md px-1.5 hover:bg-fg/6 data-[state=open]:bg-fg/6">
         <Avatar name={user.name} size="sm" />
         <ChevronDown className="hidden size-3 text-muted sm:block" aria-hidden />
       </MenuTrigger>

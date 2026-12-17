@@ -8,7 +8,7 @@ import {useOrganizations} from './organization-context';
 /** The organization's initial on a small coloured tile. */
 function OrganizationTile({name, className}: {name: string; className?: string}) {
   return (
-    <span aria-hidden className={cn('bevel grid size-5 shrink-0 place-items-center rounded-sm bg-primary text-[10px] font-semibold text-primary-text uppercase', className)}>
+    <span aria-hidden className={cn('bevel grid size-6 shrink-0 place-items-center rounded-md bg-primary text-2xs font-semibold text-primary-text uppercase', className)}>
       {Array.from(name.trim())[0] ?? '?'}
     </span>
   );
@@ -23,10 +23,10 @@ export function OrganizationSwitcher({onNavigate}: {onNavigate?: () => void}) {
   return (
     <Menu>
       <MenuTrigger aria-label={`Organization: ${current.name}`}
-        className="bevel-neutral pressable focus-ring flex h-8 w-full items-center gap-2 rounded-md px-1.5 text-left text-sm font-semibold">
+        className="bevel-neutral pressable focus-ring flex h-10 w-full items-center gap-2.5 rounded-lg px-2 text-left text-sm font-semibold">
         <OrganizationTile name={current.name} />
         <span className="min-w-0 flex-1 truncate">{current.name}</span>
-        <ChevronsUpDown className="size-3.5 shrink-0 text-muted" aria-hidden />
+        <ChevronsUpDown className="size-4 shrink-0 text-muted" aria-hidden />
       </MenuTrigger>
       <MenuContent className="w-(--radix-dropdown-menu-trigger-width) min-w-56">
         <MenuLabel>Organizations</MenuLabel>
@@ -39,9 +39,9 @@ export function OrganizationSwitcher({onNavigate}: {onNavigate?: () => void}) {
             select(organization.id);
             onNavigate?.();
           }}>
-            <OrganizationTile name={organization.name} className="size-4 text-[9px]" />
+            <OrganizationTile name={organization.name} className="size-5" />
             <span className="min-w-0 flex-1 truncate">{organization.name}</span>
-            {organization.id === current.id ? <Check className="text-fg!" aria-label="Current" /> : null}
+            {organization.id === current.id ? <Check className="text-primary!" aria-label="Current" /> : null}
           </MenuItem>
         ))}
         <MenuSeparator />

@@ -7,6 +7,7 @@ import {useResource} from '@/lib/use-resource';
 import {getExtractor, discoverWebsite, type WebsiteInput} from '@/lib/api/sources';
 import {cn} from '@/lib/cn';
 import {formatBytes, pluralize} from '@/lib/format';
+import {Checkbox} from '@/ui/checkbox';
 import {Alert} from '@/ui/alert';
 import {Button} from '@/ui/button';
 import {FileDrop} from '@/ui/file-drop';
@@ -41,7 +42,7 @@ function SourceSteps({steps, current}: {steps: Step[]; current: Step}) {
   return (
     <ol className="flex items-center gap-1.5 text-xs" aria-label="Add source steps">
       {steps.map((id, index) => (
-        <li key={id} aria-current={id === current ? 'step' : undefined} className={cn('flex items-center gap-1.5', id === current ? 'font-medium text-fg' : 'text-muted')}>
+        <li key={id} aria-current={id === current ? 'step' : undefined} className={cn('flex items-center gap-1.5', id === current ? 'font-medium text-primary' : 'text-muted')}>
           {index > 0 ? <ChevronRight className="size-3 text-muted/60" aria-hidden /> : null}
           <span className="tabular-nums">{index + 1}</span>
           {STEPS[id].label}
@@ -344,7 +345,7 @@ function AddSourceForm({
                           ) : null}
                         </div>
                         {input.mode === 'single' && extractor ? <label className="flex items-center gap-2 text-xs">
-                          <input type="checkbox" checked={input.extractor === extractor.id} onChange={e => changeDraft(id, {extractor: e.target.checked ? extractor.id : undefined})} />
+                          <Checkbox checked={input.extractor === extractor.id} onCheckedChange={checked => changeDraft(id, {extractor: checked === true ? extractor.id : undefined})} />
                           Read with {extractor.name} · Sends this URL and may use credits
                         </label> : null}
                         {input.mode === 'selected' ? <p className="text-xs text-muted">Maximum URLs to find before you choose pages.</p> : null}

@@ -61,38 +61,45 @@ draft or any release. Visitor history can be promoted into evaluation questions.
 
 ## Design rules
 
-The interface is minimal: white surfaces on a light canvas, ink text, blue primary keys, hairline borders and
-tight corners. Keys feel clicky: a flat fill with a hairline edge and a soft shadow that squeezes slightly when
-pressed. Blue (`primary`, and `accent` with the same value) marks primary keys, focus, text selection and
-selected rows; other colour means status. No gradients on surfaces, no glow, no illustration or decorative imagery, no emoji, no oversized hero type.
+The interface is modern and minimal: white surfaces on a cool light canvas, ink text, an indigo `primary`
+(`accent` has the same value), hairline borders, soft rounded corners and very soft shadows. Primary leads: it marks
+primary keys, focus, selection, the active sidebar item, active tabs, switches and checkboxes when on, links, progress,
+the current step and icon tiles. Other colour means status only (success, warning, danger). No gradients on surfaces,
+no glow, no illustration or decorative imagery, no emoji, no oversized hero type.
 
-- **Tokens.** Colours, corners and fonts come from `themes.ts` only. Corners: `rounded-sm` 3px
-  (badges, chips, menu items), `rounded-md` 4px (controls), `rounded-lg` 6px (cards, panels,
-  menus, dialogs). Never use `rounded-full` except for status dots and spinners, and never use
-  `rounded-xl` or larger.
-- **Type.** `text-2xs` 11px (labels, badges), `text-xs` 12px (help, table headers, metadata),
-  `text-sm` 13px (body, tables, controls), `text-base` 14px (card and dialog titles),
-  `text-xl` 18px (page titles). Use `tabular-nums` for figures and `font-mono` for ids, keys,
-  paths and code.
-- **Depth.** `.bevel` (primary and destructive keys), `.bevel-neutral` (neutral keys, selects, the
-  active sidebar item, the raised segment) and `.recessed` (text fields) in `index.css` are the
-  only depth effects. Use them through `src/ui/`; never copy their shadows into a page.
-- **Colour.** Links are `text-fg` with an underline. Never tint decorative elements with
-  `primary`; it is reserved for keys, the brand mark, count pills and the current step. Use `bg-accent/5`
-  for selected rows and `Badge` tones for status.
-- **Controls.** 32px high by default (`--control-h`); `sm` 28px for toolbars and table
-  actions; `xs` 24px inside rows. One `primary` button per view; everything else is `outline`
-  or `ghost`. Selects are neutral keys, text inputs are flat fields. Use `ui/menu.tsx` for
-  drop-down commands.
-- **Layout.** The sidebar sits on the canvas with the logo at the top; each page renders in the bordered panel beside
-  it. Use `ScrollPage` and `PageHeader` for pages, with the same left edge everywhere: cap
-  settings-style content with `max-w-3xl` but never centre it. Cards have a 16px pad (`--pad`), a
-  header bar with a rule below and an optional tinted footer. Do not nest cards.
-- **Tables.** Wrap them in a `Card` or `TableFrame`. Headers are 32px and tinted, rows 40px,
-  13px text, hairline rules, no zebra stripes. Put row actions in the last column as `ghost`
-  `icon-sm` buttons or a menu. Status columns use `Badge` with `dot`.
-- **Empty and loading.** `EmptyState` for empty lists, `Skeleton` rows for loading tables,
-  and a short `role="status"` line for anything else.
+- **Tokens.** Colours, corners and fonts come from `themes.ts` only (through Tailwind names; no hex in components).
+  Corners: `rounded-sm` 6px (small chips, kbd, focus targets on links), `rounded-md` 8px (controls, menu items),
+  `rounded-lg` 12px (cards, panels, menus, popovers, alerts), `rounded-xl` 16px (the main content panel, dialogs,
+  the auth and setup cards, empty-state tiles). `rounded-full` is for badges, count pills, avatars, switches,
+  progress bars, wizard steps and status dots. Never use arbitrary `rounded-[..]` (the checkbox's 5px is the one
+  exception). Primary is `#4f46e5`; canvas `#f6f7f9`; borders `#e7e8ec`.
+- **Type.** `text-2xs` 12px (labels, badges, kbd), `text-xs` 13px (help, table headers, metadata), `text-sm` 14px
+  (body, tables, controls), `text-base` 15px (card and dialog titles), `text-lg` 17px, `text-xl` 22px (page titles,
+  `font-semibold tracking-tight`), `text-2xl` 28px. Use `tabular-nums` for figures and `font-mono` for ids, keys,
+  paths and code. No arbitrary `text-[..]` sizes.
+- **Depth.** `.bevel` (primary and destructive keys: flat fill, faint top highlight, soft shadow, darker on hover),
+  `.bevel-neutral` (neutral keys, selects, the organization switcher, the raised segment: white, hairline border,
+  soft shadow, primary-tinted hover) and `.recessed` (text fields) in `index.css` are the only depth effects, plus
+  `shadow-xs` on cards and the content panel and `shadow-pop` on popovers, dialogs and sheets. Use them through
+  `src/ui/`; never copy their shadows into a page.
+- **Colour.** Inline links use the `text-link` utility (primary, soft underline that strengthens on hover). Selected rows use
+  `bg-primary/5`, the active sidebar item and chat session use `bg-primary/8 text-primary`, active tabs and
+  segments use primary text, and tinted tiles (`EmptyState`, stat icons, `FileDrop`) use `bg-primary/8 text-primary`.
+  Never use ink (`text-fg`, `border-fg`, `bg-fg`) for active, selected or current states. Status uses `Badge` tones.
+- **Controls.** 36px high by default (`--control-h`); `sm` 32px for toolbars and table actions; `xs` 28px inside
+  rows. One `primary` button per view; everything else is `outline`, `soft` or `ghost`. Selects are neutral keys,
+  text inputs are flat fields with a primary focus border and a 3px primary ring. Use `ui/menu.tsx` for drop-down
+  commands. Checkboxes are always `ui/checkbox.tsx` (Radix, 16px, primary when checked, `checked="indeterminate"`
+  for a partial select-all); never use a native `<input type="checkbox">` or `accent-*` styling.
+- **Layout.** The sidebar (15rem) sits on the canvas with the logo at the top; each page renders in the bordered
+  `rounded-xl` panel beside it. Use `ScrollPage` and `PageHeader` for pages, with the same left edge everywhere: cap
+  settings-style content with `max-w-3xl` but never centre it. Cards have a 20px pad (`--pad`), a header bar with a
+  rule below and an optional tinted footer. Do not nest cards.
+- **Tables.** Wrap them in a `Card` or `TableFrame`. Headers are 36px and tinted, rows 44px, 14px text, hairline
+  rules, no zebra stripes. Put row actions in the last column as `ghost` `icon-sm` buttons or a menu. Status columns
+  use `Badge` with `dot`.
+- **Empty and loading.** `EmptyState` for empty lists, `Skeleton` rows for loading tables, and a short
+  `role="status"` line for anything else.
 
 ## Commands
 

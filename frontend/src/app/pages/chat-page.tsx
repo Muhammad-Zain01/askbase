@@ -119,10 +119,10 @@ export function ChatPage() {
             <p>Draft can use enabled tools. Live follows the current publication. Choose a numbered release to keep asking about the same snapshot.</p>
           </InfoTip>
           <div className="ml-auto shrink-0">
-            <Select aria-label="Answer from" options={options} value={target} onValueChange={value => setTarget(key, value)} disabled={conversation.pending || conversation.status !== 'ready'} className="h-7 w-36 text-xs" />
+            <Select aria-label="Answer from" options={options} value={target} onValueChange={value => setTarget(key, value)} disabled={conversation.pending || conversation.status !== 'ready'} className="h-8 w-36 text-xs" />
           </div>
           {inspected && <Tooltip label="Retrieval inspector">
-            <Button variant="ghost" size="icon-sm" aria-label="Retrieval inspector" aria-pressed={inspectorOpen} className={inspectorOpen ? 'bg-fg/6 text-fg' : undefined} onClick={() => setInspectorOpen(!inspectorOpen)}>
+            <Button variant="ghost" size="icon-sm" aria-label="Retrieval inspector" aria-pressed={inspectorOpen} className={inspectorOpen ? 'bg-primary/8 text-primary' : undefined} onClick={() => setInspectorOpen(!inspectorOpen)}>
               <PanelRight aria-hidden />
             </Button>
           </Tooltip>}

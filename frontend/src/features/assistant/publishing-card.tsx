@@ -72,13 +72,13 @@ export function PublishingCard({
           <>
             <CopyField row label="Hosted link" value={hostedUrl(orgId)} hint="Anyone with this link can chat with your assistant." />
             <div className="flex flex-wrap items-center gap-4 px-(--pad) py-3 text-sm">
-              <a href={hostedUrl(orgId)} target="_blank" rel="noopener" className="inline-flex items-center gap-1 underline">
+              <a href={hostedUrl(orgId)} target="_blank" rel="noopener" className="text-link inline-flex items-center gap-1">
                 Open chat <ExternalLink aria-hidden className="size-3.5" />
               </a>
-              <Link to="/assistant#widget" className="underline">
+              <Link to="/assistant#widget" className="text-link">
                 Embed on a website
               </Link>
-              <Link to="/assistant#api-keys" className="underline">
+              <Link to="/assistant#api-keys" className="text-link">
                 Manage API keys
               </Link>
             </div>

@@ -74,7 +74,7 @@ function Scores({result}: {result: EvalResult}) {
               {state.kind === 'not_applicable' && state.reason ? <p className="mt-1 text-xs text-muted">{state.reason}</p> : null}
               {metric.verdicts?.length ? (
                 <details className="mt-1.5">
-                  <summary className="focus-ring w-fit cursor-pointer rounded-sm text-xs font-medium underline decoration-fg/30 underline-offset-2 hover:decoration-fg">Judge verdicts ({metric.verdicts.length})</summary>
+                  <summary className="focus-ring w-fit cursor-pointer rounded-sm text-xs font-medium text-link">Judge verdicts ({metric.verdicts.length})</summary>
                   <ul className="mt-2 divide-y divide-border rounded-md border border-border bg-background">
                     {metric.verdicts.map((verdict, index) => (
                       <li key={index} className="space-y-1 px-3 py-2">

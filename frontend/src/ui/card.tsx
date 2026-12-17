@@ -4,14 +4,14 @@ import {InfoTip} from './info-tip';
 
 /** A bordered surface. Group related things; do not nest cards. */
 export function Card({className, ...props}: HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn('rounded-lg border border-border bg-surface', className)} {...props} />;
+  return <div className={cn('rounded-lg border border-border bg-surface shadow-xs', className)} {...props} />;
 }
 
 /** The top bar of a card: a title (and optional description) on the left, `actions` on the right, a rule below.
  * Background information goes in `info`, behind an "i" button. */
 export function CardHeader({title, description, info, actions, className, children}: {title?: ReactNode; description?: ReactNode; info?: ReactNode; actions?: ReactNode; className?: string; children?: ReactNode}) {
   return (
-    <div className={cn('flex min-h-11 flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-border px-(--pad) py-2.5', className)}>
+    <div className={cn('flex min-h-14 flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-border px-(--pad) py-3', className)}>
       {title !== undefined ? (
         <div className="min-w-0">
           <div className="flex items-center gap-1">
@@ -28,7 +28,7 @@ export function CardHeader({title, description, info, actions, className, childr
 }
 
 export function CardTitle({className, ...props}: HTMLAttributes<HTMLHeadingElement>) {
-  return <h3 className={cn('text-base font-semibold tracking-[-0.01em]', className)} {...props} />;
+  return <h3 className={cn('text-base font-semibold tracking-tight', className)} {...props} />;
 }
 
 export function CardDescription({className, ...props}: HTMLAttributes<HTMLParagraphElement>) {
@@ -40,5 +40,5 @@ export function CardContent({className, ...props}: HTMLAttributes<HTMLDivElement
 }
 
 export function CardFooter({className, ...props}: HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn('flex items-center gap-2 rounded-b-[inherit] border-t border-border bg-surface-alt px-(--pad) py-2.5', className)} {...props} />;
+  return <div className={cn('flex items-center gap-2 rounded-b-[inherit] border-t border-border bg-surface-alt px-(--pad) py-3', className)} {...props} />;
 }

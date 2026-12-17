@@ -3,7 +3,7 @@ import {cva, type VariantProps} from 'class-variance-authority';
 import {CircleAlert, CircleCheck, Info, TriangleAlert} from 'lucide-react';
 import {cn} from '@/lib/cn';
 
-const alertVariants = cva('flex items-start gap-2 rounded-md border px-3 py-2 text-sm', {
+const alertVariants = cva('flex items-start gap-2.5 rounded-lg border px-3.5 py-3 text-sm', {
   variants: {
     tone: {
       info: 'border-border bg-surface-alt',
@@ -23,7 +23,7 @@ export function Alert({className, tone = 'info', title, action, children, ...pro
   const Icon = ICONS[tone ?? 'info'];
   return (
     <div role={tone === 'danger' ? 'alert' : 'status'} className={cn(alertVariants({tone}), className)} {...props}>
-      <Icon className={cn('mt-0.5 size-3.5 shrink-0', ICON_COLOR[tone ?? 'info'])} aria-hidden />
+      <Icon className={cn('mt-0.5 size-4 shrink-0', ICON_COLOR[tone ?? 'info'])} aria-hidden />
       <div className="min-w-0 flex-1">
         {title ? <p className="font-medium">{title}</p> : null}
         <div className={cn(title && 'mt-0.5 text-xs text-muted')}>{children}</div>

@@ -95,8 +95,8 @@ export function SessionItem({session, active, answering, onOpen, onRename, onDel
         onClick={onOpen}
         aria-current={active ? 'page' : undefined}
         className={cn(
-          'focus-ring flex h-8 items-center gap-2 rounded-md px-2 text-sm transition-colors group-focus-within:pr-14 group-hover:pr-14',
-          active ? 'bevel-neutral font-medium text-fg' : 'border border-transparent text-fg/75 hover:bg-fg/5 hover:text-fg',
+          'focus-ring flex h-9 items-center gap-2 rounded-md px-2.5 text-sm transition-colors group-focus-within:pr-14 group-hover:pr-14',
+          active ? 'bg-primary/8 font-medium text-primary' : 'text-fg/75 hover:bg-fg/5 hover:text-fg',
         )}
       >
         <span className="min-w-0 flex-1 truncate" title={session.title}>

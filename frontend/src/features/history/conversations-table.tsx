@@ -77,7 +77,7 @@ export function ConversationsTable() {
                     ) : '—'}
                   </TableCell>
                   <TableCell className="text-right">
-                    <Link to={path} className="focus-ring inline-grid size-7 place-items-center rounded-md text-muted hover:bg-fg/6 hover:text-fg" aria-label={`Open conversation: ${item.title}`}><ChevronRight className="size-4" aria-hidden /></Link>
+                    <Link to={path} className="focus-ring inline-grid size-8 place-items-center rounded-md text-muted hover:bg-fg/6 hover:text-fg" aria-label={`Open conversation: ${item.title}`}><ChevronRight className="size-4" aria-hidden /></Link>
                   </TableCell>
                 </TableRow>
               );

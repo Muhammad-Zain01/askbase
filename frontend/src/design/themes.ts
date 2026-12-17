@@ -21,29 +21,29 @@ export interface Theme {
     warning: string;
     danger: string;
   };
-  radius: {sm: number; md: number; lg: number};
+  radius: {sm: number; md: number; lg: number; xl: number};
   fonts: {heading: string; body: string; mono: string};
 }
 
 const SANS = "'Geist Variable', Geist, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
 const MONO = "'Geist Mono Variable', 'Geist Mono', ui-monospace, Menlo, Consolas, monospace";
 
-/** Light and minimal: white surfaces, blue primary keys, ink text, hairline borders, tight corners. */
+/** Light and minimal: white surfaces on a cool canvas, indigo primary, ink text, hairline borders, soft corners. */
 export const THEME: Theme = {
   colors: {
-    background: '#f7f7f8',
+    background: '#f6f7f9',
     surface: '#ffffff',
-    surfaceAlt: '#fafafa',
-    border: '#ececee',
-    text: '#141416',
-    textMuted: '#6e6e76',
-    primary: '#2b5fe3',
+    surfaceAlt: '#f9fafb',
+    border: '#e7e8ec',
+    text: '#14151a',
+    textMuted: '#6b6f7b',
+    primary: '#4f46e5',
     primaryText: '#ffffff',
-    accent: '#2b5fe3',
+    accent: '#4f46e5',
     success: '#15803d',
     warning: '#a16207',
     danger: '#d92d3f',
   },
-  radius: {sm: 3, md: 4, lg: 6},
+  radius: {sm: 6, md: 8, lg: 12, xl: 16},
   fonts: {heading: SANS, body: SANS, mono: MONO},
 };

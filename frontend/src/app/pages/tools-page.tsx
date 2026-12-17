@@ -9,6 +9,7 @@ import {ConnectorDrawer} from '@/features/tools/connector-drawer';
 import {getTools, updateTools, switchTool, type Connector, type Policy} from '@/lib/api/tools';
 import {errorMessage} from '@/lib/api';
 import {useResource} from '@/lib/use-resource';
+import {Checkbox} from '@/ui/checkbox';
 import {Alert} from '@/ui/alert';
 import {Button} from '@/ui/button';
 import {Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogTitle, DialogTrigger} from '@/ui/dialog';
@@ -91,7 +92,7 @@ export function ToolsPage() {
                   <DialogTitle>Activity in chat</DialogTitle>
                   <DialogDescription>
                     Choose who sees tool activity. Manage visitor citations in{' '}
-                    <Link to="/assistant#visitors" className="text-fg underline">
+                    <Link to="/assistant#visitors" className="text-link">
                       Assistant
                     </Link>
                     .
@@ -109,7 +110,7 @@ export function ToolsPage() {
                     <div className="my-4 space-y-3">
                       {(['workspace_activity', 'visitor_activity'] as const).map((field) => (
                         <label key={field} className="flex items-center gap-2 text-sm">
-                          <input type="checkbox" className="accent-primary" name={field} defaultChecked={data[field]} disabled={busy} />
+                          <Checkbox name={field} defaultChecked={data[field]} disabled={busy} />
                           {field === 'workspace_activity' ? 'Show tool activity in workspace chat' : 'Show tool activity to visitors'}
                         </label>
                       ))}
