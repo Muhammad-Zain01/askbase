@@ -4,7 +4,7 @@ from app.core.config import Settings
 from app.dependencies import SESSION_COOKIE, CurrentUser, session_token
 from app.http_providers import AuthControllerDep, ConfigDep
 from app.schemas.auth import AuthStatus, LoginInput, PasswordChange, RegisterInput, SignInResponse, UserResponse
-from app.schemas.settings import SetupOptions, setup_options
+from app.schemas.settings import ProviderTest, SetupOptions, setup_options
 
 router = APIRouter(prefix="/api/v1/auth", tags=["Authentication"])
 
@@ -26,6 +26,11 @@ def status(request: Request, controller: AuthControllerDep):
 @router.get("/setup-options", response_model=SetupOptions)
 def get_setup_options(config: ConfigDep):
     return setup_options(config.chunk_size, config.chunk_overlap)
+
+
+@router.post("/setup-test", status_code=204)
+def test_setup(body: ProviderTest, request: Request, controller: AuthControllerDep):
+    controller.test_setup(body, session_token(request), address_of(request))
 
 
 @router.post("/register", response_model=UserResponse, status_code=201)

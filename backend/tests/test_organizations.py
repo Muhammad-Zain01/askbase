@@ -65,9 +65,10 @@ class OrganizationTests(AppTestCase):
         secret = "test-openai-key"
         response = self.client.patch(f"{self.base}/settings", json={
             "provider": "openai", "chat_model": "openai/gpt-5-mini", "api_key": secret,
+            "embedding_provider": "openai", "embedding_slot": "primary",
         })
         self.assertEqual(response.status_code, 200, response.text)
-        self.assertEqual(response.json()["configured_providers"], ["openai", "openrouter"])
+        self.assertEqual([key["provider"] for key in response.json()["credentials"]], ["openai", "openrouter"])
         self.assertNotIn(secret, response.text)
         self.assertIn("openai/gpt-5-mini", response.json()["chat_models"])
         with self.database() as db:
@@ -87,7 +88,7 @@ class OrganizationTests(AppTestCase):
         ])
         self.assertEqual(self.provider.credentials, [f"Bearer {secret}"] * 3 + ["Bearer test-only"] * 3)
         other = self.create_org("Other")
-        self.assertEqual(self.client.get(f"{self.base_of(other)}/settings").json()["configured_providers"], ["openrouter"])
+        self.assertEqual([key["provider"] for key in self.client.get(f"{self.base_of(other)}/settings").json()["credentials"]], ["openrouter"])
         self.assertEqual(self.client.patch(f"{self.base_of(other)}/settings", json={"provider": "openai"}).status_code, 422)
 
 

@@ -12,6 +12,7 @@ from markdownify import MarkdownConverter
 from protego import Protego
 
 from app.core.errors import ServiceError
+from app.services.usage_service import measure
 
 AGENT = "AskBase"
 MAX_BYTES = 2 * 1024 * 1024
@@ -101,8 +102,11 @@ def fetch(url: str, allow) -> Response:
             connection._create_connection = PinnedConnection(addresses).connect
             try:
                 target = urlunsplit(("", "", parts.path, parts.query, ""))
-                connection.request("GET", target, headers={"User-Agent": AGENT, "Accept-Encoding": "identity"})
-                reply = connection.getresponse()
+                with measure("website", "fetch") as dispatch:
+                    connection.request("GET", target, headers={"User-Agent": AGENT, "Accept-Encoding": "identity"})
+                    reply = connection.getresponse()
+                    if dispatch:
+                        dispatch.response(reply.status)
                 location = reply.getheader("Location")
                 if reply.status in (301, 302, 303, 307, 308) and location:
                     url = normalize_url(urljoin(url, location))

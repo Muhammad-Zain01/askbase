@@ -38,6 +38,7 @@ from dispatch_fixture import (
 from knowledge_fixture import check_knowledge, website
 from support import ProviderHandler
 from tests.postgres import test_schema
+from usage_fixture import WebsiteConnection, check_usage, generation_workload, seed_usage, structured_reply
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -53,6 +54,11 @@ class Expected:
 
 
 CASES = {
+    "E7-setup": Expected(),
+    "E6-B": Expected(),
+    "E5-D": Expected(),
+    "E5-E": Expected(),
+    "E5-B": Expected(embeddings=11, chat=13, streams=3, ingestion=3, evaluation=2),
     "E0-A": Expected(embeddings=3, chat=5, streams=2, ingestion=1, evaluation=1),
     "E0-B": Expected(embeddings=2, chat=3, streams=2, failed=1, ingestion=1),
     "E0-C": Expected(embeddings=3, chat=7, streams=4, failed=2, ingestion=1),
@@ -97,9 +103,18 @@ def worker(config: Settings, provider_url: str, ready, case: str) -> None:
     def mark_ready(**kwargs):
         ready.set()
 
-    with (patch("app.services.website_crawler.fetch", website(case)), observe_dispatch(case, worker=True),
+    with (ExitStack() as stack,
+          observe_dispatch(case, worker=True),
           simulated_judge(case)):
+        if case == "E5-B":
+            stack.enter_context(patch("app.services.ragas_service.question_generator", generation_workload))
+            stack.enter_context(patch("app.services.website_crawler.public_addresses", return_value=["192.0.2.1"]))
+            stack.enter_context(patch("app.services.website_crawler.http.client.HTTPSConnection", WebsiteConnection))
+        else:
+            stack.enter_context(patch("app.services.website_crawler.fetch", website(case)))
         run_worker(config)
+        if case == "E5-B":
+            assert WebsiteConnection.requests == ["/robots.txt", "/"]
 
 
 @contextmanager
@@ -151,7 +166,11 @@ def model(case: str):
         provider.credentials = []
         provider.scripts = race_scripts() if case == "E3-B" else {}
         if case == "E4-C":
+            provider.chat_usage = {"prompt_tokens": 50, "completion_tokens": 10, "total_tokens": 60, "cost": 0.003}
             provider.scripts = {"stop": PausedAnswer(), "disconnect": PausedAnswer()}
+        if case == "E5-B":
+            provider.structured = structured_reply
+            provider.chat_usage = {"prompt_tokens": 50, "completion_tokens": 10, "total_tokens": 60, "cost": 0.003}
         provider.fail_embedding = case == "E0-D"
         thread = Thread(target=provider.serve_forever)
         thread.start()
@@ -247,6 +266,13 @@ def run(case: str, width: int) -> None:
         if before.collections:
             raise RuntimeError("Use a dedicated empty Qdrant instance and run journeys serially")
         directory = Path(resources.enter_context(TemporaryDirectory()))
+        if case == "E5-B":
+            import json
+            (directory / "usage-rates.json").write_text(json.dumps({"rates": [
+                dict(provider="openrouter", model="openai/text-embedding-3-small", operation=operation,
+                     unit="request", price="0.01", currency="USD", start="2020-01-01T00:00:00Z")
+                for operation in ("embed_query", "embed_document", "embed_generation")
+            ]}))
         engine = resources.enter_context(test_schema())
         config = Settings(database_url=engine.url.set(drivername="postgresql").render_as_string(hide_password=False),
                           data_dir=directory, redis_url=broker, qdrant_url=url)
@@ -278,6 +304,8 @@ def run(case: str, width: int) -> None:
         resources.enter_context(patch("app.agent_events.stream.frame", capture))
         with (running_worker(config, provider_url, case), serving(config) as origin,
               dashboard_fixture(origin, config.database_url, case), simulated_tools(case), metrics(url), observe_dispatch(case)):
+            if case in ("E5-D", "E5-E"):
+                seed_usage(origin, config.database_url, case)
             subprocess.run(["node", str(FRONTEND / "e2e/workspace.cjs"), origin, case, str(width), provider_url],
                            check=True, timeout=120)
         starts = [run for run, kind in frames if kind == "run.started"]
@@ -296,7 +324,26 @@ def run(case: str, width: int) -> None:
             assert starts == ends
         assert len(set(starts)) == len(starts) == expected.streams
         assert sum(kind == "run.failed" for _, kind in frames) == expected.failed
-        if case.startswith("E1-"):
+        if case == "E7-setup":
+            with engine.connect() as db:
+                assert db.exec_driver_sql("""
+                    SELECT provider,embedding_provider,values->>'judge_provider' FROM organization_settings s
+                    JOIN evaluation_settings e USING (org_id) ORDER BY provider
+                """).all() == [("anthropic", "openai", "openai"), ("gemini", "openai", "openai"),
+                               ("openrouter", "openrouter", "openrouter")]
+        elif case == "E6-B":
+            with engine.connect() as db:
+                assert db.exec_driver_sql("""
+                    SELECT name,provider,embedding_provider,embedding_slot FROM organizations o
+                    JOIN organization_settings s ON o.id=s.org_id ORDER BY name
+                """).all() == [("Workspace A", "openrouter", "openrouter", "primary"),
+                               ("Workspace B", "openai", "openrouter", "embedding")]
+                assert db.exec_driver_sql("SELECT count(*) FROM ingestion_jobs").scalar() == 0
+                assert all("role-sentinel" not in key for key in db.exec_driver_sql(
+                    "SELECT encrypted_key FROM provider_credentials").scalars())
+        elif case.startswith("E5-"):
+            check_usage(engine, case)
+        elif case.startswith("E1-"):
             check_dashboard(engine, case)
         elif case.startswith("E2-"):
             check_knowledge(engine, vectors, case)

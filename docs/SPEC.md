@@ -44,11 +44,12 @@ See the [engineering checklist](PROCESS.md) for code review, testing and verific
 - No legacy support. The app is not in production, so old assistants, assistant versions,
   and answer checks are outside the supported schema. Switching to PostgreSQL starts a new
   workspace without deleting old files or resetting Qdrant.
-- No Gmail integration for now. It is removed entirely and is not shown in the UI. It may
-  return later as an organization-level integration.
+- No Gmail integration for now. The old integration is removed entirely and is not shown in
+  the UI. Email returns only as a planned delivery channel (see Channels), never as the old
+  integration.
 - No multiple assistants per organization.
 - No per-source scoping of an assistant. The assistant uses the organization's knowledge.
-- No billing, usage metering or custom domains.
+- No billing or custom domains. Usage summaries are informational.
 
 ## Concepts
 
@@ -111,7 +112,7 @@ See the [engineering checklist](PROCESS.md) for code review, testing and verific
 - A release retention limit keeps the last N releases (default 5, `RELEASE_RETENTION`). The
   live release and queued or running evaluation targets are protected. Release numbers
   only grow, even if the newest release is deleted after a rollback.
-- Changing provider, chunk size, overlap or embedding model on the draft requires re-ingesting the
+- Changing embedding provider, chunk size, overlap or embedding model on the draft requires re-ingesting the
   draft. Saving such a change queues a `reindex_draft` job that empties the draft and indexes
   every ready document again from its saved file; the draft stays locked meanwhile and
   publishing is refused until the job has completed. It affects visitors only after a new
@@ -170,7 +171,8 @@ One LangChain `create_agent` loop on LangGraph serves every channel and evaluati
   loads up to four completed, unexpired exchanges along that branch within the organization.
   Client history and target overrides are rejected. Only the live alias serves visitors.
 - The hosted page is `/a/{org_id}`. It is served with `frame-ancestors 'self'` plus the allowed
-  origins; every other page is `frame-ancestors 'none'`. `askbase-widget.js` adds a chat button
+  origins; every other page is `frame-ancestors 'none'`. These pages are sent with
+  `Cache-Control: no-store`, so a changed list applies on the next load. `askbase-widget.js` adds a chat button
   that frames the hosted page with `?embed=1`.
 - API keys are `ab_` plus random characters; only a SHA-256 digest and the first ten characters
   are stored. Visitors and keys are rate limited in Redis (`VISITOR_RATE_LIMIT` questions per
@@ -180,6 +182,20 @@ The AgentDock event contract carries ordered lifecycle events. The server filter
 Workspace activity includes approved operation labels, state, count and duration when available.
 Omit tool arguments from streamed and restored activity. Keep the inspector tied to one answer
 with ranked indexed passages. Tool citations remain available without an indexed search. Only validated final text and response metadata are sent to browsers.
+
+### OpenAI-compatible text API
+
+Expose Chat Completions and Responses for all three conversation surfaces. The key API uses
+`/v1` and the published model alias `askbase`. Hosted and authenticated organization routes
+use their respective existing prefixes plus `/openai/v1`. Keep the original browser streams
+and JSON responses. A model alias only selects a target already available on that surface.
+The server chooses the real model, tool definitions, instructions, history and evidence.
+Accept a single user text message. A previous response identifier resolves within the
+organization and retention window. Workspace sessions continue from their latest reply.
+Reject unsupported options and unauthorized targets before inference. Emit validated
+answers, visible citations and available model token counts. Keep internal tool events
+and provider payloads out of these responses. An interrupted generation saves no partial reply.
+Embeddings, generation and grading are internal operations with no standalone inference API.
 
 ### Shared tool execution
 
@@ -224,6 +240,125 @@ Draft chat offers optional web search, news search, page reads, site maps, crawl
 A turn allows one to four web calls (default three) within the overall four-call limit, including at most one crawl or research operation. Each organization has 20 web attempts per minute across tests, chat and ingestion. Limits apply before scheduling parallel calls. General search, news and research each allow 1–5 results. Maps allow 1–10 links and crawls 1–3 pages with depth 1–2. Firecrawl Agent allows a 1–50 credit cap. Defaults are the upper bounds except depth, which defaults to one. The backend enforces result limits even if the provider returns extra rows. Changing limits invalidates stale in-flight checks before a paid operation or job poll.
 
 Each connection has its own optional Allowed websites switch. New connections default to off. Existing lists remain enabled on upgrade. When on, 1–20 exact HTTPS origins govern tests, draft reads, returned evidence and single-page imports. Context.dev news allows at most three restricted sites. Topic queries use a publication date filter for freshness and the default relevance ranking. A rejected news request reports HTTP 400 or 422 without exposing the provider response. Turning the switch off preserves the list. Direct reads and starting URLs undergo local public address and robots checks. External providers control their own network routing. Web evidence records the source URL and fetch time. Workspace activity shows the operation, provider, result count and duration without exposing raw web requests or responses.
+
+## Channels (planned direction)
+
+Status: direction only. Nothing in this section is built, and the hard rules in `AGENTS.md`
+still apply until a channel ships. A channel is a delivery door for the one assistant. It
+is not a second agent.
+
+An agent that only answers on a hosted page or widget waits for visitors to come to it. Business
+value comes from answering in the tools customers and teams already use. AskBase therefore
+adds a channel layer on top of the existing visitor pipeline.
+
+### Principles
+
+- **Adapters, not agents.** A channel adapter receives a message, normalizes it, resolves the
+  conversation, calls the same live-release pipeline as the hosted page, and sends the reply.
+  Retrieval, tools, citations, evaluation and history are unchanged.
+- **Live alias only.** Channels serve the live release of a published assistant and nothing
+  else, like every visitor door.
+- **Shared history and evaluation.** Channel exchanges are stored in `visitor_exchanges`
+  with their channel, appear in Visitors, can be rated and can be promoted into evaluation
+  questions. There is no channel-specific evaluation.
+- **One assistant, many connections.** An organization can connect several channels to its
+  single assistant.
+- **Asynchronous by default.** Webhooks acknowledge quickly. The worker generates and sends
+  the reply with at-most-once delivery per inbound message.
+- **Conversation identity per channel.** An email thread, Slack thread, chat ID or phone
+  number maps to a conversation and to the existing follow-up chain (previous exchange ID,
+  at most four ancestors).
+- **Per-channel formatting.** Replies fit the channel: plain short text for WhatsApp and SMS,
+  markdown for Slack, Discord and Telegram, threaded text with quoted context for email.
+- **Authenticity and abuse limits.** Verify webhook signatures or poll authenticated APIs.
+  Rate limit per sender as well as per organization.
+- **Credentials.** Channel tokens are encrypted per organization and shown once, like provider
+  keys. Never log them.
+- **Personal data.** Sender identities (email, phone, handles) follow the assistant's history
+  retention and are removed by purge.
+- **Guardrails come before autonomy.** Guardrails are specified separately. No channel that
+  acts autonomously on untrusted input ships without them.
+
+### Channel priority
+
+Priority reflects business value against build and approval effort.
+
+| Priority | Channel | Type | Why |
+|---|---|---|---|
+| 1 | Telegram | Messaging | Simplest bot API, no business approval. Proves the adapter design. |
+| 1 | Slack | Team chat | Internal helpdesk, IT, HR and sales enablement. Common first business use. |
+| 2 | Email | Business | Highest business value: support and sales inboxes. Starts in draft-and-approve mode. Auto-reply comes later, with loop protection. |
+| 3 | WhatsApp | Business | Where many customers are, but needs Meta business verification, message templates and the 24-hour reply window. Use the Meta Cloud API or a provider such as Twilio. |
+| 3 | Microsoft Teams | Team chat | Required by many enterprises. Heavier app registration. |
+| 4 | Discord | Community | Cheap once the adapter exists. Good for communities and developer support. |
+| 4 | SMS | Messaging | Provider-dependent and costly per message. Plain text only. |
+| 5 | Facebook Messenger, Instagram DMs | Social | Review and policy overhead. Consider after demand appears. |
+| 5 | Voice and phone | Voice | Different pipeline (speech in and out). Out of scope until text channels are solid. |
+| 5 | Helpdesk tools (Zendesk, Intercom, Freshdesk) | Business | Inbound tickets or a bridge to existing support teams. |
+
+Business-specific channels are Email, WhatsApp, Slack, Microsoft Teams, SMS and helpdesk
+tools. Community and consumer channels are Telegram, Discord, Messenger and Instagram.
+
+Until a channel ships, tools such as Zapier or n8n can bridge to it through the
+OpenAI-compatible endpoint or the response API.
+
+### Email rules
+
+Email is the one channel where the assistant acts on untrusted input and sends outbound
+messages in the organization's name. It ships in stages: draft and approve by a person first,
+then limited auto-reply. It must ignore automated mail (`Auto-Submitted`, bulk and
+no-reply senders) to avoid reply loops, never quote content the visitor could not see, and treat message bodies and
+attachments as untrusted text.
+
+### Open questions
+
+- Who is the first customer: a business answering its own customers, or a team using the
+  agent internally?
+- Which channel connection model fits best: one Channels page with a card per provider, or
+  a Channels tab on Assistant?
+- Where do human handoff and escalation fit when an answer is unanswered (`no_answer`)?
+
+## Usage accounting
+
+Owners and admins can read `GET /api/v1/orgs/{org_id}/dashboard/usage?days=7` for 7 or 30
+UTC calendar days. Members retain access to operational activity. The usage response is
+uncached. It separates reported and estimated amounts by currency, free operations,
+unpriced or incomplete attempts and withdrawn rates. Show daily, channel, operation,
+provider and model breakdowns. Only catalog model names are visible. Include local
+counts, tracking start and incomplete coverage. Do not obtain prices when reading a report.
+
+The recorder commits a pending identity before dispatch and rejects work if that write
+fails. A missing terminal write leaves pending evidence and a coverage warning when
+storage permits. The worker checks at startup and every 15 minutes, marks attempts
+pending longer than 30 minutes uncertain and deletes detail older than 90 days.
+Late receipts may supersede estimates once. Never replay a request for reconciliation.
+Organization deletion removes coverage and attempts. Protect these records in backups
+as sensitive operational data. A restore cannot recreate missing provider receipts.
+
+The unit of observation is one dispatch. An answer can include several model calls and
+searches. A job groups work without incurring an extra charge. The caller binds the
+organization and channel. Separate Draft, workspace release, hosted or embedded public
+chat, response keys, generation, evaluation, ingestion, reindex, import and connection
+tests. A hosted URL can also be embedded, so those two uses share one channel.
+
+| Work | Owner of the observation | Quantity when known | If details are absent |
+| --- | --- | --- | --- |
+| Answer, including final synthesis and evaluation answers | Model client HTTP send | Input and output tokens, cached input and reasoning subsets | Keep request count alone |
+| Index, reindex and query embeddings | Embedding HTTP send per batch | Input tokens and texts | Count texts, leave tokens unknown |
+| Ragas generation, quote review, generation embeddings and judgement | Ragas model client HTTP send per request | Same model units per request | Keep each attempt even without a completion callback |
+| Web reader, search, news, map, crawl and research, including imports and tests | Web adapter send | Requests, returned pages or credits if reported | Keep requests. Separate polls and cancellation from job submission |
+| MCP discovery and execution, filtered API previews and calls | Pinned transport | Requests by operation | Keep transport counts without guessing vendor billing |
+| Direct website reads including robots and sitemaps | Pinned website connection | Fetches | Network and hosting expenses unknown |
+| Local Python operations, extraction, vector reads and writes | Local operation boundary | Executions and elapsed milliseconds | Unknown resource costs |
+
+Use validated provider charges if available, otherwise an explicit effective rate for the
+observed units. Preserve unknown charges. A missing count differs from an observed zero.
+Do not add reasoning tokens to output or cached tokens to input. Keep retries distinct.
+Never add per-run token summaries or callback totals to individual attempts. Exclude
+payloads, arguments, prompts, URLs, headers and identifying customer data. Never infer
+a monthly bill, energy use or shared infrastructure overhead from these observations.
+Database administration, broker traffic, DNS and storage maintenance are outside vendor
+spend. Unpriced local observations do not establish that infrastructure is free.
 
 ## Evaluations
 
@@ -300,9 +435,16 @@ history retention to every exchange.
   It creates the owner and organization together. Later registrations return 403.
 - **Organization setup.** The full-width selector includes **Create organization**. It opens the
   same organization, provider and indexing steps. **Settings** has separate Organization, Model provider, Indexing and Integrations tabs.
-  Switching tabs preserves unfinished form edits. Each tab saves independently. Changing providers or indexing preferences still queues a draft rebuild.
-- **Provider settings.** OpenRouter and OpenAI each offer their own model choices. Credentials are
-  encrypted per organization and provider in PostgreSQL using the installation key in the data directory.
+  Switching tabs preserves unfinished form edits. Each tab saves independently. Only embedding profile or chunking changes queue a draft rebuild. A new key or answer model leaves the index intact.
+- **Provider settings.** OpenAI and OpenRouter support all roles. Direct Anthropic and Gemini
+  connections serve chat, including the answer under evaluation. They require an independent embedding
+  and evaluation provider at setup. Never use a chat-only key for indexing or grading. Credentials are
+  encrypted per organization, provider and slot in PostgreSQL using the installation key in the data directory.
+  Embeddings can share the primary key for their provider or use a separate key. Owners and admins
+  can test a key without sending content. Saves reject stale timestamps and incompatible assistant overrides.
+  Generator and judge selections use their own provider and model. They remain fixed when chat changes.
+  The embedding profile records the adapter revision, dimensions, normalization and encoding modes.
+  Queries require a matching profile. Failed rebuilds keep the prior settings available for recovery.
   The API and worker use those credentials for chat, embeddings and evaluations. Releases keep their
   provider and model settings when the draft changes.
 - **My account.** A dedicated page shows account information, password change, and recent sign-ins.

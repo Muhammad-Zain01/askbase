@@ -29,6 +29,7 @@ from app.repositories.release_repository import ReleaseRepository
 from app.repositories.settings_repository import SettingsRepository
 from app.repositories.source_repository import SourceRepository
 from app.repositories.tool_repository import ToolRepository
+from app.repositories.usage_repository import UsageRepository
 from app.repositories.vector_repository import VectorRepository
 from app.repositories.visitor_repository import VisitorRepository
 from app.services.assistant_service import AssistantService
@@ -50,6 +51,8 @@ from app.services.retrieval_service import RetrievalService
 from app.services.settings_service import SettingsService
 from app.services.source_service import SourceService
 from app.services.tool_service import ToolService
+from app.services.usage_pricing import PriceBook
+from app.services.usage_service import UsageRecorder
 from app.services.visitor_service import VisitorService
 from app.workers.celery_queue import create_celery, publish_evaluation, publish_ingestion
 
@@ -58,6 +61,7 @@ from app.workers.celery_queue import create_celery, publish_evaluation, publish_
 class Services:
     """Shared construction for both processes. No per-request data or SQL sessions."""
 
+    usage: UsageRecorder
     queue: Celery
     engine: Engine
     documents: DocumentRepository
@@ -87,6 +91,7 @@ def shared_services(config: Settings) -> Generator[Services, None, None]:
             config.redis_url, config.web_rate_limit, message="Too many web requests. Wait a minute.",
         )))
 
+        usage = UsageRecorder(UsageRepository(engine), PriceBook.load(config.data_dir))
         records = DocumentRepository(engine)
         vectors = VectorRepository(qdrant, config.data_dir, config.max_chunks)
         providers = ProviderRepository(engine, config.data_dir)
@@ -94,15 +99,16 @@ def shared_services(config: Settings) -> Generator[Services, None, None]:
         settings = SettingsService(SettingsRepository(engine), assistant_records, config, providers)
         models = ModelService(config, providers)
         jobs = IngestionJobRepository(engine)
-        releases = ReleaseService(ReleaseRepository(engine), vectors, settings, jobs, config.release_retention)
+        releases = ReleaseService(ReleaseRepository(engine), vectors, settings, jobs, config.release_retention, usage)
         member_records = MemberRepository(engine)
         members = MemberService(member_records)
         retrieval = RetrievalService(models, releases, vectors)
-        tools = ToolService(providers, ToolRepository(engine), members, web_limit, ConnectorRepository(engine), retrieval)
-        rag = RagService(models, retrieval, tools)
+        tools = ToolService(providers, ToolRepository(engine), members, web_limit, ConnectorRepository(engine), retrieval, usage)
+        rag = RagService(models, retrieval, tools, usage)
         ingestion = IngestionService(DocumentService(config), models, vectors, records, config, settings)
         sources = SourceService(SourceRepository(engine), ingestion, tools)
         yield Services(
+            usage=usage,
             queue=queue,
             engine=engine,
             documents=records,
@@ -116,10 +122,10 @@ def shared_services(config: Settings) -> Generator[Services, None, None]:
             rag=rag,
             ingestion=ingestion,
             sources=sources,
-            ingestion_jobs=IngestionJobsService(jobs, ingestion, sources, partial(publish_ingestion, queue)),
+            ingestion_jobs=IngestionJobsService(jobs, ingestion, sources, partial(publish_ingestion, queue), usage),
             evaluations=EvaluationService(
-                EvaluationRepository(engine), records, rag, RagasService(providers), releases,
-                partial(publish_evaluation, queue),
+                EvaluationRepository(engine), records, rag, RagasService(providers, usage), releases,
+                partial(publish_evaluation, queue), usage,
             ),
             members=members,
         )
@@ -176,7 +182,7 @@ async def api_services(config: Settings) -> AsyncGenerator[ApiServices, None]:
                 assistant_records, shared.organization_records, shared.vectors, shared.rag, visitor_records,
                 updates, presence,
             ),
-            dashboard=DashboardService(DashboardRepository(engine), shared.vectors),
+            dashboard=DashboardService(DashboardRepository(engine), shared.vectors, shared.usage),
             history=HistoryService(visitor_records, assistant_records, shared.evaluations, presence, shared.vectors),
             updates=updates,
             visitor_limit=visitor_limit,

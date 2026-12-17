@@ -11,6 +11,7 @@ from pydantic import ValidationError
 
 from app.core.errors import ServiceError
 from app.schemas.rag import Citation
+from app.services.usage_service import measure_async
 from app.tools.dates import date_group
 from app.tools.knowledge import knowledge_operation
 from app.tools.remote import remote_group
@@ -236,7 +237,11 @@ class ToolRegistry:
             self.check_access(op)
             started = perf_counter()
             try:
-                hits = await op.execute(args)
+                if op.operation_id in self.python_ids:
+                    async with measure_async("local", "python"):
+                        hits = await op.execute(args)
+                else:
+                    hits = await op.execute(args)
             except ToolException as exc:
                 # Never forward provider error text to the model.
                 raise ServiceError(502, "The tool request failed. Try again.") from exc

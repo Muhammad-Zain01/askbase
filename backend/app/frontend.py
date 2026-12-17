@@ -13,7 +13,9 @@ def serve_frontend(app, dist: Path):
     app.mount("/assets", StaticFiles(directory=dist / "assets"), name="frontend-assets")
 
     def page(frame_ancestors: str) -> FileResponse:
-        return FileResponse(dist / "index.html", headers={"Content-Security-Policy": f"frame-ancestors {frame_ancestors}"})
+        # Never cached: a browser holding an old copy would keep applying an old list of allowed websites.
+        headers = {"Content-Security-Policy": f"frame-ancestors {frame_ancestors}", "Cache-Control": "no-store"}
+        return FileResponse(dist / "index.html", headers=headers)
 
     @app.get("/a/{org_id}", include_in_schema=False)
     def hosted_assistant(org_id: str, controller: AssistantControllerDep):
@@ -22,7 +24,7 @@ def serve_frontend(app, dist: Path):
 
     @app.api_route("/{path:path}", methods=["GET", "HEAD"], include_in_schema=False)
     def workspace(path: str):
-        if path == "api" or path.startswith("api/"):
+        if path.partition("/")[0] in ("api", "v1"):
             raise ServiceError(404, "API endpoint not found.")
         # Files in the build's top folder, such as the logo and the widget script.
         if path and "/" not in path and (dist / path).is_file():

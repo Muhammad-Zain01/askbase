@@ -64,11 +64,12 @@ Tools run in the workspace's draft chat today. Published assistants answer from 
 
 | | |
 | --- | --- |
-| **Dashboard** | See the live release, daily visitor activity, unanswered questions and feedback. |
+| **Dashboard** | See the live release, daily visitor activity, unanswered questions and feedback. Owners and admins can also review usage and spend. |
 | **Releases** | Work on a private draft, publish a fixed copy and roll back when needed. |
-| **Sharing** | A hosted chat page, a website widget and an HTTP API. |
+| **Sharing** | A hosted chat page, a website widget and OpenAI-compatible Chat Completions and Responses for text. |
 | **Visitor history** | Review conversations and feedback, and turn questions into test cases. |
 | **Teams** | Each organization has its own sources, settings and member roles. |
+| **Models** | Choose OpenAI, Anthropic, Gemini or OpenRouter for chat. Configure indexing and evaluation models separately. |
 | **Control** | Self-hosted, with model provider keys encrypted per organization. |
 
 ## 📸 Screenshots

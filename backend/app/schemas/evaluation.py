@@ -1,6 +1,7 @@
 from typing import Literal
 
-from app.core.providers import provider_model
+from app.core.providers import PROVIDERS, ProviderId, provider_model
+from app.schemas.model_roles import ChatModel
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 Metric = Literal["context_precision", "context_recall", "faithfulness", "factual_correctness"]
@@ -8,6 +9,8 @@ Metric = Literal["context_precision", "context_recall", "faithfulness", "factual
 
 class EvaluationDefaults(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    generator_provider: ProviderId
+    judge_provider: ProviderId
     generator_model: str = Field(min_length=3, max_length=200)
     judge_model: str = Field(min_length=3, max_length=200)
     question_count: int = Field(default=25, ge=1, le=50, strict=True)
@@ -15,6 +18,20 @@ class EvaluationDefaults(BaseModel):
     timeout: int = Field(default=60, ge=10, le=180, strict=True)
     retries: int = Field(default=2, ge=0, le=3, strict=True)
     concurrency: int = Field(default=2, ge=1, le=4, strict=True)
+
+    @classmethod
+    def initial(cls, provider: ProviderId):
+        model = ChatModel.resolve(provider, None).model
+        return cls(generator_provider=provider, judge_provider=provider, generator_model=model, judge_model=model)
+
+    @model_validator(mode="after")
+    def supported_models(self):
+        if ("generator" not in PROVIDERS[self.generator_provider].roles
+                or "judge" not in PROVIDERS[self.judge_provider].roles):
+            raise ValueError("Choose providers that support evaluations.")
+        ChatModel.resolve(self.generator_provider, self.generator_model)
+        ChatModel.resolve(self.judge_provider, self.judge_model)
+        return self
 
     @field_validator("generator_model", "judge_model")
     @classmethod
@@ -32,7 +49,7 @@ class DatasetCreate(BaseModel):
     document_id: str = Field(min_length=1)
     name: str = Field(default="Evaluation dataset", min_length=1, max_length=200)
     question_count: int | None = Field(default=None, ge=1, le=50, strict=True)
-    # Overrides the saved generator model for this one generation.
+    generator_provider: ProviderId | None = None
     generator_model: str | None = Field(default=None, min_length=3, max_length=200)
 
     @field_validator("generator_model")

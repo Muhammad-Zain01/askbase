@@ -170,11 +170,11 @@ export function EvaluationQuestionsPage() {
       defaults={defaults.data}
       savedChunking={chat}
       onClose={() => { if (!starting) setWizardOpen(false); }}
-      onGenerate={async ({documentId, count, model}) => {
+      onGenerate={async ({documentId, count, model, provider}) => {
         setStarting(true);
         setActionError('');
         try {
-          const {job_id} = await api.generateDataset(orgId, documentId, count, model);
+          const {job_id} = await api.generateDataset(orgId, documentId, count, model, provider);
           setWizardOpen(false);
           trackJob(job_id);
         } finally {

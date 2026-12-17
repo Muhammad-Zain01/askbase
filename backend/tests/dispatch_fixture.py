@@ -67,6 +67,8 @@ class ControlledProvider(ProviderHandler):
     """The synchronization channel is on the synthetic model server, outside the application."""
 
     def do_GET(self) -> None:
+        if self.path.startswith("/api/v1/"):
+            return super().do_GET()
         action, _, key = self.path.lstrip("/").partition("/")
         pause = self.server.scripts.get(key)
         barrier = None

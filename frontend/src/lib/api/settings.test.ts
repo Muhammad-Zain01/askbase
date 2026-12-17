@@ -6,7 +6,8 @@ const ORG = 'org-1';
 const saved = {
   chat_model: null,
   provider: 'openrouter',
-  configured_providers: ['openrouter'],
+  embedding_provider: 'openrouter', embedding_slot: 'primary', previous_index: null,
+  credentials: [{provider: 'openrouter', slot: 'primary', roles: ['answers', 'embeddings']}],
   chat_models: ['openai/gpt-6-luna'],
   effective_chat_model: 'openai/gpt-6-luna',
   default_chat_model: 'openai/gpt-6-luna',
@@ -29,7 +30,7 @@ describe('getSettings', () => {
     expect(await getSettings(ORG)).toEqual({
       chatModel: null,
       provider: 'openrouter',
-      configuredProviders: ['openrouter'],
+      credentials: saved.credentials, previousIndex: null, embeddingProvider: 'openrouter', embeddingSlot: 'primary',
       chatModels: ['openai/gpt-6-luna'],
       effectiveChatModel: 'openai/gpt-6-luna',
       defaultChatModel: 'openai/gpt-6-luna',

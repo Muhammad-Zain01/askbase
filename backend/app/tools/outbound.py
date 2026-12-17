@@ -1,6 +1,7 @@
 """One endpoint, one validated DNS result and a bounded response budget per remote operation."""
 
 import asyncio
+import json
 import logging
 from contextlib import asynccontextmanager
 from contextvars import ContextVar
@@ -8,6 +9,7 @@ from contextvars import ContextVar
 import httpx
 
 from app.core.errors import ServiceError
+from app.services.usage_service import measure_async
 from app.services.website_crawler import public_addresses
 
 # The SDK logs session IDs and malformed replies. HTTPX logs URL query values.
@@ -33,7 +35,8 @@ class LimitedStream(httpx.AsyncByteStream):
 
 
 class PinnedTransport(httpx.AsyncBaseTransport):
-    def __init__(self, endpoint: httpx.URL, address: str, check):
+    def __init__(self, endpoint: httpx.URL, address: str, check, mcp: bool):
+        self.mcp = mcp
         self.endpoint = endpoint
         self.address = address
         self.check = check
@@ -55,7 +58,15 @@ class PinnedTransport(httpx.AsyncBaseTransport):
             extensions={**request.extensions, "sni_hostname": self.endpoint.host},
         )
         pinned.headers["accept-encoding"] = "identity"
-        response = await self.transport.handle_async_request(pinned)
+        provider, operation = "api", "api_get"
+        if self.mcp:
+            provider, operation = "mcp", "mcp_discover"
+            if request.method == "POST" and json.loads(request.content).get("method") == "tools/call":
+                operation = "mcp_call"
+        async with measure_async(provider, operation) as dispatch:
+            response = await self.transport.handle_async_request(pinned)
+            if dispatch:
+                dispatch.response(response.status_code)
         if (
             response.is_redirect
             or response.headers.get("content-encoding", "identity").lower() != "identity"
@@ -74,7 +85,7 @@ class PinnedTransport(httpx.AsyncBaseTransport):
 
 
 @asynccontextmanager
-async def outbound(url: str, token: str | None, check):
+async def outbound(url: str, token: str | None, check, *, mcp: bool = False):
     marker = _private.set(True)
     try:
         async with asyncio.timeout(15):
@@ -82,7 +93,7 @@ async def outbound(url: str, token: str | None, check):
             addresses = await asyncio.to_thread(public_addresses, endpoint.host, 443)
             headers = {"Authorization": "Bearer " + token} if token else {}
             yield httpx.AsyncClient(
-                transport=PinnedTransport(endpoint, addresses[0], check),
+                transport=PinnedTransport(endpoint, addresses[0], check, mcp),
                 headers=headers,
                 timeout=8,
                 trust_env=False,

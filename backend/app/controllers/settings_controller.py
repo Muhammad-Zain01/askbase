@@ -10,6 +10,9 @@ class SettingsController:
     def get(self, org_id):
         return self.service.get(org_id)
 
+    def test(self, org_id, body):
+        self.service.test(body, org_id)
+
     def update(self, org_id, body):
         saved, job_id = self.service.update(org_id, body)
         if job_id:

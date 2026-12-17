@@ -115,6 +115,43 @@ class WebsiteSourceTests(AppTestCase):
         self.assertEqual(self.client.get(url).json()['urls'], [ROOT, ROOT + 'faq', ROOT + 'billing'])
         self.assertFalse(self.provider.requests)
 
+    def test_role_changes_rebuild_only_the_effective_index_from_saved_content(self):
+        jobs = self.services.ingestion_jobs
+        with patch("app.services.website_crawler.fetch", side_effect=fixture_fetch) as fetch:
+            website, = self.enqueue({"url": ROOT})
+            assert self.wait_for_source(website)["status"] == "ready"
+            fetch.reset_mock()
+            self.publish_ingestion.reset_mock()
+            self.provider.credentials.clear()
+            path = self.base + "/settings"
+            for patch_body, status in [
+                ({"provider": "openai", "api_key": "direct", "chat_model": "openai/chat"}, 200),
+                ({"api_key": "rotated"}, 200), ({"chat_model": "openai/other"}, 200),
+                ({"embedding_slot": "embedding", "embedding_api_key": "split"}, 200),
+                ({"chunk_size": 400, "chunk_overlap": 400}, 422), ({"chunk_size": 1000}, 200),
+            ]:
+                assert self.client.patch(path, json=patch_body).status_code == status
+            assert self.client.patch(self.base + "/assistant", json={"top_k": 8, "instructions": "Test"}).status_code == 200
+            defaults = self.base + "/evaluations/settings"
+            config = dict(self.client.get(defaults).json(), generator_model="other/writer", judge_model="other/judge")
+            assert self.client.patch(defaults, json=config).status_code == 200
+            self.publish_ingestion.assert_not_called()
+            assert self.provider.credentials == []
+            for change in ({"embedding_provider": "openai", "embedding_slot": "primary"},
+                           {"embedding_model": "openai/text-embedding-3-large", "chunk_size": 800, "chunk_overlap": 50},
+                           {"chunk_overlap": 100}):
+                for _ in range(2):
+                    assert self.client.patch(path, json=change).status_code == 200
+                self.publish_ingestion.assert_called_once()
+                job, = jobs.repository.queued_ids(self.org_id)
+                for _ in range(2):
+                    jobs.execute(self.org_id, job)
+                assert jobs.repository.get(self.org_id, job)["status"] == "completed"
+                assert self.provider.credentials == ["Bearer rotated"]
+                fetch.assert_not_called()
+                self.publish_ingestion.reset_mock()
+                self.provider.credentials.clear()
+
     def test_crawl_and_single_page_share_index_without_merging_documents(self):
         with patch('app.services.website_crawler.fetch', side_effect=fixture_fetch) as fetch:
             single_id, crawl_id = self.enqueue({'url': ROOT}, {'url': ROOT, 'mode': 'crawl', 'page_limit': 3})

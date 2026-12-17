@@ -349,7 +349,13 @@ async function main() {
   const requests = {};
   await observe(page, failures, requests);
   try {
-    if (journey.startsWith('E4-')) {
+    if (journey === 'E7-setup') {
+      await require('./providers.cjs')({page, origin, press, setup, checkLayout});
+    } else if (journey === 'E6-B') {
+      await require('./roles.cjs')({page, origin, press, setup, checkLayout, failures});
+    } else if (journey.startsWith('E5-')) {
+      await require('./usage.cjs')({page, origin, width, journey, password, press, visible, setup, checkLayout, upload, failures});
+    } else if (journey.startsWith('E4-')) {
       await require('./chat.cjs')({
         page, origin, journey, password, press, visible, setup, checkLayout, upload, send, failures, requests, observe, model,
       });

@@ -1,4 +1,6 @@
-import {useProviderModels} from '@/features/settings/use-provider-models';
+import {getSetupOptions} from '@/lib/api/setup';
+import {useResource} from '@/lib/use-resource';
+import {useAppSettings} from '@/features/settings/use-app-settings';
 import {useId, useState, type FormEvent, type ReactNode} from 'react';
 import {errorMessage} from '@/lib/api/http';
 import {METRICS, type EvalSettings, type MetricId} from '@/lib/api/evaluations';
@@ -42,7 +44,12 @@ const NUMBER_UNITS: Partial<Record<NumberField, string>> = {timeout: 'seconds'};
 
 /** The settings every new question set and run starts from. Reports keep the settings they were run with. */
 export function EvaluationSettings({saved, onSave}: {saved: EvalSettings; onSave: (settings: EvalSettings) => Promise<void>}) {
-  const providerModels = useProviderModels();
+  const options = useResource('setup-options', getSetupOptions);
+  const {state} = useAppSettings();
+  const providers = options.data?.providers.filter(({id, roles}) => roles.includes('generator')
+    && roles.includes('judge') && state.status === 'loaded'
+    && state.settings.credentials.some((key) => key.provider === id && key.slot === 'primary')) ?? [];
+  const choices = providers.map(({id, name}) => ({value: id, label: name}));
   const [form, setForm] = useState<EvalSettingsForm>(() => formFromEvalSettings(saved));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -77,11 +84,23 @@ export function EvaluationSettings({saved, onSave}: {saved: EvalSettings; onSave
       <Card>
         <CardHeader title="Models" info="Two models do two jobs. Generating and judging use paid model calls through your OpenRouter key." />
         <div className="divide-y divide-border">
+          <SettingRow label="Question writer provider" description="Uses the provider key saved in Settings.">
+            {(props) => <Select {...props} value={form.generator_provider} options={choices} onValueChange={(id) => {
+              const next = providers.find((item) => item.id === id);
+              if (next) change({generator_provider: next.id, generator_model: next.chat_models[0]});
+            }} />}
+          </SettingRow>
           <SettingRow label="Question writer" description="Reads your document and writes the questions, expected answers and quotes." error={shown('generator_model')}>
-            {(props) => <Select {...props} value={form.generator_model} onValueChange={(generator_model) => change({generator_model})} options={modelChoiceOptions(saved.generator_model, providerModels)} />}
+            {(props) => <Select {...props} value={form.generator_model} onValueChange={(generator_model) => change({generator_model})} options={modelChoiceOptions(form.generator_model, providers.find((item) => item.id === form.generator_provider)?.chat_models ?? [])} />}
+          </SettingRow>
+          <SettingRow label="Judge provider" description="Uses the provider key saved in Settings.">
+            {(props) => <Select {...props} value={form.judge_provider} options={choices} onValueChange={(id) => {
+              const next = providers.find((item) => item.id === id);
+              if (next) change({judge_provider: next.id, judge_model: next.chat_models[0]});
+            }} />}
           </SettingRow>
           <SettingRow label="Judge" description="Scores every answer. Use a strong model: a weak judge gives unreliable scores. Changing it means new reports can’t be compared with old ones." error={shown('judge_model')}>
-            {(props) => <Select {...props} value={form.judge_model} onValueChange={(judge_model) => change({judge_model})} options={modelChoiceOptions(saved.judge_model, providerModels)} />}
+            {(props) => <Select {...props} value={form.judge_model} onValueChange={(judge_model) => change({judge_model})} options={modelChoiceOptions(form.judge_model, providers.find((item) => item.id === form.judge_provider)?.chat_models ?? [])} />}
           </SettingRow>
         </div>
       </Card>

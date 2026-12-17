@@ -5,11 +5,13 @@ from uuid import uuid4
 
 import httpx
 from fastapi import FastAPI, Request
+from fastapi.exception_handlers import http_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from openai import APIError, APIStatusError, APITimeoutError
 from pydantic import ValidationError
 from qdrant_client.http.exceptions import ResponseHandlingException, UnexpectedResponse
+from starlette.exceptions import HTTPException
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 logger = logging.getLogger("uvicorn.error")
@@ -109,6 +111,19 @@ def is_provider_outage(error: BaseException) -> bool:
     )
 
 
+def compatible_path(path: str) -> bool:
+    return path == "/v1" or path.startswith("/v1/") or "/openai/v1/" in path
+
+
+def compatible_error(status: int, detail: str) -> JSONResponse:
+    status = 400 if status == 422 else status
+    kind = {401: "authentication_error", 403: "permission_error", 429: "rate_limit_error"}.get(
+        status, "server_error" if status >= 500 else "invalid_request_error")
+    error = dict(message=PUBLIC_FAILURE if status >= 500 else detail, type=kind, code=kind, param=None)
+    return JSONResponse(status_code=status, content={"error": error},
+                        headers={"x-should-retry": "false", "Cache-Control": "no-store"})
+
+
 def failure_response(path: str, error: Exception) -> JSONResponse:
     cause = known_cause(error)
     if isinstance(cause, ServiceError):
@@ -124,6 +139,8 @@ def failure_response(path: str, error: Exception) -> JSONResponse:
         logger.warning("Request failed reference=%s category=%s status=%d", uuid4().hex, failure_kind(error), status)
         if path.startswith(("/api/v1/public/", "/api/v1/responses")):
             detail = PUBLIC_FAILURE
+    if compatible_path(path):
+        return compatible_error(status, detail)
     return JSONResponse(status_code=status, content={"detail": detail})
 
 
@@ -157,8 +174,19 @@ class ErrorBoundary:
 def register_error_handlers(app: FastAPI) -> None:
     app.add_middleware(ErrorBoundary)
 
+    @app.exception_handler(HTTPException)
+    async def http_error(request: Request, error: HTTPException):
+        if error.status_code in (404, 405) and compatible_path(request.url.path):
+            response = compatible_error(error.status_code, "Unsupported API endpoint or method.")
+            if error.headers and "Allow" in error.headers:
+                response.headers["Allow"] = error.headers["Allow"]
+            return response
+        return await http_exception_handler(request, error)
+
     @app.exception_handler(RequestValidationError)
     async def validation_error(request: Request, error: RequestValidationError):
+        if compatible_path(request.url.path):
+            return compatible_error(400, "Use one user text message and supported options only.")
         detail = [{key: item[key] for key in ("loc", "msg", "type")} for item in error.errors()]
         return JSONResponse(status_code=422, content={"detail": detail})
 

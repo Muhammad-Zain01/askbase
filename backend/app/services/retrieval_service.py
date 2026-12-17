@@ -5,6 +5,7 @@ from app.core.errors import ServiceError
 from app.repositories.vector_repository import Target, VectorRepository
 from app.services.model_service import ModelService
 from app.services.release_service import ReleaseService
+from app.services.usage_service import measure
 
 
 class RetrievalService:
@@ -32,12 +33,18 @@ class RetrievalService:
         def snapshot():
             return self.snapshot(org, target, release=turn.release, pipeline=settings)
 
+        settings.require_supported_embedding()
+        if target.kind != "draft":
+            frozen = self.releases.pipeline(org, Target.of_release(turn.release) if target.kind == "live" else target)
+            if frozen.indexing() != settings.indexing():
+                raise ServiceError(409, "The embedding profile does not match this release.")
         with snapshot():
             if not self.vectors.has_documents(org, target):
                 return []
-        vector = self.models.embed(org, [query], settings.embedding_model, settings.provider)[0]
+        vector = self.models.embed(org, [query], settings)[0]
         with snapshot():
-            return self.vectors.search(org, target, vector, settings.top_k, turn.document_id)
+            with measure("qdrant", "vector_search"):
+                return self.vectors.search(org, target, vector, settings.top_k, turn.document_id)
 
     def inspect_draft(self, org_id, document_id):
         # Diagnostics show the current persisted chunks, even while a new rebuild is queued.

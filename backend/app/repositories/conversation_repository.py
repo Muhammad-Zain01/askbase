@@ -2,6 +2,7 @@ from uuid import uuid4
 
 from sqlalchemy import func, select
 
+from app.core.errors import ServiceError
 from app.models.conversation import ChatSession, Message
 from app.repositories.base import OrgRepository, row, utc_now
 
@@ -44,7 +45,14 @@ class ConversationRepository(OrgRepository):
             rows = [row(item) for item in db.scalars(query.limit(limit).offset(offset))]
             return list(reversed(rows)) if recent else rows
 
-    def save_turn(self, org_id, session_id, question, answer, citations, retrieval, *, new_session):
+    def session_for_reply(self, org_id: str, identifier: str) -> str:
+        with self.read() as db:
+            previous = self.find(db, Message, org_id, identifier)
+            if not previous or previous.role != "assistant":
+                raise ServiceError(400, "The previous response is unavailable.")
+            return previous.session_id
+
+    def save_turn(self, org_id, session_id, question, answer, citations, retrieval, *, new_session, reply_id=None):
         # The service serializes turns; commit both messages together after generation succeeds.
         with self.write(org_id) as db:
             if new_session:
@@ -60,7 +68,7 @@ class ConversationRepository(OrgRepository):
             for index, (role, content, sources) in enumerate([
                 ("user", question, []), ("assistant", answer, citations)
             ], start=1):
-                message_id = str(uuid4())
+                message_id = reply_id if role == "assistant" and reply_id else str(uuid4())
                 db.add(Message(id=message_id, org_id=org_id, session_id=session_id, position=position + index,
                                role=role, content=content, citations=sources, created_at=timestamp,
                                retrieval=retrieval if role == "assistant" else None))

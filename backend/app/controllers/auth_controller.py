@@ -11,6 +11,9 @@ class AuthController:
     def authenticate(self, token):
         return self.service.authenticate(token)
 
+    def test_setup(self, body, token, address):
+        self.service.test_setup(body, token, address)
+
     def register(self, body, address):
         return self.service.register(body, address)
 

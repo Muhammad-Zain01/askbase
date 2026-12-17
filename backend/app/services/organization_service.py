@@ -24,15 +24,16 @@ class OrganizationService:
         return OrganizationResponse(**self.repository.get(access.org_id), role=access.role)
 
     def create(self, user_id: str, body: OrganizationCreate) -> OrganizationResponse:
-        values, encrypted_key = self.settings.prepare_setup(body.settings)
-        item = self.repository.create(body.name, user_id, values, self.assistants.new_assistant(), encrypted_key)
+        values, encrypted_key, embedding_key = self.settings.prepare_setup(body.settings)
+        item = self.repository.create(body.name, user_id, values, self.assistants.new_assistant(), encrypted_key, embedding_key)
         return OrganizationResponse(**item, role="owner")
 
     def bootstrap(self, body: RegisterInput) -> dict:
-        values, encrypted_key = self.settings.prepare_setup(body.organization.settings)
+        values, encrypted_key, embedding_key = self.settings.prepare_setup(body.organization.settings)
         return self.repository.bootstrap(name=body.name, email=body.email, password_hash=hash_password(body.password),
                                          organization_name=body.organization.name, settings=values,
-                                         assistant=self.assistants.new_assistant(), encrypted_key=encrypted_key)
+                                         assistant=self.assistants.new_assistant(), encrypted_key=encrypted_key,
+                                         embedding_key=embedding_key)
 
     def rename(self, access, name: str) -> OrganizationResponse:
         return OrganizationResponse(**self.repository.rename(access.org_id, name), role=access.role)

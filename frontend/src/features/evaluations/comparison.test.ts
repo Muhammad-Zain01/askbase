@@ -83,7 +83,7 @@ describe('compareQuestions', () => {
 });
 
 it('blocks a different judge or ranking protocol and shows answer provider changes', () => {
-  expect(canCompare(run(), other({}, {provider: 'openai'}))).toBe(false);
+  expect(canCompare(run(), other({}, {judge_provider: 'openai'}))).toBe(false);
   expect(canCompare(run(), other({}, {ranking: 'different'}))).toBe(false);
   expect(differences(run(), other({}, {rag: {provider: 'openai'}})).map((row) => row.label)).toContain('Answer provider');
 });

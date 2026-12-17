@@ -9,6 +9,8 @@ import httpx
 
 from app.core.errors import ServiceError
 from app.schemas.web import WebLimits
+from app.schemas.usage import Operation, Provider, web_usage
+from app.services.usage_service import measure
 from app.services.website_crawler import (
     MAX_BYTES,
     ScrapedPage,
@@ -30,6 +32,8 @@ def check_page(url, origins):
 
 
 class Scraper:
+    provider: Provider
+
     def scrape(self, key: str, url: str, origins: list[str] | None, *, before_request=None) -> ScrapedPage:
         url = check_page(url, origins)
         if before_request:
@@ -59,8 +63,15 @@ class Scraper:
         except (KeyError, TypeError, AttributeError, ValueError, httpx.HTTPError) as exc:
             raise ServiceError(502, f"{self.name} could not complete this web request.") from exc
 
+    def send(self, key, endpoint, *, operation: Operation = "scraper", method="POST", timeout=20, **options):
+        with measure(self.provider, operation) as dispatch:
+            payload = self._send(key, endpoint, method, timeout, dispatch, options)
+            if dispatch:
+                dispatch.quantities = web_usage(operation, payload)
+            return payload
+
     @staticmethod
-    def send(key, endpoint, *, method="POST", timeout=20, **options):
+    def _send(key, endpoint, method, timeout, dispatch, options):
         deadline = monotonic() + timeout + 5
         with httpx.stream(
             method,
@@ -70,6 +81,8 @@ class Scraper:
             timeout=timeout,
             follow_redirects=False,
         ) as response:
+            if dispatch:
+                dispatch.response(response.status_code)
             if response.status_code in (401, 403):
                 raise ServiceError(502, "The service rejected the API key or website.")
             if response.status_code in (402, 429):
@@ -88,6 +101,7 @@ class Scraper:
 
 
 class Firecrawl(Scraper):
+    provider = "firecrawl"
     name = "Firecrawl"
     endpoint = "https://api.firecrawl.dev/v2/scrape"
 
@@ -111,13 +125,13 @@ class Firecrawl(Scraper):
                 body["includeDomains"] = [urlsplit(site).hostname for site in origins]
             if freshness:
                 body["tbs"] = {"day": "qdr:d", "week": "qdr:w", "month": "qdr:m"}[freshness]
-            payload = self.send(key, base + "/search", json=body)
+            payload = self.send(key, base + "/search", operation=operation, json=body)
             return results(payload["data"][source], origins, limit=limit)
         if operation == "map_site":
-            payload = self.send(key, base + "/map", json=dict(url=value, limit=limits.map_links, includeSubdomains=False))
+            payload = self.send(key, base + "/map", operation=operation, json=dict(url=value, limit=limits.map_links, includeSubdomains=False))
             return results(payload["links"], origins, limit=limits.map_links, links=True)
         if operation == "crawl_site":
-            payload = self.job(key, base + "/crawl", dict(
+            payload = self.job(key, operation, base + "/crawl", dict(
                 url=value, limit=limits.crawl_pages, maxDiscoveryDepth=limits.crawl_depth, allowExternalLinks=False,
                 allowSubdomains=False, ignoreQueryParameters=True, ignoreRobotsTxt=False,
                 scrapeOptions={"formats": ["markdown"], "onlyMainContent": True},
@@ -132,12 +146,12 @@ class Firecrawl(Scraper):
                         "description. Research: " + value, schema=schema, maxCredits=limits.firecrawl_credits, effort="low")
             if origins is not None:
                 body.update(urls=origins, strictConstrainToURLs=True)
-            data = self.job(key, base + "/agent", body, check)
+            data = self.job(key, operation, base + "/agent", body, check)
             return results(data["findings"], origins, limit=limits.research_sources)
         raise ServiceError(422, "Unknown web tool.")
 
-    def job(self, key, endpoint, body, check):
-        job = self.send(key, endpoint, json=body)
+    def job(self, key, operation, endpoint, body, check):
+        job = self.send(key, endpoint, operation=operation, json=body)
         identifier = job["id"]
         if not isinstance(identifier, str) or not re.fullmatch(r"[a-zA-Z0-9_-]{1,128}", identifier):
             raise ServiceError(502, "Invalid Firecrawl job identifier.")
@@ -148,7 +162,7 @@ class Firecrawl(Scraper):
         try:
             while monotonic() < deadline:
                 check()
-                status = self.send(key, path, method="GET", timeout=8)
+                status = self.send(key, path, operation="poll", method="GET", timeout=8)
                 if status["status"] == "completed":
                     terminal = True
                     return status["data"]
@@ -160,12 +174,13 @@ class Firecrawl(Scraper):
         finally:
             if not terminal:
                 try:
-                    self.send(key, path, method="DELETE", timeout=3)
+                    self.send(key, path, operation="cancel", method="DELETE", timeout=3)
                 except (ServiceError, httpx.HTTPError):
                     pass
 
 
 class ContextDev(Scraper):
+    provider = "contextdev"
     name = "Context.dev"
     endpoint = "https://api.context.dev/v1/web/scrape"
 
@@ -187,7 +202,7 @@ class ContextDev(Scraper):
                 body["includeDomains"] = domains
             if freshness:
                 body["freshness"] = {"day": "last_24_hours", "week": "last_week", "month": "last_month"}[freshness]
-            return results(self.send(key, base + "/web/search", json=body)["results"], origins, limit=limits.search_results)
+            return results(self.send(key, base + "/web/search", operation=operation, json=body)["results"], origins, limit=limits.search_results)
         if operation == "search_news":
             # Topic queries use relevance. Context.dev rejects newest sorting outside company searches.
             body = dict(searchBy={"type": "natural_language", "query": value}, limit=limits.news_results)
@@ -202,7 +217,7 @@ class ContextDev(Scraper):
             if filters:
                 body["filterBy"] = filters
             try:
-                payload = self.send(key, base + "/news/search", json=body)
+                payload = self.send(key, base + "/news/search", operation=operation, json=body)
             except httpx.HTTPStatusError as exc:
                 status = exc.response.status_code
                 if status in (400, 422):
@@ -211,12 +226,12 @@ class ContextDev(Scraper):
             return results(payload["data"], origins, limit=limits.news_results)
         if operation == "map_site":
             params = dict(domain=urlsplit(value).hostname, maxLinks=limits.map_links, includeSubdomains=False)
-            data = self.send(key, base + "/web/urls", method="GET", params=params)
+            data = self.send(key, base + "/web/urls", operation=operation, method="GET", params=params)
             return results(data["urls"], origins, limit=limits.map_links, links=True)
         if operation == "crawl_site":
             body = dict(url=value, maxPages=limits.crawl_pages, maxDepth=limits.crawl_depth, useMainContentOnly=True,
                         urlRegex="^" + re.escape(origins[0]) + "/")
-            pages = self.send(key, base + "/web/crawl", json=body, timeout=40)["results"]
+            pages = self.send(key, base + "/web/crawl", operation=operation, json=body, timeout=40)["results"]
             return crawl_results(pages, origins, limits.crawl_pages)
         if operation == "research_web":
             body = dict(task=f"Return up to {limits.research_sources} findings. Give each finding its source URL and supporting "
@@ -224,7 +239,7 @@ class ContextDev(Scraper):
                         json_format={"findings": [{"url": "", "title": "", "description": ""}]})
             if domains:
                 body["controls"] = {"sources": domains}
-            data = self.send(key, base + "/web/answers", json=body, timeout=40)
+            data = self.send(key, base + "/web/answers", operation=operation, json=body, timeout=40)
             sources = {public_result_url(url, origins) for url in data["sources"]}
             return results(data["json_content"]["findings"], origins, limit=limits.research_sources, sources=sources)
         raise ServiceError(422, "Unknown web tool.")

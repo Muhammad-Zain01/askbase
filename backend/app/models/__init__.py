@@ -9,9 +9,11 @@ from app.models.organization import Organization, OrganizationSettings
 from app.models.release import Release
 from app.models.source import WebsitePage, WebsiteSource
 from app.models.tools import DraftConnector, ToolSettings, ToolConnection
+from app.models.usage import UsageAttempt, UsageCoverage
 from app.models.visitor import VisitorExchange
 
 __all__ = [
+    "UsageAttempt", "UsageCoverage",
     "DraftConnector", "ToolSettings", "ToolConnection", "ApiKey", "Assistant", "AuthSession", "Base", "ChatSession", "Document", "EvaluationCase", "EvaluationDataset", "EvaluationJob", "EvaluationResult",
     "EvaluationRun", "EvaluationSettings", "IngestionAttempt", "IngestionJob", "Membership", "Message", "Organization",
     "OrganizationSettings", "Release", "SignInEvent", "User", "VisitorExchange", "WebsitePage", "WebsiteSource",

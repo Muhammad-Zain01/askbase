@@ -93,6 +93,13 @@ class ConnectorTests(AppTestCase):
             "orders.example.org",
             "returns.example.org",
         ]
+        with self.database() as db:
+            counts = dict(db.execute("""
+                select operation, count(*) from usage_attempts
+                where org_id=%s and provider='mcp' group by operation
+            """, (self.org_id,)).fetchall())
+        assert counts["mcp_call"] == 2
+        assert sum(counts.values()) == len(self.sent)
         self.description = "Changed operation"
         result = self.client.post(self.base + "/chat", json={"question": names[0] + " 12"})
         assert chat_frames(result)[-1]["type"] == "run.failed"

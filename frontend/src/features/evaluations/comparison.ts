@@ -5,8 +5,8 @@ import {targetLabel} from '@/features/releases/target';
 import {describeIndex} from './report';
 
 /** Settings that decide how answers are graded. If they differ, a score difference may just be a different judge. */
-const GRADING: {key: 'provider' | 'ranking' | 'judge_model' | 'judge_max_tokens' | 'metrics' | 'ragas_version' | 'timeout' | 'retries'; label: string}[] = [
-  {key: 'provider', label: 'judge provider'},
+const GRADING: {key: 'judge_provider' | 'ranking' | 'judge_model' | 'judge_max_tokens' | 'metrics' | 'ragas_version' | 'timeout' | 'retries'; label: string}[] = [
+  {key: 'judge_provider', label: 'judge provider'},
   {key: 'ranking', label: 'ranking method'},
   {key: 'judge_model', label: 'judge model'},
   {key: 'judge_max_tokens', label: 'judge output limit'},
@@ -64,6 +64,7 @@ export function differences(run: EvalRun, baseline: EvalRun): Difference[] {
     {label: 'Instructions', current: shorten(run.config.rag.instructions), baseline: shorten(baseline.config.rag.instructions)},
     {label: 'Index chunking', current: index(run), baseline: index(baseline)},
     {label: 'Passages retrieved (top-k)', current: String(run.config.rag.top_k), baseline: String(baseline.config.rag.top_k)},
+    {label: 'Embedding provider', current: run.config.rag.embedding_profile.provider, baseline: baseline.config.rag.embedding_profile.provider},
     {label: 'Embedding model', current: run.config.rag.embedding_model, baseline: baseline.config.rag.embedding_model},
     {label: 'Answer prompt', current: run.config.prompt_hash.slice(0, 8), baseline: baseline.config.prompt_hash.slice(0, 8)},
   ];

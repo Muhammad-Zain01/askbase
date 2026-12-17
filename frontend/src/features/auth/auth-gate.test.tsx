@@ -12,7 +12,7 @@ const state = vi.hoisted((): AuthStatus => ({setupRequired: false, user: null}))
 vi.mock('@/lib/use-resource', () => ({
   useResource: (key: string) => ({
     data: key === 'auth' ? state : {
-      providers: [{id: 'openai', name: 'OpenAI', chat_models: ['openai/example']}],
+      providers: [{id: 'openai', name: 'OpenAI', roles: ['chat', 'embedding', 'generator', 'judge'], chat_models: ['openai/example']}],
       embedding_models: ['test'], chunk_size: 1000, chunk_overlap: 100,
     },
   }),

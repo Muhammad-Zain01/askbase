@@ -92,10 +92,27 @@ class ProviderHandler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
+    def do_GET(self):
+        if self.path not in ("/api/v1/key", "/api/v1/models"):
+            self.send_error(404)
+            return
+        key = self.headers.get("x-api-key") or self.headers.get("x-goog-api-key") or self.headers.get("Authorization", "")
+        self.send_response(401 if key.endswith("rejected") else 200)
+        self.end_headers()
+
     def do_POST(self):
+        from native_fixture import native_post
+        if native_post(self):
+            return
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         self.server.requests.append((self.path, body))
         self.server.credentials.append(self.headers.get("Authorization"))
+        if getattr(self.server, "throttle_once", False):
+            self.server.throttle_once = False
+            self.send_response(429)
+            self.send_header("Retry-After-Ms", "1")
+            self.end_headers()
+            return
         reject = self.path.endswith("/embeddings") and getattr(self.server, "fail_embedding", False)
         if self.path.endswith("/chat/completions"):
             reject = body["messages"][-1]["content"] == "Reject this request"
@@ -122,12 +139,18 @@ class ProviderHandler(BaseHTTPRequestHandler):
                 "usage": {"prompt_tokens": 10, "total_tokens": 10},
             }
         else:
-            message = agent_message(body["messages"], self.server.scripts)
+            structured = getattr(self.server, "structured", None)
+            if structured and not any(t["function"]["name"] == "retrieve_knowledge" for t in body.get("tools", [])):
+                message = structured(body)
+            else:
+                message = agent_message(body["messages"], self.server.scripts)
             result = {
                 "id": "test", "object": "chat.completion", "created": 1, "model": body["model"],
                 "choices": [{"index": 0, "finish_reason": "tool_calls" if message.get("tool_calls") else "stop",
                              "message": message}],
-                "usage": {"prompt_tokens": 50, "completion_tokens": 10, "total_tokens": 60},
+                "usage": getattr(self.server, "chat_usage", {
+                    "prompt_tokens": 50, "completion_tokens": 10, "total_tokens": 60,
+                }),
             }
         encoded = json.dumps(result).encode()
         self.send_response(200)

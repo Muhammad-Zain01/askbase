@@ -44,9 +44,18 @@ class AuthService:
         self.users.record_sign_in(user["email"], user["id"], "signed_in", address, self.config.sign_in_audit_days)
         return token
 
+    def test_setup(self, body, token, address):
+        if self.users.count():
+            self.authenticate(token)
+        self.limiter.hit("setup-test", address)
+        self.organizations.settings.test(body)
+
     def register(self, body: RegisterInput, address: str) -> tuple[str, dict]:
         """Create the first owner and organization in the same transaction."""
         self.limiter.hit("register", address)
+        # Reject closed setup before probing a key. The transaction still arbitrates first-owner races.
+        if self.users.count():
+            raise ServiceError(403, "Setup is complete. Sign in to continue.")
         user = self.organizations.bootstrap(body)
         return self.open_session(user, address), user
 

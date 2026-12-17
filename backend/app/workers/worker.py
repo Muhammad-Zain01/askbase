@@ -1,13 +1,36 @@
 """Run the ingestion and evaluation consumer independently of the web server."""
+import logging
 import os
+from datetime import datetime, timezone
 from pathlib import Path
+from threading import Event, Thread
 
 from celery.signals import worker_ready, worker_shutting_down
+from sqlalchemy.exc import SQLAlchemyError
 
-from app.composition import shared_services
+from app.composition import Services, shared_services
 from app.core.config import Settings
 from app.core.process_lock import OrgLocks, ProcessLock
 from app.workers.celery_queue import EVALUATION_QUEUE, EVALUATION_TASK, INGESTION_QUEUE, INGESTION_TASK
+
+
+MAINTENANCE_SECONDS = 15 * 60
+
+
+def maintain_usage(services: Services, stopped: Event) -> None:
+    """Run independently of task delivery, including when no jobs are queued."""
+    while not stopped.is_set():
+        try:
+            for org_id in services.organization_records.ids():
+                if stopped.is_set():
+                    return
+                try:
+                    services.usage.repository.maintain(org_id, datetime.now(timezone.utc))
+                except SQLAlchemyError:
+                    logging.warning("Usage cleanup failed for an organization. Will retry.")
+        except SQLAlchemyError:
+            logging.warning("Usage cleanup could not read organizations. Will retry.")
+        stopped.wait(MAINTENANCE_SECONDS)
 
 
 def run_worker(settings: Settings) -> None:
@@ -58,12 +81,17 @@ def consume_jobs(settings: Settings) -> None:
 
         worker_shutting_down.connect(shutdown, weak=False)
         worker_ready.connect(recover_queue, weak=False)
+        stopped = Event()
+        maintenance = Thread(target=maintain_usage, args=(services, stopped), name="usage-maintenance")
+        maintenance.start()
         try:
             celery.worker_main([
                 "worker", "--pool=threads", f"--concurrency={settings.worker_concurrency}", "--loglevel=INFO", "--queues",
                 f"{EVALUATION_QUEUE},{INGESTION_QUEUE}",
             ])
         finally:
+            stopped.set()
+            maintenance.join()
             worker_ready.disconnect(recover_queue)
             worker_shutting_down.disconnect(shutdown)
 

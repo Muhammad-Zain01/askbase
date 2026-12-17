@@ -1,6 +1,7 @@
 from support import chat_result
 from unittest.mock import patch
 
+from app.schemas.model_roles import EmbeddingProfile
 from app.core.providers import PROVIDERS
 from support import AppTestCase
 
@@ -98,7 +99,8 @@ class ReleaseTests(AppTestCase):
         self.assertEqual(release["settings"], {
             "provider": "openrouter", "chat_model": PROVIDERS["openrouter"].default_model, "embedding_model": self.settings.embedding_model,
             "chunk_size": self.settings.chunk_size, "chunk_overlap": self.settings.chunk_overlap,
-            "top_k": self.settings.top_k, "instructions": "",
+            "top_k": self.settings.top_k, "instructions": "", "embedding_slot": "primary",
+            "embedding_profile": EmbeddingProfile.resolve("openrouter", self.settings.embedding_model).model_dump(),
         })
         draft_point = self.db.scroll(self.draft, limit=10, with_vectors=True)[0][0]
         copy = self.db.scroll(self.collection(1), limit=10, with_vectors=True)[0]

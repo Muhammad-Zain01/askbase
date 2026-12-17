@@ -150,7 +150,7 @@ async def discover(session, token):
 
 @asynccontextmanager
 async def mcp_session(url, token, check):
-    async with outbound(url, token, check) as client:
+    async with outbound(url, token, check, mcp=True) as client:
         try:
             async with create_session(
                 {"transport": "streamable_http", "url": url, "httpx_client_factory": lambda **kwargs: client}

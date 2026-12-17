@@ -5,7 +5,8 @@ import {affectsIndex, formFromSettings, settingsChanges, validateSettings, type 
 const saved: AppSettings = {
   chatModel: null,
   provider: 'openrouter',
-  configuredProviders: ['openrouter'],
+  embeddingProvider: 'openrouter', embeddingSlot: 'primary', previousIndex: null,
+  credentials: [{provider: 'openrouter', slot: 'primary', roles: ['answers', 'embeddings']}],
   chatModels: ['openai/gpt-6-luna'],
   effectiveChatModel: 'openai/gpt-6-luna',
   defaultChatModel: 'openai/gpt-6-luna',
@@ -20,7 +21,7 @@ const values = (changes: Partial<SettingsFormValues> = {}): SettingsFormValues =
 
 describe('formFromSettings', () => {
   it('shows the default model as a blank field', () => {
-    expect(formFromSettings(saved)).toEqual({provider: 'openrouter', apiKey: '', chatModel: '', embeddingModel: 'openai/text-embedding-3-small', chunkSize: '1000', chunkOverlap: '150'});
+    expect(formFromSettings(saved)).toEqual({provider: 'openrouter', apiKey: '', embeddingProvider: 'openrouter', embeddingSlot: 'primary', embeddingApiKey: '', chatModel: '', embeddingModel: 'openai/text-embedding-3-small', chunkSize: '1000', chunkOverlap: '150'});
   });
 });
 
@@ -59,11 +60,23 @@ describe('affectsIndex', () => {
     expect(affectsIndex({chunkSize: 500})).toBe(true);
     expect(affectsIndex({chunkOverlap: 0})).toBe(true);
     expect(affectsIndex({chatModel: 'a/b'})).toBe(false);
+    expect(affectsIndex({provider: 'openai'})).toBe(false);
+    expect(affectsIndex({embeddingProvider: 'openai'})).toBe(true);
+    expect(affectsIndex({embeddingSlot: 'embedding', embeddingApiKey: 'split'})).toBe(false);
     expect(affectsIndex({})).toBe(false);
   });
 });
 
 describe('settingsChanges', () => {
+  it('keeps independent rotation and explicit reuse separate from chat', () => {
+    expect(settingsChanges(saved, values({embeddingSlot: 'embedding', embeddingApiKey: 'second'})))
+      .toEqual({embeddingSlot: 'embedding', embeddingApiKey: 'second'});
+    expect(settingsChanges(saved, values({embeddingProvider: 'openai'})))
+      .toEqual({embeddingProvider: 'openai', embeddingSlot: 'primary'});
+    expect(settingsChanges(saved, values({provider: 'openai', apiKey: 'first'})))
+      .toEqual({provider: 'openai', apiKey: 'first'});
+  });
+
   it('is empty when nothing changed', () => {
     expect(settingsChanges(saved, values())).toEqual({});
   });

@@ -31,7 +31,7 @@ describe('auth', () => {
   it('submits the owner account and organization setup together', async () => {
     const fetch = respond(201, {id: 'u1', email: 'a@b.co', name: 'Ann'});
     const body = {name: 'Ann', email: 'a@b.co', password: 'long enough pw', organization: {
-      name: 'Acme', settings: {provider: 'openai' as const, api_key: 'test-key', chat_model: 'openai/gpt-5-mini',
+      name: 'Acme', settings: {provider: 'openai' as const, embedding_provider: 'openai' as const, embedding_slot: 'primary' as const, api_key: 'test-key', chat_model: 'openai/gpt-5-mini',
         embedding_model: 'openai/text-embedding-3-small', chunk_size: 750, chunk_overlap: 100},
     }};
     await register(body);

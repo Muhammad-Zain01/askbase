@@ -46,6 +46,7 @@ class Events:
         self.phase = uuid4().hex
         self.sequence = 0
         self.activity = []
+        self.usage: dict[str, int] | None = None
         self.stopped = Event()
         self.task = None
 

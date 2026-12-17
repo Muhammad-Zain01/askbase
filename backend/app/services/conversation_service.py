@@ -2,6 +2,7 @@ from hashlib import sha256
 from uuid import uuid4
 
 from app.agent_events.wire import saved_activity
+from app.core.errors import ServiceError
 from app.core.process_lock import ProcessLock
 
 from app.repositories.conversation_repository import ConversationRepository
@@ -50,14 +51,18 @@ class ConversationService:
                     trace.pop("activity")
         return rows
 
-    def prepare(self, org_id: str, user_id: str, request: ChatRequest):
+    def prepare(self, org_id: str, user_id: str, request: ChatRequest, *,
+                previous_id: str | None = None, reply_id: str | None = None):
+        if previous_id:
+            session = self.repository.session_for_reply(org_id, previous_id)
+            request = request.model_copy(update={"session_id": session})
         if request.session_id:
             self.repository.get(org_id, request.session_id)
         target = Target.parse(request.target)
         resolved = self.rag.releases.resolve(org_id, target)
-        return lambda events: self.chat(org_id, user_id, request, target, resolved, events)
+        return lambda events: self.chat(org_id, user_id, request, target, resolved, events, previous_id, reply_id)
 
-    def chat(self, org_id, user_id, request, target, resolved, events) -> ChatResponse:
+    def chat(self, org_id, user_id, request, target, resolved, events, previous_id=None, reply_id=None) -> ChatResponse:
         events.check()
         session_id = request.session_id
         existing = session_id is not None
@@ -66,6 +71,8 @@ class ConversationService:
         with self.lock(org_id, session_id):
             events.check()
             history = self.repository.messages(org_id, session_id, limit=8, recent=True) if existing else []
+            if previous_id and (not history or history[-1]["id"] != previous_id):
+                raise ServiceError(409, "Continue from the latest response in this session.")
             # Existing sessions always use server-owned history. Clients may supply initial context for a new
             # session, but that context is not imported as messages.
             messages = [ChatMessage(role=row["role"], content=row["content"][:4000]) for row in history]
@@ -90,5 +97,5 @@ class ConversationService:
             response.retrieval.status = response.status
             message_id = self.repository.save_turn(org_id, session_id, request.question, response.answer,
                                       [citation.model_dump() for citation in response.citations],
-                                      response.retrieval.model_dump(), new_session=not existing)
+                                      response.retrieval.model_dump(), new_session=not existing, reply_id=reply_id)
             return response.model_copy(update={"session_id": session_id, "message_id": message_id})

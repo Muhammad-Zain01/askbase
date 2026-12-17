@@ -21,7 +21,7 @@ def test_context_topic_news_uses_date_filter_without_company_sort():
     ) as send:
         hits = provider.run("fixture", "search_news", "AI news", None, Mock(), freshness="day")
     assert hits[0].url == URL
-    send.assert_called_once_with("fixture", "https://api.context.dev/v1/news/search", json={
+    send.assert_called_once_with("fixture", "https://api.context.dev/v1/news/search", operation="search_news", json={
         "searchBy": {"type": "natural_language", "query": "AI news"},
         "filterBy": {"date": {"from": 1799913600000}},
         "limit": 5,

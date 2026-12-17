@@ -93,7 +93,7 @@ def test_first_owner_job_claims_and_release_numbers_are_serialized():
         results = race(lambda i: organizations.bootstrap(
             name="Owner", email=f"owner{i}@example.org", password_hash="test",
             organization_name="Example", encrypted_key="test",
-            settings=dict(provider="openai", embedding_model="test", chunk_size=500, chunk_overlap=10),
+            settings=dict(provider="openai", embedding_model="openai/text-embedding-3-small", chunk_size=500, chunk_overlap=10),
             assistant=dict(instructions="", top_k=5, published=False, allowed_origins=[], history_retention_days=90),
         ))
         assert results.count(403) == 1
@@ -116,7 +116,7 @@ def test_first_owner_job_claims_and_release_numbers_are_serialized():
             assert session.get(Organization, org).last_release_number == 1
         assert releases.next_number(org) == 2
 
-        other = organizations.create("Second", owner, dict(provider="openai", embedding_model="test",
+        other = organizations.create("Second", owner, dict(provider="openai", embedding_model="openai/text-embedding-3-small",
                                      chunk_size=500, chunk_overlap=10), dict(instructions="", top_k=5,
                                      published=False, allowed_origins=[], history_retention_days=90), "test")
         members = MemberRepository(engine)

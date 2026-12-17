@@ -1,4 +1,5 @@
 import {z} from 'zod';
+import {ProviderIdSchema, type ProviderId} from './setup';
 import {json, orgBase, request, requestNoContent} from './http';
 
 // Evaluation data is stored by the backend as snapshots (a run keeps its own copy of the questions, settings and
@@ -8,6 +9,8 @@ export const METRICS = ['context_precision', 'context_recall', 'faithfulness', '
 export type MetricId = (typeof METRICS)[number];
 
 const ConfigSchema = z.object({
+  generator_provider: ProviderIdSchema,
+  judge_provider: ProviderIdSchema,
   generator_model: z.string(),
   judge_model: z.string(),
   question_count: z.number(),
@@ -64,7 +67,7 @@ const DatasetSchema = z.object({
   status: z.enum(['queued', 'running', 'ready', 'failed']),
   created_at: z.string(),
   source: SourceSchema,
-  config: ConfigSchema,
+  config: ConfigSchema.partial({generator_provider: true, judge_provider: true}),
 });
 export type EvalDataset = z.infer<typeof DatasetSchema>;
 /** A dataset's own page: the list leaves the (large) saved passages out. */
@@ -76,7 +79,8 @@ export type MetricAggregate = z.infer<typeof AggregateSchema>;
 
 /** Everything that shaped a run's scores, frozen when it was queued. */
 const RunConfigSchema = z.object({
-    provider: z.string().optional(),
+    judge_provider: ProviderIdSchema,
+    generators: z.array(z.object({provider: ProviderIdSchema, model: z.string()})),
     ranking: z.string().optional(),
     evidence_bytes: z.number().optional(),
     max_calls: z.number().optional(),
@@ -93,7 +97,8 @@ const RunConfigSchema = z.object({
     target: z.string(),
     /** What the tested target answered with, frozen when the run started. */
     rag: z.object({
-      provider: z.string().optional(),
+      provider: ProviderIdSchema,
+      embedding_profile: z.object({provider: ProviderIdSchema}),
       chat_model: z.string(),
       embedding_model: z.string(),
       chunk_size: z.number(),
@@ -273,8 +278,8 @@ export const getIndexInfo = (orgId: string, documentId: string, signal?: AbortSi
   request(`${base(orgId)}/index?document_id=${encodeURIComponent(documentId)}`, {}, IndexInfoSchema, signal);
 export const getEvalSettings = (orgId: string, signal?: AbortSignal) => request(`${base(orgId)}/settings`, {}, ConfigSchema, signal);
 export const saveEvalSettings = (orgId: string, body: EvalSettings) => request(`${base(orgId)}/settings`, json('PATCH', body), ConfigSchema);
-export const generateDataset = (orgId: string, document_id: string, question_count: number, generator_model?: string) =>
-  request(`${base(orgId)}/datasets`, json('POST', {document_id, question_count, ...(generator_model ? {generator_model} : {})}), z.object({dataset_id: z.string(), job_id: z.string()}));
+export const generateDataset = (orgId: string, document_id: string, question_count: number, generator_model?: string, generator_provider?: ProviderId) =>
+  request(`${base(orgId)}/datasets`, json('POST', {document_id, question_count, generator_provider, ...(generator_model ? {generator_model} : {})}), z.object({dataset_id: z.string(), job_id: z.string()}));
 /** Runs the approved questions of one document (across all its question sets), or of one set. */
 export const startRun = (orgId: string, questions: {documentId: string} | {datasetId: string}, scope: EvalRun['scope'], target = 'draft') =>
   request(

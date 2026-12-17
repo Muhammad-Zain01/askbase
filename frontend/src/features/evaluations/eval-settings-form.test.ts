@@ -2,7 +2,7 @@ import {describe, expect, it} from 'vitest';
 import type {EvalSettings} from '@/lib/api/evaluations';
 import {evalSettingsFromForm, formFromEvalSettings, isEvalSettingsDirty, validateEvalSettings} from './eval-settings-form';
 
-const saved: EvalSettings = {generator_model: 'openai/gpt-6-luna', judge_model: 'openai/gpt-6-luna', question_count: 25, metrics: ['context_precision', 'faithfulness'], timeout: 60, retries: 2, concurrency: 2};
+const saved: EvalSettings = {generator_provider: 'openrouter', judge_provider: 'openrouter', generator_model: 'openai/gpt-6-luna', judge_model: 'openai/gpt-6-luna', question_count: 25, metrics: ['context_precision', 'faithfulness'], timeout: 60, retries: 2, concurrency: 2};
 
 describe('validateEvalSettings', () => {
   it('accepts the saved settings', () => {

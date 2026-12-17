@@ -12,7 +12,7 @@ export const LIMITS = {
 export type NumberField = keyof typeof LIMITS;
 
 /** What is in the fields, as typed. Numbers stay text so a half-typed value does not jump around. */
-export interface EvalSettingsForm {
+export interface EvalSettingsForm extends Pick<EvalSettings, 'generator_provider' | 'judge_provider'> {
   generator_model: string;
   judge_model: string;
   question_count: string;
@@ -25,6 +25,8 @@ export interface EvalSettingsForm {
 export type EvalSettingsErrors = Partial<Record<keyof EvalSettingsForm, string>>;
 
 export const formFromEvalSettings = (settings: EvalSettings): EvalSettingsForm => ({
+  generator_provider: settings.generator_provider,
+  judge_provider: settings.judge_provider,
   generator_model: settings.generator_model,
   judge_model: settings.judge_model,
   question_count: String(settings.question_count),
@@ -55,6 +57,8 @@ export function validateEvalSettings(form: EvalSettingsForm): EvalSettingsErrors
 /** The settings to save. Assumes the form is valid. Metrics keep their canonical order. */
 export function evalSettingsFromForm(form: EvalSettingsForm): EvalSettings {
   return {
+    generator_provider: form.generator_provider,
+    judge_provider: form.judge_provider,
     generator_model: form.generator_model.trim(),
     judge_model: form.judge_model.trim(),
     question_count: Number(form.question_count),

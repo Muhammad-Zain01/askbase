@@ -1,7 +1,7 @@
 import {useState, type FormEvent} from 'react';
 import {ArrowLeft, ArrowRight, Check} from 'lucide-react';
 import {errorMessage, MAX_ORGANIZATION_NAME, PASSWORD_MAX, PASSWORD_MIN} from '@/lib/api';
-import {getSetupOptions, type OrganizationSetup, type SetupOptions} from '@/lib/api/setup';
+import {getSetupOptions, needsEvaluationKey, type OrganizationSetup, type SetupOptions} from '@/lib/api/setup';
 import {useResource} from '@/lib/use-resource';
 import {cn} from '@/lib/cn';
 import {Alert} from '@/ui/alert';
@@ -28,14 +28,14 @@ const WORKSPACE_STEPS = ['Organization', 'Model provider', 'Indexing'] as const;
 const DETAILS = {
   'Owner account': ['Create your owner account', 'You’ll use these details to sign in and manage your organization.'],
   Organization: ['Name your organization', 'This name appears in the sidebar for everyone on your team. You can change it later.'],
-  'Model provider': ['Connect a model provider', 'Choose the service that will power chat and evaluations.'],
+  'Model provider': ['Connect a model provider', 'Choose the service that will answer questions.'],
   Indexing: ['Set up indexing', 'Choose how to split and search your documents. The defaults work well for most collections.'],
 };
 
 const STEP_SUMMARY: Record<keyof typeof DETAILS, string> = {
   'Owner account': 'Your sign-in details',
   Organization: 'The name your team sees',
-  'Model provider': 'Chat and evaluations',
+  'Model provider': 'Chat provider',
   Indexing: 'How documents are split',
 };
 
@@ -54,16 +54,29 @@ function WizardForm({firstRun, onComplete, onCancel, options}: WizardProps & {op
   const [name, setName] = useState('');
   const [values, setValues] = useState<SettingsFormValues>({
     provider: options.providers[0].id, chatModel: options.providers[0].chat_models[0], apiKey: '',
+    embeddingProvider: options.providers[0].id, embeddingSlot: 'primary', embeddingApiKey: '',
     embeddingModel: options.embedding_models[0], chunkSize: String(options.chunk_size), chunkOverlap: String(options.chunk_overlap),
   });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [submitted, setSubmitted] = useState(false);
   const validEmail = /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(owner.email.trim());
+  const separateVendor = needsEvaluationKey(options, values.provider);
   const errors = validateSettings(values);
   if (!values.apiKey.trim()) errors.apiKey = 'Enter an API key for the selected provider.';
+  if ((separateVendor || values.embeddingSlot === 'embedding') && !values.embeddingApiKey.trim()) errors.embeddingApiKey = 'Enter an embedding API key.';
   const update = (patch: Partial<SettingsFormValues>) => {
-    setValues((previous) => ({...previous, ...patch}));
+    setValues((previous) => {
+      const next = {...previous, ...patch};
+      if (patch.provider && needsEvaluationKey(options, patch.provider)) {
+        next.embeddingSlot = 'primary';
+        next.embeddingApiKey = '';
+      } else if (patch.provider && previous.embeddingSlot === 'primary') {
+        next.embeddingProvider = patch.provider;
+        next.embeddingApiKey = '';
+      }
+      return next;
+    });
     setError('');
   };
   const goTo = (index: number) => {
@@ -89,6 +102,8 @@ function WizardForm({firstRun, onComplete, onCancel, options}: WizardProps & {op
     try {
       await onComplete({name: name.trim(), settings: {
         provider: values.provider, chat_model: values.chatModel, api_key: values.apiKey.trim(),
+        embedding_provider: values.embeddingProvider, embedding_slot: values.embeddingSlot,
+        ...(separateVendor || values.embeddingSlot === 'embedding' ? {embedding_api_key: values.embeddingApiKey.trim()} : {}),
         embedding_model: values.embeddingModel, chunk_size: Number(values.chunkSize), chunk_overlap: Number(values.chunkOverlap),
       }}, {...owner, name: owner.name.trim(), email: owner.email.trim()});
     } catch (caught) {
@@ -139,8 +154,8 @@ function WizardForm({firstRun, onComplete, onCancel, options}: WizardProps & {op
           {step === 'Organization' ? <Field label="Organization name" error={submitted && !name.trim() ? 'Enter an organization name.' : undefined}>
             {(props) => <Input {...props} autoFocus required placeholder="Organization name" maxLength={MAX_ORGANIZATION_NAME} value={name} onChange={(event) => setName(event.target.value)} />}
           </Field> : null}
-          {step === 'Model provider' ? <ProviderFields options={options} values={values} configured={[]} errors={submitted ? errors : undefined} onChange={update} /> : null}
-          {step === 'Indexing' ? <IndexingFields embeddingModels={options.embedding_models} values={values} errors={submitted ? errors : undefined} onChange={update} /> : null}
+          {step === 'Model provider' ? <ProviderFields options={options} values={values} credentials={[]} errors={submitted ? errors : undefined} onChange={update} /> : null}
+          {step === 'Indexing' ? <IndexingFields options={options} credentials={[]} values={values} errors={submitted ? errors : undefined} onChange={update} /> : null}
           {error ? <Alert tone="danger">{error}</Alert> : null}
         </div>
         <div className="flex items-center justify-between gap-2 border-t border-border bg-surface-alt px-(--pad) py-2.5">

@@ -83,6 +83,10 @@ class WebAgentTests(AppTestCase):
         assert chat_result(result)["status"] == "no_answer"
         self.news.assert_not_called()
         self.read.assert_not_called()
+        with self.database() as db:
+            assert db.execute("""
+                select count(*) from usage_attempts where org_id=%s and provider='contextdev'
+            """, (self.org_id,)).fetchone() == (0,)
 
     def test_every_tool_is_bound_only_to_the_authorized_draft(self):
         self.configure(map_site="contextdev", crawl_site="contextdev", research_web="contextdev")

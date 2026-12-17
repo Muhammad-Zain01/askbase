@@ -5,6 +5,7 @@ from app.repositories.vector_repository import Target, VectorRepository
 from app.schemas.release import ReleaseResponse
 from app.schemas.settings import PipelineSettings
 from app.services.settings_service import SettingsService
+from app.services.usage_service import UsageRecorder, measure
 
 DRAFT_BUSY = "Indexing or an evaluation is using the draft. Publish when it finishes."
 DRAFT_STALE = "The draft is being indexed again after a settings change. Publish when that job has finished."
@@ -14,7 +15,8 @@ class ReleaseService:
     """Publishing: an immutable copy of the draft, the live pointer, and which settings each target answers with."""
 
     def __init__(self, repository: ReleaseRepository, vectors: VectorRepository, settings: SettingsService,
-                 jobs: IngestionJobRepository, retention: int):
+                 jobs: IngestionJobRepository, retention: int, usage: UsageRecorder):
+        self.usage = usage
         self.repository = repository
         self.vectors = vectors
         self.settings = settings
@@ -36,7 +38,10 @@ class ReleaseService:
         snapshot taken at publish time for a release."""
         if target.kind == "draft":
             return self.settings.draft_pipeline(org_id)
-        return PipelineSettings(**self.repository.get(org_id, self.resolve(org_id, target).release)["settings"])
+        number = self.vectors.live_number(org_id) if target.kind == "live" else target.release
+        if number is None:
+            raise ServiceError(409, "Nothing is published yet.")
+        return PipelineSettings(**self.repository.get(org_id, number)["settings"])
 
     def require_current_draft(self, org_id, pipeline=None):
         if self.jobs.draft_stale(org_id) or (
@@ -66,13 +71,15 @@ class ReleaseService:
             try:
                 number = self.repository.next_number(org_id)
                 settings = self.settings.draft_pipeline(org_id)
+                settings.require_supported_embedding()
                 # Under the publication lock only the next unallocated number can be an
                 # interrupted copy. Never delete a recorded release or the live collection.
                 if self.vectors.release_exists(org_id, number):
                     if any(row["number"] == number for row in self.repository.list(org_id)):
                         raise ServiceError(409, "Release numbering is inconsistent.")
                     self.vectors.delete_release(org_id, number)
-                points = self.vectors.publish(org_id, number)
+                with self.usage.scope(org_id, "publication", release=number), measure("qdrant", "vector_write"):
+                    points = self.vectors.publish(org_id, number)
                 try:
                     item = self.repository.add(org_id, number, settings.model_dump(), points, name)
                 except Exception:

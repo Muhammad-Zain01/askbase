@@ -6,6 +6,7 @@ from sqlalchemy.orm import defer
 from app.core.errors import ServiceError
 from app.models.document import Document
 from app.models.ingestion_job import IngestionJob as Job
+from app.models.organization import OrganizationSettings
 from app.models.source import WebsiteSource
 from app.repositories.base import OrgRepository, row, utc_now
 
@@ -140,9 +141,11 @@ class IngestionJobRepository(OrgRepository):
                 job.details = None
             return job_row(job)
 
-    def progress(self, org_id, job_id, stage, completed, total):
-        with self.write() as session:
+    def progress(self, org_id, job_id, stage, completed, total, *, attempt):
+        with self.write(org_id) as session:
             job = self.require(session, Job, org_id, job_id, "Job not found.")
+            if job.status != "running" or job.attempts != attempt:
+                raise ServiceError(409, "A newer job attempt has taken over.")
             job.stage, job.completed, job.total = stage, completed, total
 
     @staticmethod
@@ -151,12 +154,16 @@ class IngestionJobRepository(OrgRepository):
         if status == "completed":
             job.stage = None
 
-    def finish(self, org_id, job_id, *, error=None, source_status=None, source_error=None, discovery=None) -> bool:
+    def finish(self, org_id, job_id, *, attempt, error=None, source_status=None, source_error=None, discovery=None) -> bool:
         with self.write(org_id) as session:
             job = self.require(session, Job, org_id, job_id, "Job not found.")
+            if job.status != "running" or job.attempts != attempt:
+                return False
             if job.kind == REINDEX and (job.details or {}).get("reindex_again"):
                 requeue_job(job)
                 return True
+            if job.kind == REINDEX and not error:
+                session.get(OrganizationSettings, org_id).previous_index = None
             self.set_finished(job, "failed" if error else "completed", error)
             if discovery is not None:
                 urls, truncated = discovery

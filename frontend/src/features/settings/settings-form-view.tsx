@@ -1,4 +1,5 @@
 import {useState, type FormEvent} from 'react';
+import {useOrgId} from '@/features/organizations/organization-context';
 import {Link} from 'react-router';
 import {errorMessage, type AppSettings, type SettingsChanges} from '@/lib/api';
 import type {SetupOptions} from '@/lib/api/setup';
@@ -10,14 +11,16 @@ import {toast} from '@/ui/toast';
 import {IndexingFields, ProviderFields} from './setup-fields';
 import {affectsIndex, formFromSettings, settingsChanges, validateSettings, type SettingsFormValues} from './settings-form';
 
-export function SettingsFormView({section, saved, options, onSave, saving, disabled}: {
+export function SettingsFormView({section, active, saved, options, onSave, saving, disabled}: {
   section: 'provider' | 'indexing';
+  active: boolean;
   saving: boolean;
   disabled: boolean;
   saved: AppSettings;
   options: SetupOptions;
   onSave: (changes: SettingsChanges) => Promise<AppSettings>;
 }) {
+  const orgId = useOrgId();
   // Overlay just this tab's edits on the latest saved values from both tabs.
   const [edits, setEdits] = useState<Partial<SettingsFormValues>>({});
   const values = {...formFromSettings(saved), ...edits};
@@ -26,9 +29,14 @@ export function SettingsFormView({section, saved, options, onSave, saving, disab
   const changes = settingsChanges(saved, values);
   const dirty = Object.keys(changes).length > 0;
   const errors = validateSettings(values);
-  if (section === 'provider' && !saved.configuredProviders.includes(values.provider) && !values.apiKey.trim()) {
+  if (section === 'provider' && !saved.credentials.some((key) => key.provider === values.provider && key.slot === 'primary') && !values.apiKey.trim()) {
     errors.apiKey = 'Enter an API key for the selected provider.';
   }
+  if (section === 'indexing' && values.embeddingSlot === 'embedding' && !values.embeddingApiKey.trim()
+      && !saved.credentials.some((key) => key.provider === values.embeddingProvider && key.slot === 'embedding')) {
+    errors.embeddingApiKey = 'Enter a separate embedding key.';
+  }
+  const previous = saved.previousIndex;
   const visibleErrors = submitted ? errors : undefined;
 
   const change = (patch: Partial<SettingsFormValues>) => {
@@ -47,7 +55,7 @@ export function SettingsFormView({section, saved, options, onSave, saving, disab
     }
     setSaveError('');
     try {
-      await onSave(changes);
+      await onSave({...changes, expectedUpdatedAt: saved.updatedAt});
       setEdits({});
       setSubmitted(false);
       toast.success(affectsIndex(changes) ? 'Settings saved. Draft indexing has been scheduled.' : 'Settings saved.');
@@ -61,16 +69,26 @@ export function SettingsFormView({section, saved, options, onSave, saving, disab
       <Card>
         <CardHeader title={section === 'provider' ? 'Model provider' : 'Indexing'}
           description={<>{section === 'provider'
-            ? 'Changing providers rebuilds the draft and affects chat, indexing and evaluations.'
-            : 'Changing the embedding model or passage sizes rebuilds the draft.'} Follow progress in <Link to="/jobs" className="text-fg underline">Jobs</Link>.</>} />
+            ? 'Change the answer provider without rebuilding Draft. Evaluation defaults stay separate.'
+            : 'Changing the embedding provider, model or passage sizes rebuilds Draft. Live stays available.'} Follow progress in <Link to="/jobs" className="text-fg underline">Jobs</Link>.</>} />
         <fieldset disabled={saving} className="min-w-0">
           {section === 'provider' ? (
-            <ProviderFields rows options={options} values={values} configured={saved.configuredProviders} allowDefault
+            <ProviderFields rows options={options} values={values} credentials={saved.credentials} orgId={orgId} active={active} allowDefault
               onChange={change} errors={visibleErrors} />
           ) : (
-            <IndexingFields rows embeddingModels={options.embedding_models} values={values} onChange={change} errors={visibleErrors} />
+            <IndexingFields rows options={options} credentials={saved.credentials} orgId={orgId} active={active} values={values} onChange={change} errors={visibleErrors} />
           )}
         </fieldset>
+        {section === 'indexing' && previous && <div className="border-t border-border p-(--pad)">
+          <Alert title="Draft is unavailable until indexing succeeds">
+            Check <Link to="/jobs" className="text-fg underline">Jobs</Link> to retry a failed rebuild or load the previous settings and save again.
+            <Button className="mt-2" variant="outline" size="sm" type="button" onClick={() => change({
+              embeddingProvider: previous.embedding_provider, embeddingModel: previous.embedding_model,
+              embeddingSlot: previous.embedding_slot, embeddingApiKey: '',
+              chunkSize: String(previous.chunk_size), chunkOverlap: String(previous.chunk_overlap),
+            })}>Load previous index settings</Button>
+          </Alert>
+        </div>}
         {saveError ? <div className="border-t border-border p-(--pad)"><Alert tone="danger" title="Settings were not saved">{saveError}</Alert></div> : null}
         <CardFooter>
           <p className="mr-auto text-xs text-muted">{dirty ? 'You have unsaved changes.' : `Last saved ${formatDateTime(saved.updatedAt)}.`}</p>

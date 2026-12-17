@@ -171,7 +171,7 @@ class PipelineTests(AppTestCase):
     def test_missing_key_is_an_http_error(self):
         org_id = self.create_org("No key")
         with self.database() as connection:
-            connection.execute("DELETE FROM provider_credentials WHERE org_id = %s", (org_id,))
+            connection.execute("UPDATE provider_credentials SET encrypted_key='' WHERE org_id = %s", (org_id,))
         response = self.client.post(f"/api/v1/orgs/{org_id}/ingest", files={"file": ("a.txt", b"Some text.")})
         self.assertEqual(response.status_code, 503)
         self.assertIn("API key", response.json()["detail"])

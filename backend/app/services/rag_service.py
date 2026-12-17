@@ -2,6 +2,7 @@ import asyncio
 import hashlib
 import re
 from time import perf_counter
+from typing import Literal
 
 from langchain.agents import create_agent
 from langchain.agents.middleware.model_call_limit import (
@@ -17,6 +18,7 @@ from app.repositories.vector_repository import Target
 from app.services.retrieval_service import RetrievalService
 from app.schemas.rag import ChatRequest, ChatResponse, Citation, ModelAnswer
 from app.schemas.settings import PipelineSettings
+from app.services.usage_service import UsageRecorder
 from app.tools.prompts import ANSWER_PROMPT, KNOWLEDGE_INSTRUCTION
 from app.services.model_service import ModelService
 from app.services.tool_service import ToolService
@@ -27,7 +29,8 @@ NO_ANSWER = "I couldn't find enough information in the available sources to answ
 
 
 class RagService:
-    def __init__(self, models: ModelService, retrieval: RetrievalService, tools: ToolService):
+    def __init__(self, models: ModelService, retrieval: RetrievalService, tools: ToolService, usage: UsageRecorder):
+        self.usage = usage
         self.tools = tools
         self.models = models
         self.retrieval = retrieval
@@ -89,6 +92,13 @@ class RagService:
             key: sum((m.usage_metadata or {}).get(key, 0) for m in replies)
             for key in ("input_tokens", "output_tokens", "total_tokens")
         }
+        if not all(m.usage_metadata for m in replies):
+            usage = None
+        else:
+            for group, source, field in (("input_token_details", "cache_read", "cached_tokens"),
+                                         ("input_token_details", "cache_creation", "cache_write_tokens"),
+                                         ("output_token_details", "reasoning", "reasoning_tokens")):
+                usage[field] = sum((m.usage_metadata.get(group) or {}).get(source, 0) for m in replies)
         return self.answer_response(output, list(turn.evidence.values()), registry), usage
 
     def chat(
@@ -99,6 +109,7 @@ class RagService:
         *,
         release=None,
         events=None,
+        channel: Literal["hosted", "response_api"] | None = None,
         previous_urls=(),
         user_id=None,
     ) -> ChatResponse:
@@ -107,7 +118,12 @@ class RagService:
         pipeline = self.releases.pipeline(org_id, Target.of_release(release) if release else target)
         turn = Turn(org_id, target, pipeline, release, None, self.retrieval, events, user_id=user_id)
         turn.web_urls.update(dict.fromkeys(previous_urls))
-        response, _ = asyncio.run(self.run(request, turn))
+        if channel is None:
+            channel = "draft" if target.kind == "draft" else "release"
+        with self.usage.scope(org_id, channel, release=release):
+            response, usage = asyncio.run(self.run(request, turn))
+            if events is not None:
+                events.usage = usage
         return response.model_copy(update={"retrieval": turn.trace})
 
     @staticmethod
@@ -146,7 +162,8 @@ class RagService:
         turn = Turn(
             org_id, target, pipeline, target.release, document_id, self.retrieval, evaluation=True
         )
-        response, usage = asyncio.run(self.run(ChatRequest(question=question), turn))
+        with self.usage.within(org_id, "evaluation"):
+            response, usage = asyncio.run(self.run(ChatRequest(question=question), turn))
         return {
             "kind": {
                 "no_answer": "insufficient_information",

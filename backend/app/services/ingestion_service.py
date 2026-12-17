@@ -4,7 +4,7 @@ import os
 from pathlib import Path
 from uuid import NAMESPACE_URL, uuid4, uuid5
 
-from app.core.config import EMBEDDING_MODELS, Settings
+from app.core.config import Settings
 from app.core.errors import ServiceError, safe_error_message
 from app.core.process_lock import OrgLocks
 from app.repositories.document_repository import DocumentRepository
@@ -13,6 +13,7 @@ from app.repositories.vector_repository import VectorRepository
 from app.services.document_service import DocumentService
 from app.services.model_service import ModelService
 from app.services.settings_service import SettingsService
+from app.services.usage_service import measure
 
 logger = logging.getLogger("uvicorn.error")
 
@@ -44,7 +45,7 @@ class IngestionService:
         return document_id, fingerprint, f"uploads/{document_id}{suffix}"
 
     def require_provider(self, org_id: str) -> None:
-        self.models.require_provider(org_id, self.settings_service.draft_pipeline(org_id).provider)
+        self.models.require_embedding(org_id, self.settings_service.draft_pipeline(org_id))
 
     def save_upload(self, relative_path: str, content: bytes):
         temporary_path = self.upload_dir / f"{uuid4()}.tmp"
@@ -115,7 +116,8 @@ class IngestionService:
             progress("extracting", 0)
             if content is None:
                 content = (self.settings.data_dir / document["storage_path"]).read_bytes()
-            passages = self.documents.process(filename, content, pipeline.chunk_size, pipeline.chunk_overlap)
+            with measure("local", "extract"):
+                passages = self.documents.process(filename, content, pipeline.chunk_size, pipeline.chunk_overlap)
             for passage in passages:
                 passage.document_id = document_id
                 passage.index_version = attempt_id
@@ -124,10 +126,11 @@ class IngestionService:
                     passage.source_url = page["resolved_url"] or page["url"]
                     passage.source_title = page["title"]
             progress("embedding", 1)
-            embeddings = self.models.embed(org_id, [passage.text for passage in passages], pipeline.embedding_model, pipeline.provider)
+            embeddings = self.models.embed(org_id, [passage.text for passage in passages], pipeline)
             progress("indexing", 2)
             with self.vectors.corpus_lock(org_id):
-                self.vectors.store(org_id, EMBEDDING_MODELS[pipeline.embedding_model], fingerprint, passages, embeddings)
+                with measure("qdrant", "vector_write"):
+                    self.vectors.store(org_id, pipeline.embedding_profile.dimensions, fingerprint, passages, embeddings)
                 self.records.finish(org_id, document_id, attempt_id, chunks=len(passages))
         except Exception as exc:
             error = self.index_error(exc)

@@ -1,6 +1,8 @@
 import {useState, type ReactNode} from 'react';
 import {Link} from 'react-router';
 import {ActivityChart} from '@/features/dashboard/activity-chart';
+import {UsageCard} from '@/features/dashboard/usage-card';
+import {useIsAdmin} from '@/features/organizations/organization-context';
 import {useDashboard} from '@/features/dashboard/use-dashboard';
 import type {Dashboard} from '@/lib/api/dashboard';
 import {pluralize} from '@/lib/format';
@@ -64,7 +66,9 @@ function Summary({data, retry}: {data: Dashboard; retry: () => void}) {
 
 export function DashboardPage() {
   const [period, setPeriod] = useState<'7' | '30'>('7');
-  const summary = useDashboard(period === '7' ? 7 : 30);
+  const admin = useIsAdmin();
+  const days = period === '7' ? 7 : 30;
+  const summary = useDashboard(days);
   return (
     <ScrollPage>
       <PageHeader title="Dashboard" description="Visitor activity and the current live release."
@@ -73,6 +77,7 @@ export function DashboardPage() {
       {summary.loading && <Skeleton className="h-40" role="status" aria-label="Loading dashboard" />}
       {summary.error && <Alert tone="danger" title="Could not load dashboard" action={<Button variant="outline" size="sm" onClick={summary.reload}>Try again</Button>}>{summary.error}</Alert>}
       {summary.data && !summary.error && <Summary data={summary.data} retry={summary.reload} />}
+      {admin && <UsageCard days={days} />}
     </ScrollPage>
   );
 }

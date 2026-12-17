@@ -157,6 +157,8 @@ class EvaluationTests(EvaluationHarness):
         body['evidence'][0]['relevance'] = 2
         self.client.patch(f'{self.base}/evaluations/cases/{case["id"]}',json=body).raise_for_status()
         run=self.run_dataset(dataset_id)
+        frozen = self.repo.get(Run, self.org_id, run['run_id'])['config']
+        assert frozen['generators'] == [{'provider': 'openrouter', 'model': dataset['config']['generator_model']}]
         body['reference_answer']='Within 30 days of purchase.'
         body['evidence'][0]['relevance'] = 1
         self.client.patch(f'{self.base}/evaluations/cases/{case["id"]}',json=body)
@@ -447,7 +449,7 @@ class EvaluationReviewTests(EvaluationHarness):
             async def agenerate(self, prompt, response_model):
                 return self.generate(prompt, response_model)
 
-        config = {**self.service.settings_values(self.org_id), 'provider': 'openrouter'}
+        config = {**self.service.settings_values(self.org_id)}
         case = {'kind': 'answer', 'question': 'How long is the warranty?', 'reference_answer': 'One year.'}
         execution = {'kind': 'answer', 'answer': 'Two years.', 'citations': [], 'retrieved_contexts': [{'text': 'The warranty lasts one year.'}]}
         with patch('ragas.llms.llm_factory', return_value=Judge()):
@@ -566,7 +568,7 @@ class EvaluationReviewTests(EvaluationHarness):
             async def ascore(self, **kwargs):
                 raise Boom('private text')
 
-        config = self.client.get(f'{self.base}/evaluations/settings').json(); config.update(metrics=['faithfulness'], provider='openrouter')
+        config = self.client.get(f'{self.base}/evaluations/settings').json(); config.update(metrics=['faithfulness'])
         execution = {'kind': 'answer', 'answer': 'A', 'citations': [], 'retrieved_contexts': [{'text': 'T'}]}
         names = ['ContextPrecision', 'ContextRecall', 'Faithfulness', 'FactualCorrectness']
         patches = [patch(f'ragas.metrics.collections.{name}', BrokenMetric) for name in names]
@@ -588,7 +590,7 @@ class EvaluationReviewTests(EvaluationHarness):
             def generate_with_chunks(self, *args, **kwargs):
                 raise RuntimeError('private model reply')
 
-        config = {**self.client.get(f'{self.base}/evaluations/settings').json(), 'embedding_model': self.settings.embedding_model, 'provider': 'openrouter'}
+        config = {**self.client.get(f'{self.base}/evaluations/settings').json(), **self.service.releases.settings.draft_pipeline(self.org_id).embedding_settings()}
         with patch('ragas.testset.TestsetGenerator', BrokenGenerator):
             with self.assertRaises(ServiceError) as caught:
                 self.service.adapter.generate(self.org_id, [{'text': 'T', 'chunk': 1}], config)

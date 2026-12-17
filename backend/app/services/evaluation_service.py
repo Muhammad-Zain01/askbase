@@ -10,9 +10,10 @@ from app.models.evaluation import EvaluationCase as Case, EvaluationDataset as D
 from app.repositories.base import utc_now
 from app.repositories.vector_repository import Target
 from app.schemas.settings import PipelineSettings
-from app.schemas.evaluation import EvaluationDefaults, CaseInput
+from app.schemas.evaluation import CaseInput
 from app.services.background_jobs import BackgroundJobs
 from app.services.retrieval_metrics import ranked_retrieval
+from app.services.usage_service import UsageRecorder
 
 logger = logging.getLogger("uvicorn.error")
 NO_PASSAGES = "This document has no indexed passages. Add it again on the Knowledge page."
@@ -20,7 +21,8 @@ NO_PASSAGES = "This document has no indexed passages. Add it again on the Knowle
 
 class EvaluationService(BackgroundJobs):
     """Evaluation lifecycle and progress shared by the API and Celery worker."""
-    def __init__(self, repository, documents, rag, adapter, releases, publish):
+    def __init__(self, repository, documents, rag, adapter, releases, publish, usage: UsageRecorder):
+        self.usage = usage
         self.documents, self.rag = documents, rag
         self.adapter, self.releases = adapter, releases
         super().__init__(repository, publish, "evaluation")
@@ -69,18 +71,13 @@ class EvaluationService(BackgroundJobs):
         return self.repository.get(Job, org_id, job_id)
 
     def settings_values(self, org_id):
-        provider = self.releases.settings.get(org_id).provider
-        default = PROVIDERS[provider].default_model
-        defaults = EvaluationDefaults(generator_model=default, judge_model=default)
-        values = self.repository.settings(org_id, defaults.model_dump())
-        return {**values, **{field: default for field in ("generator_model", "judge_model")
-                             if not accepts_chat_model(provider, values[field])}}
+        return self.repository.settings(org_id)
 
     def save_settings(self, org_id, body):
-        provider = self.releases.settings.get(org_id).provider
-        if not all(accepts_chat_model(provider, model) for model in (body.generator_model, body.judge_model)):
-            raise ServiceError(422, "Choose evaluation models for the organization's provider.")
-        return self.repository.save_settings(org_id, body.model_dump())
+        values = body.model_dump()
+        for role in ("generator", "judge"):
+            self.adapter.options(org_id, values, role)
+        return self.repository.save_settings(org_id, values)
 
     def index_info(self, org_id, document_id):
         """How a document is really indexed right now. This can differ from the saved chunk settings, which only
@@ -106,14 +103,15 @@ class EvaluationService(BackgroundJobs):
     def create_dataset(self, org_id, body):
         document = self.document(org_id, body.document_id)
         pipeline = self.releases.pipeline(org_id, Target.draft())
-        config = {**self.settings_values(org_id), "embedding_model": pipeline.embedding_model, "provider": pipeline.provider}
-        if body.question_count is not None:
-            config = {**config, "question_count": body.question_count}
-        if body.generator_model:
-            if not accepts_chat_model(pipeline.provider, body.generator_model):
-                raise ServiceError(422, "Choose a generator model for the organization's provider.")
-            config = {**config, "generator_model": body.generator_model}
-        self.adapter.options(org_id, config)
+        config = {**self.settings_values(org_id), **pipeline.embedding_settings()}
+        config.update(body.model_dump(include={"question_count", "generator_provider", "generator_model"},
+                                      exclude_none=True))
+        if ("generator" not in PROVIDERS[config["generator_provider"]].roles
+                or not accepts_chat_model(config["generator_provider"], config["generator_model"])):
+            raise ServiceError(422, "Choose a generator model supported by its provider.")
+        pipeline.require_supported_embedding()
+        self.adapter.options(org_id, config, "generator")
+        self.adapter.options(org_id, config, "embedding")
         result = self.repository.create_dataset(org_id, document, body, config)
         self.dispatch(org_id, result["job_id"])
         return result
@@ -164,11 +162,11 @@ class EvaluationService(BackgroundJobs):
         with self.releases.settings.publication_lock(org_id) if requested.kind != "draft" else nullcontext():
             target = self.releases.resolve(org_id, requested)
             pipeline = self.releases.pipeline(org_id, target)
-            config = {**self.settings_values(org_id), "target": str(target),
-                      "provider": self.releases.settings.get(org_id).provider,
+            grading = self.settings_values(org_id)
+            config = {**grading, "target": str(target),
                       "rag": pipeline.model_dump(), **self.adapter.grading_info(),
                       **self.rag.evaluation_conditions(org_id, target, pipeline)}
-            self.adapter.options(org_id, config)
+            self.adapter.options(org_id, config, "judge")
             if dataset:
                 result = self.repository.create_run(org_id, body.dataset_id, body.scope, config)
             else:
@@ -198,12 +196,15 @@ class EvaluationService(BackgroundJobs):
         try:
             self.repository.update(target, org_id, job["target_id"], status="running")
             if job["kind"] == "generate":
-                self._generate(job)
+                with self.usage.scope(org_id, "generation", job_id=job["id"]):
+                    self._generate(job)
             else:
                 run = self.repository.get(Run, org_id, job["target_id"])
                 knowledge = Target.parse(run["config"]["target"])
                 # Hold a shared snapshot across cases. Concurrent readers are safe.
-                with self.rag.retrieval.snapshot(org_id, knowledge):
+                with (self.rag.retrieval.snapshot(org_id, knowledge),
+                      self.usage.scope(org_id, "evaluation", job_id=job["id"], run_id=run["id"],
+                                       release=knowledge.release)):
                     self._evaluate(job, run, knowledge)
             self.repository.update(Job, org_id, job["id"], status="completed", finished_at=utc_now())
         except Exception as exc:
@@ -250,7 +251,7 @@ class EvaluationService(BackgroundJobs):
         self.repository.update(Job, org_id, job["id"], completed=len(cases))
 
     def check_conditions(self, org_id, config, target):
-        if not config.get("provider") or not config["rag"].get("provider"):
+        if not config.get("judge_provider") or not config["rag"].get("provider"):
             raise ServiceError(409, "Missing evaluation provider. Create a new run.")
         pipeline = PipelineSettings.model_validate(config["rag"])
         expected = self.rag.evaluation_conditions(org_id, target, pipeline)

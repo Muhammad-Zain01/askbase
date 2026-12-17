@@ -14,9 +14,15 @@ def cutoff(days: int) -> str:
 
 
 class VisitorRepository(OrgRepository):
+    def require_parent(self, org_id: str, identifier: str, retention_days: int) -> None:
+        with self.read() as session:
+            parent = self.find(session, VisitorExchange, org_id, identifier)
+            if not parent or parent.status == "pending" or parent.created_at < cutoff(retention_days):
+                raise ServiceError(400, "The previous response is unavailable.")
+
     def start(self, org_id: str, release: int, question: str, *, previous_exchange_id: str | None,
-              retention_days: int) -> tuple[str, list[dict]]:
-        exchange_id = uuid4().hex
+              retention_days: int, response_id: str | None = None) -> tuple[str, list[dict]]:
+        exchange_id = response_id or uuid4().hex
         with self.write() as session:
             previous = self.find(session, VisitorExchange, org_id, previous_exchange_id) if previous_exchange_id else None
             oldest = cutoff(retention_days)
@@ -37,6 +43,8 @@ class VisitorRepository(OrgRepository):
                 if not previous.previous_exchange_id:
                     break
                 previous = self.find(session, VisitorExchange, org_id, previous.previous_exchange_id)
+            if response_id and previous_exchange_id and parent_id is None:
+                raise ServiceError(400, "The previous response is unavailable.")
             item = VisitorExchange(id=exchange_id, org_id=org_id, conversation_id=conversation_id,
                                    previous_exchange_id=parent_id, release=release, question=question, answer="",
                                    status="pending", sources=[], feedback=None, promoted_case_id=None,

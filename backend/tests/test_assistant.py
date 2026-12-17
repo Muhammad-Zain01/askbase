@@ -337,6 +337,18 @@ class HostedPageTests(AssistantCase):
             self.assertEqual(csp("/a/unknown"), "frame-ancestors 'self'")
             self.assertEqual(csp("/knowledge"), "frame-ancestors 'none'")
             self.assertEqual(client.get(f"/a/{org_id}").text, "<html>app</html>")
+            self.assertEqual(client.get(f"/a/{org_id}").headers["cache-control"], "no-store")
+
+    def test_unsupported_inference_routes_return_api_errors_with_the_frontend_mounted(self):
+        with self.make_client() as client:
+            for prefix in ("/v1", f"/api/v1/public/assistants/{self.org_id}/openai/v1",
+                           f"/api/v1/orgs/{self.org_id}/openai/v1"):
+                for response in (client.get(prefix + "/models/unknown"), client.post(prefix + "/embeddings")):
+                    self.assertIn(response.status_code, (404, 405))
+                    self.assertEqual(response.json()["error"]["type"], "invalid_request_error")
+                    self.assertEqual(response.headers["x-should-retry"], "false")
+            self.assertEqual(client.get("/knowledge").text, "<html>app</html>")
+            self.assertEqual(client.get("/api/unknown").json(), {"detail": "API endpoint not found."})
 
     def test_the_widget_script_is_served_and_other_files_are_not(self):
         with self.make_client() as client:

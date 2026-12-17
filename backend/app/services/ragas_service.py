@@ -6,10 +6,15 @@ from importlib.metadata import version
 from threading import Lock
 
 from app.core.errors import ServiceError, failure_kind, is_provider_outage, known_cause, safe_error_message
-from app.core.providers import PROVIDERS
+from typing import Literal
+
+from app.schemas.model_roles import ChatModel, EmbeddingProfile
 from app.repositories.provider_repository import ProviderRepository
 from app.services.evaluation_generation import grounded_cases, question_generator
 from app.services.evaluation_judging import judge_verdicts
+from app.services.model_service import checked_embeddings
+from app.services.model_usage import AsyncModelClient, ModelCall, ModelClient
+from app.services.usage_service import UsageRecorder, current_scope
 
 # Disable optional Ragas telemetry; document content belongs to this application.
 os.environ.setdefault("RAGAS_DO_NOT_TRACK", "true")
@@ -32,8 +37,32 @@ def judge_failure(error: Exception) -> str:
     return failure_kind(error)
 
 
+class GenerationEmbeddings:
+    def __init__(self, client, profile: EmbeddingProfile):
+        self.client = client
+        self.profile = profile
+
+    def create(self, **options):
+        result = self.client.create(**options)
+        inputs = options["input"]
+        count = 1 if isinstance(inputs, str) else len(inputs)
+        result.data = checked_embeddings(result.data, count, self.profile)
+        return result
+
+
+class AsyncEmbeddings:
+    """Ragas may use several event loops. Share the thread-safe job client and its lifetime."""
+
+    def __init__(self, embeddings):
+        self.embeddings = embeddings
+
+    async def create(self, **options):
+        return await asyncio.to_thread(self.embeddings.create, **options)
+
+
 class RagasService:
-    def __init__(self, providers: ProviderRepository):
+    def __init__(self, providers: ProviderRepository, recorder: UsageRecorder):
+        self.recorder = recorder
         self.providers = providers
 
     @staticmethod
@@ -41,9 +70,14 @@ class RagasService:
         """What a report must record about how it was graded, read from what is installed rather than typed in."""
         return {"ragas_version": version("ragas"), "judge_max_tokens": JUDGE_MAX_TOKENS}
 
-    def options(self, org_id, config):
-        return self.providers.options(org_id, config["provider"],
-                                      timeout=config["timeout"], max_retries=config["retries"])
+    def options(self, org_id: str, config: dict, role: Literal["generator", "judge", "embedding"]) -> dict:
+        if role == "embedding":
+            profile = EmbeddingProfile.model_validate(config["embedding_profile"])
+            profile.require_supported()
+            provider, slot = profile.provider, config["embedding_slot"]
+        else:
+            provider, slot = config[role + "_provider"], "primary"
+        return self.providers.options(org_id, provider, slot, timeout=config["timeout"], max_retries=config["retries"])
 
     @staticmethod
     def meter(llm, usage):
@@ -60,7 +94,8 @@ class RagasService:
 
     def generate(self, org_id, passages, config, usage=None):
         try:
-            return self._generate(org_id, passages, config, usage)
+            with self.recorder.within(org_id, "generation"):
+                return self._generate(org_id, passages, config, usage)
         except Exception as exc:
             if known_cause(exc) is not None:
                 raise  # the provider, Qdrant or this app already has a readable message for it
@@ -74,14 +109,30 @@ class RagasService:
         from ragas.embeddings import LangchainEmbeddingsWrapper
         from ragas.run_config import RunConfig
 
-        provider = PROVIDERS[config["provider"]]
-        options = self.options(org_id, config)
-        with OpenAI(**options) as client:
-            llm = llm_factory(provider.model_id(config["generator_model"]), client=client, max_tokens=GENERATOR_MAX_TOKENS, max_retries=config["retries"] + 1)
-            self.meter(llm, usage if usage is not None else {})
+        writer = ChatModel.resolve(config["generator_provider"], config["generator_model"])
+        profile = EmbeddingProfile.model_validate(config["embedding_profile"])
+        options = self.options(org_id, config, "generator")
+        vector_options = self.options(org_id, config, "embedding")
+        scope = current_scope(org_id)
+        generation = ModelCall(scope, writer.provider, "generate", writer.model)
+        embedding = ModelCall(scope, profile.provider, "embed_generation", profile.model)
+        review = ModelCall(scope, writer.provider, "review", writer.model)
+        totals = usage if usage is not None else {}
+
+        def generator_model(client):
+            model = llm_factory(writer.transport_id, client=client,
+                                max_tokens=GENERATOR_MAX_TOKENS, max_retries=config["retries"] + 1)
+            self.meter(model, totals)
+            return model
+
+        with (OpenAI(**options, http_client=ModelClient(generation)) as client,
+              OpenAI(**vector_options, http_client=ModelClient(embedding)) as vectors):
+            llm = generator_model(client)
+            checked = GenerationEmbeddings(vectors.embeddings, profile)
             embeddings = OpenAIEmbeddings(
-                **options, model=provider.model_id(config["embedding_model"]),
-                client=client.embeddings, check_embedding_ctx_length=False,
+                **vector_options, model=profile.transport_id,
+                client=checked, async_client=AsyncEmbeddings(checked),
+                check_embedding_ctx_length=False,
                 model_kwargs={"encoding_format": "float"},
             )
             generator = question_generator(llm, LangchainEmbeddingsWrapper(embeddings))
@@ -91,13 +142,15 @@ class RagasService:
                 run_config=RunConfig(timeout=config["timeout"], max_retries=config["retries"], max_workers=config["concurrency"]),
                 raise_exceptions=True,
             )
-            cases = grounded_cases(generated.samples, passages, llm, config["question_count"])
+        with OpenAI(**options, http_client=ModelClient(review)) as reviewer:
+            cases = grounded_cases(generated.samples, passages, generator_model(reviewer), config["question_count"])
         if not cases:
             raise ServiceError(422, "No generated question passed the evidence review. Try another document or generate a new batch.")
         return cases
 
     def score(self, org_id, case, execution, config, usage=None):
-        return asyncio.run(self._score(org_id, case, execution, config, usage))
+        with self.recorder.within(org_id, "evaluation"):
+            return asyncio.run(self._score(org_id, case, execution, config, usage))
 
     async def _score(self, org_id, case, execution, config, usage=None):
         from openai import AsyncOpenAI
@@ -112,9 +165,10 @@ class RagasService:
             scores["expected_behavior"] = {"value": float(passed), "status": "scored", "reason": "Checks response kind and absence of citations; review wording manually."}
             return scores
         contexts = [p["text"] for p in execution["retrieved_contexts"]]
-        provider = PROVIDERS[config["provider"]]
-        async with AsyncOpenAI(**self.options(org_id, config)) as client:
-            llm = llm_factory(provider.model_id(config["judge_model"]), client=client, max_tokens=JUDGE_MAX_TOKENS, max_retries=config["retries"] + 1)
+        judge = ChatModel.resolve(config["judge_provider"], config["judge_model"])
+        call = ModelCall(current_scope(org_id), judge.provider, "judge", judge.model)
+        async with AsyncOpenAI(**self.options(org_id, config, "judge"), http_client=AsyncModelClient(call)) as client:
+            llm = llm_factory(judge.transport_id, client=client, max_tokens=JUDGE_MAX_TOKENS, max_retries=config["retries"] + 1)
             self.meter(llm, usage if usage is not None else {})
             responses = []
             generate = llm.agenerate

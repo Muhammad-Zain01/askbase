@@ -12,6 +12,7 @@ from app.schemas.connectors import ConnectionResult
 from app.schemas.web import WebLimits
 from app.services.member_service import MemberService
 from app.services.retrieval_service import RetrievalService
+from app.services.usage_service import UsageRecorder
 from app.tools import registry, remote
 from app.tools.runtime import MAX_CALLS, Turn
 from app.tools.scrapers import ContextDev, Firecrawl
@@ -23,7 +24,8 @@ SCRAPERS = {"firecrawl": Firecrawl(), "contextdev": ContextDev()}
 
 class ToolService:
     def __init__(self, providers, repository: ToolRepository, members: MemberService, limiter: RateLimiter,
-                 connectors: ConnectorRepository, retrieval: RetrievalService):
+                 connectors: ConnectorRepository, retrieval: RetrievalService, usage: UsageRecorder):
+        self.usage = usage
         self.connectors = connectors
         self.retrieval = retrieval
         self.limiter = limiter
@@ -79,6 +81,10 @@ class ToolService:
             raise ServiceError(403, "Only administrators can manage connections.")
 
     def connect_remote(self, org_id, user_id, body):
+        with self.usage.scope(org_id, "probe"):
+            return self._connect_remote(org_id, user_id, body)
+
+    def _connect_remote(self, org_id, user_id, body):
         def check():
             self.admin_check(org_id, user_id)
 
@@ -101,6 +107,10 @@ class ToolService:
         return ConnectionResult(connector=remote.view(item), preview=preview)
 
     def refresh_remote(self, org_id, user_id, identifier):
+        with self.usage.scope(org_id, "probe"):
+            return self._refresh_remote(org_id, user_id, identifier)
+
+    def _refresh_remote(self, org_id, user_id, identifier):
         def check():
             self.admin_check(org_id, user_id)
 
@@ -183,6 +193,10 @@ class ToolService:
         return adapter.run(key, capability, value, origins, check_access, freshness, limits=limits)
 
     def test(self, org_id, name, value, capability="scraper"):
+        with self.usage.scope(org_id, "probe"):
+            return self._test(org_id, name, value, capability)
+
+    def _test(self, org_id, name, value, capability):
         adapter = self.provider(name)
         self.limiter.hit("page", org_id)
 

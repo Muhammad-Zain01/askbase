@@ -35,6 +35,11 @@ draft or any release. Visitor history can be promoted into evaluation questions.
   `useDashboard` request per organization and period. Aggregate in `DashboardRepository`,
   resolve the live alias through `VectorRepository` after SQL closes, and keep daily chart
   values available by keyboard. Never count pending exchanges or sum daily distinct visitors.
+- Only owners and admins may request Dashboard usage. Bind a UsageRecorder scope at
+  the authorized job, turn or probe. Count each actual SDK send once, including retries.
+  Never charge callback aggregates. Preserve pending evidence across interrupted writes.
+  Keep operator rates and reported credits distinct, use exact decimals, and never store
+  prompts, tool arguments, URLs or customer labels in the ledger. The worker owns cleanup.
 - The sign-in and setup layouts share `features/auth/auth-layout.tsx`. First-run and
   organization creation steps share `features/organizations/setup-wizard.tsx`. Keep `/login`,
   `/setup` and `/organizations/new` outside `AppShell`. `AuthGate` protects the workspace
@@ -122,8 +127,8 @@ Docker app and API: `127.0.0.1:8000`. Development URLs: app `127.0.0.1:5173`, AP
    versions or per-assistant knowledge copies.
 8. **One evaluation engine.** Do not add a second evaluation or "answer checks" system.
 9. **Secrets.** Response API keys are shown once and stored as digests. Session tokens are stored
-   as digests and passwords as salted hashes. Model provider keys are encrypted per organization
-   and provider by `ProviderRepository`. Never log keys or tokens or commit `.env` or the installation
+   as digests and passwords as salted hashes. Model provider keys are encrypted per organization,
+   provider and slot by `ProviderRepository`. Never log keys or tokens or commit `.env` or the installation
    encryption key.
 
 ## Working method
@@ -153,7 +158,9 @@ account and organization are created together through `SetupWizard`. The same wi
 additional organizations. Team admins add accounts directly, and the founding owner is protected
 from removal or role changes. Sign-ins are rate limited and audited in `sign_in_events`.
 OpenRouter and OpenAI settings are organization scoped, and releases keep their provider and
-models. Assistant visibility controls public citations. The Questions page disables its actions
+models. Freeze embedding profiles and credential slots for releases and jobs. Only
+embedding profile and chunking changes rebuild Draft. Preserve independent generator
+and judge choices. Never replace an unavailable installation key. Assistant visibility controls public citations. The Questions page disables its actions
 and displays a loader while question generation is queued or running. Evaluation generation
 instructions and quote validation live in `evaluation_generation.py`. Approved questions can
 carry reviewed relevance grades on evidence passages. New reports save Ragas verdicts and
@@ -178,7 +185,11 @@ resolved targets in the answer trace. Live follows publication while a release n
 Keep activity free of raw arguments on the wire and in history. Offer the retrieval inspector
 only for answers with indexed passages. Keep tool citations independent of this control.
 
-Both browser chat POSTs return AgentDock SSE. The response API remains JSON. Chat cancellation must not save partial turns.
+Both original browser chat POSTs return AgentDock SSE. The original response API remains JSON.
+Use `openai_router.py` and `agent_events/openai_wire.py` for OpenAI-compatible text requests
+and SSE. Reuse the chat pool and existing target, member, key and visitor checks. Keep the
+`askbase` alias live-only. Direct Anthropic and Gemini chat use `services/native_chat.py`.
+Role support comes from `core/providers.py`. Keep signatures and raw parts inside the turn. Chat cancellation must not save partial turns.
 Use `core/errors.py` for safe error messages and recovery categories. Keep `ServiceError` text
 application-owned. Never interpolate provider messages, input values or exception names into responses.
 Run the browser journeys in `backend/tests/workspace.py` and `frontend/e2e/workspace.cjs`

@@ -1,6 +1,7 @@
 """Release comparison with real indexing, agent and Ragas, and synthetic model responses."""
 from collections import Counter
 from contextlib import contextmanager
+from decimal import Decimal
 from math import isclose
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -87,6 +88,18 @@ def check_chat(engine: Engine, case: str, frames: list, requests: list):
         check_journey(engine, requests)
     elif case == "E4-C":
         with engine.connect() as connection:
+            org = connection.scalar(text("select id from organizations where name='Workspace A'"))
+            attempts = connection.execute(text("""
+                select parent_id, status, basis, amount from usage_attempts
+                where org_id=:org and operation='answer'
+            """), {"org": org}).all()
+            assert len(attempts) == 9
+            cancelled = {row.parent_id for row in attempts if row.status == "cancelled"}
+            assert len(cancelled) == 2
+            for parent in cancelled:
+                assert {(r.status, r.basis, r.amount) for r in attempts if r.parent_id == parent} == {
+                    ("completed", "reported", Decimal("0.003")), ("cancelled", "incomplete", None),
+                }
             assert connection.scalar(text("select count(*) from chat_sessions")) == 1
             assert connection.scalar(text("select count(*) from messages")) == 4
             assert connection.scalars(text("select status from visitor_exchanges")).all() == ["answered"]

@@ -5,7 +5,7 @@
 ## Install on a laptop or VPS
 
 Use the same installer on macOS or Linux. You need Git, Bash, Docker with modern Compose
-and an OpenRouter or OpenAI key for onboarding. Node and Python run inside Docker.
+and an OpenRouter or OpenAI key for embeddings and evaluations. Direct Anthropic or Gemini chat requires its own key. Node and Python run inside Docker.
 
 ```bash
 git clone https://github.com/Muhammad-Zain01/askbase.git
@@ -71,6 +71,10 @@ empty Compose volumes using the same PostgreSQL major version. Do not mix versio
   available history. A longer retention setting cannot bring back deleted history.
   A conversation that spans two days counts once. Votes belong to the date of the
   exchange. Sharing and the current release are shown separately.
+- **Review usage.** Owners and admins can expand **Usage and spend** on Dashboard
+  to see UTC dates, operations, channels, providers and models. Totals cover recorded
+  attempts in the selected period. A dash means no amount is available. Some cancelled
+  requests can still cost money. Check the provider's records before retrying.
 - **Manage your sources.** Search filenames and URLs on **Knowledge**, or filter the list to documents or websites. Select a website page to read its saved Markdown in a drawer. Choose **Full page** to expand it. You can also inspect file ingestion attempts and delete sources or individual website pages. Reuploading the same file reuses its document record.
 - **Control retrieval.** Owners and admins can follow **Draft retrieval in Tools** from Knowledge to change what Draft chat can search. Turning it off keeps the index intact. You can still add sources. Use **Indexing settings** to change how documents are processed.
 - **Chat with citations.** Try a greeting or ask what the assistant can do. An admin can enable Date difference in Tools to try a task without files. Ask how many days fall between two dates. Open a citation for its evidence or use **Inspect retrieval** on an indexed answer to review ranked passages.
@@ -123,7 +127,7 @@ Visitor follow-ups use the last answer’s ID as `previous_exchange_id`. Do not 
 
 ### Settings tabs
 
-**Organization** changes the workspace name. **Model provider** manages the provider, API key and chat model. **Indexing** controls the embedding model, chunk size and overlap. **Integrations** connects external tools. Switching tabs keeps unfinished edits while Settings is open. Each form saves only its own changes.
+**Organization** changes the workspace name. **Model provider** manages the provider, API key and chat model. **Indexing** controls the embedding provider, credential, model, chunk size and overlap. **Integrations** connects external tools. Switching tabs keeps unfinished edits while Settings is open. Each form saves only its own changes.
 
 ### Tools and integrations
 
@@ -191,6 +195,35 @@ To keep a page, choose **Knowledge → Add source → Web pages** and opt into t
 | Celery job execution | [`backend/app/workers`](../backend/app/workers) |
 | PostgreSQL schema and Alembic migrations | [SQLAlchemy models](../backend/app/models) and [Alembic migrations](../backend/migrations) |
 
+## OpenAI-compatible conversations
+
+Choose an OpenAI client base URL on your own AskBase server. Keep response keys server-side.
+For example, with the default local port the key API base URL is `http://127.0.0.1:8000/v1`.
+
+| Base path | Authorization | Model |
+| --- | --- | --- |
+| `/v1` | Bearer response key from Assistant → API keys | `askbase`, published Live only |
+| `/api/v1/public/assistants/{org_id}/openai/v1` | Same public access and caller limits as hosted chat | `askbase`, published Live only |
+| `/api/v1/orgs/{org_id}/openai/v1` | Signed-in workspace session cookie with membership | `draft`, `live` or a release such as `r1` |
+
+Use `POST /chat/completions` with one user message or `POST /responses` with a string
+or one user message. Send up to 1,000 characters of text. Chat accepts a string or one
+`text` part, Responses a string or one `input_text` part. The key API also lists its alias
+at `GET /v1/models`. Provider model names and keys belong in Settings.
+
+For a follow-up, send the last result's `id` in `previous_response_id` for Responses or
+`metadata.previous_response_id` for Chat Completions. AskBase resolves the history.
+Public history expires with visitor retention. Use the latest answer for a workspace
+session. Unknown, expired or foreign references fail. Avoid automatic retries on timeouts.
+Use `stream: true` for SSE. The server sends the text after validating grounding.
+For Chat Completions, set `stream_options.include_usage` to receive the final usage chunk.
+Usage covers the answer model calls in the turn. Dashboard also accounts for search,
+embedding and tool calls. The `citations` extension contains visible source references.
+
+This text subset rejects client-defined tools, instructions, replayed history,
+sampling controls and media. It does not offer standalone embeddings or general
+OpenAI services. Existing browser chat and `/api/v1/responses` retain their own formats.
+
 ## Configuration and storage
 
 - `CHAT_CONCURRENCY` defaults to 16 simultaneous browser turns. Excess turns receive a busy response. `WORKER_CONCURRENCY` defaults to 4 background threads. Jobs within an organization run one at a time. `WEB_RATE_LIMIT` defaults to 20 web attempts per organization per minute.
@@ -199,9 +232,40 @@ To keep a page, choose **Knowledge → Add source → Web pages** and opt into t
 - Both launchers run `alembic upgrade head` before starting AskBase. The initial PostgreSQL schema starts empty. Any previous SQLite files stay untouched. Create a new owner and enter your provider key again.
 - To override the database connection, set `DATABASE_URL` to a dedicated PostgreSQL database reachable from the runtime. The Compose stack still starts its own PostgreSQL service. The snapshot and automatic update commands require the bundled database.
 - Uploaded files and the installation encryption key stay under `data/`. Docker volumes persist the Qdrant index and Redis queue.
-- Each organization stores its model provider credentials encrypted in PostgreSQL. The API and worker share the installation encryption key. Switching providers rebuilds the draft. Existing releases keep their original provider and models.
-- The selected provider receives text for embeddings, chat, and evaluations. Chat requests can include retrieved passages and recent conversation history.
+- Each organization stores its model provider credentials encrypted in PostgreSQL. The API and worker share the installation encryption key. Changing the embedding profile or chunking rebuilds Draft from saved files and website text. Follow **Jobs** to retry a failed build or load the previous settings in **Indexing** and save. Publishing waits for a complete rebuild. Live keeps the published settings.
+- A provider’s primary key can serve answers, question generation, grading and embeddings. Review its listed uses before replacing it, including releases. Select **Separate embedding key** to rotate that key independently. Test checks authentication only. A chat change does not reindex. Resolve any incompatible override under **Assistant → Answers** first.
+- Choose the question writer and judge in evaluation defaults. A judge change affects report comparability. Writer and judge use saved primary keys. The writer receives source material and the judge receives questions, evidence and answers.
+- Before upgrading, stop writes, drain running jobs and back up the application, database, volumes and data directory together. Upgrade the API and worker together. To revert after splitting keys, restore the entire matching backup and previous application version. Never replace a missing encryption key.
+- The embedding provider receives document passages and search queries. Chat requests can include retrieved passages and recent conversation history.
 - Website ingestion uses public server-rendered pages and respects `robots.txt`. Scanned pages or sites that require client-side JavaScript may yield little searchable text.
+
+### Optional usage rates
+
+The API and worker read `usage-rates.json` from the installation data directory at startup.
+Omit it to keep operations without provider prices unpriced. OpenRouter charges are
+reported in credits. Keep those separate from currency estimates. The following
+synthetic example prices one million tokens in each category.
+
+```json
+{
+  "rates": [{
+    "provider": "openai", "operation": "answer", "model": "openai/gpt-5-mini",
+    "currency": "USD", "start": "2026-01-01T00:00:00Z",
+    "unit": "million_tokens", "price": "2", "cached": "0.5", "output": "4"
+  }]
+}
+```
+
+Use catalog model names for model calls. Omit the model for other operations.
+Other units are `request`, `texts`, `pages` and `credits`. A zero tariff means free.
+Unreported quantities leave estimates incomplete. Use a timezone on every start
+and optional exclusive end. Overlapping rates for the same provider, model and
+operation prevent startup. Restart both processes after changing the file.
+Stored charges retain their original rate revision. To flag a mistaken estimate,
+add its operator revision from the affected organization's `usage_attempts` rows
+to a top-level `withdrawn` array. Keep a backup before migrations. Downgrading
+past `pg_0004` removes the ledger. Retained attempts expire after 90 days.
+The worker runs cleanup every 15 minutes while active.
 
 ## Contributor development
 
@@ -260,7 +324,7 @@ cd backend
 PYTHONPATH=. .venv/bin/python tests/workspace.py E0-A 1440
 ```
 
-Choose `E0-A` for setup, indexing, chat, releases and evaluation, `E0-B` for settings
+Choose `E7-setup` for native chat providers with an independent indexing provider. Choose `E6-B` for split credentials, stale checks and rotation. Choose `E0-A` for setup, indexing, chat, releases and evaluation, `E0-B` for settings
 validation and session recovery, `E0-C` for chat stream and response API failures,
 or `E0-D` for a failed embedding, denied cross-organization retry and successful owner retry. Run each at
 both widths. For Dashboard select `E1-A` for login and navigation, `E1-B` for
@@ -270,6 +334,9 @@ Use `E4-A` for a first turn without files, `E4-B` for the inspector and activity
 settings, `E4-C` for cancellation and disconnects, and `E4-D` for Draft versus
 published answers and visitor promotion. The latter uses two temporary loopback
 sites to test the widget and simulates the judge while running the real evaluation worker.
+For usage select `E5-B` for ingestion through evaluation, `E5-D` for a role downgrade
+or `E5-E` for usage outages and switching tenants. The mixed parallel turn and worker
+interruption tests live in `test_usage_runtime.py` and `test_worker.py`.
 Use both widths, `1440` and `360`. The API and independent worker use a temporary schema,
 temporary files, the worker broker and a local model fixture. Remove the disposable
 services after the run, including any remaining rate counters and broker metadata.

@@ -139,16 +139,11 @@ class EvaluationRepository(OrgRepository):
             found = [row(item) for item in session.scalars(select(Result).where(*scope))]
         return sorted(found, key=lambda item: order[item["case_id"]])
 
-    def settings(self, org_id, defaults=None):
+    def settings(self, org_id):
         with self.read() as session:
             item = session.get(EvaluationSettings, org_id)
-            if item:
-                return item.values
-        with self.write(org_id) as session:
-            item = session.get(EvaluationSettings, org_id)
             if item is None:
-                item = EvaluationSettings(org_id=org_id, values=defaults)
-                session.add(item)
+                raise ServiceError(409, "Evaluation defaults are unavailable.")
             return item.values
 
     def save_settings(self, org_id, values):
@@ -231,10 +226,14 @@ class EvaluationRepository(OrgRepository):
             dataset.revision += 1
 
     @staticmethod
-    def _queue_run(session, org_id, dataset, cases, scope, config):
+    def _queue_run(session, org_id, datasets, cases, scope, config):
         if not cases:
             raise ServiceError(422, "Approve at least one question before running an evaluation.")
-        config = {**config, "dataset_fingerprint": questions_fingerprint(cases)}
+        dataset = datasets[-1]
+        writers = sorted({(item.config["generator_provider"], item.config["generator_model"])
+                          for item in datasets if "embedding_profile" in item.config})
+        config = {**config, "dataset_fingerprint": questions_fingerprint(cases),
+                  "generators": [{"provider": provider, "model": model} for provider, model in writers]}
         run = Run(id=str(uuid4()), org_id=org_id, dataset_id=dataset.id, document_id=dataset.document_id,
                   revision=dataset.revision, scope=scope, status="queued", config=config,
                   cases=cases, corpus=[], summary={}, created_at=utc_now())
@@ -254,7 +253,7 @@ class EvaluationRepository(OrgRepository):
             dataset = self.require(session, Dataset, org_id, dataset_id, "Evaluation resource not found.")
             if dataset.status != "ready":
                 raise ServiceError(409, "Dataset is not ready.")
-            return self._queue_run(session, org_id, dataset, self._approved(session, org_id, dataset_id), scope, config)
+            return self._queue_run(session, org_id, [dataset], self._approved(session, org_id, dataset_id), scope, config)
 
     def create_run_for_document(self, org_id, document_id, scope, config):
         """Runs every approved question of a document, across all of its question sets (oldest set first).
@@ -265,15 +264,13 @@ class EvaluationRepository(OrgRepository):
             datasets = session.scalars(select(Dataset).where(
                 Dataset.org_id == org_id, Dataset.document_id == document_id, Dataset.status == "ready")
                 .order_by(Dataset.created_at, Dataset.id)).all()
-            cases, anchor = [], None
-            for dataset in datasets:
-                approved = self._approved(session, org_id, dataset.id)
-                if approved:
-                    cases.extend(approved)
-                    anchor = dataset
-            if anchor is None:
-                raise ServiceError(422, "Approve at least one question before running an evaluation.")
-            return self._queue_run(session, org_id, anchor, cases, scope, config)
+            cases = [row(c) for c in session.scalars(select(Case).join(
+                Dataset, and_(Dataset.id == Case.dataset_id, Dataset.org_id == org_id)).where(
+                    Case.org_id == org_id, Case.review_status == "approved",
+                    Dataset.document_id == document_id, Dataset.status == "ready")
+                .order_by(Dataset.created_at, Dataset.id, Case.position, Case.id))]
+            included = {case["dataset_id"] for case in cases}
+            return self._queue_run(session, org_id, [d for d in datasets if d.id in included], cases, scope, config)
 
     def delete_run(self, org_id, run_id):
         with self.write(org_id) as session:

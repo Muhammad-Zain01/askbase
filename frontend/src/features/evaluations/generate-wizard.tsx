@@ -1,4 +1,5 @@
-import {useProviderModels} from '@/features/settings/use-provider-models';
+import {getSetupOptions, type ProviderId} from '@/lib/api/setup';
+import {useResource} from '@/lib/use-resource';
 import {useState} from 'react';
 import {Check, LoaderCircle, Sparkles} from 'lucide-react';
 import {errorMessage} from '@/lib/api/http';
@@ -22,8 +23,8 @@ interface WizardProps {
   documents: DocumentRecord[];
   defaultDocumentId: string;
   defaults: EvalSettings | undefined;
-  savedChunking: Pick<AppSettings, 'chunkSize' | 'chunkOverlap'> | undefined;
-  onGenerate: (draft: {documentId: string; count: number; model: string}) => Promise<void>;
+  savedChunking: AppSettings | undefined;
+  onGenerate: (draft: {documentId: string; count: number; model: string; provider?: ProviderId}) => Promise<void>;
   onClose: () => void;
 }
 
@@ -46,7 +47,11 @@ function Steps({current}: {current: WizardStep}) {
 }
 
 function WizardBody({documents, defaultDocumentId, defaults, savedChunking, onGenerate, onClose}: WizardProps) {
-  const providerModels = useProviderModels();
+  const options = useResource('setup-options', getSetupOptions);
+  const providers = options.data?.providers.filter(({id, roles}) => roles.includes('generator') && savedChunking?.credentials.some(
+    (key) => key.provider === id && key.slot === 'primary')) ?? [];
+  const [override, setOverride] = useState<ProviderId>();
+  const provider = override ?? defaults?.generator_provider;
   const [step, setStep] = useState<WizardStep>('document');
   const [draft, setDraft] = useState<GenerationDraft>({
     documentId: documents.some((d) => d.id === defaultDocumentId) ? defaultDocumentId : (documents[0]?.id ?? ''),
@@ -72,7 +77,7 @@ function WizardBody({documents, defaultDocumentId, defaults, savedChunking, onGe
     setStarting(true);
     setError('');
     try {
-      await onGenerate({documentId: draft.documentId, count: parseCount(draft.count)!, model: draft.model});
+      await onGenerate({documentId: draft.documentId, count: parseCount(draft.count)!, model: draft.model, provider});
     } catch (caught) {
       setError(errorMessage(caught));
       setStarting(false);
@@ -115,8 +120,18 @@ function WizardBody({documents, defaultDocumentId, defaults, savedChunking, onGe
             <Field label={`Number of questions (1–${MAX_QUESTIONS})`} hint="You may get fewer questions when candidates are duplicates or their quotes do not support the question and expected answer.">
               {(props) => <Input {...props} type="number" inputMode="numeric" min={1} max={MAX_QUESTIONS} value={draft.count} onChange={(event) => setDraft({...draft, count: event.target.value})} />}
             </Field>
+            {provider && <Field label="Question writer provider">
+              {(props) => <Select {...props} value={provider} options={providers.map(({id, name}) => ({value: id, label: name}))}
+                onValueChange={(id) => {
+                  const selected = providers.find((item) => item.id === id);
+                  if (selected) {
+                    setOverride(selected.id);
+                    setDraft({...draft, model: selected.chat_models[0]});
+                  }
+                }} />}
+            </Field>}
             <Field label="Question writer" hint="The model that reads the document and writes the questions.">
-              {(props) => <Select {...props} value={draft.model} onValueChange={(model) => setDraft({...draft, model})} options={modelChoiceOptions(defaults?.generator_model ?? draft.model, providerModels)} />}
+              {(props) => <Select {...props} value={draft.model} onValueChange={(model) => setDraft({...draft, model})} options={modelChoiceOptions(draft.model, providers.find((item) => item.id === provider)?.chat_models ?? [])} />}
             </Field>
           </div>
         ) : null}
@@ -128,7 +143,7 @@ function WizardBody({documents, defaultDocumentId, defaults, savedChunking, onGe
               items={[
                 {label: 'Document', value: document?.filename ?? '—'},
                 {label: 'Questions', value: draft.count},
-                {label: 'Question writer', value: draft.model},
+                {label: 'Question writer', value: [provider, draft.model].filter(Boolean).join(' · ')},
               ]}
             />
             <Alert tone="info">

@@ -51,18 +51,21 @@ class VisitorService:
         assistant, _ = self.open(org_id)
         return PublicAssistant(name=self.organizations.get(org_id)["name"], show_sources=assistant["show_sources"])
 
-    def answer(self, org_id: str, body: VisitorQuestion, events=None) -> VisitorAnswer:
+    def answer(self, org_id: str, body: VisitorQuestion, events=None, *,
+               response_id: str | None = None, keyed: bool = False) -> VisitorAnswer:
         assistant, release = self.open(org_id)
+        channel = "response_api" if keyed or events is None else "hosted"
         if events is None:
             visible = self.rag.tools.activity_visible(org_id, public=True)
             events = Events(lambda _: None, public=True, visible=visible)
         exchange_id, history = self.history.start(
             org_id, release, body.question, previous_exchange_id=body.previous_exchange_id,
-            retention_days=assistant["history_retention_days"],
+            retention_days=assistant["history_retention_days"], response_id=response_id,
         )
         self.updates.publish(org_id)
         try:
-            response = self.rag.chat(org_id, ChatRequest(question=body.question, history=history), Target.live(), release=release, events=events)
+            response = self.rag.chat(org_id, ChatRequest(question=body.question, history=history),
+                                     Target.live(), release=release, events=events, channel=channel)
             if events:
                 events.check()
             self.history.finish(org_id, exchange_id, response.answer, response.status,

@@ -49,7 +49,7 @@ class IngestionFailureTests(AppTestCase):
 
     def test_missing_key_stops_submission_and_identifies_the_embedding_connection(self):
         with self.database() as connection:
-            connection.execute("DELETE FROM provider_credentials WHERE org_id = %s", (self.org_id,))
+            connection.execute("UPDATE provider_credentials SET encrypted_key='' WHERE org_id = %s", (self.org_id,))
         response = self.upload()
         self.assertEqual(response.status_code, 503)
         self.assertIn("embedding", response.json()["detail"])
@@ -137,3 +137,198 @@ run_worker(Settings(database_url=os.environ["DATABASE_URL"], data_dir=Path(sys.a
                     worker.wait()
                     raise
             self.assertEqual(worker.returncode, 0)
+
+    def test_interrupted_paid_send_recovers_without_replay(self):
+        from dataclasses import replace
+        from decimal import Decimal
+        from multiprocessing import get_context
+
+        from app.schemas.usage import Charge, Quantities
+        from workspace import running_worker
+
+        config = replace(self.settings, redis_url=BROKER)
+        provider = f"http://127.0.0.1:{self.provider.server_port}/api/v1"
+        job = self.upload(execute=False).json()["job_id"]
+        context = get_context("spawn")
+        blocked = context.Event()
+        child = context.Process(target=interrupt_after_embedding, args=(config, provider, blocked))
+        child.start()
+        try:
+            assert blocked.wait(30)
+        finally:
+            child.kill()
+            child.join(10)
+        assert not child.is_alive()
+        with self.database() as db:
+            identifier, = db.execute("""
+                update usage_attempts set started_at=now()-interval '1 hour'
+                where org_id=%s and job_id=%s and operation='embed_document' and status='pending' returning id
+            """, (self.org_id, job)).fetchone()
+        repo = self.services.usage.repository
+        with running_worker(config, provider, "E5-C"):
+            deadline = monotonic() + 10
+            while monotonic() < deadline:
+                if (repo.get(self.org_id, identifier).status != "pending"
+                        and self.services.ingestion_jobs.repository.get(self.org_id, job)["status"] != "running"):
+                    break
+                sleep(0.1)
+            assert repo.get(self.org_id, identifier).status == "uncertain"
+            assert self.services.ingestion_jobs.repository.get(self.org_id, job)["status"] == "failed"
+            receipt = Charge(basis="reported", amount=Decimal("0.003"), source="provider",
+                             currency="credits", revision="usage.cost")
+            for expected in (True, False):
+                assert repo.finish(self.org_id, identifier, "completed", Quantities(input_tokens=10), receipt) is expected
+        assert repo.get(self.org_id, identifier).amount == Decimal("0.003")
+        assert len(self.provider.requests) == 1
+
+    def test_worker_uses_split_models_in_published_evaluation(self):
+        from dataclasses import replace
+        from contextlib import closing
+        from functools import partial
+        from app.workers.celery_queue import create_celery, publish_evaluation
+        from native_fixture import NATIVE_MODELS
+        from workspace import running_worker
+
+        def wait_for(check):
+            deadline = monotonic() + 25
+            while not check():
+                assert monotonic() < deadline
+                sleep(.1)
+
+        self.provider.mode = "ok"
+        self.provider.native_requests = []
+        path = self.base + "/settings"
+        assert self.client.patch(path, json={
+            "provider": "openai", "api_key": "direct", "chat_model": "openai/gpt-5-mini",
+            "embedding_provider": "openai", "embedding_slot": "primary"}).status_code == 200
+        jobs = self.services.ingestion_jobs
+        job, = jobs.repository.queued_ids(self.org_id)
+        jobs.execute(self.org_id, job)
+        from tests.usage_fixture import structured_reply
+        self.provider.structured = structured_reply
+        self.addCleanup(delattr, self.provider, "structured")
+        defaults = self.base + "/evaluations/settings"
+        grading = dict(self.client.get(defaults).json(), judge_provider="openai",
+                       judge_model="openai/gpt-5-mini", metrics=["context_precision"], retries=0)
+        assert self.client.patch(defaults, json=grading).status_code == 200
+        document = self.upload(execute=False).json()["document_id"]
+        config = replace(self.settings, redis_url=BROKER)
+        url = f"http://127.0.0.1:{self.provider.server_port}/api/v1"
+        queue = self.enterContext(closing(create_celery(BROKER)))
+        self.enterContext(patch.object(self.services.evaluations, "publish", partial(publish_evaluation, queue)))
+        with running_worker(config, url, "E7-OpenAI"):
+            wait_for(lambda: self.client.get(self.base + "/documents").json()[0]["status"] == "ready")
+            cases = self.base + "/evaluations/cases"
+            assert self.client.post(cases, json=dict(
+                document_id=document, question="How long?", reference_answer="30 days.", kind="answer",
+                evidence=[dict(text="Returns are accepted within 30 days.", page=None, chunk=1)],
+                review_status="approved")).status_code == 201
+            assert self.provider.requests[0][1]["model"] == "text-embedding-3-small"
+            for index, name in enumerate(("openai", "anthropic", "gemini"), start=1):
+                if name != "openai":
+                    assert self.client.patch(path, json={
+                        "provider": name, "api_key": name + "-fixture", "chat_model": NATIVE_MODELS[name],
+                    }).status_code == 200
+                assert self.client.post(self.base + "/releases").json()["number"] == index
+                runs = self.base + "/evaluations/runs"
+                queued = self.client.post(runs, json={"target": "live", "document_id": document}).json()
+                run = runs + "/" + queued["run_id"]
+                wait_for(lambda: self.client.get(run).json()["status"] in ("completed", "failed"))
+                report = self.client.get(run).json()
+                assert report["status"] == "completed"
+                assert report["config"]["rag"]["provider"] == name
+                assert report["config"]["judge_provider"] == "openai"
+                assert self.provider.requests[-1][1]["model"] == "gpt-5-mini"
+                assert report["config"]["rag"]["embedding_profile"]["provider"] == "openai"
+        assert [name for name, _ in self.provider.native_requests] == ["anthropic"] * 2 + ["gemini"] * 2
+
+    def test_interrupted_rebuild_resumes_only_latest_profile_while_live_answers(self):
+        from dataclasses import replace
+        from multiprocessing import get_context
+
+        from app.repositories.vector_repository import Target
+        from support import chat_result
+        from workspace import running_worker
+
+        self.upload()
+        self.upload("second.md", b"Another policy.")
+        assert self.client.post(self.base + "/releases").status_code == 201
+        path = self.base + "/settings"
+        self.publish_ingestion.reset_mock()
+        assert self.client.patch(path, json={"provider": "openai", "api_key": "direct"}).status_code == 200
+        self.publish_ingestion.assert_not_called()
+        assert self.client.patch(path, json={"chunk_size": 450, "chunk_overlap": 20,
+                                            "embedding_provider": "openai", "embedding_slot": "primary"}).status_code == 200
+        repo = self.services.ingestion_jobs.repository
+        job, = repo.queued_ids(self.org_id)
+        config = replace(self.settings, redis_url=BROKER)
+        provider = f"http://127.0.0.1:{self.provider.server_port}/api/v1"
+        context = get_context("spawn")
+        blocked = context.Event()
+        child = context.Process(target=interrupt_rebuild, args=(config, provider, blocked))
+
+        def live():
+            reply = chat_result(self.client.post(self.base + "/chat", json={"question": "How long?", "target": "live"}))
+            assert "30 days" in reply["answer"]
+            assert self.provider.credentials[-3:] == ["Bearer test-only"] * 3
+
+        child.start()
+        try:
+            assert blocked.wait(30)
+            assert self.client.post(self.base + "/releases").status_code == 409
+            live()
+            assert self.client.patch(path, json={"chunk_size": 550}).status_code == 200
+            self.publish_ingestion.assert_called_once()
+        finally:
+            child.kill()
+            child.join(10)
+        assert not child.is_alive()
+        live()
+        assert self.client.post(self.base + "/releases").status_code == 409
+        with running_worker(config, provider, "E6-C"):
+            deadline = monotonic() + 15
+            while repo.get(self.org_id, job)["status"] != "completed":
+                assert monotonic() < deadline
+                sleep(0.1)
+            assert repo.get(self.org_id, job)["attempts"] == 2
+            assert not repo.queued_ids(self.org_id)
+        assert self.provider.credentials.count("Bearer direct") == 3
+        live()
+        passages = self.services.vectors.passages(self.org_id, Target.draft())
+        assert [p["chunk_size"] for p in passages] == [550, 550]
+        assert self.client.post(self.base + "/releases").json()["point_count"] == 2
+
+
+def interrupt_rebuild(config, provider, blocked):
+    from app.services.ingestion_jobs_service import IngestionJobsService
+    from app.workers.worker import run_worker
+    from workspace import configure_provider
+
+    configure_provider(provider)
+    original = IngestionJobsService.reindex_document
+
+    def pause(*args):
+        original(*args)
+        blocked.set()
+        Event().wait(60)
+
+    with patch.object(IngestionJobsService, "reindex_document", pause):
+        run_worker(config)
+
+
+def interrupt_after_embedding(config, provider, blocked):
+    from app.repositories.usage_repository import UsageRepository
+    from app.workers.worker import run_worker
+    from workspace import configure_provider
+
+    configure_provider(provider)
+    finish = UsageRepository.finish
+
+    def pause(repo, org, identifier, status, quantities, charge):
+        if quantities.input_tokens is not None:
+            blocked.set()
+            Event().wait(60)
+        return finish(repo, org, identifier, status, quantities, charge)
+
+    with patch.object(UsageRepository, "finish", pause):
+        run_worker(config)

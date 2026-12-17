@@ -40,7 +40,7 @@ export function SettingsPage() {
                   <OrganizationNameForm key={current.name} initialName={current.name} submitLabel="Save" onSubmit={rename} />
                 </Card>
               </div>
-              <ModelSettings section={section} />
+              <ModelSettings key={current.id} section={section} />
               {section === 'integrations' && <Integrations />}
             </>
           )}
@@ -70,7 +70,7 @@ function ModelSettings({section}: {section: Section}) {
   if (state.status === 'loaded' && setup) {
     return (['provider', 'indexing'] as const).map((name) => (
       <div key={name} hidden={section !== name}>
-        <SettingsFormView section={name} saved={state.settings} options={setup} onSave={saveAndRefreshJobs}
+        <SettingsFormView section={name} active={section === name} saved={state.settings} options={setup} onSave={saveAndRefreshJobs}
           saving={saving === name} disabled={saving !== null} />
       </div>
     ));
