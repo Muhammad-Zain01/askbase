@@ -1,4 +1,4 @@
-"""Lock ordering: publication -> corpus -> alias switch, or ingestion mutations -> corpus.
+"""Lock ordering: publication -> corpus -> release, or ingestion mutations -> corpus.
 Readers share a separate descriptor. Never upgrade a shared lock or wait inside a DB transaction.
 """
 import fcntl

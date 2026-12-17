@@ -36,7 +36,7 @@ class SettingsRepository(OrgRepository):
                 changes.setdefault("chat_model", None)
                 assistant = session.get(Assistant, org_id)
                 if assistant.chat_model and not accepts_chat_model(provider, assistant.chat_model):
-                    raise ServiceError(422, "Clear or change the model override in Assistant → Answers first.")
+                    raise ServiceError(422, "Clear or change the model override in Channels → Answer settings first.")
             model = changes.get("chat_model", item.chat_model)
             if model and not accepts_chat_model(provider, model):
                 raise ServiceError(422, "Choose a chat model for the selected provider.")

@@ -13,7 +13,7 @@ class ReleaseResponse(BaseModel):
     number: int
     created_at: str
     point_count: int
-    # True for the release visitors are served from.
-    live: bool
+    # True while a channel serves the release or a queued or running evaluation targets it: it cannot be deleted.
+    in_use: bool
     # What the release answers with: frozen when it was published.
     settings: PipelineSettings

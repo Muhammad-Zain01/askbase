@@ -1,5 +1,6 @@
 from app.db.base import Base
-from app.models.assistant import ApiKey, Assistant
+from app.models.assistant import Assistant
+from app.models.channel import ApiKey, Channel, ChannelDelivery
 from app.models.auth import AuthSession, Membership, SignInEvent, User
 from app.models.conversation import ChatSession, Message
 from app.models.document import Document, IngestionAttempt
@@ -14,7 +15,7 @@ from app.models.visitor import VisitorExchange
 
 __all__ = [
     "UsageAttempt", "UsageCoverage",
-    "DraftConnector", "ToolSettings", "ToolConnection", "ApiKey", "Assistant", "AuthSession", "Base", "ChatSession", "Document", "EvaluationCase", "EvaluationDataset", "EvaluationJob", "EvaluationResult",
+    "DraftConnector", "ToolSettings", "ToolConnection", "ApiKey", "Assistant", "AuthSession", "Base", "Channel", "ChannelDelivery", "ChatSession", "Document", "EvaluationCase", "EvaluationDataset", "EvaluationJob", "EvaluationResult",
     "EvaluationRun", "EvaluationSettings", "IngestionAttempt", "IngestionJob", "Membership", "Message", "Organization",
     "OrganizationSettings", "Release", "SignInEvent", "User", "VisitorExchange", "WebsitePage", "WebsiteSource",
 ]

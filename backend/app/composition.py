@@ -10,12 +10,15 @@ from sqlalchemy import Engine
 from starlette.concurrency import run_in_threadpool
 
 from app.agent_events.stream import ChatPool
+from app.channels.adapter import ChannelAdapter
+from app.channels.slack import SlackAdapter
 from app.core.config import Settings
 from app.core.rate_limit import RateLimiter
 from app.core.visitor_presence import VisitorPresence
 from app.core.visitor_updates import VisitorUpdates
 from app.db.database import application_engine
-from app.repositories.assistant_repository import ApiKeyRepository, AssistantRepository
+from app.repositories.assistant_repository import AssistantRepository
+from app.repositories.channel_repository import ApiKeyRepository, ChannelRepository, DeliveryRepository
 from app.repositories.auth_repository import MemberRepository, UserRepository
 from app.repositories.connector_repository import ConnectorRepository
 from app.repositories.conversation_repository import ConversationRepository
@@ -33,6 +36,8 @@ from app.repositories.usage_repository import UsageRepository
 from app.repositories.vector_repository import VectorRepository
 from app.repositories.visitor_repository import VisitorRepository
 from app.services.assistant_service import AssistantService
+from app.services.channel_delivery_service import ChannelDeliveryService
+from app.services.channel_service import ChannelService
 from app.services.auth_service import AuthService
 from app.services.conversation_service import ConversationService
 from app.services.dashboard_service import DashboardService
@@ -54,7 +59,18 @@ from app.services.tool_service import ToolService
 from app.services.usage_pricing import PriceBook
 from app.services.usage_service import UsageRecorder
 from app.services.visitor_service import VisitorService
-from app.workers.celery_queue import create_celery, publish_evaluation, publish_ingestion
+from app.services.background_jobs import BackgroundJobs
+from app.workers.celery_queue import create_celery, publish_delivery, publish_evaluation, publish_ingestion
+
+
+# A channel's per-minute allowance for all of its senders together, as a multiple of one sender's allowance.
+CHANNEL_LIMIT_MULTIPLE = 5
+
+
+def channel_adapters() -> dict[str, ChannelAdapter]:
+    """The adapter that speaks each push channel's protocol, by channel kind. A channel kind without an adapter here
+    cannot deliver. Each push channel registers its adapter in this mapping."""
+    return {"slack": SlackAdapter()}
 
 
 @dataclass(frozen=True, slots=True)
@@ -70,6 +86,10 @@ class Services:
     assistant_records: AssistantRepository
     settings: SettingsService
     vectors: VectorRepository
+    channels: ChannelService
+    channel_deliveries: ChannelDeliveryService
+    visitors: VisitorService
+    updates: VisitorUpdates
     releases: ReleaseService
     tools: ToolService
     rag: RagService
@@ -91,6 +111,13 @@ def shared_services(config: Settings) -> Generator[Services, None, None]:
             config.redis_url, config.web_rate_limit, message="Too many web requests. Wait a minute.",
         )))
 
+        sender_limit = stack.enter_context(closing(RateLimiter(config.redis_url, config.visitor_rate_limit)))
+        channel_limit = stack.enter_context(closing(RateLimiter(
+            config.redis_url, config.visitor_rate_limit * CHANNEL_LIMIT_MULTIPLE)))
+        updates = VisitorUpdates(config.redis_url)
+        stack.callback(updates.publisher.close)
+        presence = stack.enter_context(closing(VisitorPresence(config.redis_url, updates)))
+
         usage = UsageRecorder(UsageRepository(engine), PriceBook.load(config.data_dir))
         records = DocumentRepository(engine)
         vectors = VectorRepository(qdrant, config.data_dir, config.max_chunks)
@@ -99,7 +126,14 @@ def shared_services(config: Settings) -> Generator[Services, None, None]:
         settings = SettingsService(SettingsRepository(engine), assistant_records, config, providers)
         models = ModelService(config, providers)
         jobs = IngestionJobRepository(engine)
-        releases = ReleaseService(ReleaseRepository(engine), vectors, settings, jobs, config.release_retention, usage)
+        release_records = ReleaseRepository(engine)
+        deliveries = DeliveryRepository(engine)
+        publish = partial(publish_delivery, queue)
+        adapters = channel_adapters()
+        channels = ChannelService(ChannelRepository(engine), ApiKeyRepository(engine), release_records, settings,
+                                  deliveries, sender_limit, channel_limit, BackgroundJobs(deliveries, publish, "channels").dispatch,
+                                  adapters, config.public_url)
+        releases = ReleaseService(release_records, vectors, settings, jobs, config.release_retention, usage, channels)
         member_records = MemberRepository(engine)
         members = MemberService(member_records)
         retrieval = RetrievalService(models, releases, vectors)
@@ -107,16 +141,23 @@ def shared_services(config: Settings) -> Generator[Services, None, None]:
         rag = RagService(models, retrieval, tools, usage)
         ingestion = IngestionService(DocumentService(config), models, vectors, records, config, settings)
         sources = SourceService(SourceRepository(engine), ingestion, tools)
+        organization_records = OrganizationRepository(engine)
+        visitors = VisitorService(assistant_records, channels, organization_records, rag, VisitorRepository(engine),
+                                  updates, presence)
         yield Services(
             usage=usage,
             queue=queue,
             engine=engine,
             documents=records,
-            organization_records=OrganizationRepository(engine),
+            organization_records=organization_records,
             member_records=member_records,
             assistant_records=assistant_records,
             settings=settings,
             vectors=vectors,
+            channels=channels,
+            channel_deliveries=ChannelDeliveryService(deliveries, publish, channels, visitors, adapters),
+            visitors=visitors,
+            updates=updates,
             releases=releases,
             tools=tools,
             rag=rag,
@@ -138,6 +179,7 @@ class ApiServices:
     auth: AuthService
     organizations: OrganizationService
     assistants: AssistantService
+    channels: ChannelService
     conversations: ConversationService
     visitors: VisitorService
     dashboard: DashboardService
@@ -151,9 +193,8 @@ class ApiServices:
 async def api_services(config: Settings) -> AsyncGenerator[ApiServices, None]:
     async with AsyncExitStack() as stack:
         shared = stack.enter_context(shared_services(config))
-        updates = VisitorUpdates(config.redis_url)
+        updates = shared.updates
         stack.push_async_callback(updates.close)
-        presence = stack.enter_context(closing(VisitorPresence(config.redis_url, updates)))
         visitor_limit = stack.enter_context(closing(RateLimiter(config.redis_url, config.visitor_rate_limit)))
         sign_in_limit = stack.enter_context(closing(RateLimiter(
             config.redis_url, config.login_rate_limit, 900, "Too many attempts. Wait a few minutes and try again.",
@@ -163,11 +204,9 @@ async def api_services(config: Settings) -> AsyncGenerator[ApiServices, None]:
         stack.push_async_callback(run_in_threadpool, pool.close)
 
         engine = shared.engine
-        visitor_records = VisitorRepository(engine)
+        visitor_records = shared.visitors.history
         assistant_records = shared.assistant_records
-        assistants = AssistantService(
-            assistant_records, ApiKeyRepository(engine), shared.vectors, shared.settings, config, visitor_records,
-        )
+        assistants = AssistantService(assistant_records, shared.settings, config, visitor_records)
         organizations = OrganizationService(
             shared.organization_records, shared.member_records, shared.settings, assistants,
         )
@@ -177,13 +216,11 @@ async def api_services(config: Settings) -> AsyncGenerator[ApiServices, None]:
             auth=AuthService(UserRepository(engine), organizations, sign_in_limit, config),
             organizations=organizations,
             assistants=assistants,
+            channels=shared.channels,
             conversations=ConversationService(ConversationRepository(engine), shared.rag, config.data_dir / "locks/chat"),
-            visitors=VisitorService(
-                assistant_records, shared.organization_records, shared.vectors, shared.rag, visitor_records,
-                updates, presence,
-            ),
-            dashboard=DashboardService(DashboardRepository(engine), shared.vectors, shared.usage),
-            history=HistoryService(visitor_records, assistant_records, shared.evaluations, presence, shared.vectors),
+            visitors=shared.visitors,
+            dashboard=DashboardService(DashboardRepository(engine), shared.channels, shared.usage),
+            history=HistoryService(visitor_records, assistant_records, shared.evaluations, shared.visitors.presence, shared.vectors),
             updates=updates,
             visitor_limit=visitor_limit,
             chat_pool=pool,

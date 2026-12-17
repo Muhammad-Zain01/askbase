@@ -106,7 +106,7 @@ class RecordingTests(HistoryCase):
 
     def test_a_refused_question_leaves_nothing_behind(self):
         self.go_live()
-        self.client.patch(self.assistant_url, json={"published": False})
+        self.share(False)
         self.client.post(f"{self.public()}/chat", json={"question": "How long?"})
         self.assertEqual(self.history()["total"], 0)
 
@@ -207,7 +207,7 @@ class SourcePassageTests(HistoryCase):
     def source_url(self, exchange, index=0, org_id=None):
         return f"{self.base_of(org_id or self.org_id)}/visitors/{exchange}/sources/{index}"
 
-    def test_source_text_is_read_from_the_exchange_release_after_the_live_release_changes(self):
+    def test_source_text_is_read_from_the_exchange_release_after_the_latest_release_changes(self):
         self.go_live()
         exchange = self.ask()["id"]
         old_document = self.history()["items"][0]["sources"][0]["document_id"]
@@ -297,7 +297,7 @@ class FeedbackTests(HistoryCase):
         exchange = self.ask()["id"]
         self.assertEqual(self.rate(exchange, "meh").status_code, 422)
         self.assertEqual(self.rate("nothing", "up").status_code, 404)
-        self.client.patch(self.assistant_url, json={"published": False})
+        self.share(False)
         self.assertEqual(self.rate(exchange, "up").status_code, 404, "an assistant that is off takes no feedback")
 
     def test_an_answer_can_only_be_rated_through_its_own_organization(self):

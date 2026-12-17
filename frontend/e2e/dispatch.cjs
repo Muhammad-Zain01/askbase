@@ -86,12 +86,12 @@ exports.scopes = async function scopes({page, org, origin, upload, visible, pres
   const {document_id} = await upload(page);
   await visible(page, 'Ready');
   assert.equal((await page.request.post(org + '/releases')).status(), 201);
-  assert.equal((await page.request.patch(org + '/assistant', {data: {published: true}})).status(), 200);
+  for (const kind of ['web', 'api']) assert.equal((await page.request.patch(org + '/channels/' + kind, {data: {enabled: true}})).status(), 200);
   await enableDraftTools(page, org);
   assert.equal((await chat(page, org, 'Hello')).type, 'run.completed');
   const question = 'Unknown?';
   const answer = "I couldn't find enough information in the available sources to answer.";
-  for (const target of ['live', 'r1']) {
+  for (const target of ['latest', 'r1']) {
     const reply = await chat(page, org, question, target);
     assert.equal(reply.type, 'run.completed');
     assert.equal(reply.content[0].text, answer);
@@ -109,7 +109,7 @@ exports.scopes = async function scopes({page, org, origin, upload, visible, pres
   } finally {
     await visitor.close();
   }
-  const created = await page.request.post(org + '/assistant/keys', {data: {name: 'Scope test'}});
+  const created = await page.request.post(org + '/channels/api/keys', {data: {name: 'Scope test'}});
   const response = await page.request.post(origin + '/api/v1/responses', {
     headers: {Authorization: 'Bearer ' + (await created.json()).key}, data: {question},
   });

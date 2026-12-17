@@ -73,7 +73,7 @@ class ChatMessage(BaseModel):
 class ChatRequest(BaseModel):
     session_id: str | None = Field(default=None, min_length=1, max_length=100)
     question: str = Field(min_length=1, max_length=1000)
-    # Which knowledge answers: the draft (the default), the live release, or one release such as r2.
+    # Which knowledge answers: the draft (the default), the latest release, or one release such as r2.
     target: str = "draft"
     history: list[ChatMessage] = Field(default_factory=list, max_length=8)
 

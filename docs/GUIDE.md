@@ -78,13 +78,13 @@ empty Compose volumes using the same PostgreSQL major version. Do not mix versio
 - **Manage your sources.** Search filenames and URLs on **Knowledge**, or filter the list to documents or websites. Select a website page to read its saved Markdown in a drawer. Choose **Full page** to expand it. You can also inspect file ingestion attempts and delete sources or individual website pages. Reuploading the same file reuses its document record.
 - **Control retrieval.** Owners and admins can follow **Draft retrieval in Tools** from Knowledge to change what Draft chat can search. Turning it off keeps the index intact. You can still add sources. Use **Indexing settings** to change how documents are processed.
 - **Chat with citations.** Try a greeting or ask what the assistant can do. An admin can enable Date difference in Tools to try a task without files. Ask how many days fall between two dates. Open a citation for its evidence or use **Inspect retrieval** on an indexed answer to review ranked passages.
-- **Choose a target.** Draft uses current settings. Live follows the latest publication. A numbered release keeps the same snapshot. Reopen a conversation to continue from its last saved choice. If a release is unavailable, select another target. Stop cancels a pending turn. If a connection drops, reopen the conversation before retrying.
+- **Choose a target.** Draft uses current settings. Latest follows the newest release. A numbered release keeps the same snapshot. Reopen a conversation to continue from its last saved choice. If a release is unavailable, select another target. Stop cancels a pending turn. If a connection drops, reopen the conversation before retrying.
 - **Inspect retrieval.** See which passages were retrieved, their ranks and similarity scores, what reached the model, and how long retrieval took.
 - **Track background work.** The Jobs page shows progress, errors, and retry options for file ingestion, website discovery and indexing, question generation, and evaluation runs.
 - **Evaluate the pipeline.** Generate questions from the indexed text with an evidence review, or write your own. Rate supporting passages and approve questions before running an evaluation. Reports show Ragas judge verdicts and Recall@k, MRR@k, and nDCG@k for reviewed passage labels. Compare runs that tested the same questions, including draft against a release.
 - **Work in organizations.** Each organization has its own sources, documents, conversations, evaluations and settings, and cannot see another organization's data. Switch or create organizations from the sidebar and rename them in Settings.
-- **Publish releases.** Ingestion works on a draft. Choose **Publish release**, enter an optional name and confirm to make a fixed copy of the draft live. Owners and admins can use another release’s menu to make it live or permanently delete it once any evaluations using it finish. Chat and evaluations can target the draft or any release.
-- **Publish an assistant.** Each organization has one assistant: instructions, model and passages per search. Turn it on for a hosted chat link, a website widget (for the websites you allow) and an API-key protected response endpoint. All of them answer from the live release. Choose whether to show citations under **Assistant → Visitors**.
+- **Publish releases.** Ingestion works on a draft. Choose **Publish release**, enter an optional name and confirm to make a fixed copy of the draft. Channels that follow the latest release serve it at once. Owners and admins can use a release’s menu to permanently delete it unless a channel serves it or an evaluation is using it; to roll back, change a channel's release on the Channels page. Chat and evaluations can target the draft or any release.
+- **Offer the assistant in channels.** Each organization has one assistant: instructions, model and passages per search, set under **Channels → Answer settings**. Turn on **Web chat** (a hosted chat link and a website widget for the websites you allow) and **API** (an API-key protected response endpoint) separately. Each answers from the release it serves (the latest unless you pin it). Choose whether to show citations in **Answer settings**.
 - **Review visitor conversations.** Use Conversations to see each session and its activity, or Messages to filter individual questions and feedback. Both views open a transcript with visitor bubbles on the right and assistant bubbles on the left. In a completed exchange, choose **Use as a test** from the three-dot menu to open the evaluation question drawer.
 - **Inspect a visitor reply’s sources.** Click a source below the answer to open the cited passage from the release that answered. The drawer keeps the source location visible if the release has been removed.
 - **Learn from visitors.** Every visitor question is kept for a period you set, with the answer, the release that gave it, and any thumbs up or down. The Visitors page lists them, flags unanswered questions, and turns a question into a draft evaluation question once you write its reference answer.
@@ -117,13 +117,24 @@ Chat shows search progress while the agent works. Choose Stop to cancel a pendin
 
 Visitor follow-ups use the last answer’s ID as `previous_exchange_id`. Do not send a `history` array to the public chat or Responses API. Keep this ID private. The server loads the last four retained exchanges on the same branch.
 
-### Assistant tabs
+### Channels
 
-- **Sharing** turns public access on or off and provides the hosted link. A live release is required.
-- **Answers** sets the instructions, answer model and number of passages per search. **Next Draft turn** shows the saved values. Save your edits and try them in Draft chat. **Publish saved draft** makes the saved settings and indexed content live. It leaves unsaved edits in the form and keeps public access unchanged.
-- **Visitors** controls citations and how long to keep visitor history. Saving a shorter period deletes older exchanges immediately.
-- **Widget** provides the embed code. Enter one address per field under **Allowed websites**. Use **+ Add website** for another address or **×** to remove one, then save.
-- **API keys** creates and revokes keys for server applications. Copy a new key when it appears.
+Each row has a switch and a **Configure** button. A channel can be turned on only once a release exists. The **Release** column shows what each channel serves: **Follows latest** moves to each new release as it is published, and **Pinned** stays on one release. Use the row's menu and **Change release** to pin a channel to an earlier release (a rollback) or to follow the latest again.
+
+- **Web chat** provides the hosted link and the embed code. Enter one address per field under **Allowed websites**. Use **+ Add website** for another address or **×** to remove one, then save.
+- **API** shows the endpoint and creates and revokes keys for server applications. Copy a new key when it appears.
+- **Slack** answers direct messages and mentions from the people you allow. See **Connect Slack** below.
+- **Answer settings** sets the instructions, answer model, number of passages per search, citations and how long to keep visitor history. **Next Draft turn** shows the saved values. Save your edits and try them in Draft chat. **Publish saved draft** makes a release from the saved settings and indexed content; channels that follow the latest release serve it at once. It leaves unsaved edits in the form and keeps every channel switch unchanged. Saving a shorter history period deletes older exchanges immediately.
+
+### Connect Slack
+
+1. In Slack, create an app (api.slack.com/apps) and add the bot token scopes `app_mentions:read`, `im:history` and `chat:write`. Under App Home, allow people to send direct messages to the app. Install the app to your workspace.
+2. Set `ASKBASE_PUBLIC_URL` in `.env` to the HTTPS address of your installation and restart AskBase, so Slack can reach it. Without it the drawer shows no event URL.
+3. Open **Channels → Slack → Configure**. Paste the **Bot User OAuth Token** (starts with `xoxb-`) and the **Signing secret** (Basic Information), and list the Slack member ids the assistant may answer, separated by commas. A member id is under the person's profile, **More → Copy member ID**. Choose **Connect Slack**. The token and secret are stored encrypted and cannot be shown again; to change them, disconnect and connect again.
+4. Copy the **Event URL**. In your Slack app, open **Event Subscriptions**, turn them on, paste it as the Request URL (it shows Verified) and subscribe to the bot events `app_mention` and `message.im`. Save.
+5. Choose **Test connection** to see the bot's name and workspace. Then turn Slack on from the Channels list. It needs a release and at least one allowed person.
+
+People not on the list are ignored without a reply. A mention is answered in its thread; a direct message continues one conversation. Slack uses the release it serves, like the other channels. **Needs attention** means the last test or reply failed (for example a revoked token); connect Slack again or fix the token and test. **Disconnect** removes the connection and its credentials but keeps the answers already shown in Visitors.
 
 ### Settings tabs
 
@@ -202,9 +213,9 @@ For example, with the default local port the key API base URL is `http://127.0.0
 
 | Base path | Authorization | Model |
 | --- | --- | --- |
-| `/v1` | Bearer response key from Assistant → API keys | `askbase`, published Live only |
-| `/api/v1/public/assistants/{org_id}/openai/v1` | Same public access and caller limits as hosted chat | `askbase`, published Live only |
-| `/api/v1/orgs/{org_id}/openai/v1` | Signed-in workspace session cookie with membership | `draft`, `live` or a release such as `r1` |
+| `/v1` | Bearer response key from Channels → API | `askbase`, the API channel's release only, while API is on |
+| `/api/v1/public/assistants/{org_id}/openai/v1` | Same public access and caller limits as hosted chat | `askbase`, the Web chat channel's release only, while Web chat is on |
+| `/api/v1/orgs/{org_id}/openai/v1` | Signed-in workspace session cookie with membership | `draft`, `latest` or a release such as `r1` |
 
 Use `POST /chat/completions` with one user message or `POST /responses` with a string
 or one user message. Send up to 1,000 characters of text. Chat accepts a string or one
@@ -227,15 +238,16 @@ OpenAI services. Existing browser chat and `/api/v1/responses` retain their own 
 ## Configuration and storage
 
 - `CHAT_CONCURRENCY` defaults to 16 simultaneous browser turns. Excess turns receive a busy response. `WORKER_CONCURRENCY` defaults to 4 background threads. Jobs within an organization run one at a time. `WEB_RATE_LIMIT` defaults to 20 web attempts per organization per minute.
-- `.env.example` lists the environment settings. `RELEASE_RETENTION` (default 5) is how many of the newest releases are kept; the live release is always kept. The default embedding model is `openai/text-embedding-3-small`; each organization can choose another supported one in Settings. Every organization's vectors live in Qdrant collections named `org_<id>_...`.
+- `.env.example` lists the environment settings. `RELEASE_RETENTION` (default 5) is how many of the newest releases are kept; any release a channel serves or an evaluation is using is always kept. The default embedding model is `openai/text-embedding-3-small`; each organization can choose another supported one in Settings. Every organization's vectors live in Qdrant collections named `org_<id>_...`.
 - The launchers generate `ASKBASE_DB_PASSWORD` once in the private root `.env`. Keep it with your volumes. PostgreSQL 17 stores the application data in `postgres_data`. The API and worker use the `askbase` role and database. Local development connects on `127.0.0.1:5433` by default. Containers use `postgres:5432`.
 - Both launchers run `alembic upgrade head` before starting AskBase. The initial PostgreSQL schema starts empty. Any previous SQLite files stay untouched. Create a new owner and enter your provider key again.
 - To override the database connection, set `DATABASE_URL` to a dedicated PostgreSQL database reachable from the runtime. The Compose stack still starts its own PostgreSQL service. The snapshot and automatic update commands require the bundled database.
 - Uploaded files and the installation encryption key stay under `data/`. Docker volumes persist the Qdrant index and Redis queue.
 - Each organization stores its model provider credentials encrypted in PostgreSQL. The API and worker share the installation encryption key. Changing the embedding profile or chunking rebuilds Draft from saved files and website text. Follow **Jobs** to retry a failed build or load the previous settings in **Indexing** and save. Publishing waits for a complete rebuild. Live keeps the published settings.
-- A provider’s primary key can serve answers, question generation, grading and embeddings. Review its listed uses before replacing it, including releases. Select **Separate embedding key** to rotate that key independently. Test checks authentication only. A chat change does not reindex. Resolve any incompatible override under **Assistant → Answers** first.
+- A provider’s primary key can serve answers, question generation, grading and embeddings. Review its listed uses before replacing it, including releases. Select **Separate embedding key** to rotate that key independently. Test checks authentication only. A chat change does not reindex. Resolve any incompatible override under **Channels → Answer settings** first.
 - Choose the question writer and judge in evaluation defaults. A judge change affects report comparability. Writer and judge use saved primary keys. The writer receives source material and the judge receives questions, evidence and answers.
 - Before upgrading, stop writes, drain running jobs and back up the application, database, volumes and data directory together. Upgrade the API and worker together. To revert after splitting keys, restore the entire matching backup and previous application version. Never replace a missing encryption key.
+- After upgrading to channel release pins, every channel follows the latest release. If you had rolled back, re-pin a channel to that release on the Channels page.
 - The embedding provider receives document passages and search queries. Chat requests can include retrieved passages and recent conversation history.
 - Website ingestion uses public server-rendered pages and respects `robots.txt`. Scanned pages or sites that require client-side JavaScript may yield little searchable text.
 
@@ -329,7 +341,7 @@ validation and session recovery, `E0-C` for chat stream and response API failure
 or `E0-D` for a failed embedding, denied cross-organization retry and successful owner retry. Run each at
 both widths. For Dashboard select `E1-A` for login and navigation, `E1-B` for
 retained activity and vote replacement, `E1-C` for a delayed response during a tenant
-switch and an alias outage, or `E1-D` for empty and populated activity.
+switch, or `E1-D` for empty and populated activity.
 Use `E4-A` for a first turn without files, `E4-B` for the inspector and activity
 settings, `E4-C` for cancellation and disconnects, and `E4-D` for Draft versus
 published answers and visitor promotion. The latter uses two temporary loopback

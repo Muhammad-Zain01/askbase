@@ -8,7 +8,7 @@ from pydantic import (
     model_validator,
 )
 
-from app.schemas.assistant import normalize_origin
+from app.schemas.channels import normalize_origin
 from app.schemas.web import WebLimits
 from app.models.tools import WEB_FIELDS
 from app.services.website_crawler import normalize_url

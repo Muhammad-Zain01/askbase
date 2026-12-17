@@ -6,13 +6,16 @@ from app.core.visitor_presence import VisitorPresence
 from app.core.visitor_updates import VisitorUpdates
 from app.repositories.assistant_repository import AssistantRepository
 from app.repositories.organization_repository import OrganizationRepository
-from app.repositories.vector_repository import Target, VectorRepository
+from app.repositories.vector_repository import Target
 from app.repositories.visitor_repository import VisitorRepository
 from app.schemas.assistant import PublicAssistant, VisitorAnswer, VisitorPresenceInput, VisitorQuestion
 from app.schemas.rag import ChatRequest, Citation
+from app.services.channel_service import ChannelService
 from app.services.rag_service import RagService
 
 UNAVAILABLE = "This assistant is not available."
+# What usage calls each door; a push channel is named after its kind.
+USAGE_CHANNELS = {"web": "hosted", "api": "response_api"}
 
 
 def source_of(citation: Citation) -> dict:
@@ -21,51 +24,56 @@ def source_of(citation: Citation) -> dict:
 
 
 class VisitorService:
-    """Answers visitors. It reads only the live release of a published assistant and nothing else: the target is
+    """Answers visitors. It reads only the release an enabled channel serves, and nothing else: the target is
     fixed here, so no visitor request can name a draft or an older release. Each answer is kept in the visitor history
     for the organization's retention period."""
 
-    def __init__(self, assistants: AssistantRepository, organizations: OrganizationRepository,
-                 vectors: VectorRepository, rag: RagService, history: VisitorRepository, updates: VisitorUpdates,
+    def __init__(self, assistants: AssistantRepository, channels: ChannelService, organizations: OrganizationRepository,
+                 rag: RagService, history: VisitorRepository, updates: VisitorUpdates,
                  presence: VisitorPresence):
         self.assistants = assistants
+        self.channels = channels
         self.organizations = organizations
-        self.vectors = vectors
         self.rag = rag
         self.history = history
         self.updates = updates
         self.presence = presence
 
-    def open(self, org_id: str) -> tuple[dict, int]:
-        """The assistant and the live release number, or an error while the assistant is off or nothing is live."""
+    def open(self, org_id: str, kind: str) -> tuple[dict, int]:
+        """The assistant and the release number this channel serves, or an error while it is off or nothing is published."""
         try:
             assistant = self.assistants.get(org_id)
+            enabled = self.channels.is_enabled(org_id, kind)
         except ServiceError:
-            raise ServiceError(404, UNAVAILABLE)  # An unknown organization looks the same as an assistant that is off.
-        number = self.vectors.live_number(org_id) if assistant["published"] else None
+            raise ServiceError(404, UNAVAILABLE)  # An unknown organization looks the same as a channel that is off.
+        number = self.channels.resolve_release(org_id, kind) if enabled else None
         if number is None:
             raise ServiceError(404, UNAVAILABLE)
         return assistant, number
 
     def about(self, org_id: str) -> PublicAssistant:
-        assistant, _ = self.open(org_id)
+        assistant, _ = self.open(org_id, "web")
         return PublicAssistant(name=self.organizations.get(org_id)["name"], show_sources=assistant["show_sources"])
 
     def answer(self, org_id: str, body: VisitorQuestion, events=None, *,
-               response_id: str | None = None, keyed: bool = False) -> VisitorAnswer:
-        assistant, release = self.open(org_id)
-        channel = "response_api" if keyed or events is None else "hosted"
+               response_id: str | None = None, keyed: bool = False, channel: str | None = None,
+               sender: str | None = None) -> VisitorAnswer:
+        """Answers one question for the channel it came through: web, api, or a push channel such as slack."""
+        door = channel or ("api" if keyed or events is None else "web")
+        assistant, release = self.open(org_id, door)
+        usage_channel = USAGE_CHANNELS.get(door, door)
         if events is None:
             visible = self.rag.tools.activity_visible(org_id, public=True)
             events = Events(lambda _: None, public=True, visible=visible)
         exchange_id, history = self.history.start(
             org_id, release, body.question, previous_exchange_id=body.previous_exchange_id,
             retention_days=assistant["history_retention_days"], response_id=response_id,
+            channel=door, sender=sender,
         )
         self.updates.publish(org_id)
         try:
             response = self.rag.chat(org_id, ChatRequest(question=body.question, history=history),
-                                     Target.live(), release=release, events=events, channel=channel)
+                                     Target.of_release(release), events=events, channel=usage_channel)
             if events:
                 events.check()
             self.history.finish(org_id, exchange_id, response.answer, response.status,
@@ -88,7 +96,7 @@ class VisitorService:
         exchange = self.history.get(org_id, exchange_id)
         self.presence.update(org_id, exchange["conversation_id"], opened=body.opened, revision=body.revision)
 
-    def rate(self, org_id: str, exchange_id: str, value: str) -> None:
-        self.open(org_id)
+    def rate(self, org_id: str, exchange_id: str, value: str, kind: str) -> None:
+        self.open(org_id, kind)
         self.history.set_feedback(org_id, exchange_id, value)
         self.updates.publish(org_id)

@@ -123,8 +123,8 @@ class FrozenRoleTests(EvaluationHarness):
                 UsageAttempt.provider.in_(["openrouter", "openai"])).order_by(UsageAttempt.started_at)).all() == [
                     ("answer", "openrouter"), ("embed_query", "openrouter"),
                     ("answer", "openrouter"), ("judge", "openai")]
-        assert self.client.post(self.base + "/releases/1/live").status_code == 200
-        assert self.service.releases.vectors.live_number(self.org_id) == 1
+        assert self.client.put(self.base + "/channels/web/release", json={"release": 1}).status_code == 200
+        assert self.service.releases.channels.resolve_release(self.org_id, "web") == 1
 
 
 class RebuildTests(AppTestCase):
@@ -168,7 +168,7 @@ class RebuildTests(AppTestCase):
         recovery = self.client.get(path).json()["previous_index"]
         assert (recovery["chunk_size"], recovery["embedding_provider"]) == (1000, "openrouter")
         assert self.client.post(self.base + "/releases").status_code == 409
-        chat_result(self.client.post(self.base + "/chat", json={"question": "How long?", "target": "live"}))
+        chat_result(self.client.post(self.base + "/chat", json={"question": "How long?", "target": "latest"}))
         assert self.provider.credentials[-3:] == ["Bearer test-only"] * 3
         jobs.retry(self.org_id, job)
         jobs.execute(self.org_id, job)
@@ -246,7 +246,7 @@ class RoleSettingsTests(AppTestCase):
             response = self.client.patch(path, json={"api_key": "candidate"})
             assert response.status_code == 503 and "private-sentinel" not in response.text
         blocked = self.client.patch(path, json={"provider": "openai", "api_key": "direct"})
-        assert blocked.status_code == 422 and "Assistant" in blocked.json()["detail"]
+        assert blocked.status_code == 422 and "Answer settings" in blocked.json()["detail"]
         assert self.client.get(path).json() == original
 
     def test_closed_setup_cannot_probe_an_arbitrary_provider_key(self):

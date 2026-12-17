@@ -1,15 +1,12 @@
 """Browser data and independent persistence checks for dashboard journeys."""
-from collections import Counter
 from contextlib import contextmanager
 from time import monotonic, sleep
 from unittest.mock import patch
 
 import psycopg
 from httpx import Client
-from qdrant_client.http.exceptions import ResponseHandlingException
 from sqlalchemy import text
 
-from app.repositories.vector_repository import VectorRepository
 from support import org_setup
 from test_dashboard import DAY, NOW, seed_activity
 
@@ -31,7 +28,7 @@ def prepare(origin: str, database_url: str, case: str) -> tuple[str, str]:
                     raise RuntimeError("Dashboard source never reached ready")
                 sleep(0.1)
             api.post(base + "releases").raise_for_status()
-            api.patch(base + "assistant", json={"published": True}).raise_for_status()
+            api.patch(base + "channels/web", json={"enabled": True}).raise_for_status()
         if case == "E1-C":
             api.post(f"orgs/{second}/members", json={
                 "email": "outsider@example.org", "password": "synthetic browser fixture",
@@ -64,21 +61,9 @@ def dashboard_fixture(origin: str, database_url: str, case: str):
     if case not in ("E1-B", "E1-C", "E1-D"):
         yield
         return
-    first, second = prepare(origin, database_url, case)
-    lookups = Counter()
-    live = VectorRepository.live_number
-
-    def lookup(vectors, org_id):
-        lookups[org_id] += 1
-        if case == "E1-C" and org_id == second and lookups[org_id] == 1:
-            raise ResponseHandlingException(OSError("private-marker"))
-        return live(vectors, org_id)
-
-    with patch("app.services.dashboard_service.utc_now", return_value=NOW), patch.object(VectorRepository, "live_number", lookup):
+    prepare(origin, database_url, case)
+    with patch("app.services.dashboard_service.utc_now", return_value=NOW):
         yield
-    # Public feedback separately validates availability twice.
-    expected = {"E1-B": (6, 0), "E1-C": (2, 2), "E1-D": (1, 2)}
-    assert (lookups[first], lookups[second]) == expected[case], lookups
 
 
 def check_dashboard(engine, case: str) -> None:

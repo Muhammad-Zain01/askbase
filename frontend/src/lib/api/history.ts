@@ -10,10 +10,15 @@ const SourceSchema = z.object({
   chunk: z.number().int(),
 });
 
+/** Where a visitor's question came in. Matches `channels` kinds on the backend. */
+const ChannelSchema = z.enum(['web', 'api', 'slack']);
+export type VisitorChannel = z.infer<typeof ChannelSchema>;
+
 const ExchangeSchema = z
   .object({
     id: z.string(),
     conversation_id: z.string(),
+    channel: ChannelSchema,
     release: z.number().int().positive(),
     question: z.string(),
     answer: z.string(),
@@ -27,6 +32,7 @@ const ExchangeSchema = z
   .transform((row) => ({
     id: row.id,
     conversationId: row.conversation_id,
+    channel: row.channel,
     /** The release that answered. */
     release: row.release,
     question: row.question,
@@ -80,13 +86,14 @@ const ConversationSchema = z.object({status: ConversationStatusSchema, exchanges
 const ConversationSummarySchema = z.object({
   id: z.string(),
   title: z.string(),
+  channel: ChannelSchema,
   last_activity_at: z.string(),
   exchange_count: z.number().int(),
   helpful_count: z.number().int(),
   unhelpful_count: z.number().int(),
   status: ConversationStatusSchema,
 }).transform((row) => ({
-  id: row.id, title: row.title, lastActivityAt: row.last_activity_at, status: row.status,
+  id: row.id, title: row.title, channel: row.channel, lastActivityAt: row.last_activity_at, status: row.status,
   exchangeCount: row.exchange_count, helpfulCount: row.helpful_count, unhelpfulCount: row.unhelpful_count,
 }));
 const ConversationPageSchema = z.object({items: z.array(ConversationSummarySchema), total: z.number().int()});

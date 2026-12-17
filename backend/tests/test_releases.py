@@ -10,7 +10,7 @@ EXCHANGES = b"Exchanges are accepted within seven days."
 
 
 class ReleaseTests(AppTestCase):
-    """Publishing against a real Qdrant: the copy, the live alias, rollback, retention and the settings snapshot."""
+    """Publishing against a real Qdrant: the copy, channel pins, retention and the settings snapshot."""
 
     @property
     def releases_url(self):
@@ -22,9 +22,6 @@ class ReleaseTests(AppTestCase):
 
     def collection(self, number, org_id=None):
         return f"org_{org_id or self.org_id}_r{number}"
-
-    def alias_target(self, org_id=None):
-        return self.service.vectors.live_collection(org_id or self.org_id)
 
     def publish(self, org_id=None):
         response = self.client.post(f"{self.base_of(org_id or self.org_id)}/releases")
@@ -45,15 +42,15 @@ class ReleaseTests(AppTestCase):
         self.service.vectors.publish(self.org_id, 2)
         self.upload("another.md", EXCHANGES)
         self.assertEqual(self.publish()["number"], 2)
-        self.assertEqual(self.filenames("live"), ["another.md", "policy.md"])
+        self.assertEqual(self.filenames("latest"), ["another.md", "policy.md"])
         self.assertEqual(self.filenames("r1"), ["policy.md"])
 
-    def test_live_chat_remains_available_while_copying(self):
+    def test_visitor_chat_remains_available_while_copying(self):
         from concurrent.futures import ThreadPoolExecutor
         from threading import Event
         self.upload()
         self.publish()
-        self.client.patch(self.base + "/assistant", json={"published": True})
+        self.share(True)
         entered, resume = Event(), Event()
         original = self.service.vectors.publish
 
@@ -90,12 +87,12 @@ class ReleaseTests(AppTestCase):
         assert self.client.post(f"{self.base}/jobs/{older}/retry").status_code == 409
         assert self.publish()["settings"]["chunk_size"] == 700
 
-    def test_publish_copies_the_draft_without_embedding_and_goes_live(self):
+    def test_publish_copies_the_draft_without_embedding_and_channels_follow_it(self):
         self.upload()
         self.provider.requests.clear()
         release = self.publish()
         self.assertEqual([path for path, _ in self.provider.requests], [], "publishing must not embed anything")
-        self.assertEqual((release["number"], release["live"], release["point_count"]), (1, True, 1))
+        self.assertEqual((release["number"], release["in_use"], release["point_count"]), (1, True, 1))
         self.assertEqual(release["settings"], {
             "provider": "openrouter", "chat_model": PROVIDERS["openrouter"].default_model, "embedding_model": self.settings.embedding_model,
             "chunk_size": self.settings.chunk_size, "chunk_overlap": self.settings.chunk_overlap,
@@ -105,10 +102,9 @@ class ReleaseTests(AppTestCase):
         draft_point = self.db.scroll(self.draft, limit=10, with_vectors=True)[0][0]
         copy = self.db.scroll(self.collection(1), limit=10, with_vectors=True)[0]
         self.assertEqual([(p.id, p.vector, p.payload) for p in copy], [(draft_point.id, draft_point.vector, draft_point.payload)])
-        self.assertEqual(self.alias_target(), self.collection(1))
         self.assertEqual(self.client.get(self.releases_url).json(), [release])
 
-    def test_named_release_rollback_and_delete_never_reuses_a_number(self):
+    def test_named_release_and_delete_never_reuses_a_number(self):
         self.upload()
         for name in ("  ", "x" * 81):
             self.assertEqual(self.client.post(self.releases_url, json={"name": name}).status_code, 422)
@@ -117,15 +113,12 @@ class ReleaseTests(AppTestCase):
         self.assertEqual(first.json()["name"], "Support handbook")
         self.assertEqual(self.client.delete(f"{self.releases_url}/1").status_code, 409)
         self.assertIsNone(self.publish()["name"])
+        # Both channels follow latest, so release 2 is in use and release 1 is not.
         self.assertEqual(self.client.delete(f"{self.releases_url}/2").status_code, 409)
-        restored = self.client.post(f"{self.releases_url}/1/live")
-        self.assertEqual(restored.json(), first.json())
-        self.assertEqual(self.client.delete(f"{self.releases_url}/2").status_code, 204)
-        self.assertEqual(self.client.get(self.releases_url).json(), [first.json()])
-        self.assertEqual(self.alias_target(), self.collection(1))
-        self.assertFalse(self.service.vectors.release_exists(self.org_id, 2))
-        self.assertEqual(self.client.delete(f"{self.releases_url}/2").status_code, 404)
-        self.assertEqual(self.client.post(f"{self.releases_url}/2/live").status_code, 404)
+        self.assertEqual(self.client.delete(f"{self.releases_url}/1").status_code, 204)
+        self.assertEqual([item["number"] for item in self.client.get(self.releases_url).json()], [2])
+        self.assertFalse(self.service.vectors.release_exists(self.org_id, 1))
+        self.assertEqual(self.client.delete(f"{self.releases_url}/1").status_code, 404)
         self.assertEqual(self.publish()["number"], 3)
 
     def test_a_release_does_not_change_when_the_draft_does(self):
@@ -134,7 +127,7 @@ class ReleaseTests(AppTestCase):
         self.upload("exchanges.md", EXCHANGES)
         self.assertEqual(self.filenames("draft"), ["exchanges.md", "policy.md"])
         self.assertEqual(self.filenames("r1"), ["policy.md"])
-        self.assertEqual(self.filenames("live"), ["policy.md"])
+        self.assertEqual(self.filenames("latest"), ["policy.md"])
         document = next(item for item in self.client.get(f"{self.base}/documents").json() if item["filename"] == "policy.md")
         self.assertEqual(self.client.delete(f"{self.base}/documents/{document['id']}").status_code, 204)
         self.assertEqual(self.filenames("draft"), ["exchanges.md"])
@@ -149,25 +142,6 @@ class ReleaseTests(AppTestCase):
         self.chat("r1")
         self.assertEqual(self.provider.requests[-1][1]["model"], PROVIDERS["openrouter"].default_model)
 
-    def test_rollback_moves_the_alias_and_visitors_follow(self):
-        self.upload("policy.md", POLICY)
-        self.publish()
-        self.upload("exchanges.md", EXCHANGES)
-        second = self.publish()
-        self.assertTrue(second["live"])
-        self.assertEqual(self.filenames("live"), ["exchanges.md", "policy.md"])
-
-        response = self.client.post(f"{self.releases_url}/1/live")
-        self.assertEqual(response.status_code, 200, response.text)
-        self.assertTrue(response.json()["live"])
-        self.assertEqual(self.alias_target(), self.collection(1))
-        self.assertEqual([(item["number"], item["live"]) for item in self.client.get(self.releases_url).json()], [(2, False), (1, True)])
-        self.assertEqual(self.filenames("live"), ["policy.md"])
-
-        self.client.post(f"{self.releases_url}/2/live")
-        self.assertEqual(self.alias_target(), self.collection(2))
-        self.assertEqual(self.filenames("live"), ["exchanges.md", "policy.md"])
-
     def test_retention_removes_the_oldest_releases_when_publishing(self):
         self.service.retention = 2
         self.upload()
@@ -177,19 +151,19 @@ class ReleaseTests(AppTestCase):
         self.assertFalse(self.db.collection_exists(self.collection(1)))
         self.assertTrue(self.db.collection_exists(self.collection(2)))
         self.assertTrue(self.db.collection_exists(self.collection(3)))
-        self.assertEqual(self.client.post(f"{self.releases_url}/1/live").status_code, 404)
 
-    def test_retention_never_removes_the_live_release(self):
+    def test_retention_skips_a_pinned_release(self):
         self.upload()
-        for _ in range(3):
+        self.service.retention = 8
+        for _ in range(8):
             self.publish()
-        self.client.post(f"{self.releases_url}/1/live")
-        self.service.retention = 1
-        self.service.prune(self.org_id)
-        self.assertEqual([item["number"] for item in self.client.get(self.releases_url).json()], [3, 1])
-        self.assertTrue(self.db.collection_exists(self.collection(1)))
-        self.assertFalse(self.db.collection_exists(self.collection(2)))
-        self.assertEqual(self.alias_target(), self.collection(1))
+        self.service.retention = 5
+        pin = self.client.put(f"{self.base}/channels/web/release", json={"release": 2})
+        self.assertEqual(pin.status_code, 200, pin.text)
+        self.publish()
+        self.assertEqual([item["number"] for item in self.client.get(self.releases_url).json()], [9, 8, 7, 6, 5, 2])
+        self.assertTrue(self.db.collection_exists(self.collection(2)))
+        self.assertFalse(self.db.collection_exists(self.collection(3)))
 
     def test_numbers_keep_growing_after_old_releases_are_removed(self):
         self.service.retention = 1
@@ -201,7 +175,6 @@ class ReleaseTests(AppTestCase):
         response = self.client.post(self.releases_url)
         self.assertEqual((response.status_code, response.json()["detail"]), (409, "Add and index at least one source before publishing."))
         self.assertEqual(self.client.get(self.releases_url).json(), [])
-        self.assertIsNone(self.alias_target())
 
     def test_a_failed_copy_leaves_no_release_behind(self):
         self.upload()
@@ -211,16 +184,15 @@ class ReleaseTests(AppTestCase):
         self.assertFalse(self.service.vectors.release_exists(self.org_id, 1))
         self.assertEqual(response.status_code, 409, response.text)
         self.assertEqual(self.client.get(self.releases_url).json(), [])
-        self.assertIsNone(self.alias_target())
 
     def test_targets_are_validated(self):
         self.upload()
-        nothing = self.client.post(f"{self.base}/chat", json={"question": "How long?", "target": "live"})
+        nothing = self.client.post(f"{self.base}/chat", json={"question": "How long?", "target": "latest"})
         self.assertEqual((nothing.status_code, nothing.json()["detail"]), (409, "Nothing is published yet."))
         self.assertEqual(self.client.post(f"{self.base}/chat", json={"question": "How long?", "target": "r9"}).status_code, 404)
         self.publish()
         self.assertEqual(self.client.post(f"{self.base}/chat", json={"question": "How long?", "target": "r9"}).status_code, 404)
-        self.assertEqual(self.client.post(f"{self.base}/chat", json={"question": "How long?", "target": "latest"}).status_code, 422)
+        self.assertEqual(self.client.post(f"{self.base}/chat", json={"question": "How long?", "target": "live"}).status_code, 422)
 
     def test_changing_chunking_indexes_the_draft_again(self):
         text = (b"Returns are accepted within 30 days of purchase. " * 40)
@@ -312,18 +284,17 @@ class ReleaseTests(AppTestCase):
 
 
 class ReleaseIsolationTests(AppTestCase):
-    def test_organizations_have_separate_releases_and_aliases(self):
+    def test_organizations_have_separate_releases(self):
         other = self.create_org("Globex")
         self.upload("policy.md", POLICY)
         self.upload("globex.md", b"Globex sells anvils.", org_id=other)
         mine = self.client.post(f"{self.base}/releases").json()
         theirs = self.client.post(f"{self.base_of(other)}/releases").json()
         self.assertEqual((mine["number"], theirs["number"]), (1, 1))
-        service = self.services.releases
-        self.assertEqual(service.vectors.live_collection(self.org_id), f"org_{self.org_id}_r1")
-        self.assertEqual(service.vectors.live_collection(other), f"org_{other}_r1")
+        channels = self.services.channels
+        self.assertEqual((channels.resolve_release(self.org_id, "web"), channels.resolve_release(other, "web")), (1, 1))
         for org_id, name in ((self.org_id, "policy.md"), (other, "globex.md")):
-            response = self.client.post(f"{self.base_of(org_id)}/chat", json={"question": "Who?", "target": "live"})
+            response = self.client.post(f"{self.base_of(org_id)}/chat", json={"question": "Who?", "target": "latest"})
             self.assertEqual({p["filename"] for p in chat_result(response)["retrieval"]["passages"]}, {name})
 
     def test_deleting_a_release_is_scoped_to_the_organization(self):
@@ -342,7 +313,8 @@ class ReleaseIsolationTests(AppTestCase):
         other = self.create_org("Globex")
         self.upload("globex.md", b"Globex sells anvils.", org_id=other)
         self.client.post(f"{self.base_of(other)}/releases")
-        self.assertEqual(self.client.post(f"{self.base}/releases/1/live").status_code, 404)
+        pin = self.client.put(f"{self.base}/channels/web/release", json={"release": 1})
+        self.assertEqual(pin.status_code, 404)
         self.assertEqual(self.client.get(f"{self.base}/releases").json(), [])
         self.upload()
         self.assertEqual(self.client.post(f"{self.base}/chat", json={"question": "How long?", "target": "r1"}).status_code, 404)

@@ -22,8 +22,3 @@ def publish(org_id: AdminOrgId, controller: ReleaseControllerDep, body: PublishR
 @router.delete("/{number}", status_code=204)
 def delete_release(org_id: AdminOrgId, number: Annotated[int, Path(ge=1)], controller: ReleaseControllerDep):
     controller.delete(org_id, number)
-
-
-@router.post("/{number}/live", response_model=ReleaseResponse)
-def make_live(org_id: AdminOrgId, number: Annotated[int, Path(ge=1)], controller: ReleaseControllerDep):
-    return controller.make_live(org_id, number)

@@ -2,7 +2,7 @@ import type {ReactElement} from 'react';
 import {createBrowserRouter, Navigate} from 'react-router';
 import {DashboardPage} from './pages/dashboard-page';
 import {ToolsPage} from './pages/tools-page';
-import {AssistantPage} from './pages/assistant-page';
+import {ChannelsPage} from './pages/channels-page';
 import {ChatPage} from './pages/chat-page';
 import {AccountPage} from './pages/account-page';
 import {CreateOrganizationPage} from './pages/create-organization-page';
@@ -33,7 +33,7 @@ const PAGES: Record<PagePath, ReactElement> = {
   '/chat': <ChatPage />,
   '/releases': <ReleasesPage />,
   '/tools': <ToolsPage />,
-  '/assistant': <AssistantPage />,
+  '/channels': <ChannelsPage />,
   '/visitors': <VisitorsPage />,
   '/account': <AccountPage />,
   '/evaluations/questions': <EvaluationQuestionsPage />,

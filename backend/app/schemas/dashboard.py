@@ -29,8 +29,9 @@ class Activity(BaseModel):
 
 
 class Dashboard(Activity):
-    release_status: Literal["live", "none", "unavailable"]
-    live_release: NonNegativeInt | None
+    # The release Web chat serves, or None before the first publication, and whether it is pinned.
+    release: NonNegativeInt | None
+    pinned: bool
 
 
 class Spend(BaseModel):

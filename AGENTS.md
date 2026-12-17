@@ -9,7 +9,7 @@ system. Read [SPEC.md](docs/SPEC.md) for product requirements and follow the
 
 An organization is the tenant and owns all of its data. Each organization has one assistant
 (settings only). Ingestion writes to a draft Qdrant collection. Publishing copies the draft
-into an immutable release collection and moves a live alias to it. Evaluations can target the
+into an immutable release collection. Each channel serves the latest release or one it is pinned to. Evaluations can target the
 draft or any release. Visitor history can be promoted into evaluation questions.
 
 ## Layout
@@ -33,7 +33,7 @@ draft or any release. Visitor history can be promoted into evaluation questions.
   Follow the design rules below.
 - Dashboard is the signed-in home. Keep `HOME_PATH` and route tests aligned. Use one
   `useDashboard` request per organization and period. Aggregate in `DashboardRepository`,
-  resolve the live alias through `VectorRepository` after SQL closes, and keep daily chart
+  read the release Web chat serves through `ChannelService`, and keep daily chart
   values available by keyboard. Never count pending exchanges or sum daily distinct visitors.
 - Only owners and admins may request Dashboard usage. Bind a UsageRecorder scope at
   the authorized job, turn or probe. Count each actual SDK send once, including retries.
@@ -119,14 +119,14 @@ Docker app and API: `127.0.0.1:8000`. Development URLs: app `127.0.0.1:5173`, AP
 
 1. **Tenant scoping.** Every tenant-owned table has `org_id`, and every repository query
    filters by it. Never read or write tenant data without an organization.
-2. **One Qdrant access layer.** Collection and alias names are derived in one place. Do not
+2. **One Qdrant access layer.** Collection names are derived in one place. Do not
    build collection names or call Qdrant directly from services, routers or workers.
 3. **Releases are immutable.** Never modify a release collection after it is created. Change
    the draft, then publish a new release. Release names are optional. Keep release numbers
    permanent using `organizations.last_release_number`. Serialize deletion with publication
-   and protect the live release and queued or running evaluation targets.
-4. **Visitors query the live alias only.** Public endpoints serve the live release of a
-   published assistant and nothing else.
+   and protect releases a channel serves and queued or running evaluation targets.
+4. **Visitors query their channel's release only.** Public endpoints serve the release the
+   channel resolves to while it is enabled, and nothing else.
 5. **No legacy.** The app is not in production. Delete obsolete code instead of keeping
    compatibility paths, and rewrite migrations when needed.
 6. **No Gmail.** The Gmail integration is removed. Do not add or show it.
@@ -185,33 +185,51 @@ The message actions menu opens the evaluation question drawer for a completed ex
 Follow-ups pass only the previous exchange ID. Resolve at most four retained, completed ancestors within the organization and branch. Reject client-supplied visitor history. Insert promoted questions and link exchanges together in one transaction.
 `VisitorUpdates` publishes per-organization Redis signals for the signed-in Visitors event stream.
 `VisitorPresence` tracks open widget and hosted chats using short-lived leases. Evaluations (Phase 5), the assistant, hosted page, widget,
-keys and rate limits (Phase 4), and drafts, releases and the live alias (Phase 3) are in place.
+keys and rate limits (Phase 4), and drafts, releases and channel pins (Phase 3) are in place.
 
 Workspace conversations keep target selection in the conversation store. Save requested and
-resolved targets in the answer trace. Live follows publication while a release number stays fixed.
+resolved targets in the answer trace. Latest follows the newest release while a release number stays fixed.
 Keep activity free of raw arguments on the wire and in history. Offer the retrieval inspector
 only for answers with indexed passages. Keep tool citations independent of this control.
 
 Both original browser chat POSTs return AgentDock SSE. The original response API remains JSON.
 Use `openai_router.py` and `agent_events/openai_wire.py` for OpenAI-compatible text requests
 and SSE. Reuse the chat pool and existing target, member, key and visitor checks. Keep the
-`askbase` alias live-only. Direct Anthropic and Gemini chat use `services/native_chat.py`.
+`askbase` model alias bound to the channel's release. Direct Anthropic and Gemini chat use `services/native_chat.py`.
 Role support comes from `core/providers.py`. Keep signatures and raw parts inside the turn. Chat cancellation must not save partial turns.
 Use `core/errors.py` for safe error messages and recovery categories. Keep `ServiceError` text
 application-owned. Never interpolate provider messages, input values or exception names into responses.
 Run the browser journeys in `backend/tests/workspace.py` and `frontend/e2e/workspace.cjs`
 with the isolated services described in the guide.
 
-Settings and Assistant use `features/settings/settings-tabs.tsx` for keyboard navigation and URL fragments.
-Assistant opens Sharing first, followed by Answers, Visitors, Widget and API keys. Keep the answer draft separate
-from immediate visitor and website changes. Never reset other tabs on publication or save.
-Keep the saved Answers summary separate from pending fields. Reuse ReleaseDialog to publish the saved draft
-and let the server freeze the configuration. Keep public access independent from the live release.
+Settings uses `features/settings/settings-tabs.tsx` for keyboard navigation and URL fragments.
+Channels (`/channels`, `features/channels/`) lists Web chat, API and Slack from one `useChannels` request beside one
+`useAssistant` request; opening a channel drawer sends none. A `channels` row per organization and kind holds
+`enabled` and `config`; `assistants` keeps answer settings only. A channel serves only while enabled, and
+`VisitorService.open(org, kind)` is the one gate; `ChannelService.resolve_release` is the only code that turns a channel
+into a release number (`channels.release_pin`, null follows the latest release). Releases in use (served or targeted by
+a queued or running evaluation) are never deleted or pruned. Keep answer settings and channel settings saved
+separately and never reset one on saving the other. Reuse ReleaseDialog to publish the saved draft and let the
+server freeze the configuration. The drawer links use `/channels#answers`, `#web`, `#api` and `#slack`.
+Push channels use one delivery pipeline: `ChannelService.receive` filters, rate limits and inserts a
+`channel_deliveries` row (unique per organization, kind and event id), and `ChannelDeliveryService` in the worker claims it
+with a conditional update, answers through `VisitorService.answer(channel=, sender=)` and sends through the adapter in
+`channel_adapters()` (`app/composition.py`; register each push channel there, never anywhere else). Deliveries run on the
+`channels` queue under their own per-organization lock, never the `background` lock. Replies are at most once: recovery
+fails `sending` and stale `answering` rows and never resends. The allow list is `config.allowed_users`; test adapters
+live only under `backend/tests` and are never registered. Visitors shows a Channel column only.
+Slack (`channels/slack.py`, registered in `channel_adapters()`) only verifies, parses and calls Slack's Web API through
+`tools/outbound.py`; its base URL is a constructor argument that only tests change. `POST /api/v1/channels/{channel_id}/webhook`
+(`channel_webhook_router.py`, public) verifies the signature against the raw body before any parse or write, answers
+`url_verification` and queues events through `ChannelService.receive`. A `slack` row exists only while connected
+(`POST` and `DELETE /channels/slack`, `POST /channels/slack/test`; the list shows it as `setup` otherwise). Its token and
+signing secret are write-only and encrypted with `ProviderRepository.encrypt`; it cannot be on with an empty allow list.
+`ChannelService.record` keeps `state.last_error` for the Needs attention status. Browser journey E3-E covers it with a local fake Slack.
 
 Settings uses the shared tabs for Organization, Model provider, Indexing and Integrations.
 Preserve independent drafts and the `/settings#integrations` link from Tools.
 
-Settings → Integrations manages encrypted web service credentials and an optional Allowed websites switch per provider. Keep saved origins when switched off. Use one HTTPS origin per field and enforce enabled lists for tests, draft chat and single-page imports. Widget and integration settings share `WebsiteInputs`. Widget origins are independent and allow HTTP localhost with a port and an empty list. Keep test progress and results in `features/settings/connection-test.tsx`. Show safe errors only and clear page-specific feedback when the URL changes. Tools lists active tools. List Web search once in Add tool and in the active table. Show every supported provider with its status. Reuse `features/settings/connection-editor.tsx` for website restrictions, key entry and testing in both drawers. Require verification before activation. Keep provider preferences separate from active assignments and validate request limits with `schemas/web.py`. Generate the agent prompt and callable tools from the same per-turn settings. Use Activity settings for visibility. Removing a tool preserves its connection. Both require admin access. Keep the server responsible for visibility, never expose credentials or raw provider results, and keep source visibility independent.
+Settings → Integrations manages encrypted web service credentials and an optional Allowed websites switch per provider. Keep saved origins when switched off. Use one HTTPS origin per field and enforce enabled lists for tests, draft chat and single-page imports. Web chat and integration settings share `WebsiteInputs`. Web chat origins are independent and allow HTTP localhost with a port and an empty list. Keep test progress and results in `features/settings/connection-test.tsx`. Show safe errors only and clear page-specific feedback when the URL changes. Tools lists active tools. List Web search once in Add tool and in the active table. Show every supported provider with its status. Reuse `features/settings/connection-editor.tsx` for website restrictions, key entry and testing in both drawers. Require verification before activation. Keep provider preferences separate from active assignments and validate request limits with `schemas/web.py`. Generate the agent prompt and callable tools from the same per-turn settings. Use Activity settings for visibility. Removing a tool preserves its connection. Both require admin access. Keep the server responsible for visibility, never expose credentials or raw provider results, and keep source visibility independent.
 
 The Tools table controls Draft chat only. Owners and admins can switch knowledge, assigned web tools,
 registered Python operations and individual remote operations on or off. Loading a Python group for the
@@ -236,6 +254,6 @@ Register web adapters in `services/tool_service.py` and implement them in `tools
   Only `get_services` reads lifespan state. FastAPI caches controllers per request.
   Override providers in tests with `app.dependency_overrides`.
 - Use `BackgroundJobs` for dispatch, recovery and claiming. Keep one recovery owner per data directory and serialize work by organization.
-- Use `RetrievalService` for indexed searches. Share the corpus read lock for draft snapshots. Hold the live alias lock only for validation plus read or the alias switch. Do not hold a database transaction over a provider call.
+- Use `RetrievalService` for indexed searches. Share the corpus read lock for draft snapshots. Hold the release lock as a reader only while checking and reading a release; deleting a release holds it exclusively. Do not hold a database transaction over a provider call.
 - Rank against the first indexed query before text truncation, aggregate every saved result and snapshot the complete evaluation prompt hash and budgets. Reject incompatible retries.
 - Run the worker process test only with a separate disposable `TEST_WORKER_REDIS_URL`. Live paid provider checks require explicit opt-in and dedicated test credentials.

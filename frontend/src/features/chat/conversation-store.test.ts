@@ -13,14 +13,14 @@ describe('conversationFor', () => {
 });
 
 describe('conversationsReducer', () => {
-  it('restores the requested target per session and keeps fixed and Live choices separate', () => {
-    const message = {...answer('a'), retrieval: {latency_ms: 1, passages: [], target: 'r1', requested_target: 'live'}};
+  it('restores the requested target per session and keeps fixed and Latest choices separate', () => {
+    const message = {...answer('a'), retrieval: {latency_ms: 1, passages: [], target: 'r1', requested_target: 'latest'}};
     let state: Conversations = conversationsReducer({}, {type: 'loaded', key: 's', messages: [message]});
-    expect(state.s?.target).toBe('live');
+    expect(state.s?.target).toBe('latest');
     state = conversationsReducer(state, {type: 'target-changed', key: 's', target: 'r1'});
     expect(state.s?.target).toBe('r1');
     expect(conversationFor(state, NEW_CONVERSATION).target).toBe('draft');
-    expect(state.s?.messages[0]?.retrieval?.requested_target).toBe('live');
+    expect(state.s?.messages[0]?.retrieval?.requested_target).toBe('latest');
   });
 
   it('loads saved messages and keeps a draft typed meanwhile', () => {

@@ -52,7 +52,7 @@ export function MessageView({message, onOpenCitation, actions, name, onInspect, 
       name={name}
       meta={message.retrieval?.target && (
         <span className="text-xs text-muted">
-          {message.retrieval.requested_target === 'live' && 'Live · '}{targetLabel(message.retrieval.target)}
+          {message.retrieval.requested_target === 'latest' && 'Latest · '}{targetLabel(message.retrieval.target)}
           {message.retrieval.status === 'no_answer' && ' · Insufficient evidence'}
         </span>
       )}

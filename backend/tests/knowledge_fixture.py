@@ -58,4 +58,4 @@ def check_knowledge(engine: Engine, vectors: VectorRepository, case: str) -> Non
     draft = vectors.passages(org, Target.draft())
     assert len(draft) == count
     if case == "E2-C":
-        assert vectors.passages(org, Target.live()) == [p for p in draft if p["filename"] != "disabled.md"]
+        assert vectors.passages(org, Target.of_release(1)) == [p for p in draft if p["filename"] != "disabled.md"]

@@ -2,7 +2,6 @@
 from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
-from qdrant_client.http.exceptions import ResponseHandlingException
 from sqlalchemy import event
 
 from app.repositories.dashboard_repository import DashboardRepository
@@ -75,24 +74,16 @@ class ActivityTests(AppTestCase):
 
 
 class SummaryTests(AppTestCase):
-    def test_activity_survives_an_alias_outage_and_recovers(self):
+    def test_activity_does_not_need_the_vector_service(self):
         with self.database() as db:
             seed_activity(db, self.org_id)
         url = self.base + "/dashboard"
         with patch("app.services.dashboard_service.utc_now", return_value=NOW):
-            vectors = self.services.vectors
-            with patch.object(vectors, "live_number", side_effect=ResponseHandlingException(OSError("private"))) as live:
-                response = self.client.get(url)
-                self.assertEqual(response.status_code, 200)
-                live.assert_called_once_with(self.org_id)
-            self.assertNotIn("private", response.text)
-            data = response.json()
-            self.assertEqual((data["completed"], data["days"], data["release_status"]), (3, 7, "unavailable"))
-            self.assertIsNone(data["live_release"])
+            with patch.object(self.services.vectors, "client", None):
+                data = self.client.get(url).json()
+            self.assertEqual((data["completed"], data["days"]), (3, 7))
+            self.assertEqual((data["release"], data["pinned"]), (None, False))
             self.assertFalse(data["published"])
-            normal = self.client.get(url).json()
-            self.assertEqual(normal["release_status"], "none")
-            self.assertEqual(normal["daily"], data["daily"])
             with self.database() as db:
                 db.execute("update assistants set history_retention_days = 1 where org_id = %s", (self.org_id,))
             short = self.client.get(url, params={"days": 30}).json()
@@ -107,13 +98,11 @@ class SummaryTests(AppTestCase):
         self.assertEqual(data["completed"], 0)
         self.assertEqual(data["daily"][-1]["answered"], 0)
         self.assertIsNone(data["daily"][0]["answered"])
-        with patch.object(self.services.vectors, "live_number") as live:
-            for days in ["", 0, 1, 8, 31, "invalid"]:
-                self.assertEqual(self.client.get(url, params={"days": days}).status_code, 422)
-            self.assertEqual(self.client.get(self.base_of("foreign") + "/dashboard").status_code, 404)
-            self.client.post("/api/v1/auth/logout")
-            self.assertEqual(self.client.get(url).status_code, 401)
-            live.assert_not_called()
+        for days in ["", 0, 1, 8, 31, "invalid"]:
+            self.assertEqual(self.client.get(url, params={"days": days}).status_code, 422)
+        self.assertEqual(self.client.get(self.base_of("foreign") + "/dashboard").status_code, 404)
+        self.client.post("/api/v1/auth/logout")
+        self.assertEqual(self.client.get(url).status_code, 401)
 
     def test_counts_do_not_scale_with_retained_history(self):
         statements = []
@@ -123,7 +112,6 @@ class SummaryTests(AppTestCase):
 
         event.listen(self.services.engine, "before_cursor_execute", observe)
         self.addCleanup(event.remove, self.services.engine, "before_cursor_execute", observe)
-        vectors = self.services.vectors
         for size in (1, 100, 101, 1000):
             with self.database() as db:
                 db.execute("""
@@ -133,11 +121,9 @@ class SummaryTests(AppTestCase):
                     from generate_series(1, %s) i on conflict do nothing
                 """, (self.org_id, datetime.now(timezone.utc).isoformat(), size))
             statements.clear()
-            with patch.object(vectors, "live_number", wraps=vectors.live_number) as lookup:
-                response = self.client.get(self.base + "/dashboard?days=30")
+            response = self.client.get(self.base + "/dashboard?days=30")
             self.assertEqual(response.status_code, 200)
-            self.assertEqual(len(statements), 4)
-            lookup.assert_called_once_with(self.org_id)
+            self.assertEqual(len(statements), 6)
             self.assertNotIn("private-", response.text)
             self.assertEqual(response.json()["completed"], size)
             self.assertEqual(response.json()["active_conversations"], size)

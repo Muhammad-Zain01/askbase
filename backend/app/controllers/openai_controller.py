@@ -30,7 +30,7 @@ class OpenAIController:
 
     @classmethod
     def visitor(cls, controller: VisitorController, org_id: str, caller: str, *, keyed: bool):
-        assistant, _ = controller.service.open(org_id)
+        assistant, _ = controller.service.open(org_id, "api" if keyed else "web")
 
         def prepare(body: RequestBody, identifier: str, previous: str | None) -> Turn:
             if body.model != "askbase":
@@ -49,8 +49,8 @@ class OpenAIController:
     @classmethod
     def workspace(cls, controller: ConversationController, org_id: str, user_id: str):
         def prepare(body: RequestBody, identifier: str, previous: str | None) -> Turn:
-            if not re.fullmatch(r"draft|live|r[1-9][0-9]{0,8}", body.model):
-                raise ServiceError(400, "Choose draft, live or a release such as r1.")
+            if not re.fullmatch(r"draft|latest|r[1-9][0-9]{0,8}", body.model):
+                raise ServiceError(400, "Choose draft, latest or a release such as r1.")
             return controller.service.prepare(org_id, user_id, ChatRequest(question=body.question, target=body.model),
                                               previous_id=str(UUID(previous)) if previous else None,
                                               reply_id=str(UUID(identifier)))

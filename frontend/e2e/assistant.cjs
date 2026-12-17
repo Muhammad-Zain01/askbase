@@ -26,9 +26,9 @@ module.exports = async function assistant({
     const outsider = await accessFixture(page, org);
     const before = await (await page.request.get(org + '/tools')).json();
     try {
-      await login('member', '/assistant#answers');
+      await login('member', '/channels#answers');
       await visible(page, 'This page is for admins');
-      for (const path of ['/assistant', '/tools']) {
+      for (const path of ['/channels', '/tools']) {
         assert.equal(await page.locator('a[href="' + path + '"]').count(), 0);
       }
       await page.goto(origin + '/tools');
@@ -36,10 +36,15 @@ module.exports = async function assistant({
       const anonymous = await page.context().browser().newContext();
       try {
         for (const [client, status] of [[page, 403], [outsider, 404], [anonymous, 401]]) {
-          for (const path of ['/tools', '/assistant']) assert.equal((await client.request.get(org + path)).status(), status);
+          for (const path of ['/tools', '/assistant', '/channels']) assert.equal((await client.request.get(org + path)).status(), status);
           const change = await client.request.patch(org + '/tools/switch', {data: {name: 'knowledge', enabled: false}});
           assert.equal(change.status(), status);
           assert.equal((await client.request.patch(org + '/assistant', {data: {top_k: 3}})).status(), status);
+          assert.equal((await client.request.patch(org + '/channels/web', {data: {enabled: false}})).status(), status);
+          // Connecting, testing and disconnecting Slack are admin-only.
+          assert.equal((await client.request.post(org + '/channels/slack', {data: {bot_token: 'xoxb-denied', signing_secret: 'denied', allowed_users: []}})).status(), status);
+          assert.equal((await client.request.post(org + '/channels/slack/test')).status(), status);
+          assert.equal((await client.request.delete(org + '/channels/slack')).status(), status);
         }
       } finally {
         await anonymous.close();
@@ -62,42 +67,46 @@ module.exports = async function assistant({
     assert.equal(member.status(), 201);
     const promotion = await page.request.patch(org + '/members/' + (await member.json()).user_id, {data: {role: 'admin'}});
     assert.equal(promotion.status(), 204);
-    await login('admin', '/assistant');
-    const selected = name => page.getByRole('tab', {name, selected: true});
+    const loads = {channels: 0, assistant: 0};
+    page.on('request', request => {
+      if (request.method() !== 'GET') return;
+      if (request.url() === org + '/channels') loads.channels += 1;
+      if (request.url() === org + '/assistant') loads.assistant += 1;
+    });
+    await login('admin', '/channels');
     const instructions = page.getByLabel('Instructions', {exact: true});
     const limit = page.getByLabel('Passages per search');
     const pending = 'Use the synthetic return policy.';
     const saved = async () => (await page.request.get(org + '/assistant')).json();
-    await selected('Sharing').waitFor();
+    await visible(page, 'Web chat');
+    await visible(page, 'Response API and OpenAI-compatible endpoint');
+    await visible(page, 'Go to Releases');
+    assert.deepEqual(loads, {channels: 1, assistant: 1});
     assert.equal(reads.length, 0);
-    await selected('Sharing').press('ArrowRight');
-    await selected('Answers').waitFor();
-    assert.ok(await selected('Answers').evaluate(node => node.matches(':focus-visible')));
+    for (const name of ['Web chat', 'API']) {
+      // Opening a channel drawer sends no request.
+      await press(page, 'Configure ' + name);
+      await page.getByRole('dialog').waitFor();
+      await page.keyboard.press('Escape');
+      await page.getByRole('dialog').waitFor({state: 'detached'});
+    }
+    assert.deepEqual(loads, {channels: 1, assistant: 1});
+    assert.equal(reads.length, 0);
+    await press(page, 'Answer settings');
     await page.getByText(/Knowledge on/).waitFor();
-    await visible(page, 'No live release');
+    await visible(page, 'No release yet');
+    await page.getByRole('dialog').getByRole('link', {name: 'Releases'}).waitFor();
     assert.equal(reads.length, 1);
+    await press(page, 'Publish saved draft');
+    const published = page.waitForResponse(r => r.url() === org + '/releases' && r.status() === 201);
+    await press(page.getByRole('dialog').last(), 'Publish release');
+    assert.equal((await (await published).json()).settings.top_k, 5);
+    await visible(page, 'Follows latest · Release 1');
     await instructions.fill(pending);
     await limit.fill('3');
     await visible(page, 'Unsaved changes');
     await page.getByText(/5 passages per search/).waitFor();
-    await selected('Answers').press('ArrowRight');
     await page.getByRole('checkbox').press('Space');
-    await press(page, 'Save changes');
-    await visible(page, 'Changes saved');
-    assert.equal((await saved()).show_sources, false);
-    await selected('Visitors').press('ArrowLeft');
-    await page.getByText(/Knowledge on/).waitFor();
-    assert.equal(reads.length, 2);
-    assert.equal(await instructions.inputValue(), pending);
-    await checkLayout(page);
-    await press(page, 'Publish saved draft');
-    const published = page.waitForResponse(r => r.url() === org + '/releases' && r.status() === 201);
-    await press(page.getByRole('dialog'), 'Publish release');
-    assert.equal((await (await published).json()).settings.top_k, 5);
-    await visible(page, 'Live release 1');
-    assert.equal((await saved()).published, false);
-    assert.equal(await instructions.inputValue(), pending);
-    assert.equal(await limit.inputValue(), '3');
     // Fail at the gateway without applying the mutation.
     await page.route(org + '/assistant', route => route.fulfill({status: 200, contentType: 'text/html', body: '<html>private-marker</html>'}), {times: 1});
     await press(page, 'Save changes');
@@ -105,13 +114,17 @@ module.exports = async function assistant({
     assert.equal(await instructions.inputValue(), pending);
     assert.equal((await saved()).instructions, '');
     assert.doesNotMatch(await page.locator('body').innerText(), /private-marker/);
+    await checkLayout(page);
     await press(page, 'Save changes');
-    await visible(page, 'Saved to draft');
+    await visible(page, 'Saved');
     await page.getByText(/3 passages per search/).waitFor();
-    assert.equal(reads.length, 2);
+    assert.equal((await saved()).show_sources, false);
+    // Channel settings are saved apart from answer settings: no channel changed.
+    assert.deepEqual((await (await page.request.get(org + '/channels')).json()).map(item => item.enabled), [false, false, false]);
+    assert.equal(reads.length, 1);
     await page.reload();
     await page.getByText(/Knowledge on/).waitFor();
-    assert.equal(reads.length, 3);
+    assert.equal(reads.length, 2);
     assert.equal(await instructions.inputValue(), pending);
     assert.equal((await saved()).show_sources, false);
     await page.goto(origin + '/chat');
@@ -120,13 +133,31 @@ module.exports = async function assistant({
       data: {name: 'Workspace B', settings: {provider: 'openai', api_key: 'test-only', chat_model: 'openai/gpt-5-mini'}},
     });
     assert.equal(second.status(), 201);
-    await page.goto(origin + '/assistant#answers');
-    await visible(page, 'Live release 1');
+    await page.goto(origin + '/channels#answers');
+    await visible(page, 'Follows latest · Release 1');
     await instructions.fill('Temporary edit in workspace A');
+    await page.keyboard.press('Escape');
+    await page.getByRole('dialog').waitFor({state: 'detached'});
+    // Pin Web chat to release 1 from its row menu; the API channel keeps following the latest release.
+    await press(page, 'More actions for Web chat');
+    await page.getByRole('menuitem', {name: 'Change release'}).press('Enter');
+    const change = page.getByRole('dialog');
+    const picker = change.getByRole('combobox', {name: 'Release'});
+    await picker.and(page.locator(':enabled')).waitFor();
+    await picker.press('Enter');
+    await page.getByRole('option', {name: 'Release 1'}).click();
+    await press(change, 'Change release');
+    await change.waitFor({state: 'detached'});
+    await visible(page, 'Pinned · Release 1');
+    assert.deepEqual((await (await page.request.get(org + '/channels')).json()).map(item => item.release_pin), [1, null, null]);
+    await checkLayout(page);
     if (width === 360) await press(page, 'Open navigation');
     await press(page, 'Organization: Workspace A');
     await page.getByRole('menuitem', {name: 'Workspace B'}).press('Enter');
-    await visible(page, 'No live release');
+    await visible(page, 'Answer settings');
+    if (!(await page.getByRole('dialog').count())) await press(page, 'Answer settings');
+    await visible(page, 'No release yet');
+    await page.getByRole('dialog').getByRole('link', {name: 'Releases'}).waitFor();
     await page.getByText(/Knowledge on/).waitFor();
     assert.equal(await instructions.inputValue(), '');
     assert.equal(await limit.inputValue(), '5');
@@ -142,11 +173,12 @@ module.exports = async function assistant({
   }
 
   if (journey === 'E3-A') await editAnswers();
+  else if (journey === 'E3-E') await require('./slack.cjs')({page, org, origin, press, visible, checkLayout, upload, failures});
   else if (journey === 'E3-B' || journey === 'E3-C') {
     await require('./tools.cjs')({page, origin, org, journey, press, visible, checkLayout, failures});
     if (journey === 'E3-B') await require('./dispatch.cjs').race({page, origin, org, password, model});
   } else if (journey === 'E3-D') {
     await permissions();
     await require('./dispatch.cjs').scopes({page, org, origin, upload, visible, press, checkLayout, observe, failures, requests});
-  } else throw new Error('Unknown Assistant journey');
+  } else throw new Error('Unknown Channels journey');
 };

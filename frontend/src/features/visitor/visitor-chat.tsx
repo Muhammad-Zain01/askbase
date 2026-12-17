@@ -9,7 +9,7 @@ import {RatingButtons} from './rating-buttons';
 import {Alert} from '@/ui/alert';
 import {answerMessage, userMessage} from './visitor-conversation';
 
-/** The chat a visitor sees, on the hosted page and in the widget. It asks the live release and keeps its messages in memory. */
+/** The chat a visitor sees, on the hosted page and in the widget. It asks the release its channel serves and keeps its messages in memory. */
 export function VisitorChat({orgId, name, showSources, opened: chatOpened}: {orgId: string; name: string; showSources: boolean; opened: boolean}) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [draft, setDraft] = useState('');

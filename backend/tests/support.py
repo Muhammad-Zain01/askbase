@@ -199,6 +199,7 @@ class AppTestCase(unittest.TestCase):
         self.db = QdrantClient(url=QDRANT_URL, check_compatibility=False)
         self.addCleanup(self.db.close)
         self.publish_ingestion = self.enterContext(patch("app.composition.publish_ingestion"))
+        self.publish_delivery = self.enterContext(patch("app.composition.publish_delivery"))
         self.app = create_app(self.settings)
         self.client = TestClient(self.app)
         self.client.__enter__()
@@ -211,6 +212,15 @@ class AppTestCase(unittest.TestCase):
                                                                   "password": PASSWORD, "organization": org_setup("Acme")})
         self.assertEqual(response.status_code, 201, response.text)
         self.org_id = self.client.get("/api/v1/orgs").json()[0]["id"]
+
+    def channel_url(self, kind, org_id=None):
+        return f"/api/v1/orgs/{org_id or self.org_id}/channels/{kind}"
+
+    def share(self, enabled=True, org_id=None):
+        """Turn the hosted page, widget and response endpoint on or off together."""
+        for kind in ("web", "api"):
+            response = self.client.patch(self.channel_url(kind, org_id), json={"enabled": enabled})
+            self.assertEqual(response.status_code, 200, response.text)
 
     def clear_rate_limits(self):
         redis = Redis.from_url(self.settings.redis_url)

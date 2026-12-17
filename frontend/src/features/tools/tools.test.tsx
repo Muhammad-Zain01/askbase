@@ -137,7 +137,7 @@ it('shows independent draft switches for built-in, Python and remote tools with 
   expect(html).toContain('Support lookup in draft chat');
   expect(html).toContain('Sales lookup in draft chat');
   expect(html).toContain('Date difference in draft chat');
-  expect(html).toContain('Live and releases');
+  expect(html).toContain('Latest and releases');
   expect(html).toContain('Definition changed');
   expect(html).toContain('Verified');
   expect(html).toContain('Off');

@@ -26,6 +26,8 @@ class ServiceError(Exception):
         self.detail = detail
 
 
+# How long one answering turn may run before it is stopped.
+TURN_SECONDS = 60
 PUBLIC_FAILURE = "The assistant could not answer. Try again."
 TIMEOUT = "The request timed out. It may have completed and been charged. Check its status before retrying."
 VECTOR_ERRORS = (ResponseHandlingException, UnexpectedResponse)

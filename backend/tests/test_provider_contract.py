@@ -38,7 +38,7 @@ class ProviderContractTests(AssistantCase):
         assert response.status_code == 200
         assert response.json()["embedding_provider"] == "openrouter"
 
-    def test_native_draft_release_usage_and_rollback(self):
+    def test_native_draft_release_usage_and_pin(self):
         self.go_live()
         self.publish_ingestion.reset_mock()
         key = self.create_key()["key"]
@@ -53,8 +53,9 @@ class ProviderContractTests(AssistantCase):
                     (quantities->>'output_tokens')::int FROM usage_attempts
                     WHERE org_id=%s AND provider=%s""", (self.org_id, name)).fetchall()
                 assert rows == [("completed", 50, 10)] * 4
-            assert self.client.post(self.base + "/releases/1/live").status_code == 200
+            assert self.client.put(self.base + "/channels/api/release", json={"release": 1}).status_code == 200
             assert self.respond(key).json()["release"] == 1
+            assert self.client.put(self.base + "/channels/api/release", json={"release": None}).status_code == 200
         assert len(self.provider.native_requests) == 8
         self.publish_ingestion.assert_not_called()
 

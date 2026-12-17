@@ -53,10 +53,10 @@ def test_untrusted_retry_delay_is_not_reflected():
 
 
 class FailureBoundaryTests(AssistantCase):
-    def test_bad_origin_keeps_the_location_but_not_the_input(self):
-        result = self.client.patch(self.assistant_url, json={"allowed_origins": ["https://example.org/" + PRIVATE]})
+    def test_bad_origin_gets_a_safe_message_without_the_input(self):
+        result = self.client.patch(self.channel_url("web"), json={"config": {"allowed_origins": ["https://example.org/" + PRIVATE]}})
         assert result.status_code == 422
-        assert result.json()["detail"][0]["loc"] == ["body", "allowed_origins"]
+        assert result.json()["detail"] == "Enter a website origin such as https://example.com."
         assert PRIVATE not in result.text
 
     def test_invalid_overlap_preserves_settings_and_leaves_the_queue_idle(self):

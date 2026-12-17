@@ -122,7 +122,7 @@ Apply the checks for the paths touched by the change.
       Recheck permissions when tools execute.
 - [ ] **Storage.** Use `VectorRepository` for all Qdrant operations and `RetrievalService` for
       indexed searches. Write only to the draft. Preserve release numbers, immutable snapshots,
-      live aliases and evaluation targets. Visitors query only the published live release.
+      channel pins and evaluation targets. Visitors query only the release their channel serves.
 - [ ] **Chat and tools.** Keep one assistant per organization and one agent loop for chat and
       evaluation. Build the prompt and callable tools from the same permissions. Enforce budgets
       before parallel dispatch. Restrict paid web calls to authorized draft chat and explicit imports
@@ -187,7 +187,7 @@ hundreds of database calls.
       conditional update or transaction. A separate existence check followed by an insert
       can race. Send the same mutation from two clients and verify the final stored state.
 - [ ] **Locks.** Use the existing organization-scoped [locks](../backend/app/core/process_lock.py).
-      Acquire publication → corpus → alias switch, or ingestion mutation → corpus. Never
+      Acquire publication → corpus → release, or ingestion mutation → corpus. Never
       upgrade a shared lock or wait for a lock inside a database transaction. Keep transactions
       short and external calls outside them. Release resources on errors and cancellation.
 - [ ] **Workers.** Use `BackgroundJobs` for dispatch, atomic claims and recovery. Follow the
@@ -200,7 +200,7 @@ hundreds of database calls.
       defined budget. Check overload behavior and avoid replaying paid calls after an ambiguous timeout.
 - [ ] **Prove the race.** Use barriers, events or controlled promises to force the competing
       operations into the risky order. Avoid sleep-based tests. Assert the response from each
-      caller, the final record or alias, side-effect count and successful subsequent access.
+      caller, the final record or pin, side-effect count and successful subsequent access.
 
 ## Testing
 
@@ -221,7 +221,7 @@ npm --prefix frontend run test -- src/lib/api/releases.test.ts
 | --- | --- |
 | Tenant data or permissions | Use two organizations with distinct data. Prove authorized access succeeds and foreign reads, writes and retries fail without side effects. |
 | Schema or indexing | Test fresh creation and upgrade from a populated database. Verify preserved data, rebuild failure and retry. |
-| Publishing or retrieval | Use real Qdrant. Check live reads during publication, interrupted copies, rollback, retention and correct source attribution. |
+| Publishing or retrieval | Use real Qdrant. Check visitor reads during publication, interrupted copies, pins, retention and correct source attribution. |
 | Chat, tools or evaluation | Verify tool choice, revocation, parallel limits, citations, cancellation and saved history. Check that evaluations and public chat cannot invoke paid tools. Verify report totals across page boundaries. |
 | Jobs or locking | Set `TEST_WORKER_REDIS_URL` to a separate disposable broker. Exercise concurrent organizations, same-organization serialization, duplicate delivery, shutdown and restart with a real worker. |
 | UI or browser flows | Complete the changed journey in a browser at desktop and narrow widths. Check keyboard access, focus, errors, retry, reload and browser console output. |

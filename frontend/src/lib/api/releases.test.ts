@@ -1,12 +1,12 @@
 import {afterEach, describe, expect, it, vi} from 'vitest';
-import {deleteRelease, listReleases, makeReleaseLive, publishRelease} from './releases';
+import {deleteRelease, listReleases, publishRelease} from './releases';
 
 const row = {
   number: 2,
   name: null,
   created_at: 'c',
   point_count: 7,
-  live: true,
+  in_use: true,
   settings: {chat_model: 'a/b', embedding_model: 'openai/text-embedding-3-small', chunk_size: 1000, chunk_overlap: 150, top_k: 5},
 };
 const respond = (status: number, body: unknown) => vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(JSON.stringify(body), {status}));
@@ -19,7 +19,7 @@ describe('releases', () => {
   it('lists them in camelCase with the settings each answers with', async () => {
     const fetch = respond(200, [row]);
     expect(await listReleases('org-1')).toEqual([
-      {number: 2, name: null, createdAt: 'c', passageCount: 7, live: true, settings: {chatModel: 'a/b', embeddingModel: 'openai/text-embedding-3-small', chunkSize: 1000, chunkOverlap: 150, topK: 5}},
+      {number: 2, name: null, createdAt: 'c', passageCount: 7, inUse: true, settings: {chatModel: 'a/b', embeddingModel: 'openai/text-embedding-3-small', chunkSize: 1000, chunkOverlap: 150, topK: 5}},
     ]);
     expect(fetch.mock.calls[0]![0]).toBe('/api/v1/orgs/org-1/releases');
   });
@@ -44,12 +44,6 @@ describe('releases', () => {
     await deleteRelease('org-1', 2);
     expect(fetch.mock.calls[0]![0]).toBe('/api/v1/orgs/org-1/releases/2');
     expect(fetch.mock.calls[0]![1]!.method).toBe('DELETE');
-  });
-
-  it('makes a release live by number', async () => {
-    const fetch = respond(200, row);
-    await makeReleaseLive('org-1', 2);
-    expect(fetch.mock.calls[0]![0]).toBe('/api/v1/orgs/org-1/releases/2/live');
   });
 
   it('passes on the backend message when publishing is refused', async () => {

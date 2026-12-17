@@ -98,7 +98,7 @@ export async function requestNoContent(path: string, init: RequestInit, signal?:
 export const orgBase = (orgId: string) => `/api/v1/orgs/${encodeURIComponent(orgId)}`;
 
 /** A JSON request body with its header. */
-export function json(method: 'POST' | 'PATCH', body: unknown): RequestInit {
+export function json(method: 'POST' | 'PATCH' | 'PUT', body: unknown): RequestInit {
   return {method, headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)};
 }
 

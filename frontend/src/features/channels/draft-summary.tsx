@@ -28,7 +28,7 @@ function ToolSummary({catalog}: {catalog: ToolCatalog}) {
 export function DraftSummary({saved, disabled, onPublished}: {
   saved: Assistant;
   disabled: boolean;
-  onPublished: (number: number) => void;
+  onPublished: () => void;
 }) {
   const org = useOrgId();
   const tools = useResource(org, signal => getTools(org, signal));
@@ -65,14 +65,14 @@ export function DraftSummary({saved, disabled, onPublished}: {
         </CardContent>
         <CardFooter className="flex-wrap justify-between gap-2">
           <Link to="/releases" className="text-xs text-link">
-            {saved.liveRelease === null ? 'No live release' : `Live release ${saved.liveRelease}`}
+            Releases
           </Link>
           <Button variant="outline" size="sm" disabled={disabled} onClick={() => setPublishing(true)}>Publish saved draft</Button>
         </CardFooter>
       </Card>
       {publishing && (
         <ReleaseDialog action={{kind: 'publish'}} onClose={() => setPublishing(false)}
-          onSuccess={release => { if (release) onPublished(release.number); }} />
+          onSuccess={release => { if (release) onPublished(); }} />
       )}
     </>
   );

@@ -17,22 +17,22 @@ function draftHint(tools: ToolCatalog | undefined, ready: boolean | undefined) {
   return 'Say hello or ask what this assistant can do.';
 }
 
-export function StartHere({target, live}: {target: Target; live?: boolean}) {
+export function StartHere({target, released}: {target: Target; released?: boolean}) {
   const org = useOrgId();
   const admin = useIsAdmin();
   const {documents, summary, error} = useDocuments();
   const ready = documents && !error ? summary.ready > 0 : undefined;
   const draft = target === DRAFT;
   const {data} = useResource(admin && draft ? org : null, signal => getTools(org, signal));
-  const releaseHint = target === 'live'
-    ? 'Ask about the currently live release. The release can change between questions.'
+  const releaseHint = target === 'latest'
+    ? 'Ask about the newest release. It can change between questions when a new one is published.'
     : 'Ask about the indexed knowledge saved in this release.';
   return (
     <div className="mx-auto my-auto w-full max-w-sm space-y-2 pb-[15vh] text-center">
       <h2 className="text-base font-medium">Chat with {targetLabel(target)}</h2>
       <p className="text-sm text-muted">{draft ? draftHint(data, ready) : releaseHint}</p>
       {draft && ready === false && <p className="text-xs text-muted">No indexed knowledge yet.</p>}
-      {draft && live === false && <p className="text-xs text-muted">No live release yet.</p>}
+      {draft && released === false && <p className="text-xs text-muted">No release yet.</p>}
       {draft && (
         <div className="flex justify-center gap-3 text-xs">
           {ready === false && <Link to="/knowledge" className="text-link">Add knowledge</Link>}

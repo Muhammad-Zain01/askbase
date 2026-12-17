@@ -13,13 +13,13 @@ from langchain_core.messages import AIMessage
 from openai import APIStatusError
 from pydantic import ValidationError
 
-from app.core.errors import TIMEOUT, ServiceError
+from app.core.errors import TIMEOUT, TURN_SECONDS, ServiceError
 from app.repositories.vector_repository import Target
 from app.services.retrieval_service import RetrievalService
 from app.schemas.rag import ChatRequest, ChatResponse, Citation, ModelAnswer
 from app.schemas.settings import PipelineSettings
 from app.services.usage_service import UsageRecorder
-from app.tools.prompts import ANSWER_PROMPT, KNOWLEDGE_INSTRUCTION
+from app.tools.prompts import ANSWER_PROMPT, CHANNEL_FORMATTING, KNOWLEDGE_INSTRUCTION
 from app.services.model_service import ModelService
 from app.services.tool_service import ToolService
 from app.tools.registry import ToolRegistry
@@ -41,6 +41,8 @@ class RagService:
         prompt = ANSWER_PROMPT.format(knowledge=KNOWLEDGE_INSTRUCTION if "retrieve_knowledge" in registry.operations else "")
         if registry.turn.pipeline.instructions:
             prompt += "\n\nInstructions from the owner of this assistant:\n" + registry.turn.pipeline.instructions
+        if line := CHANNEL_FORMATTING.get(registry.turn.channel):
+            prompt += "\n\n" + line
         return prompt + registry.prompt()
 
     def evaluation_conditions(self, org_id, target, pipeline):
@@ -72,7 +74,7 @@ class RagService:
         messages.extend(registry.context)
         messages.append({"role": "user", "content": request.question})
         try:
-            async with model.root_async_client, asyncio.timeout(60):
+            async with model.root_async_client, asyncio.timeout(TURN_SECONDS):
                 result = await agent.ainvoke({"messages": messages})
             replies = [m for m in result["messages"][len(messages) :] if isinstance(m, AIMessage)]
             if not replies:
@@ -107,20 +109,18 @@ class RagService:
         request: ChatRequest,
         target: Target,
         *,
-        release=None,
         events=None,
-        channel: Literal["hosted", "response_api"] | None = None,
+        channel: Literal["hosted", "response_api", "slack"] | None = None,
         previous_urls=(),
         user_id=None,
     ) -> ChatResponse:
-        if target.kind == "live" and release is None:
-            release = self.releases.resolve(org_id, target).release
-        pipeline = self.releases.pipeline(org_id, Target.of_release(release) if release else target)
-        turn = Turn(org_id, target, pipeline, release, None, self.retrieval, events, user_id=user_id)
+        pipeline = self.releases.pipeline(org_id, target)
+        turn = Turn(org_id, target, pipeline, target.release, None, self.retrieval, events, user_id=user_id,
+                    channel=channel)
         turn.web_urls.update(dict.fromkeys(previous_urls))
         if channel is None:
             channel = "draft" if target.kind == "draft" else "release"
-        with self.usage.scope(org_id, channel, release=release):
+        with self.usage.scope(org_id, channel, release=target.release):
             response, usage = asyncio.run(self.run(request, turn))
             if events is not None:
                 events.usage = usage

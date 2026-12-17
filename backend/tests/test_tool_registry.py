@@ -142,7 +142,7 @@ class RegistryTests(AppTestCase):
         turn = self.turn()
         for scoped in (
             replace(turn, evaluation=True),
-            replace(turn, target=Target.live()),
+            replace(turn, target=Target.of_release(1)),
             replace(turn, target=Target.of_release(2)),
             replace(turn, user_id=None),
             replace(turn, events=Events(lambda _: None, visible=True, public=True)),

@@ -122,10 +122,12 @@ async function compare(context) {
   await evaluate(context, first.document_id, (await approved.json()).id, 30);
 
   assert.equal((await api.post(org + '/releases')).status(), 201);
+  for (const kind of ['web', 'api']) assert.equal((await api.patch(org + '/channels/' + kind, {data: {enabled: true}})).status(), 200);
+  assert.equal((await api.patch(org + '/channels/web', {data: {config: {allowed_origins: [allowed]}}})).status(), 200);
   assert.equal((await api.patch(org + '/assistant', {data: {
-    published: true, allowed_origins: [allowed], show_sources: true,
+    show_sources: true,
   }})).status(), 200);
-  const {key} = await (await api.post(org + '/assistant/keys', {data: {name: 'fixture'}})).json();
+  const {key} = await (await api.post(org + '/channels/api/keys', {data: {name: 'fixture'}})).json();
   await visitorDoors(context, key, true);
   assert.equal((await api.patch(org + '/assistant', {data: {instructions: 'Use the revised policy'}})).status(), 200);
   assert.equal((await api.delete(org + '/documents/' + first.document_id)).status(), 204);

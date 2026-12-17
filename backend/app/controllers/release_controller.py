@@ -13,6 +13,3 @@ class ReleaseController:
 
     def delete(self, org_id, number):
         self.service.delete(org_id, number)
-
-    def make_live(self, org_id, number):
-        return self.service.make_live(org_id, number)

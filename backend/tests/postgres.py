@@ -21,6 +21,13 @@ def migrate(engine, *, downgrade=False):
             command.upgrade(config, "head")
 
 
+def migrate_to(engine, revision, *, downgrade=False):
+    config = Config(str(Path(__file__).resolve().parents[1] / "alembic.ini"))
+    with engine.begin() as connection:
+        config.attributes["connection"] = connection
+        (command.downgrade if downgrade else command.upgrade)(config, revision)
+
+
 @contextmanager
 def test_schema(*, initialize=True):
     value = os.getenv("TEST_DATABASE_URL")

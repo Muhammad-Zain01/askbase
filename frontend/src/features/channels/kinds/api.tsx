@@ -1,81 +1,83 @@
 import {useState, type FormEvent} from 'react';
 import {Ellipsis, Plus, Trash2} from 'lucide-react';
 import {useOrgId} from '@/features/organizations/organization-context';
-import {createApiKey, deleteApiKey, errorMessage, listApiKeys, MAX_KEY_NAME, type ApiKey, type CreatedApiKey} from '@/lib/api';
+import {createApiKey, deleteApiKey, errorMessage, MAX_KEY_NAME, type ApiChannel, type ApiKey, type CreatedApiKey} from '@/lib/api';
 import {formatDateTime} from '@/lib/format';
-import {useResource} from '@/lib/use-resource';
 import {Alert} from '@/ui/alert';
 import {Button} from '@/ui/button';
-import {Card, CardHeader} from '@/ui/card';
 import {Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogTitle} from '@/ui/dialog';
 import {Field, Input} from '@/ui/input';
 import {Menu, MenuContent, MenuItem, MenuTrigger} from '@/ui/menu';
-import {Skeleton} from '@/ui/skeleton';
-import {Table, TableBody, TableCell, TableHead, TableHeaderCell, TableRow} from '@/ui/table';
+import {SheetClose} from '@/ui/sheet';
+import {Table, TableBody, TableCell, TableFrame, TableHead, TableHeaderCell, TableRow} from '@/ui/table';
 import {toast} from '@/ui/toast';
-import {CopyField} from './copy-field';
+import {ChannelDrawer} from '../channel-drawer';
+import {CopyField} from '../copy-field';
+import {responsesUrl} from '../embed';
 
-/** Keys for the response endpoint. A new key is shown once, in a dialog; after that only its first characters are known. */
-export function ApiKeysCard() {
+/**
+ * The response API. Keys arrive with the channel list; a new key is shown once, in a dialog, and after that only its
+ * first characters are known. `onKeysChanged` asks the page to reload the list.
+ */
+export function ApiDrawer({channel, onKeysChanged}: {channel: ApiChannel; onKeysChanged: () => void}) {
   const orgId = useOrgId();
-  const keys = useResource('api-keys', (signal) => listApiKeys(orgId, signal));
   const [creating, setCreating] = useState(false);
   const [created, setCreated] = useState<CreatedApiKey | null>(null);
   const [deleting, setDeleting] = useState<ApiKey | null>(null);
-  const list = keys.data ?? [];
+  const list = channel.keys;
 
   return (
-    <Card>
-      <CardHeader
-        title="API keys"
-        description="Use these keys on your server to ask the live assistant questions."
-        actions={
-          <Button size="sm" onClick={() => setCreating(true)}>
-            <Plus aria-hidden />
-            New key
-          </Button>
-        }
-      />
-      {keys.error ? (
-        <div className="p-(--pad)">
-          <Alert tone="danger" title="Could not load keys" action={<Button variant="outline" size="sm" onClick={keys.reload}>Try again</Button>}>
-            {keys.error}
-          </Alert>
-        </div>
-      ) : null}
-      {keys.loading ? <Skeleton role="status" aria-label="Loading keys" className="m-(--pad) h-16" /> : null}
-      {!keys.loading && !keys.error && list.length === 0 ? <p className="p-(--pad) text-sm text-muted">No keys yet.</p> : null}
-      {list.length > 0 ? (
-        <Table stack>
-          <TableHead>
-            <tr>
-              <TableHeaderCell>Name</TableHeaderCell>
-              <TableHeaderCell>Key</TableHeaderCell>
-              <TableHeaderCell className="hidden sm:table-cell">Created</TableHeaderCell>
-              <TableHeaderCell className="w-12" aria-label="Actions" />
-            </tr>
-          </TableHead>
-          <TableBody>
-            {list.map((key) => (
-              <TableRow key={key.id}>
-                <TableCell className="font-medium">{key.name}</TableCell>
-                <TableCell className="font-mono text-xs text-muted">{key.prefix}…</TableCell>
-                <TableCell className="hidden whitespace-nowrap text-muted sm:table-cell">{formatDateTime(key.createdAt)}</TableCell>
-                <TableCell className="text-right">
-                  <Menu>
-                    <MenuTrigger asChild>
-                      <Button variant="ghost" size="icon-sm" aria-label={`Actions for key ${key.name}`}><Ellipsis aria-hidden /></Button>
-                    </MenuTrigger>
-                    <MenuContent align="end">
-                      <MenuItem tone="danger" onSelect={() => setDeleting(key)}><Trash2 aria-hidden />Revoke key</MenuItem>
-                    </MenuContent>
-                  </Menu>
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      ) : null}
+    <ChannelDrawer
+      title="API"
+      description="Ask the assistant questions from your server with the response API or an OpenAI-compatible client."
+      channel={channel}
+      footer={<SheetClose asChild><Button variant="outline">Close</Button></SheetClose>}
+    >
+      <div className="space-y-5">
+        <CopyField label="Endpoint" value={responsesUrl()} hint="Send your key as Authorization: Bearer <key>." />
+        <section aria-label="API keys" className="space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-sm font-medium">API keys</h3>
+            <Button size="sm" variant="outline" onClick={() => setCreating(true)}>
+              <Plus aria-hidden />
+              New key
+            </Button>
+          </div>
+          {list.length === 0 ? <p className="text-sm text-muted">No keys yet.</p> : (
+            <TableFrame>
+              <Table stack aria-label="API keys">
+                <TableHead>
+                  <TableRow>
+                    <TableHeaderCell>Name</TableHeaderCell>
+                    <TableHeaderCell>Key</TableHeaderCell>
+                    <TableHeaderCell className="hidden sm:table-cell">Created</TableHeaderCell>
+                    <TableHeaderCell className="w-12"><span className="sr-only">Actions</span></TableHeaderCell>
+                  </TableRow>
+                </TableHead>
+                <TableBody>
+                  {list.map((key) => (
+                    <TableRow key={key.id}>
+                      <TableCell className="font-medium">{key.name}</TableCell>
+                      <TableCell className="font-mono text-xs text-muted">{key.prefix}…</TableCell>
+                      <TableCell className="hidden whitespace-nowrap text-muted sm:table-cell">{formatDateTime(key.createdAt)}</TableCell>
+                      <TableCell className="text-right">
+                        <Menu>
+                          <MenuTrigger asChild>
+                            <Button variant="ghost" size="icon-sm" aria-label={`Actions for key ${key.name}`}><Ellipsis aria-hidden /></Button>
+                          </MenuTrigger>
+                          <MenuContent align="end">
+                            <MenuItem tone="danger" onSelect={() => setDeleting(key)}><Trash2 aria-hidden />Revoke key</MenuItem>
+                          </MenuContent>
+                        </Menu>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </TableFrame>
+          )}
+        </section>
+      </div>
 
       <NewKeyDialog
         open={creating}
@@ -84,7 +86,7 @@ export function ApiKeysCard() {
           const key = await createApiKey(orgId, name);
           setCreating(false);
           setCreated(key);
-          keys.reload();
+          onKeysChanged();
         }}
       />
       <Dialog open={created !== null} onOpenChange={(open) => (open ? undefined : setCreated(null))}>
@@ -110,10 +112,10 @@ export function ApiKeysCard() {
         onDelete={async (key) => {
           await deleteApiKey(orgId, key.id);
           toast.success('Key revoked');
-          keys.reload();
+          onKeysChanged();
         }}
       />
-    </Card>
+    </ChannelDrawer>
   );
 }
 

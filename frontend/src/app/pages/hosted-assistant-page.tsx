@@ -8,7 +8,7 @@ import {Skeleton} from '@/ui/skeleton';
 
 /**
  * The page visitors open at /a/<organization>, and the page the widget frames (with ?embed=1, without its own title).
- * It needs no sign-in: the backend answers only while the assistant is published.
+ * It needs no sign-in: the backend answers only while Web chat is on.
  */
 export function HostedAssistantPage() {
   const {orgId = ''} = useParams();

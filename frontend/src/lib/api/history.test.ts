@@ -2,7 +2,7 @@ import {afterEach, describe, expect, it, vi} from 'vitest';
 import {getExchangePassage, getVisitorConversation, listExchanges, listVisitorConversations, promoteExchange} from './history';
 
 const row = {
-  id: 'x1', conversation_id: 'c 1', release: 2, question: 'How long?', answer: '30 days. [1]', status: 'answered', unanswered: false,
+  id: 'x1', conversation_id: 'c 1', channel: 'slack', release: 2, question: 'How long?', answer: '30 days. [1]', status: 'answered', unanswered: false,
   sources: [{document_id: 'd1', filename: 'policy.md', source_title: null, source_url: null, page: null, chunk: 1}],
   feedback: 'down', promoted_case_id: null, created_at: 't',
 };
@@ -18,7 +18,7 @@ describe('visitor history', () => {
     const page = await listExchanges('org-1', {status: '', feedback: '', release: null, limit: 50});
     expect(fetch.mock.calls[0]![0]).toBe('/api/v1/orgs/org-1/visitors?limit=50');
     expect(page.releases).toEqual([2, 1]);
-    expect(page.items[0]).toMatchObject({id: 'x1', release: 2, feedback: 'down', promotedCaseId: null, createdAt: 't', unanswered: false});
+    expect(page.items[0]).toMatchObject({id: 'x1', channel: 'slack', release: 2, feedback: 'down', promotedCaseId: null, createdAt: 't', unanswered: false});
   });
 
   it('sends only the filters that are set', async () => {
@@ -43,12 +43,12 @@ describe('visitor history', () => {
 
   it('loads paged conversation summaries', async () => {
     const fetch = respond(200, {total: 51, items: [{
-      id: 'c1', title: 'How long?', status: 'ended', last_activity_at: 'now',
+      id: 'c1', title: 'How long?', channel: 'api', status: 'ended', last_activity_at: 'now',
       exchange_count: 2, helpful_count: 1, unhelpful_count: 1,
     }]});
     const page = await listVisitorConversations('org-1', 50, 50);
     expect(fetch.mock.calls[0]![0]).toBe('/api/v1/orgs/org-1/visitors/conversations?limit=50&offset=50');
-    expect(page.items[0]).toMatchObject({exchangeCount: 2, helpfulCount: 1, unhelpfulCount: 1, status: 'ended'});
+    expect(page.items[0]).toMatchObject({channel: 'api', exchangeCount: 2, helpfulCount: 1, unhelpfulCount: 1, status: 'ended'});
   });
 
   it('promotes with the words a person wrote', async () => {

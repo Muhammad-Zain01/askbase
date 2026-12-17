@@ -1,7 +1,7 @@
 // The pages of the app: one list for the sidebar, the title bar and the router, so they cannot drift apart.
-import {LayoutDashboard, Wrench, BarChart3, Bot, ListChecks, ListTodo, MessagesSquare, MessageSquareQuote, Rocket, Settings, UserRound, SlidersHorizontal, Database, Users, type LucideIcon} from 'lucide-react';
+import {LayoutDashboard, Wrench, BarChart3, Radio, ListChecks, ListTodo, MessagesSquare, MessageSquareQuote, Rocket, Settings, UserRound, SlidersHorizontal, Database, Users, type LucideIcon} from 'lucide-react';
 
-export type PagePath = '/dashboard' | '/knowledge' | '/chat' | '/releases' | '/assistant' | '/tools' | '/visitors' | '/account' | '/team' | '/evaluations/questions' | '/evaluations/reports' | '/evaluations/settings' | '/jobs' | '/settings';
+export type PagePath = '/dashboard' | '/knowledge' | '/chat' | '/releases' | '/channels' | '/tools' | '/visitors' | '/account' | '/team' | '/evaluations/questions' | '/evaluations/reports' | '/evaluations/settings' | '/jobs' | '/settings';
 
 export interface AppRoute {
   path: PagePath;
@@ -21,7 +21,7 @@ export const ROUTES: readonly AppRoute[] = [
   {path: '/knowledge', label: 'Knowledge', icon: Database, group: 'Workspace'},
   {path: '/chat', pattern: '/chat/:sessionId?', label: 'Chat', icon: MessagesSquare, group: 'Workspace'},
   {path: '/releases', label: 'Releases', icon: Rocket, group: 'Workspace'},
-  {path: '/assistant', label: 'Assistant', icon: Bot, group: 'Workspace', admin: true},
+  {path: '/channels', label: 'Channels', icon: Radio, group: 'Workspace', admin: true},
   {path: '/tools', label: 'Tools', icon: Wrench, group: 'Workspace', admin: true},
   {path: '/visitors', label: 'Visitors', icon: MessageSquareQuote, group: 'Workspace'},
   {path: '/evaluations/questions', label: 'Questions', icon: ListChecks, group: 'Evaluations'},

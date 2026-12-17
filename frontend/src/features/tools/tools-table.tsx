@@ -60,13 +60,13 @@ export function ToolsTable({catalog, onConfigure, onRemove, onToggle, onManage, 
         <TableBody>
           <TableRow>
             <TableCell>
-              <ToolName icon={BookOpen} name="Knowledge retrieval" detail="Searches the selected index. Visitors use the live release." />
+              <ToolName icon={BookOpen} name="Knowledge retrieval" detail="Searches the selected index. Visitors use the release their channel serves." />
             </TableCell>
             <TableCell data-label="Integration">Built-in</TableCell>
-            <TableCell data-label="Available in">{catalog.knowledge_enabled ? 'All chats' : 'Live and releases'}</TableCell>
+            <TableCell data-label="Available in">{catalog.knowledge_enabled ? 'All chats' : 'Latest and releases'}</TableCell>
             <TableCell data-label="Draft chat">{toggle('Knowledge retrieval', 'knowledge', catalog.knowledge_enabled)}</TableCell>
             <TableCell className="text-right">
-              <Link to="/assistant#answers" className={buttonVariants({variant: 'ghost', size: 'sm'})}>
+              <Link to="/channels#answers" className={buttonVariants({variant: 'ghost', size: 'sm'})}>
                 <Settings2 aria-hidden />
                 Configure
               </Link>

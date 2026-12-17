@@ -125,7 +125,9 @@ def test_failed_startup_closes_resources_before_serving(tmp_path):
     engine.return_value.dispose.assert_called_once()
     vectors.return_value.close.assert_called_once()
     queue.return_value.close.assert_called_once()
-    limiters.return_value.close.assert_called_once()
+    # Every limiter that opened before the failure is closed exactly once.
+    assert limiters.call_count > 0
+    assert limiters.return_value.close.call_count == limiters.call_count
 
 
 def test_shutdown_drains_chat_and_still_unwinds_after_close_failure(tmp_path):

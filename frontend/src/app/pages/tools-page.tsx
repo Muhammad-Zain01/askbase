@@ -92,8 +92,8 @@ export function ToolsPage() {
                   <DialogTitle>Activity in chat</DialogTitle>
                   <DialogDescription>
                     Choose who sees tool activity. Manage visitor citations in{' '}
-                    <Link to="/assistant#visitors" className="text-link">
-                      Assistant
+                    <Link to="/channels#answers" className="text-link">
+                      Answer settings
                     </Link>
                     .
                   </DialogDescription>

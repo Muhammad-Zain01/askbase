@@ -1,4 +1,4 @@
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 
 from app.core.errors import ServiceError
 from app.core.ids import new_id
@@ -26,12 +26,16 @@ class ReleaseRepository(OrgRepository):
         with self.read() as session:
             return session.get(Organization, org_id).last_release_number + 1
 
-    def in_use(self, org_id: str, number: int) -> bool:
+    def latest_number(self, org_id: str) -> int | None:
         with self.read() as session:
-            return session.scalar(select(EvaluationRun.id).where(
-                EvaluationRun.org_id == org_id, EvaluationRun.status.in_(("queued", "running")),
-                EvaluationRun.config["target"].as_string() == f"r{number}",
-            ).limit(1)) is not None
+            return session.scalar(select(func.max(Release.number)).where(Release.org_id == org_id))
+
+    def evaluating(self, org_id: str) -> set[int]:
+        """The releases that queued or running evaluations target."""
+        with self.read() as session:
+            targets = session.scalars(select(EvaluationRun.config["target"].as_string()).where(
+                EvaluationRun.org_id == org_id, EvaluationRun.status.in_(("queued", "running"))))
+            return {int(target[1:]) for target in targets if target and target[0] == "r" and target[1:].isdigit()}
 
     def add(self, org_id: str, number: int, settings: dict, point_count: int, name: str | None) -> dict:
         with self.write() as session:

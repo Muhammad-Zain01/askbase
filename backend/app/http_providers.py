@@ -5,6 +5,7 @@ from fastapi import Depends, Request
 
 from app.composition import ApiServices
 from app.controllers.assistant_controller import AssistantController
+from app.controllers.channel_controller import ChannelController
 from app.controllers.auth_controller import AuthController
 from app.controllers.conversation_controller import ConversationController
 from app.controllers.evaluation_controller import EvaluationController
@@ -46,6 +47,10 @@ async def get_tools(api: Api) -> ToolService:
 
 async def get_assistant_controller(api: Api) -> AssistantController:
     return AssistantController(api.assistants)
+
+
+async def get_channel_controller(api: Api) -> ChannelController:
+    return ChannelController(api.channels)
 
 
 async def get_auth_controller(api: Api) -> AuthController:
@@ -101,13 +106,14 @@ async def get_source_controller(api: Api) -> SourceController:
 
 
 async def get_visitor_controller(api: Api) -> VisitorController:
-    return VisitorController(api.visitors, api.assistants, api.visitor_limit, api.chat_pool)
+    return VisitorController(api.visitors, api.channels, api.visitor_limit, api.chat_pool)
 
 
 ConfigDep = Annotated[Settings, Depends(get_config)]
 VisitorUpdatesDep = Annotated[VisitorUpdates, Depends(get_visitor_updates)]
 ToolsDep = Annotated[ToolService, Depends(get_tools)]
 AssistantControllerDep = Annotated[AssistantController, Depends(get_assistant_controller)]
+ChannelControllerDep = Annotated[ChannelController, Depends(get_channel_controller)]
 AuthControllerDep = Annotated[AuthController, Depends(get_auth_controller)]
 ConversationControllerDep = Annotated[ConversationController, Depends(get_conversation_controller)]
 EvaluationControllerDep = Annotated[EvaluationController, Depends(get_evaluation_controller)]

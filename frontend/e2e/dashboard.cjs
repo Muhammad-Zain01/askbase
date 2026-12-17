@@ -126,7 +126,7 @@ module.exports = async function dashboard({page, origin, width, journey, passwor
   await metric('Feedback', '1 up · 1 down');
   const [org] = await (await page.request.get(api + '/orgs')).json();
   if (journey === 'E1-B') {
-    await metric('Live release', 'r1');
+    await metric('Web chat release', 'Release 1');
     await visible(page, 'Sharing on');
     const rows = await values(7);
     assert.deepEqual(rows.at(-2), ['2026-12-15', 'full', '1', '0', '0']);
@@ -161,13 +161,11 @@ module.exports = async function dashboard({page, origin, width, journey, passwor
   await page.getByRole('status', {name: 'Loading dashboard'}).waitFor();
   assert.equal(await page.getByText('3 completed exchanges').count(), 0);
   await switchOrganization();
-  await visible(page, 'Could not check the live release');
+  await metric('Web chat release', 'No release');
   await metric('Active conversations', '0');
   await finish();
-  await press(page, 'Try again');
-  await metric('Live release', 'No release');
-  await metric('Active conversations', '0');
-  assert.deepEqual(requests, ['7', '30', '7', '7']);
+  await metric('Web chat release', 'No release');
+  assert.deepEqual(requests, ['7', '30', '7']);
   const outsider = await page.context().browser().newContext();
   try {
     const signed = await outsider.request.post(api + '/auth/login', {data: {email: 'outsider@example.org', password}});

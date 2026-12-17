@@ -1,4 +1,4 @@
-import type {Exchange} from '@/lib/api';
+import type {Exchange, VisitorChannel} from '@/lib/api';
 import type {BadgeTone} from '@/ui/badge';
 
 export const ANSWER_STATUS: Record<Exchange['status'], {label: string; tone: BadgeTone}> = {
@@ -9,3 +9,6 @@ export const ANSWER_STATUS: Record<Exchange['status'], {label: string; tone: Bad
 };
 
 export const FEEDBACK_LABEL: Record<NonNullable<Exchange['feedback']>, string> = {up: 'Helpful', down: 'Not helpful'};
+
+/** What the Visitors lists call each channel. */
+export const CHANNEL_LABEL: Record<VisitorChannel, string> = {web: 'Web chat', api: 'API', slack: 'Slack'};

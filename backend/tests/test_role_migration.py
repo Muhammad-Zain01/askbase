@@ -62,7 +62,7 @@ def test_upgrade_preserves_frozen_selections_and_credential_ownership():
         upgrade(engine)
         with engine.connect() as db:
             query = db.exec_driver_sql
-            assert query("SELECT * FROM alembic_version").scalar() == "pg_0005"
+            assert query("SELECT * FROM alembic_version").scalar() == "pg_0008"
             assert query("SELECT org_id,provider,slot,encrypted_key FROM provider_credentials ORDER BY 1,2").all() == [
                 ("a", "openai", "primary", "cipher1"), ("a", "openrouter", "primary", "cipher2"),
                 ("b", "openrouter", "primary", "cipher3")]
@@ -109,16 +109,16 @@ def test_ambiguous_frozen_run_rolls_back_the_whole_upgrade():
             assert db.exec_driver_sql("SELECT count(*) FROM provider_credentials").scalar() == 3
 
 
-def test_rolled_back_alias_and_immutable_vectors_survive_upgrade(tmp_path):
+def test_release_vectors_survive_upgrade_and_every_channel_follows_latest(tmp_path):
     org = uuid4().hex
     with isolated_schema(initialize=False) as engine, closing(QdrantClient(
             url=os.environ["TEST_QDRANT_URL"], check_compatibility=False)) as client:
         populate(engine, org)
         vectors = VectorRepository(client, tmp_path, 10)
-        targets = [Target.of_release(1), Target.of_release(2), Target.live()]
+        targets = [Target.of_release(1), Target.of_release(2)]
 
         def manifest():
-            return vectors.live_number(org), [vectors.passages(org, target) for target in targets]
+            return [vectors.passages(org, target) for target in targets]
 
         try:
             for number, count, dimensions in [(1, 3, 1536), (2, 9, 3072)]:
@@ -127,17 +127,14 @@ def test_rolled_back_alias_and_immutable_vectors_survive_upgrade(tmp_path):
                                           chunk_size=500, chunk_overlap=20) for i in range(1, count + 1)]
                 vectors.store(org, dimensions, "document", passages, [[1.] + [0.] * (dimensions - 1)] * count)
                 assert vectors.publish(org, number) == count
-                vectors.set_live(org, number)
-            vectors.set_live(org, 1)
             before = manifest()
-            assert before[0] == 1 and list(map(len, before[1])) == [3, 9, 3]
+            assert list(map(len, before)) == [3, 9]
             upgrade(engine)
             assert manifest() == before
             with engine.connect() as db:
                 for table in ("ingestion_jobs", "usage_attempts"):
                     assert db.scalar(text(f"SELECT count(*) FROM {table} WHERE org_id=:org"), {"org": org}) == 0
         finally:
-            vectors.clear_live(org)
             for number in (1, 2):
                 if vectors.release_exists(org, number):
                     vectors.delete_release(org, number)

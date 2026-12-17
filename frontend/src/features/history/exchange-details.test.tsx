@@ -6,6 +6,7 @@ import {ExchangeDetails} from './exchange-details';
 const exchange: Exchange = {
   id: 'exchange-1',
   conversationId: 'conversation-1',
+  channel: 'web',
   question: 'How long is the trial?',
   answer: 'The trial lasts **30 days**. [1][3][4]',
   release: 2,

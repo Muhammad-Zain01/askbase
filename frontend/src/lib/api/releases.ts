@@ -7,7 +7,7 @@ const ReleaseSchema = z
     number: z.number().int().positive(),
     created_at: z.string(),
     point_count: z.number().int().nonnegative(),
-    live: z.boolean(),
+    in_use: z.boolean(),
     settings: z.object({
       chat_model: z.string(),
       embedding_model: z.string(),
@@ -21,8 +21,8 @@ const ReleaseSchema = z
     number: row.number,
     createdAt: row.created_at,
     passageCount: row.point_count,
-    /** True for the release visitors are served from. */
-    live: row.live,
+    /** True while a channel serves it or a queued or running evaluation targets it: it cannot be deleted. */
+    inUse: row.in_use,
     /** What the release answers with, frozen when it was published. */
     settings: {
       chatModel: row.settings.chat_model,
@@ -40,12 +40,9 @@ const base = (orgId: string) => `${orgBase(orgId)}/releases`;
 /** Every release still kept, newest first. */
 export const listReleases = (orgId: string, signal?: AbortSignal) => request(base(orgId), {}, z.array(ReleaseSchema), signal);
 
-/** Copies the draft into a new release and makes it live. */
+/** Copies the draft into a new release. Channels that follow the latest release serve it at once. */
 export const publishRelease = (orgId: string, name?: string) =>
   request(base(orgId), json('POST', {name: name?.trim() || undefined}), ReleaseSchema);
 
 export const deleteRelease = (orgId: string, number: number) =>
   requestNoContent(`${base(orgId)}/${number}`, {method: 'DELETE'});
-
-/** Points the live alias at this release: a rollback to an older one, or forward again. */
-export const makeReleaseLive = (orgId: string, number: number) => request(`${base(orgId)}/${number}/live`, {method: 'POST'}, ReleaseSchema);

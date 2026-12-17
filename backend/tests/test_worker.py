@@ -10,7 +10,10 @@ from unittest.mock import patch
 
 from sqlalchemy import event
 
+from channel_fixture import inbound
 from support import AppTestCase, ProviderHandler, REDIS_URL
+from test_channels import DeliveryCase
+from app.repositories.channel_repository import UNKNOWN_OUTCOME
 
 BROKER = os.environ.get("TEST_WORKER_REDIS_URL")
 
@@ -231,7 +234,7 @@ run_worker(Settings(database_url=os.environ["DATABASE_URL"], data_dir=Path(sys.a
                     }).status_code == 200
                 assert self.client.post(self.base + "/releases").json()["number"] == index
                 runs = self.base + "/evaluations/runs"
-                queued = self.client.post(runs, json={"target": "live", "document_id": document}).json()
+                queued = self.client.post(runs, json={"target": "latest", "document_id": document}).json()
                 run = runs + "/" + queued["run_id"]
                 wait_for(lambda: self.client.get(run).json()["status"] in ("completed", "failed"))
                 report = self.client.get(run).json()
@@ -268,7 +271,7 @@ run_worker(Settings(database_url=os.environ["DATABASE_URL"], data_dir=Path(sys.a
         child = context.Process(target=interrupt_rebuild, args=(config, provider, blocked))
 
         def live():
-            reply = chat_result(self.client.post(self.base + "/chat", json={"question": "How long?", "target": "live"}))
+            reply = chat_result(self.client.post(self.base + "/chat", json={"question": "How long?", "target": "latest"}))
             assert "30 days" in reply["answer"]
             assert self.provider.credentials[-3:] == ["Bearer test-only"] * 3
 
@@ -332,3 +335,108 @@ def interrupt_after_embedding(config, provider, blocked):
 
     with patch.object(UsageRepository, "finish", pause):
         run_worker(config)
+
+
+class ProcessAdapter:
+    """The fake adapter inside a worker process. It tells the test when a reply starts, can hold it there, and leaves a
+    marker file for every attempt, so the test sees what another process sent."""
+
+    def __init__(self, folder, begun=None, hold=False):
+        self.folder, self.begun, self.hold = Path(folder), begun, hold
+
+    def send(self, credentials, thread_key, text):
+        (self.folder / f"attempt-{os.getpid()}").touch()
+        if self.begun is not None:
+            self.begun.set()
+        if self.hold:
+            Event().wait(60)
+
+
+def worker_with_adapter(config, provider, folder, begun, hold, block_ingestion):
+    from app.services.ingestion_service import IngestionService
+    from app.workers.worker import run_worker
+    from workspace import configure_provider
+
+    configure_provider(provider)
+
+    def pause(*args, **kwargs):
+        begun.set()
+        Event().wait(60)
+
+    with (patch("app.composition.channel_adapters", lambda: {"slack": ProcessAdapter(folder, begun, hold)}),
+          patch.object(IngestionService, "index_upload", pause) if block_ingestion
+          else patch.object(IngestionService, "index_upload", IngestionService.index_upload)):
+        run_worker(config)
+
+
+@skipUnless(BROKER and BROKER != REDIS_URL, "Set a separate TEST_WORKER_REDIS_URL for the worker process")
+class DeliveryWorkerTests(DeliveryCase):
+    def start(self, config, provider, begun, *, hold=False, block_ingestion=False):
+        from multiprocessing import get_context
+
+        folder = Path(self.storage.name)
+        child = get_context("spawn").Process(target=worker_with_adapter,
+                                             args=(config, provider, folder, begun, hold, block_ingestion))
+        child.start()
+        self.addCleanup(lambda: (child.kill(), child.join(10)))
+        return child
+
+    def wait_for(self, check, message):
+        deadline = monotonic() + 25
+        while not check():
+            self.assertLess(monotonic(), deadline, message)
+            sleep(0.1)
+
+    def setUp(self):
+        from contextlib import closing
+        from dataclasses import replace
+        from functools import partial
+
+        from app.workers.celery_queue import create_celery, publish_delivery
+
+        super().setUp()
+        self.config = replace(self.settings, redis_url=BROKER)
+        self.provider_url = f"http://127.0.0.1:{self.provider.server_port}/api/v1"
+        self.queue = self.enterContext(closing(create_celery(BROKER)))
+        self.publish = partial(publish_delivery, self.queue)
+
+    def attempts(self):
+        return sorted(path.name for path in Path(self.storage.name).glob("attempt-*"))
+
+    def test_a_reply_is_sent_once_while_an_ingestion_holds_the_organization(self):
+        from multiprocessing import get_context
+
+        job = self.upload("second.md", b"Refunds take 5 days.", execute=False).json()["job_id"]
+        delivery_id = self.receive()
+        begun = get_context("spawn").Event()
+        self.start(self.config, self.provider_url, begun, block_ingestion=True)
+        self.assertTrue(begun.wait(30), "the ingestion is holding the organization")
+        repository = self.services.ingestion_jobs.repository
+        self.assertEqual(repository.get(self.org_id, job)["status"], "running")
+        self.publish(self.org_id, delivery_id)
+        self.publish(self.org_id, delivery_id)  # a duplicate task
+        self.wait_for(lambda: self.delivery(delivery_id)[0] == "sent", "the delivery waited for the ingestion")
+        self.assertEqual(repository.get(self.org_id, job)["status"], "running")
+        sleep(1)
+        self.assertEqual((len(self.attempts()), self.count("visitor_exchanges")), (1, 1))
+        self.assertEqual(len(self.model_calls()), 1)
+
+    def test_a_reply_cut_off_by_a_crash_is_failed_on_restart_and_never_sent_again(self):
+        from multiprocessing import get_context
+
+        delivery_id = self.receive()
+        begun = get_context("spawn").Event()
+        first = self.start(self.config, self.provider_url, begun, hold=True)
+        self.publish(self.org_id, delivery_id)
+        self.assertTrue(begun.wait(30), "the reply began")
+        self.assertEqual(self.delivery(delivery_id)[0], "sending")
+        first.kill()
+        first.join(10)
+        queued = self.receive(inbound("E2", thread="T2"))
+        unused = get_context("spawn").Event()  # Kept alive until the new worker has started.
+        self.start(self.config, self.provider_url, unused)
+        self.wait_for(lambda: self.delivery(delivery_id)[0] == "failed", "the interrupted reply was not failed")
+        self.assertEqual(self.delivery(delivery_id)[1], UNKNOWN_OUTCOME)
+        self.wait_for(lambda: self.delivery(queued)[0] == "sent", "a queued row was not redispatched on restart")
+        self.assertEqual(len(self.attempts()), 2, "one attempt each: the crashed reply was not repeated")
+        self.assertEqual(self.count("visitor_exchanges"), 2)

@@ -15,8 +15,8 @@ const dashboard = z.strictObject({
   effective_from: z.iso.datetime(),
   computed_at: z.iso.datetime(),
   published: z.boolean(),
-  release_status: z.enum(['none', 'live', 'unavailable']),
-  live_release: z.int().positive().nullable(),
+  release: z.int().positive().nullable(),
+  pinned: z.boolean(),
   active_conversations: count,
   completed: count,
   unanswered: count,
@@ -24,7 +24,7 @@ const dashboard = z.strictObject({
   down: count,
   daily: z.array(daily).max(30),
 }).refine((data) => {
-  if ((data.release_status === 'live') !== (data.live_release !== null)) return false;
+  if (data.pinned && data.release === null) return false;
   if (data.days !== data.daily.length || data.active_conversations > data.completed || data.up + data.down > data.completed) return false;
   const start = Date.parse(data.requested_from);
   const effective = Date.parse(data.effective_from);

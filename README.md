@@ -64,9 +64,9 @@ Tools run in the workspace's draft chat today. Published assistants answer from 
 
 | | |
 | --- | --- |
-| **Dashboard** | See the live release, daily visitor activity, unanswered questions and feedback. Owners and admins can also review usage and spend. |
-| **Releases** | Work on a private draft, publish a fixed copy and roll back when needed. |
-| **Sharing** | A hosted chat page, a website widget and OpenAI-compatible Chat Completions and Responses for text. |
+| **Dashboard** | See the release Web chat serves, daily visitor activity, unanswered questions and feedback. Owners and admins can also review usage and spend. |
+| **Releases** | Work on a private draft, publish a fixed copy and pin a channel to an earlier one when needed. |
+| **Channels** | Turn on a hosted chat page, a website widget, OpenAI-compatible Chat Completions and Responses for text, and Slack for allowed people, each with its own switch. |
 | **Visitor history** | Review conversations and feedback, and turn questions into test cases. |
 | **Teams** | Each organization has its own sources, settings and member roles. |
 | **Models** | Choose OpenAI, Anthropic, Gemini or OpenRouter for chat. Configure indexing and evaluation models separately. |
@@ -98,7 +98,7 @@ Tools run in the workspace's draft chat today. Published assistants answer from 
   <tr>
     <td align="center">
       <img src="docs/screenshots/hosted.png" alt="Hosted public assistant page"><br>
-      <b>🤖 Hosted assistant</b><br><sub>A public chat page for your live release.</sub>
+      <b>🤖 Hosted assistant</b><br><sub>A public chat page for your latest release.</sub>
     </td>
     <td align="center">
       <img src="docs/screenshots/visitors.png" alt="Visitor conversations with feedback"><br>

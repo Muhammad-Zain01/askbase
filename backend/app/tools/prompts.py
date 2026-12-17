@@ -23,3 +23,12 @@ ANSWER_PROMPT = (
     "use kind='insufficient_information', explain that the available sources do not provide "
     "enough evidence, and return an empty citation_ids array."
 )
+
+# One server-owned formatting line per push channel, added to that channel's turn prompt only.
+CHANNEL_FORMATTING = {
+    "slack": (
+        "You are replying in Slack. Keep the reply short, use Slack mrkdwn (*bold*, _italic_, `code`, "
+        "bulleted lines) and no headings or tables, and list each cited source as a footnote line "
+        "under the reply."
+    ),
+}

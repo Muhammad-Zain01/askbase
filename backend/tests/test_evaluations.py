@@ -204,12 +204,28 @@ class EvaluationTests(EvaluationHarness):
         report = self.client.get(f"{self.base}/evaluations/runs/{result.json()['run_id']}")
         self.assertEqual(report.json()["config"]["target"], "r1")
 
+    def test_a_release_a_queued_run_targets_cannot_be_deleted_or_pruned_until_it_finishes(self):
+        dataset_id=self.generate()['dataset_id']; self.approve(dataset_id)
+        for _ in range(2):
+            self.assertEqual(self.client.post(f'{self.base}/releases').status_code,201)
+        run=self.client.post(f'{self.base}/evaluations/runs',json={'dataset_id':dataset_id,'target':'r1'})
+        self.assertEqual(run.status_code,202,run.text)
+        self.assertTrue(next(r for r in self.client.get(f'{self.base}/releases').json() if r['number']==1)['in_use'])
+        refused=self.client.delete(f'{self.base}/releases/1')
+        self.assertEqual((refused.status_code,refused.json()['detail']),(409,'Wait for the evaluation using this release to finish.'))
+        self.services.releases.retention=1
+        self.services.releases.prune(self.org_id)
+        self.assertEqual([r['number'] for r in self.client.get(f'{self.base}/releases').json()],[2,1])
+        with patch.object(self.service.adapter,'score',return_value={}):
+            self.service.process(self.claim())
+        self.assertEqual(self.client.delete(f'{self.base}/releases/1').status_code,204)
+
     def test_a_run_can_test_a_release_that_the_draft_has_moved_past(self):
         dataset_id=self.generate()['dataset_id']; self.approve(dataset_id)
         self.assertEqual(self.client.post(f'{self.base}/releases').status_code,201)
         self.upload('exchanges.md',b'Exchanges are accepted within seven days.')
         self.client.patch(f'{self.base}/settings',json={'chat_model':'test/newer'})
-        response=self.client.post(f'{self.base}/evaluations/runs',json={'dataset_id':dataset_id,'target':'live'})
+        response=self.client.post(f'{self.base}/evaluations/runs',json={'dataset_id':dataset_id,'target':'latest'})
         self.assertEqual(response.status_code,202,response.text)
         run_id=response.json()['run_id']
         # The report names the release live was at that moment and the settings that release was published with.
@@ -232,12 +248,12 @@ class EvaluationTests(EvaluationHarness):
         self.client.post(f'{self.base}/releases')
         self.client.patch(f'{self.base}/assistant',json={'instructions':'Be thorough.','top_k':4})
         configs={}
-        for target in ('draft','live'):
+        for target in ('draft','latest'):
             run=self.client.post(f'{self.base}/evaluations/runs',json={'dataset_id':dataset_id,'target':target}).json()
             configs[target]=self.client.get(f'{self.base}/evaluations/runs/{run["run_id"]}').json()['config']
-        self.assertEqual((configs['draft']['target'],configs['live']['target']),('draft','r1'))
-        self.assertEqual(configs['draft']['dataset_fingerprint'],configs['live']['dataset_fingerprint'])
-        self.assertEqual([(configs[t]['rag']['instructions'],configs[t]['rag']['top_k']) for t in ('draft','live')],
+        self.assertEqual((configs['draft']['target'],configs['latest']['target']),('draft','r1'))
+        self.assertEqual(configs['draft']['dataset_fingerprint'],configs['latest']['dataset_fingerprint'])
+        self.assertEqual([(configs[t]['rag']['instructions'],configs[t]['rag']['top_k']) for t in ('draft','latest')],
                          [('Be thorough.',4),('Be brief.',2)])
 
     def test_document_report_includes_errors_beyond_the_first_page(self):
@@ -265,7 +281,7 @@ class EvaluationTests(EvaluationHarness):
         self.client.post(self.base + "/releases")
         assert self.client.delete(self.base + "/documents/" + self.doc["id"]).status_code == 204
         url = self.base + "/evaluations/runs"
-        run = self.client.post(url, json={"dataset_id": dataset, "target": "live"}).json()
+        run = self.client.post(url, json={"dataset_id": dataset, "target": "latest"}).json()
         with patch.object(self.service.adapter, "score", return_value={}):
             self.service.process(self.claim())
         assert self.client.get(url + "/" + run["run_id"]).json()["status"] == "completed"
@@ -288,7 +304,7 @@ class EvaluationTests(EvaluationHarness):
     def test_a_run_needs_a_real_target(self):
         dataset_id=self.generate()['dataset_id']; self.approve(dataset_id)
         url=f'{self.base}/evaluations/runs'
-        self.assertEqual(self.client.post(url,json={'dataset_id':dataset_id,'target':'live'}).status_code,409)
+        self.assertEqual(self.client.post(url,json={'dataset_id':dataset_id,'target':'latest'}).status_code,409)
         self.client.post(f'{self.base}/releases')
         self.assertEqual(self.client.post(url,json={'dataset_id':dataset_id,'target':'r4'}).status_code,404)
         self.assertEqual(self.client.post(url,json={'dataset_id':dataset_id,'target':'soon'}).status_code,422)

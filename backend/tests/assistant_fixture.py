@@ -56,7 +56,8 @@ def check_assistant(engine: Engine, case: str, requests: list) -> None:
     with engine.connect() as db:
         org = db.execute(text("select id from organizations where name = 'Workspace A'")).scalar_one()
         saved = db.execute(text("""
-            select instructions, top_k, show_sources, published from assistants where org_id = :org
+            select instructions, top_k, show_sources,
+              exists (select 1 from channels c where c.org_id = a.org_id and c.enabled) from assistants a where org_id = :org
         """), {"org": org}).one()
         if case == "E3-B":
             rows = db.execute(text("select role from messages where org_id = :org"), {"org": org})

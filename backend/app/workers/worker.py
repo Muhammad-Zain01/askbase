@@ -11,7 +11,9 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.composition import Services, shared_services
 from app.core.config import Settings
 from app.core.process_lock import OrgLocks, ProcessLock
-from app.workers.celery_queue import EVALUATION_QUEUE, EVALUATION_TASK, INGESTION_QUEUE, INGESTION_TASK
+from app.workers.celery_queue import (
+    CHANNEL_QUEUE, CHANNEL_TASK, EVALUATION_QUEUE, EVALUATION_TASK, INGESTION_QUEUE, INGESTION_TASK,
+)
 
 
 MAINTENANCE_SECONDS = 15 * 60
@@ -46,10 +48,15 @@ def run_worker(settings: Settings) -> None:
 def consume_jobs(settings: Settings) -> None:
     with shared_services(settings) as services:
         celery = services.queue
-        work = OrgLocks(settings.data_dir / "locks", "background")
-        queues = {INGESTION_TASK: services.ingestion_jobs, EVALUATION_TASK: services.evaluations}
+        # Replies to people wait on their own lock, so a long ingestion for the organization never delays them.
+        locks = {"background": OrgLocks(settings.data_dir / "locks", "background"),
+                 "channels": OrgLocks(settings.data_dir / "locks", "channels")}
+        queues = {INGESTION_TASK: services.ingestion_jobs, EVALUATION_TASK: services.evaluations,
+                  CHANNEL_TASK: services.channel_deliveries}
 
         def register(name, service):
+            work = locks["channels" if name == CHANNEL_TASK else "background"]
+
             @celery.task(name=name, bind=True, acks_late=True, max_retries=None)
             def execute(task, org_id: str, job_id: str):
                 # Defer busy organizations in the broker instead of occupying a thread.
@@ -87,7 +94,7 @@ def consume_jobs(settings: Settings) -> None:
         try:
             celery.worker_main([
                 "worker", "--pool=threads", f"--concurrency={settings.worker_concurrency}", "--loglevel=INFO", "--queues",
-                f"{EVALUATION_QUEUE},{INGESTION_QUEUE}",
+                f"{EVALUATION_QUEUE},{INGESTION_QUEUE},{CHANNEL_QUEUE}",
             ])
         finally:
             stopped.set()

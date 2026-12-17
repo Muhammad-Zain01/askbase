@@ -11,6 +11,7 @@ class VisitorExchange(OrgOwned, Base):
     __tablename__ = "visitor_exchanges"
     __table_args__ = (
         CheckConstraint("status IN ('pending', 'answered', 'conversation', 'no_answer')", name="ck_visitor_exchange_status"),
+        CheckConstraint("channel IN ('web', 'api', 'slack')", name="ck_visitor_exchange_channel"),
         CheckConstraint("feedback IS NULL OR feedback IN ('up', 'down')", name="ck_visitor_exchange_feedback"),
         Index("ix_visitor_exchanges_org_created", "org_id", "created_at"),
         Index("ix_visitor_exchanges_org_conversation", "org_id", "conversation_id", "created_at"),
@@ -27,4 +28,8 @@ class VisitorExchange(OrgOwned, Base):
     feedback: Mapped[str | None] = mapped_column(Text)
     # The evaluation question made from this exchange. Deleting that question makes the exchange available again.
     promoted_case_id: Mapped[str | None] = mapped_column(Text, ForeignKey("evaluation_cases.id", ondelete="SET NULL"))
+    # The door the question came through: a channel kind, not a reference, so history outlives a disconnected channel.
+    channel: Mapped[str] = mapped_column(Text, server_default="web")
+    # The provider's sender id for push channels. Deleted with the row.
+    sender: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[str] = mapped_column(Text)

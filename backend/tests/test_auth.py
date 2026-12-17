@@ -166,7 +166,9 @@ class RoleTests(AuthCase):
             self.member.delete(f"{self.base}/releases/1"),
             self.member.get(f"{self.base}/assistant"),
             self.member.patch(f"{self.base}/assistant", json={"top_k": 3}),
-            self.member.post(f"{self.base}/assistant/keys", json={"name": "Site"}),
+            self.member.post(f"{self.base}/channels/api/keys", json={"name": "Site"}),
+            self.member.get(f"{self.base}/channels"),
+            self.member.patch(f"{self.base}/channels/web", json={"enabled": False}),
             self.member.patch(f"{self.base}/evaluations/settings", json={}),
             self.member.patch(self.base, json={"name": "Mine now"}),
             self.member.post(f"{self.base}/members", json={"email": "x@example.com", "password": PASSWORD}),
@@ -174,7 +176,7 @@ class RoleTests(AuthCase):
         self.assertEqual([r.status_code for r in forbidden], [403] * len(forbidden))
 
     def test_admins_manage_the_assistant_and_people_but_not_owners(self):
-        self.assertEqual(self.admin.post(f"{self.base}/assistant/keys", json={"name": "Site"}).status_code, 201)
+        self.assertEqual(self.admin.post(f"{self.base}/channels/api/keys", json={"name": "Site"}).status_code, 201)
         self.assertEqual(self.admin.patch(self.base, json={"name": "Acme Inc"}).status_code, 200)
         self.assertEqual(self.admin.post(f"{self.base}/members", json={"email": "x@example.com", "password": PASSWORD}).status_code, 201)
         owner_id = self.client.get("/api/v1/auth/me").json()["id"]
@@ -215,16 +217,17 @@ class MembershipIsolationTests(AuthCase):
         outsider.post("/api/v1/auth/login", json={"email": "sam@example.com", "password": PASSWORD})
         self.assertEqual([o["name"] for o in self.client.get("/api/v1/orgs").json()], ["Acme"])
         base = self.base_of(theirs["id"])
-        for method, path in (("get", ""), ("get", "/documents"), ("get", "/releases"), ("get", "/assistant"),
+        for method, path in (("get", ""), ("get", "/documents"), ("get", "/releases"), ("get", "/assistant"), ("get", "/channels"),
                              ("get", "/members"), ("get", "/visitors"), ("get", "/evaluations/settings")):
             self.assertEqual(getattr(self.client, method)(base + path).status_code, 404, path)
         self.assertEqual(self.client.post(f"{base}/members", json={"email": "x@example.com", "password": PASSWORD}).status_code, 404)
-        self.assertEqual(self.client.post(f"{base}/assistant/keys", json={"name": "Site"}).status_code, 404)
+        self.assertEqual(self.client.post(f"{base}/channels/api/keys", json={"name": "Site"}).status_code, 404)
 
     def test_every_workspace_route_needs_a_signed_in_member(self):
         anonymous = self.browser()
         spec = anonymous.get("/openapi.json").json()
-        open_paths = ("/api/v1/auth/", "/api/v1/public/", "/api/v1/responses")
+        # The webhook of a channel is signed by the provider, not by a member.
+        open_paths = ("/api/v1/auth/", "/api/v1/public/", "/api/v1/responses", "/api/v1/channels/")
         for path, methods in spec["paths"].items():
             if not path.startswith("/api/") or path.startswith(open_paths):
                 continue

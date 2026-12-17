@@ -4,6 +4,8 @@ EVALUATION_TASK = "askbase.evaluate"
 EVALUATION_QUEUE = "askbase.evaluations"
 INGESTION_TASK = "askbase.ingest"
 INGESTION_QUEUE = "askbase.ingestion"
+CHANNEL_TASK = "askbase.deliver"
+CHANNEL_QUEUE = "askbase.channels"
 
 
 def create_celery(redis_url: str) -> Celery:
@@ -26,3 +28,7 @@ def publish_evaluation(app: Celery, org_id: str, job_id: str) -> None:
 
 def publish_ingestion(app: Celery, org_id: str, job_id: str) -> None:
     app.send_task(INGESTION_TASK, args=(org_id, job_id), queue=INGESTION_QUEUE, retry=False)
+
+
+def publish_delivery(app: Celery, org_id: str, delivery_id: str) -> None:
+    app.send_task(CHANNEL_TASK, args=(org_id, delivery_id), queue=CHANNEL_QUEUE, retry=False)

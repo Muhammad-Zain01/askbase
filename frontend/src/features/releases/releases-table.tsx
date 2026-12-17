@@ -1,17 +1,16 @@
-import {MoreHorizontal, Trash2, Undo2} from 'lucide-react';
+import {MoreHorizontal, Trash2} from 'lucide-react';
 import type {Release} from '@/lib/api/releases';
 import {releaseLabel} from './target';
 import {formatDateTime, pluralize} from '@/lib/format';
 import {Badge} from '@/ui/badge';
 import {Button} from '@/ui/button';
 import {Card, CardFooter, CardHeader} from '@/ui/card';
-import {Menu, MenuContent, MenuItem, MenuTrigger} from '@/ui/menu';
+import {Menu, MenuContent, MenuItem, MenuLabel, MenuTrigger} from '@/ui/menu';
 import {Table, TableBody, TableCell, TableHead, TableHeaderCell, TableRow} from '@/ui/table';
 
-/** Every release still kept, newest first. The live one is marked; any other can be made live again from its menu. */
-export function ReleasesTable({releases, onMakeLive, onDelete}: {
+/** Every release still kept, newest first. The newest is marked. A release a channel serves or an evaluation targets cannot be deleted. */
+export function ReleasesTable({releases, onDelete}: {
   releases: Release[];
-  onMakeLive?: (release: Release) => void;
   onDelete?: (release: Release) => void;
 }) {
   return (
@@ -32,13 +31,13 @@ export function ReleasesTable({releases, onMakeLive, onDelete}: {
           </tr>
         </TableHead>
         <TableBody>
-          {releases.map((release) => (
+          {releases.map((release, index) => (
             <TableRow key={release.number}>
               <TableCell className="whitespace-nowrap">
                 <span className="flex min-w-0 items-center gap-2">
                   <span className="min-w-0 whitespace-normal font-medium [overflow-wrap:anywhere]">{release.name || `Release ${release.number}`}</span>
                   {release.name ? <span className="text-xs text-muted">#{release.number}</span> : null}
-                  {release.live ? <Badge tone="success" dot>Live</Badge> : null}
+                  {index === 0 ? <Badge tone="success" dot>Latest</Badge> : null}
                 </span>
               </TableCell>
               <TableCell data-label="Published" className="whitespace-nowrap text-xs tabular-nums text-muted">{formatDateTime(release.createdAt)}</TableCell>
@@ -49,7 +48,7 @@ export function ReleasesTable({releases, onMakeLive, onDelete}: {
                 {release.settings.chunkSize}/{release.settings.chunkOverlap} · top {release.settings.topK}
               </TableCell>
               <TableCell>
-                {release.live || !onMakeLive ? null : (
+                {!onDelete || releases.length < 2 ? null : (
                   <Menu>
                     <MenuTrigger asChild>
                       <Button variant="ghost" size="icon-sm" aria-label={`Actions for ${releaseLabel(release)}`}>
@@ -57,14 +56,10 @@ export function ReleasesTable({releases, onMakeLive, onDelete}: {
                       </Button>
                     </MenuTrigger>
                     <MenuContent align="end">
-                      <MenuItem onSelect={() => onMakeLive(release)}>
-                        <Undo2 aria-hidden /> Make live
+                      <MenuItem tone="danger" disabled={release.inUse} onSelect={() => onDelete(release)}>
+                        <Trash2 aria-hidden /> Delete release
                       </MenuItem>
-                      {onDelete && releases.length > 1 ? (
-                        <MenuItem tone="danger" onSelect={() => onDelete(release)}>
-                          <Trash2 aria-hidden /> Delete release
-                        </MenuItem>
-                      ) : null}
+                      {release.inUse ? <MenuLabel className="max-w-56 whitespace-normal font-normal">In use by a channel or a running evaluation. Change the channel's release first.</MenuLabel> : null}
                     </MenuContent>
                   </Menu>
                 )}
@@ -73,7 +68,7 @@ export function ReleasesTable({releases, onMakeLive, onDelete}: {
           ))}
         </TableBody>
       </Table>
-      <CardFooter className="text-xs text-muted">Publishing keeps the newest releases and the live one. Retrieval shows chunk size/overlap and top K.</CardFooter>
+      <CardFooter className="text-xs text-muted">Publishing keeps the newest releases and any release in use. Retrieval shows chunk size/overlap and top K.</CardFooter>
     </Card>
   );
 }

@@ -58,6 +58,8 @@ class Turn:
     events: Events | None = None
     evaluation: bool = False
     user_id: str | None = None
+    # The usage channel of a visitor turn. It picks the server's formatting line for that channel's prompt.
+    channel: str | None = None
     evidence_limit: int = MAX_EVIDENCE_BYTES
     web_urls: dict[str, None] = field(default_factory=dict)
     ids: dict[tuple[str, str], int] = field(default_factory=dict)

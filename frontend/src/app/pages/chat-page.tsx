@@ -24,7 +24,7 @@ import {InfoTip} from '@/ui/info-tip';
 import {Sheet, SheetContent} from '@/ui/sheet';
 import {Tooltip} from '@/ui/tooltip';
 
-function ConversationBody({conversation, live, onRetry, onOpenCitation, onInspect, inspectedId}: {conversation: Conversation; live?: boolean; onRetry: () => void; onOpenCitation: (citation: Citation) => void; onInspect: (message: ChatMessage) => void; inspectedId: string | undefined}) {
+function ConversationBody({conversation, released, onRetry, onOpenCitation, onInspect, inspectedId}: {conversation: Conversation; released?: boolean; onRetry: () => void; onOpenCitation: (citation: Citation) => void; onInspect: (message: ChatMessage) => void; inspectedId: string | undefined}) {
   if (conversation.status === 'loading') return <MessagesSkeleton />;
   if (conversation.status === 'error') {
     return (
@@ -46,7 +46,7 @@ function ConversationBody({conversation, live, onRetry, onOpenCitation, onInspec
       </Alert>
     );
   }
-  if (!conversation.messages.length && !conversation.pending) return <StartHere target={conversation.target} live={live} />;
+  if (!conversation.messages.length && !conversation.pending) return <StartHere target={conversation.target} released={released} />;
   return (
     <div className="space-y-5" role="log" aria-label="Conversation" aria-live="polite">
       {conversation.messages.map((message) => (
@@ -63,9 +63,9 @@ export function ChatPage() {
   const conversation = useConversation(key);
   const {target} = conversation;
   const releases = useReleases();
-  const live = releases.data?.some(release => release.live);
+  const released = releases.data ? releases.data.length > 0 : undefined;
   const options = targetOptions(releases.data ?? []);
-  if (live) options.splice(1, 0, {value: 'live', label: 'Live', detail: 'follows publication'});
+  if (released) options.splice(1, 0, {value: 'latest', label: 'Latest', detail: 'newest release'});
   const unavailable = !options.some(option => option.value === target);
   if (unavailable) options.push({value: target, label: targetLabel(target)});
   const {setTarget, setDraft, send, stop, dismissError, forget} = useChat();
@@ -116,7 +116,7 @@ export function ChatPage() {
           </Button>
           <h1 className="truncate text-sm font-medium">{title}</h1>
           <InfoTip label="chat answers" side="bottom">
-            <p>Draft can use enabled tools. Live follows the current publication. Choose a numbered release to keep asking about the same snapshot.</p>
+            <p>Draft can use enabled tools. Latest follows the newest release. Choose a numbered release to keep asking about the same snapshot.</p>
           </InfoTip>
           <div className="ml-auto shrink-0">
             <Select aria-label="Answer from" options={options} value={target} onValueChange={value => setTarget(key, value)} disabled={conversation.pending || conversation.status !== 'ready'} className="h-8 w-36 text-xs" />
@@ -129,7 +129,7 @@ export function ChatPage() {
         </header>
         <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto">
           <div className="mx-auto flex min-h-full w-full max-w-[720px] flex-col gap-5 px-4 py-5">
-            <ConversationBody conversation={conversation} live={live} onRetry={() => forget(key)} onOpenCitation={setOpenCitation} onInspect={inspect} inspectedId={inspected?.id} />
+            <ConversationBody conversation={conversation} released={released} onRetry={() => forget(key)} onOpenCitation={setOpenCitation} onInspect={inspect} inspectedId={inspected?.id} />
           </div>
         </div>
 

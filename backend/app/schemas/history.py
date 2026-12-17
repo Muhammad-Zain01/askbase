@@ -26,6 +26,7 @@ class ExchangePassage(BaseModel):
 class ExchangeResponse(BaseModel):
     id: str
     conversation_id: str
+    channel: Literal["web", "api", "slack"]
     release: int
     question: str
     answer: str
@@ -52,6 +53,8 @@ ConversationStatus = Literal["live", "ended"]
 class ConversationSummary(BaseModel):
     id: str
     title: str
+    # Where the conversation began.
+    channel: Literal["web", "api", "slack"]
     last_activity_at: str
     exchange_count: int
     helpful_count: int

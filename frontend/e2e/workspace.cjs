@@ -63,8 +63,7 @@ async function evaluate(page) {
     assert.equal(release.status(), 201);
     assert.equal((await release.json()).number, number);
   }
-  const published = await page.request.patch(org + '/assistant', {data: {published: true}});
-  assert.equal(published.status(), 200);
+  for (const kind of ['web', 'api']) assert.equal((await page.request.patch(org + '/channels/' + kind, {data: {enabled: true}})).status(), 200);
   const visitor = await page.context().browser().newContext();
   try {
     const url = origin + '/api/v1/public/assistants/' + tenant.id;
@@ -283,14 +282,14 @@ async function streamRecovery(page, failures, requests) {
   const [tenant] = await (await page.request.get(origin + '/api/v1/orgs')).json();
   const org = origin + '/api/v1/orgs/' + tenant.id;
   assert.equal((await page.request.post(org + '/releases')).status(), 201);
-  assert.equal((await page.request.patch(org + '/assistant', {data: {published: true}})).status(), 200);
+  for (const kind of ['web', 'api']) assert.equal((await page.request.patch(org + '/channels/' + kind, {data: {enabled: true}})).status(), 200);
   await page.goto(origin + '/chat');
   assert.match(await send(page, 'Reject this request'), /provider rejected the API key/);
   assert.deepEqual(await (await page.request.get(org + '/sessions')).json(), []);
   const invalid = await page.request.post(org + '/chat', {data: {question: ''}});
   assert.equal(invalid.status(), 422);
   assert.deepEqual((await invalid.json()).detail[0].loc, ['body', 'question']);
-  const key = await (await page.request.post(org + '/assistant/keys', {data: {name: 'fixture'}})).json();
+  const key = await (await page.request.post(org + '/channels/api/keys', {data: {name: 'fixture'}})).json();
   const rejected = await page.request.post(origin + '/api/v1/responses', {
     headers: {Authorization: 'Bearer ' + key.key}, data: {question: 'Reject this request'},
   });

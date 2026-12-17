@@ -1,5 +1,5 @@
 // What a visitor's browser calls: the hosted page and the widget. No owner sign-in; the backend answers only
-// while the assistant is published, and only from its live release.
+// while Web chat is on, and only from the release its channel serves.
 import {ActivitySchema, streamAnswer, type Progress} from './agent-stream';
 import {z} from 'zod';
 import {json, request, requestNoContent} from './http';

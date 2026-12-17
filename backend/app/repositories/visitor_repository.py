@@ -5,6 +5,7 @@ from sqlalchemy import delete, func, select
 
 from app.core.errors import ServiceError
 
+from app.models.channel import ChannelDelivery
 from app.models.visitor import VisitorExchange
 from app.repositories.base import OrgRepository, row, utc_now
 
@@ -21,7 +22,8 @@ class VisitorRepository(OrgRepository):
                 raise ServiceError(400, "The previous response is unavailable.")
 
     def start(self, org_id: str, release: int, question: str, *, previous_exchange_id: str | None,
-              retention_days: int, response_id: str | None = None) -> tuple[str, list[dict]]:
+              retention_days: int, response_id: str | None = None, channel: str = "web",
+              sender: str | None = None) -> tuple[str, list[dict]]:
         exchange_id = response_id or uuid4().hex
         with self.write() as session:
             previous = self.find(session, VisitorExchange, org_id, previous_exchange_id) if previous_exchange_id else None
@@ -48,7 +50,7 @@ class VisitorRepository(OrgRepository):
             item = VisitorExchange(id=exchange_id, org_id=org_id, conversation_id=conversation_id,
                                    previous_exchange_id=parent_id, release=release, question=question, answer="",
                                    status="pending", sources=[], feedback=None, promoted_case_id=None,
-                                   created_at=utc_now())
+                                   channel=channel, sender=sender, created_at=utc_now())
             session.add(item)
             return exchange_id, history
 
@@ -64,17 +66,21 @@ class VisitorRepository(OrgRepository):
             ))
 
     def purge(self, org_id: str, retention_days: int) -> None:
-        """Deletes the organization's exchanges older than its retention period."""
+        """Deletes the organization's exchanges, and the channel deliveries, older than its retention period."""
         expired = VisitorExchange.created_at < cutoff(retention_days)
         abandoned = (VisitorExchange.status == "pending") & (
             VisitorExchange.created_at < (datetime.now(timezone.utc) - timedelta(minutes=10)).isoformat()
         )
         conditions = (VisitorExchange.org_id == org_id, expired | abandoned)
+        old_deliveries = (ChannelDelivery.org_id == org_id, ChannelDelivery.created_at < cutoff(retention_days))
         with self.read() as session:
-            if session.scalar(select(VisitorExchange.id).where(*conditions).limit(1)) is None:
-                return
+            nothing = (session.scalar(select(VisitorExchange.id).where(*conditions).limit(1)) is None
+                       and session.scalar(select(ChannelDelivery.id).where(*old_deliveries).limit(1)) is None)
+        if nothing:
+            return
         with self.write() as session:
             session.execute(delete(VisitorExchange).where(*conditions))
+            session.execute(delete(ChannelDelivery).where(*old_deliveries))
 
     def search(self, org_id: str, *, status: str | None, feedback: str | None, release: int | None,
              limit: int, offset: int) -> tuple[list[dict], int]:
@@ -103,6 +109,7 @@ class VisitorRepository(OrgRepository):
         ranked = select(
             partition.label("id"),
             func.first_value(exchange.question).over(partition_by=partition, order_by=chronological).label("title"),
+            func.first_value(exchange.channel).over(partition_by=partition, order_by=chronological).label("channel"),
             func.max(exchange.created_at).over(partition_by=partition).label("last_activity_at"),
             func.count().over(partition_by=partition).label("exchange_count"),
             func.count().filter(exchange.feedback == "up").over(partition_by=partition).label("helpful_count"),
@@ -113,7 +120,7 @@ class VisitorRepository(OrgRepository):
         with self.read() as session:
             total = session.scalar(select(func.count(func.distinct(partition))).where(exchange.org_id == org_id))
             summaries = session.execute(select(
-                ranked.c.id, ranked.c.title, ranked.c.last_activity_at, ranked.c.exchange_count,
+                ranked.c.id, ranked.c.title, ranked.c.channel, ranked.c.last_activity_at, ranked.c.exchange_count,
                 ranked.c.helpful_count, ranked.c.unhelpful_count, ranked.c.pending_count,
             ).where(ranked.c.position == 1).order_by(ranked.c.last_activity_at.desc(), ranked.c.id)
               .limit(limit).offset(offset)).mappings()

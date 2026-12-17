@@ -4,7 +4,7 @@ import {Rocket} from 'lucide-react';
 import {useIsAdmin} from '@/features/organizations/organization-context';
 import {ReleaseDialog, type ReleaseAction} from '@/features/releases/release-dialog';
 import {ReleasesTable} from '@/features/releases/releases-table';
-import {LiveSummary} from '@/features/releases/live-summary';
+import {LatestSummary} from '@/features/releases/latest-summary';
 import {useReleases} from '@/features/releases/use-releases';
 import {Alert} from '@/ui/alert';
 import {Button} from '@/ui/button';
@@ -20,14 +20,14 @@ export function ReleasesPage() {
   const releases = useReleases();
   const [action, setAction] = useState<ReleaseAction | null>(null);
   const list = releases.data ?? [];
-  const live = list.find((release) => release.live);
+  const latest = list[0];
 
   return (
     <ScrollPage>
       <PageHeader
         title="Releases"
         description="Publish the draft to give visitors a stable copy of your knowledge."
-        info="Ingestion changes the draft. Publishing copies the draft into a release that never changes, without embedding anything again, and makes it live. Visitors are answered only from the live release. Switch back to an earlier release at any time."
+        info="Ingestion changes the draft. Publishing copies the draft into a release that never changes, without embedding anything again. Each channel serves either the latest release or one you pin on the Channels page."
         actions={
           isAdmin ? (
             <Button onClick={() => setAction({kind: 'publish'})}>
@@ -50,11 +50,10 @@ export function ReleasesPage() {
           </EmptyState>
         </Card>
       ) : null}
-      {live ? <LiveSummary release={live} /> : null}
+      {latest ? <LatestSummary release={latest} /> : null}
       {list.length > 0 ? (
         <ReleasesTable
           releases={list}
-          onMakeLive={isAdmin ? (release) => setAction({kind: 'live', release}) : undefined}
           onDelete={isAdmin ? (release) => setAction({kind: 'delete', release}) : undefined}
         />
       ) : null}

@@ -36,6 +36,7 @@ from dispatch_fixture import (
     ControlledProvider, PausedAnswer, check_offers, observe_cancellation, observe_dispatch, race_scripts,
 )
 from knowledge_fixture import check_knowledge, website
+from slack_fixture import check_slack, simulated_slack
 from support import ProviderHandler
 from tests.postgres import test_schema
 from usage_fixture import WebsiteConnection, check_usage, generation_workload, seed_usage, structured_reply
@@ -79,6 +80,7 @@ CASES = {
     "E3-B": Expected(chat=4, streams=3, failed=2),
     "E3-C": Expected(),
     "E3-D": Expected(embeddings=7, chat=13, streams=5, ingestion=1, evaluation=1),
+    "E3-E": Expected(embeddings=1, ingestion=1),
 }
 FRONTEND = Path(__file__).resolve().parents[2] / "frontend"
 
@@ -221,7 +223,6 @@ def cleanup(engine: Engine, vectors: VectorRepository) -> None:
     with engine.connect() as db:
         orgs = db.execute(text("select id from organizations")).scalars().all()
     for org in orgs:
-        vectors.clear_live(org)
         for number in (1, 2):
             if vectors.release_exists(org, number):
                 vectors.delete_release(org, number)
@@ -302,6 +303,7 @@ def run(case: str, width: int) -> None:
             return encoded
 
         resources.enter_context(patch("app.agent_events.stream.frame", capture))
+        slack = resources.enter_context(simulated_slack(case))
         with (running_worker(config, provider_url, case), serving(config) as origin,
               dashboard_fixture(origin, config.database_url, case), simulated_tools(case), metrics(url), observe_dispatch(case)):
             if case in ("E5-D", "E5-E"):
@@ -349,6 +351,8 @@ def run(case: str, width: int) -> None:
             check_knowledge(engine, vectors, case)
         elif case.startswith("E4-"):
             check_chat(engine, case, frames, provider.requests)
+        elif case == "E3-E":
+            check_slack(engine, slack)
         elif case.startswith("E3-"):
             check_assistant(engine, case, provider.requests)
             check_offers(case, provider.requests)

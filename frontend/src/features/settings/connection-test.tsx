@@ -15,7 +15,7 @@ export type TestState =
   | {status: 'testing'; started: number}
   | {status: 'failed'; message: string};
 
-function Elapsed({started}: {started: number}) {
+export function Elapsed({started}: {started: number}) {
   const now = useNow(true);
   return <span aria-hidden className="text-xs tabular-nums text-muted">{formatElapsed(now - started)}</span>;
 }

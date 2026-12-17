@@ -1,6 +1,6 @@
 import {useState, type FormEvent} from 'react';
 import {useOrgId} from '@/features/organizations/organization-context';
-import {deleteRelease, errorMessage, makeReleaseLive, publishRelease, type Release} from '@/lib/api';
+import {deleteRelease, errorMessage, publishRelease, type Release} from '@/lib/api';
 import {Alert} from '@/ui/alert';
 import {Button} from '@/ui/button';
 import {Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogTitle} from '@/ui/dialog';
@@ -8,12 +8,12 @@ import {Field, Input} from '@/ui/input';
 import {toast} from '@/ui/toast';
 import {releaseLabel} from './target';
 
-export type ReleaseAction = {kind: 'publish'} | {kind: 'live' | 'delete'; release: Release};
+export type ReleaseAction = {kind: 'publish'} | {kind: 'delete'; release: Release};
 
 export function ReleaseDialog({action, onClose, onSuccess}: {
   action: ReleaseAction;
   onClose: () => void;
-  onSuccess: (live: Release | null) => void;
+  onSuccess: (published: Release | null) => void;
 }) {
   const orgId = useOrgId();
   const [name, setName] = useState('');
@@ -21,7 +21,7 @@ export function ReleaseDialog({action, onClose, onSuccess}: {
   const [error, setError] = useState('');
   const deleting = action.kind === 'delete';
   const publishing = action.kind === 'publish';
-  const label = publishing ? 'Publish release' : deleting ? 'Delete release' : 'Make live';
+  const label = publishing ? 'Publish release' : 'Delete release';
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -34,8 +34,8 @@ export function ReleaseDialog({action, onClose, onSuccess}: {
         toast.success(`${releaseLabel(action.release)} deleted`);
         onSuccess(null);
       } else {
-        const release = action.kind === 'publish' ? await publishRelease(orgId, name) : await makeReleaseLive(orgId, action.release.number);
-        toast.success(`${releaseLabel(release)} is live`);
+        const release = await publishRelease(orgId, name);
+        toast.success(`${releaseLabel(release)} published`);
         onSuccess(release);
       }
       onClose();
@@ -52,11 +52,9 @@ export function ReleaseDialog({action, onClose, onSuccess}: {
           <DialogTitle>{publishing ? label : `${label}?`}</DialogTitle>
           <DialogDescription className="break-words">
             {publishing ? (
-              'This makes a copy of the saved draft live immediately. Unsaved edits stay private. Public access stays as configured.'
-            ) : deleting ? (
-              <>Permanently delete <strong>{releaseLabel(action.release)}</strong> and its passages? You won’t be able to make it live again. Your draft and live release stay unchanged.</>
+              'This makes a copy of the saved draft. Channels that follow the latest release serve it immediately; pinned channels keep their release. Unsaved edits stay private.'
             ) : (
-              <>Visitors will get answers from <strong>{releaseLabel(action.release)}</strong> immediately. You can switch back to the current release later.</>
+              <>Permanently delete <strong>{releaseLabel(action.release)}</strong> and its passages? Your draft and the releases channels serve stay unchanged.</>
             )}
           </DialogDescription>
           {publishing ? (

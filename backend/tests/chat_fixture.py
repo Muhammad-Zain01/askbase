@@ -109,7 +109,7 @@ def check_chat(engine: Engine, case: str, frames: list, requests: list):
                 "select retrieval from messages where role='assistant' order by position"
             ))
             assert [(t["requested_target"], t["target"]) for t in traces] == [
-                ("live", "r1"), ("r1", "r1"), *([("draft", "draft")] * 4)
+                ("latest", "r1"), ("r1", "r1"), *([("draft", "draft")] * 4)
             ]
             assert connection.scalar(text("select count(*) from visitor_exchanges")) == 2
         assert [kind for _, kind in frames].count("tool.called") == 2

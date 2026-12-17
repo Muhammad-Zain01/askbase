@@ -40,11 +40,11 @@ class AgentTests(AppTestCase):
                 assert not result["citations"] and "Invented" not in result["answer"]
         assert [path for path, _ in self.provider.requests] == ["/api/v1/chat/completions"] * 2
 
-    def test_session_retains_live_selection_and_resolved_release_per_answer(self):
+    def test_session_retains_latest_selection_and_resolved_release_per_answer(self):
         self.upload()
         session = None
-        for target in ("draft", "live", "r1", "live"):
-            if target == "live":
+        for target in ("draft", "latest", "r1", "latest"):
+            if target == "latest":
                 assert self.client.post(self.base + "/releases").status_code == 201
             answer = chat_result(self.client.post(self.base + "/chat", json={
                 "target": target, "session_id": session, "question": "Hello",
@@ -52,7 +52,7 @@ class AgentTests(AppTestCase):
             session = answer["session_id"]
         rows = self.client.get(f"{self.base}/sessions/{session}/messages").json()
         assert [(r["retrieval"]["requested_target"], r["retrieval"]["target"]) for r in rows[1::2]] == [
-            ("draft", "draft"), ("live", "r1"), ("r1", "r1"), ("live", "r2"),
+            ("draft", "draft"), ("latest", "r1"), ("r1", "r1"), ("latest", "r2"),
         ]
 
     def test_draft_switch_matrix_matches_prompt_capabilities_and_dispatch(self):
@@ -144,7 +144,7 @@ class AgentTests(AppTestCase):
         )
         self.assertEqual(len(response.citations), 1)
 
-    def test_repeated_query_stops_and_live_switch_aborts(self):
+    def test_repeated_query_stops_and_a_removed_release_aborts(self):
         self.upload()
         rag = self.services.rag
         self.provider.scripts["Repeat"] = [call("retrieve_knowledge", str(i), query="policy") for i in range(2)] + [final("30 days. [1]", [1])]
@@ -153,9 +153,10 @@ class AgentTests(AppTestCase):
         self.assertEqual(len(response.retrieval.passages), 1)
         rag.releases.publish(self.org_id)
         rag.releases.publish(self.org_id)
+        rag.releases.delete(self.org_id, 1)
         with self.assertRaises(ServiceError) as caught:
-            rag.chat(self.org_id, ChatRequest(question="How long?"), Target.live(), release=1)
-        self.assertEqual(caught.exception.status_code, 409)
+            rag.chat(self.org_id, ChatRequest(question="How long?"), Target.of_release(1))
+        self.assertEqual(caught.exception.status_code, 404)
 
     def test_history_filters_old_activity_fields_and_respects_visibility(self):
         from unittest.mock import patch

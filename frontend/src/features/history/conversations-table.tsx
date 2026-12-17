@@ -12,6 +12,7 @@ import {EmptyState} from '@/ui/empty-state';
 import {Skeleton} from '@/ui/skeleton';
 import {Table, TableBody, TableCell, TableHead, TableHeaderCell, TableRow} from '@/ui/table';
 import {ConversationStatus} from './conversation-status';
+import {CHANNEL_LABEL} from './exchange-labels';
 import {Pager} from './pager';
 import {useVisitorUpdates, VISITOR_REFRESH_FALLBACK_MS} from './use-visitor-updates';
 import {visitorConversationPath} from './visitor-conversation-path';
@@ -51,6 +52,7 @@ export function ConversationsTable() {
             <tr>
               <TableHeaderCell className="w-28">Last activity</TableHeaderCell>
               <TableHeaderCell>First question</TableHeaderCell>
+              <TableHeaderCell className="hidden sm:table-cell">Channel</TableHeaderCell>
               <TableHeaderCell className="hidden text-right sm:table-cell">Messages</TableHeaderCell>
               <TableHeaderCell>Status</TableHeaderCell>
               <TableHeaderCell className="hidden sm:table-cell">Feedback</TableHeaderCell>
@@ -66,6 +68,7 @@ export function ConversationsTable() {
                   <TableCell className="w-full max-w-0">
                     <Link to={path} title={item.title} className="focus-ring block truncate rounded-sm font-medium hover:underline">{item.title}</Link>
                   </TableCell>
+                  <TableCell className="hidden whitespace-nowrap text-xs text-muted sm:table-cell">{CHANNEL_LABEL[item.channel]}</TableCell>
                   <TableCell className="hidden text-right tabular-nums sm:table-cell">{item.exchangeCount}</TableCell>
                   <TableCell><ConversationStatus status={item.status} /></TableCell>
                   <TableCell className="hidden whitespace-nowrap text-xs text-muted sm:table-cell">

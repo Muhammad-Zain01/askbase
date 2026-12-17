@@ -88,7 +88,7 @@ class ConversationService:
                                      if p.get("kind") == "web" and p.get("sent_to_model") and p.get("source_url")]
                     if previous_urls:
                         break
-            response = self.rag.chat(org_id, body, target, release=resolved.release, events=events,
+            response = self.rag.chat(org_id, body, resolved, events=events,
                                      previous_urls=previous_urls[:10], user_id=user_id)
             events.check()
             response.retrieval.activity = events.activity

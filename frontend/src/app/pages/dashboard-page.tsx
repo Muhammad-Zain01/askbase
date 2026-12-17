@@ -29,15 +29,14 @@ function Metric({label, value, children}: {label: string; value: ReactNode; chil
   );
 }
 
-function Summary({data, retry}: {data: Dashboard; retry: () => void}) {
-  const unavailable = data.release_status === 'unavailable';
-  const release = unavailable ? 'Unavailable' : data.live_release ? `r${data.live_release}` : 'No release';
+function Summary({data}: {data: Dashboard}) {
+  const release = data.release ? `Release ${data.release}` : 'No release';
   const rated = data.up + data.down;
   return (
     <>
-      {unavailable && <Alert tone="danger" title="Could not check the live release" action={<Button variant="outline" size="sm" onClick={retry}>Try again</Button>}>Visitor activity is still available.</Alert>}
       <div className="grid gap-3 min-[350px]:grid-cols-2 lg:grid-cols-4">
-        <Metric label="Live release" value={release}>
+        <Metric label="Web chat release" value={release}>
+          {data.release ? <span>{data.pinned ? 'Pinned' : 'Follows latest'}</span> : null}
           <Badge dot tone={data.published ? 'success' : 'neutral'}>{data.published ? 'Sharing on' : 'Sharing off'}</Badge>
           <Link to="/releases" className="text-link">Releases</Link>
         </Metric>
@@ -71,12 +70,12 @@ export function DashboardPage() {
   const summary = useDashboard(days);
   return (
     <ScrollPage>
-      <PageHeader title="Dashboard" description="Visitor activity and the current live release."
+      <PageHeader title="Dashboard" description="Visitor activity and the release Web chat serves."
         actions={<Segmented aria-label="Activity period" value={period} onValueChange={setPeriod}
           options={[{value: '7', label: '7 days'}, {value: '30', label: '30 days'}]} />} />
       {summary.loading && <Skeleton className="h-40" role="status" aria-label="Loading dashboard" />}
       {summary.error && <Alert tone="danger" title="Could not load dashboard" action={<Button variant="outline" size="sm" onClick={summary.reload}>Try again</Button>}>{summary.error}</Alert>}
-      {summary.data && !summary.error && <Summary data={summary.data} retry={summary.reload} />}
+      {summary.data && !summary.error && <Summary data={summary.data} />}
       {admin && <UsageCard days={days} />}
     </ScrollPage>
   );

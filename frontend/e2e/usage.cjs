@@ -126,14 +126,14 @@ async function workload({page, origin, setup, upload, visible, checkLayout}) {
   assert.ok((await api.patch(org + '/settings', {data: {chunk_size: 800}})).ok());
   await completed(3);
   await post(org + '/releases');
-  assert.ok((await api.patch(org + '/assistant', {data: {published: true}})).ok());
+  for (const kind of ['web', 'api']) assert.ok((await api.patch(org + '/channels/' + kind, {data: {enabled: true}})).ok());
   const question = 'How long are returns accepted?';
   for (const target of ['draft', 'r1', 'hosted']) {
     const url = target === 'hosted' ? origin + '/api/v1/public/assistants/' + id : org;
     const reply = await api.post(url + '/chat', {data: target === 'hosted' ? {question} : {question, target}});
     assert.match(await reply.text(), /run.completed/);
   }
-  const {key} = await post(org + '/assistant/keys', {name: 'fixture'});
+  const {key} = await post(org + '/channels/api/keys', {name: 'fixture'});
   const reply = await api.post(origin + '/api/v1/responses', {headers: {Authorization: 'Bearer ' + key}, data: {question}});
   assert.equal((await reply.json()).answer, '30 days. [1]');
   const settings = await get(evaluations + '/settings');

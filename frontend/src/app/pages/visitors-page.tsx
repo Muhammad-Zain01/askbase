@@ -120,8 +120,8 @@ function VisitorMessages() {
           description={filtered ? 'Try another filter.' : 'Questions asked on the hosted page, the widget or the response endpoint appear here.'}
         >
           {filtered ? null : (
-            <Link to="/assistant#sharing" className={buttonVariants({variant: 'outline'})}>
-              Go to Assistant
+            <Link to="/channels" className={buttonVariants({variant: 'outline'})}>
+              Go to Channels
             </Link>
           )}
         </EmptyState>

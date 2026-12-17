@@ -27,13 +27,16 @@ class AssistantCase(AppTestCase):
         org_id = org_id or self.org_id
         self.upload(org_id=org_id)
         self.assertEqual(self.client.post(f"{self.base_of(org_id)}/releases").status_code, 201)
-        response = self.client.patch(f"{self.base_of(org_id)}/assistant", json={"published": True})
-        self.assertEqual(response.status_code, 200, response.text)
+        self.share(True, org_id)
 
     def create_key(self, name="Website", org_id=None):
-        response = self.client.post(f"{self.base_of(org_id or self.org_id)}/assistant/keys", json={"name": name})
+        response = self.client.post(f"{self.base_of(org_id or self.org_id)}/channels/api/keys", json={"name": name})
         self.assertEqual(response.status_code, 201, response.text)
         return response.json()
+
+    def keys(self, org_id=None):
+        channels = self.client.get(f"{self.base_of(org_id or self.org_id)}/channels").json()
+        return next(item for item in channels if item["kind"] == "api")["keys"]
 
     def respond(self, key, question="How long?"):
         return self.client.post("/api/v1/responses", json={"question": question},
@@ -41,32 +44,26 @@ class AssistantCase(AppTestCase):
 
 
 class AssistantSettingsTests(AssistantCase):
-    def test_every_organization_starts_with_an_assistant_that_is_off(self):
+    def test_every_organization_starts_with_channels_that_are_off(self):
         body = self.client.get(self.assistant_url).json()
         self.assertEqual(body["instructions"], "")
         self.assertEqual((body["chat_model"], body["effective_chat_model"]), (None, PROVIDERS["openrouter"].default_model))
-        self.assertEqual((body["top_k"], body["published"], body["allowed_origins"], body["live_release"]),
-                         (self.settings.top_k, False, [], None))
+        self.assertEqual(body["top_k"], self.settings.top_k)
+        self.assertTrue({"published", "allowed_origins"}.isdisjoint(body))
+        channels = self.client.get(f"{self.base}/channels").json()
+        self.assertEqual([(c["kind"], c["enabled"], c["status"]) for c in channels],
+                         [("web", False, "off"), ("api", False, "off"), ("slack", False, "setup")])
+        self.assertEqual((channels[0]["config"], channels[1]["keys"]), ({"allowed_origins": []}, []))
         self.assertEqual(body["history_retention_days"], self.settings.history_retention_days)
 
     def test_settings_are_validated(self):
-        for change in ({"top_k": 0}, {"top_k": 21}, {"top_k": 2.5}, {"top_k": None}, {"published": None},
+        for change in ({"top_k": 0}, {"top_k": 21}, {"top_k": 2.5}, {"top_k": None},
                        {"instructions": "x" * 2001}, {"chat_model": "gpt-6"}, {"unknown": 1},
-                       {"allowed_origins": ["*"]}, {"allowed_origins": ["example.com"]},
-                       {"allowed_origins": ["ftp://example.com"]}, {"allowed_origins": ["https://example.com/chat"]},
-                       {"allowed_origins": ["https://user@example.com"]}, {"allowed_origins": ["https://example.com:99999"]},
-                       {"allowed_origins": [f"https://site{n}.example.com" for n in range(21)]},
+                       {"published": True}, {"allowed_origins": []},
                        {"history_retention_days": 0}, {"history_retention_days": 3651}, {"history_retention_days": None}):
             with self.subTest(change=change):
                 self.assertEqual(self.client.patch(self.assistant_url, json=change).status_code, 422)
         self.assertEqual(self.client.get(self.assistant_url).json()["top_k"], self.settings.top_k)
-
-    def test_origins_are_normalized_and_deduplicated(self):
-        response = self.client.patch(self.assistant_url, json={"allowed_origins": [
-            "https://Example.com/", "https://example.com", "http://localhost:3000", " https://shop.example.com:8443 "]})
-        self.assertEqual(response.status_code, 200, response.text)
-        self.assertEqual(response.json()["allowed_origins"],
-                         ["https://example.com", "http://localhost:3000", "https://shop.example.com:8443"])
 
     def test_the_assistant_model_overrides_the_organization_model_and_null_goes_back(self):
         self.client.patch(f"{self.base}/settings", json={"chat_model": "org/model"})
@@ -75,15 +72,6 @@ class AssistantSettingsTests(AssistantCase):
         self.assertEqual((body["chat_model"], body["effective_chat_model"]), ("assistant/model", "assistant/model"))
         body = self.client.patch(self.assistant_url, json={"chat_model": None}).json()
         self.assertEqual((body["chat_model"], body["effective_chat_model"]), (None, "org/model"))
-
-    def test_it_cannot_be_turned_on_before_a_release_is_live(self):
-        response = self.client.patch(self.assistant_url, json={"published": True})
-        self.assertEqual((response.status_code, response.json()["detail"]), (409, "Publish a release before turning the assistant on."))
-        self.upload()
-        self.client.post(f"{self.base}/releases")
-        body = self.client.patch(self.assistant_url, json={"published": True}).json()
-        self.assertEqual((body["published"], body["live_release"]), (True, 1))
-        self.assertFalse(self.client.patch(self.assistant_url, json={"published": False}).json()["published"])
 
     def test_instructions_and_top_k_are_part_of_what_a_release_answers_with(self):
         self.client.patch(self.assistant_url, json={"instructions": "Answer in one short sentence.", "top_k": 3})
@@ -114,7 +102,7 @@ class VisitorTests(AssistantCase):
                          self.respond(key)):
             self.assertEqual((response.status_code, response.json()["detail"]), (404, UNAVAILABLE))
 
-    def test_visitors_are_answered_from_the_live_release_with_its_number(self):
+    def test_visitors_are_answered_from_the_latest_release_with_its_number(self):
         self.go_live()
         self.assertEqual(self.client.get(self.public()).json(), {"name": "Acme", "show_sources": True})
         answer = chat_result(self.client.post(f"{self.public()}/chat", json={"question": "How long?"}))
@@ -145,7 +133,7 @@ class VisitorTests(AssistantCase):
         status = lambda question: chat_result(self.client.post(f"{self.public()}/chat", json={"question": question}))["status"]
         self.assertEqual((status("How long?"), status("Hi"), status("Anything?")), ("answered", "conversation", "no_answer"))
 
-    def test_visitors_see_the_live_release_not_the_draft(self):
+    def test_visitors_see_the_release_not_the_draft(self):
         self.go_live()
         self.upload("exchanges.md", b"Exchanges are accepted within seven days.")
         draft = chat_result(self.client.post(f"{self.base}/chat", json={"question": "How long?"}))
@@ -173,18 +161,18 @@ class VisitorTests(AssistantCase):
         self.go_live()
         key = self.create_key()["key"]
         self.assertEqual(self.respond(key).status_code, 200)
-        self.client.patch(self.assistant_url, json={"published": False})
+        self.share(False)
         self.assertEqual(self.client.get(self.public()).status_code, 404)
         self.assertEqual(self.respond(key).status_code, 404)
-        self.client.patch(self.assistant_url, json={"published": True})
+        self.share(True)
         self.assertEqual(self.respond(key).status_code, 200)
 
-    def test_rolling_back_changes_what_visitors_get(self):
+    def test_pinning_a_channel_changes_what_its_visitors_get(self):
         self.go_live()
         self.upload("exchanges.md", b"Exchanges are accepted within seven days.")
         self.client.post(f"{self.base}/releases")
         self.assertEqual(chat_result(self.client.post(f"{self.public()}/chat", json={"question": "How long?"}))["release"], 2)
-        self.client.post(f"{self.base}/releases/1/live")
+        self.assertEqual(self.client.put(f"{self.base}/channels/web/release", json={"release": 1}).status_code, 200)
         answer = chat_result(self.client.post(f"{self.public()}/chat", json={"question": "How long?"}))
         self.assertEqual((answer["release"], {c["filename"] for c in answer["citations"]}), (1, {"policy.md"}))
 
@@ -199,7 +187,7 @@ class ApiKeyTests(AssistantCase):
         key = created["key"]
         self.assertTrue(key.startswith("ab_") and len(key) > 40)
         self.assertEqual((created["name"], created["prefix"]), ("Server", key[:10]))
-        listed = self.client.get(f"{self.assistant_url}/keys").json()
+        listed = self.keys()
         self.assertEqual([{k: v for k, v in item.items() if k != "created_at"} for item in listed],
                          [{"id": created["id"], "name": "Server", "prefix": key[:10]}])
         with self.database() as db:
@@ -208,7 +196,7 @@ class ApiKeyTests(AssistantCase):
         self.assertNotIn(key, " ".join(str(value) for value in stored[0]))
         self.assertIn(sha256(key.encode()).hexdigest(), stored[0])
 
-    def test_keys_answer_from_the_live_release(self):
+    def test_keys_answer_from_the_release_they_serve(self):
         self.go_live()
         response = self.respond(self.create_key()["key"])
         self.assertEqual(response.status_code, 200, response.text)
@@ -228,14 +216,14 @@ class ApiKeyTests(AssistantCase):
         self.go_live()
         created = self.create_key()
         self.assertEqual(self.respond(created["key"]).status_code, 200)
-        self.assertEqual(self.client.delete(f"{self.assistant_url}/keys/{created['id']}").status_code, 204)
+        self.assertEqual(self.client.delete(f"{self.channel_url('api')}/keys/{created['id']}").status_code, 204)
         self.assertEqual(self.respond(created["key"]).status_code, 401)
-        self.assertEqual(self.client.delete(f"{self.assistant_url}/keys/{created['id']}").status_code, 404)
-        self.assertEqual(self.client.get(f"{self.assistant_url}/keys").json(), [])
+        self.assertEqual(self.client.delete(f"{self.channel_url('api')}/keys/{created['id']}").status_code, 404)
+        self.assertEqual(self.keys(), [])
 
     def test_a_key_needs_a_name(self):
         for body in ({}, {"name": "  "}, {"name": "x" * 81}, {"name": "ok", "extra": 1}):
-            self.assertEqual(self.client.post(f"{self.assistant_url}/keys", json=body).status_code, 422)
+            self.assertEqual(self.client.post(f"{self.channel_url('api')}/keys", json=body).status_code, 422)
 
 
 class RateLimitTests(AssistantCase):
@@ -268,7 +256,7 @@ class IsolationTests(AssistantCase):
         self.go_live()
         self.upload("globex.md", b"Globex sells anvils.", org_id=other)
         self.client.post(f"{self.base_of(other)}/releases")
-        self.client.patch(f"{self.base_of(other)}/assistant", json={"published": True})
+        self.share(True, other)
         mine, theirs = self.create_key()["key"], self.create_key("Globex", org_id=other)["key"]
         files = lambda key: {c["filename"] for c in self.respond(key).json()["citations"]}
         self.assertEqual((files(mine), files(theirs)), ({"policy.md"}, {"globex.md"}))
@@ -276,20 +264,21 @@ class IsolationTests(AssistantCase):
     def test_keys_and_assistant_settings_belong_to_one_organization(self):
         other = self.create_org("Globex")
         created = self.create_key()
-        self.assertEqual(self.client.get(f"{self.base_of(other)}/assistant/keys").json(), [])
-        self.assertEqual(self.client.delete(f"{self.base_of(other)}/assistant/keys/{created['id']}").status_code, 404)
-        self.assertEqual(len(self.client.get(f"{self.assistant_url}/keys").json()), 1)
+        self.assertEqual(self.keys(other), [])
+        self.assertEqual(self.client.delete(f"{self.channel_url('api', other)}/keys/{created['id']}").status_code, 404)
+        self.assertEqual(len(self.keys()), 1)
         self.client.patch(self.assistant_url, json={"instructions": "Acme only."})
         self.assertEqual(self.client.get(f"{self.base_of(other)}/assistant").json()["instructions"], "")
 
-    def test_an_unpublished_organization_stays_closed_when_another_is_open(self):
+    def test_an_organization_with_channels_off_stays_closed_when_another_is_open(self):
         other = self.create_org("Globex")
         self.go_live()
         self.assertEqual(self.client.get(self.public(other)).status_code, 404)
 
     def test_every_assistant_route_needs_a_known_organization(self):
-        for method, path in (("get", ""), ("patch", ""), ("get", "/keys"), ("post", "/keys"), ("delete", "/keys/x")):
-            response = getattr(self.client, method)(f"/api/v1/orgs/nobody/assistant{path}", **({"json": {}} if method in ("patch", "post") else {}))
+        for method, path in (("get", "/assistant"), ("patch", "/assistant"), ("get", "/channels"), ("patch", "/channels/web"),
+                             ("post", "/channels/api/keys"), ("delete", "/channels/api/keys/x")):
+            response = getattr(self.client, method)(f"/api/v1/orgs/nobody{path}", **({"json": {}} if method in ("patch", "post") else {}))
             self.assertEqual(response.status_code, 404, (method, path))
 
 
@@ -303,7 +292,7 @@ class SignInTests(AssistantCase):
     def test_visitor_doors_need_no_sign_in_but_the_workspace_does(self):
         self.assertEqual(self.guarded.get("/api/v1/orgs").status_code, 401)
         self.assertEqual(self.guarded.get(f"/api/v1/orgs/{self.org_id}/assistant").status_code, 401)
-        self.assertEqual(self.guarded.get(f"/api/v1/orgs/{self.org_id}/assistant/keys").status_code, 401)
+        self.assertEqual(self.guarded.get(f"/api/v1/orgs/{self.org_id}/channels").status_code, 401)
         self.assertEqual(self.guarded.get(self.public()).status_code, 404, "answered by the app, not blocked by sign-in")
         self.assertEqual(self.guarded.post("/api/v1/responses", json={"question": "x"}).status_code, 401)
         self.assertEqual(self.guarded.post("/api/v1/responses", json={"question": "x"}).json()["detail"],
@@ -332,7 +321,7 @@ class HostedPageTests(AssistantCase):
             self.addCleanup(self.drop_collections)
             csp = lambda path: client.get(path).headers["content-security-policy"]
             self.assertEqual(csp(f"/a/{org_id}"), "frame-ancestors 'self'")
-            client.patch(f"/api/v1/orgs/{org_id}/assistant", json={"allowed_origins": ["https://example.com", "http://localhost:3000"]})
+            client.patch(f"/api/v1/orgs/{org_id}/channels/web", json={"config": {"allowed_origins": ["https://example.com", "http://localhost:3000"]}})
             self.assertEqual(csp(f"/a/{org_id}"), "frame-ancestors 'self' https://example.com http://localhost:3000")
             self.assertEqual(csp("/a/unknown"), "frame-ancestors 'self'")
             self.assertEqual(csp("/knowledge"), "frame-ancestors 'none'")

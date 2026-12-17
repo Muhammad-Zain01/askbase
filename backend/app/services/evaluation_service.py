@@ -202,7 +202,8 @@ class EvaluationService(BackgroundJobs):
                 run = self.repository.get(Run, org_id, job["target_id"])
                 knowledge = Target.parse(run["config"]["target"])
                 # Hold a shared snapshot across cases. Concurrent readers are safe.
-                with (self.rag.retrieval.snapshot(org_id, knowledge),
+                # A release in use cannot be deleted, so only the draft needs one snapshot across the cases.
+                with (self.rag.retrieval.snapshot(org_id, knowledge) if knowledge.kind == "draft" else nullcontext(),
                       self.usage.scope(org_id, "evaluation", job_id=job["id"], run_id=run["id"],
                                        release=knowledge.release)):
                     self._evaluate(job, run, knowledge)

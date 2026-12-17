@@ -6,7 +6,6 @@ whole by `publish` and removed whole by `delete_release`.
 
     org_<id>_draft   the working copy that ingestion writes to
     org_<id>_r<N>    an immutable copy of the draft, made when release N was published
-    org_<id>_live    an alias that points at one release; visitors query only this
 """
 from dataclasses import dataclass
 from pathlib import Path
@@ -26,9 +25,10 @@ COPY_BATCH = 256
 
 @dataclass(frozen=True)
 class Target:
-    """Which knowledge a question is answered from: the draft, one release, or whatever is live."""
+    """Which knowledge a question is answered from: the draft, one release, or the newest release. `latest` is a
+    request: it is resolved to a release number before any collection is read."""
 
-    kind: Literal["draft", "release", "live"]
+    kind: Literal["draft", "release", "latest"]
     release: int | None = None
 
     @classmethod
@@ -36,8 +36,8 @@ class Target:
         return cls("draft")
 
     @classmethod
-    def live(cls) -> "Target":
-        return cls("live")
+    def latest(cls) -> "Target":
+        return cls("latest")
 
     @classmethod
     def of_release(cls, number: int) -> "Target":
@@ -45,12 +45,12 @@ class Target:
 
     @classmethod
     def parse(cls, value: str) -> "Target":
-        """The text form used in requests and saved reports: `draft`, `live` or `r<N>`."""
-        if value in ("draft", "live"):
+        """The text form used in requests and saved reports: `draft`, `latest` or `r<N>`."""
+        if value in ("draft", "latest"):
             return cls(value)
         if value.startswith("r") and value[1:].isdigit() and int(value[1:]) > 0:
             return cls.of_release(int(value[1:]))
-        raise ServiceError(422, "Use draft, live or a release such as r2.")
+        raise ServiceError(422, "Use draft, latest or a release such as r2.")
 
     def __str__(self) -> str:
         return f"r{self.release}" if self.kind == "release" else self.kind
@@ -68,19 +68,11 @@ def _release(org_id: str, number: int) -> str:
     return f"org_{org_id}_r{number}"
 
 
-def _live(org_id: str) -> str:
-    return f"org_{org_id}_live"
-
-
-def _release_number(org_id: str, collection: str) -> int:
-    return int(collection.removeprefix(f"org_{org_id}_r"))
-
-
 def _name(org_id: str, target: Target) -> str:
     if target.kind == "draft":
         return _draft(org_id)
-    if target.kind == "live":
-        return _live(org_id)
+    if target.release is None:
+        raise ValueError("Resolve the target to a release before reading it.")
     return _release(org_id, target.release)
 
 
@@ -90,8 +82,9 @@ class VectorRepository:
         self.max_chunks = max_chunks
         self._guard = Lock()
         self._write_locks: dict[str, Lock] = {}
+        # Readers hold it while they read a release; deleting a release holds it exclusively.
+        self.release_lock = OrgLocks(data_dir / "locks", "release")
         # Held while an organization's draft is being changed or read as a whole.
-        self.alias_lock = OrgLocks(data_dir / "locks", "live-alias")
         self.corpus_lock = OrgLocks(data_dir / "locks", "corpus")
 
     def write_lock(self, org_id: str) -> Lock:
@@ -237,40 +230,8 @@ class VectorRepository:
                 self.client.delete_collection(target)
                 raise
 
-    def set_live(self, org_id: str, number: int) -> None:
-        """Moves the live alias to a release. Dropping the old alias and creating the new one happen in one request,
-        which Qdrant applies atomically, so a visitor sees either the old release or the new one."""
-        alias = _live(org_id)
-        operations = [models.CreateAliasOperation(create_alias=models.CreateAlias(
-            collection_name=_release(org_id, number), alias_name=alias))]
-        if self.live_collection(org_id) is not None:
-            operations.insert(0, models.DeleteAliasOperation(delete_alias=models.DeleteAlias(alias_name=alias)))
-        with self.alias_lock(org_id):
-            self.client.update_collection_aliases(change_aliases_operations=operations)
-
-    def live_collection(self, org_id: str) -> str | None:
-        alias = _live(org_id)
-        for item in self.client.get_aliases().aliases:
-            if item.alias_name == alias:
-                return item.collection_name
-        return None
-
-    def live_number(self, org_id: str) -> int | None:
-        """The number of the release the live alias points at, or None when nothing is live."""
-        collection = self.live_collection(org_id)
-        return None if collection is None else _release_number(org_id, collection)
-
-    def clear_live(self, org_id: str) -> None:
-        with self.alias_lock(org_id):
-            if self.live_collection(org_id) is None:
-                return
-            self.client.update_collection_aliases(change_aliases_operations=[
-                models.DeleteAliasOperation(delete_alias=models.DeleteAlias(alias_name=_live(org_id)))])
-
     def delete_release(self, org_id: str, number: int) -> None:
         name = _release(org_id, number)
-        if self.live_collection(org_id) == name:
-            raise ServiceError(409, "The live release cannot be deleted.")
         if self.client.collection_exists(name):
             self.client.delete_collection(name)
 

@@ -20,7 +20,7 @@ describe('routeFor', () => {
 describe('sidebar groups', () => {
   it('separates everyday work from evaluation and organization management', () => {
     expect(GROUPS).toEqual(['Workspace', 'Evaluations', 'Organization']);
-    expect(pagesFor('Workspace', true).map(r => r.label)).toEqual(['Dashboard', 'Knowledge', 'Chat', 'Releases', 'Assistant', 'Tools', 'Visitors', 'Jobs']);
+    expect(pagesFor('Workspace', true).map(r => r.label)).toEqual(['Dashboard', 'Knowledge', 'Chat', 'Releases', 'Channels', 'Tools', 'Visitors', 'Jobs']);
     expect(pagesFor('Evaluations', true).map(r => r.label)).toEqual(['Questions', 'Reports', 'Defaults']);
     expect(pagesFor('Organization', true).map(r => r.label)).toEqual(['Team', 'Settings']);
   });

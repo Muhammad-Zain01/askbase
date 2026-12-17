@@ -20,7 +20,7 @@ from app.repositories.evaluation_repository import EvaluationRepository
 from app.repositories.ingestion_job_repository import IngestionJobRepository
 from app.repositories.organization_repository import OrganizationRepository
 from app.repositories.release_repository import ReleaseRepository
-from tests.postgres import migrate, test_schema as isolated_schema
+from tests.postgres import migrate, migrate_to, test_schema as isolated_schema
 
 
 def test_baseline_matches_models_and_round_trips():
@@ -33,7 +33,7 @@ def test_baseline_matches_models_and_round_trips():
         with engine.connect() as db:
             assert compare_metadata(MigrationContext.configure(db), Base.metadata) == []
             assert {c["name"] for c in inspect(db).get_check_constraints("visitor_exchanges")} == {
-                "ck_visitor_exchange_status", "ck_visitor_exchange_feedback",
+                "ck_visitor_exchange_status", "ck_visitor_exchange_feedback", "ck_visitor_exchange_channel",
             }
             index = next(i for i in inspect(db).get_indexes("ingestion_jobs") if i["name"] == "uq_active_ingestion_job")
             assert index["unique"] and index["column_names"] == ["org_id", "kind", "target_id"]
@@ -94,7 +94,7 @@ def test_first_owner_job_claims_and_release_numbers_are_serialized():
             name="Owner", email=f"owner{i}@example.org", password_hash="test",
             organization_name="Example", encrypted_key="test",
             settings=dict(provider="openai", embedding_model="openai/text-embedding-3-small", chunk_size=500, chunk_overlap=10),
-            assistant=dict(instructions="", top_k=5, published=False, allowed_origins=[], history_retention_days=90),
+            assistant=dict(instructions="", top_k=5, history_retention_days=90),
         ))
         assert results.count(403) == 1
         org, = organizations.ids()
@@ -118,7 +118,7 @@ def test_first_owner_job_claims_and_release_numbers_are_serialized():
 
         other = organizations.create("Second", owner, dict(provider="openai", embedding_model="openai/text-embedding-3-small",
                                      chunk_size=500, chunk_overlap=10), dict(instructions="", top_k=5,
-                                     published=False, allowed_origins=[], history_retention_days=90), "test")
+                                     history_retention_days=90), "test")
         members = MemberRepository(engine)
         invitations = race(lambda i: members.add_account(
             [org, other["id"]][i], owner, "invite@example.org", "test",
@@ -174,3 +174,46 @@ def test_connector_review_upgrade_keeps_assignments_and_tenant_keys():
                     assert saved["revision"] == org * 32 and saved["enabled"] == ["lookup"]
                     if target == "head":
                         assert saved["changed"] == []
+
+
+def test_release_pins_upgrade_follows_latest_and_renames_the_live_target():
+    from app.repositories.channel_repository import ApiKeyRepository, ChannelRepository
+    from app.services.channel_service import ChannelService
+
+    with isolated_schema(initialize=False) as engine:
+        migrate_to(engine, "pg_0005")
+        settings = ('{"provider":"openrouter","chat_model":"c","embedding_model":"e"}')
+        with engine.begin() as db:
+            db.exec_driver_sql("""
+                INSERT INTO organizations (id,name,created_at,updated_at,last_release_number)
+                  VALUES ('a','Alpha','t','t',5), ('b','Beta','t','t',2);
+                INSERT INTO assistants (org_id,instructions,chat_model,top_k,published,show_sources,allowed_origins,
+                  history_retention_days,updated_at) VALUES ('a','',NULL,5,true,true,'[]',30,'u'),
+                  ('b','',NULL,5,true,true,'[]',30,'u');
+                INSERT INTO chat_sessions (id,title,created_at,updated_at,org_id) VALUES ('s','t','t','t','a');
+            """ + "".join(
+                f"INSERT INTO releases (id,name,number,settings,point_count,created_at,org_id) "
+                f"VALUES ('{org}{n}',NULL,{n},'{settings}',1,'t','{org}');"
+                for org, count in (("a", 5), ("b", 2)) for n in range(1, count + 1)
+            ) + """
+                INSERT INTO messages (id,session_id,position,role,content,citations,retrieval,created_at,org_id) VALUES
+                  ('m1','s',1,'assistant','x','[]','{"requested_target":"live","target":"r4"}','t','a'),
+                  ('m2','s',2,'assistant','x','[]','{"requested_target":"r2","target":"r2"}','t','a'),
+                  ('m3','s',3,'assistant','x','[]','{"requested_target":"draft","target":"draft"}','t','a'),
+                  ('m4','s',4,'user','x','[]',NULL,'t','a')
+            """)
+        migrate(engine)
+        service = ChannelService(ChannelRepository(engine), ApiKeyRepository(engine), ReleaseRepository(engine), None, None, None,
+                                 None, None, {}, "")
+        with engine.connect() as db:
+            assert db.exec_driver_sql("SELECT count(*) FROM channels WHERE release_pin IS NULL").scalar() == 4
+            traces = dict(db.exec_driver_sql("SELECT id, retrieval FROM messages WHERE retrieval IS NOT NULL").all())
+        assert traces["m1"] == {"requested_target": "latest", "target": "r4"}
+        assert traces["m2"] == {"requested_target": "r2", "target": "r2"}
+        assert traces["m3"] == {"requested_target": "draft", "target": "draft"}
+        assert [service.resolve_release("a", kind) for kind in ("web", "api")] == [5, 5]
+        assert [service.resolve_release("b", kind) for kind in ("web", "api")] == [2, 2]
+        migrate_to(engine, "pg_0006", downgrade=True)
+        with engine.connect() as db:
+            assert db.exec_driver_sql("SELECT retrieval FROM messages WHERE id='m1'").scalar()["requested_target"] == "live"
+        migrate(engine)

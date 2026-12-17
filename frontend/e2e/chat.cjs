@@ -37,7 +37,7 @@ async function first({page, origin, org, visible, password, checkLayout, failure
   await toggle(page, org, 'knowledge', false);
   await toggle(page, org, 'dates.difference', true);
   await page.goto(origin + '/chat');
-  await visible(page, 'No live release yet.');
+  await visible(page, 'No release yet.');
   await visible(page, 'No indexed knowledge yet.');
   await page.getByText(/Try an enabled tool/).waitFor();
   await ask(page, dates, /Seven days/);
@@ -74,16 +74,16 @@ async function inspect({page, origin, org, upload, visible, checkLayout, send, o
   await page.goto(origin + '/chat');
   await page.getByText(/Ask about your indexed knowledge/).waitFor();
   await toggle(page, org, 'dates.difference', true);
-  for (const name of ['Live', 'Release 1']) {
+  for (const name of ['Latest', 'Release 1']) {
     await selectTarget(page, name);
-    if (name === 'Live') await visible(page, 'Chat with Live');
+    if (name === 'Latest') await visible(page, 'Chat with Latest');
     await ask(page, 'Hello', /Hello! How can I help/);
     await page.waitForURL(origin + '/chat/*');
     await page.reload();
     await page.getByRole('combobox', {name: 'Answer from'}).getByText(name).waitFor();
     await checkLayout(page);
   }
-  await visible(page, 'Live · Release 1');
+  await visible(page, 'Latest · Release 1');
   await selectTarget(page, 'Draft');
   await ask(page, policy, /30 days/);
   await ask(page, dates, /Seven days/);
@@ -105,7 +105,8 @@ async function inspect({page, origin, org, upload, visible, checkLayout, send, o
   await log.getByText(/Search knowledge.*complete/).waitFor();
   await inspectAnswer();
   assert.equal((await page.request.patch(org + '/tools', {data: {workspace_activity: false}})).status(), 204);
-  assert.equal((await page.request.patch(org + '/assistant', {data: {published: true, show_sources: false}})).status(), 200);
+  for (const kind of ['web', 'api']) assert.equal((await page.request.patch(org + '/channels/' + kind, {data: {enabled: true}})).status(), 200);
+  assert.equal((await page.request.patch(org + '/assistant', {data: {show_sources: false}})).status(), 200);
   await page.reload();
   await log.getByText(/Seven days/).waitFor();
   await inspectAnswer();
@@ -124,7 +125,7 @@ async function inspect({page, origin, org, upload, visible, checkLayout, send, o
   } finally {
     await visitor.close();
   }
-  const key = await (await page.request.post(org + '/assistant/keys', {data: {name: 'fixture'}})).json();
+  const key = await (await page.request.post(org + '/channels/api/keys', {data: {name: 'fixture'}})).json();
   const response = await page.request.post(origin + '/api/v1/responses', {
     headers: {Authorization: 'Bearer ' + key.key}, data: {question: policy},
   });
@@ -141,7 +142,7 @@ async function cancel({page, origin, org, model, upload, press, visible, observe
   await upload(page);
   await visible(page, 'Ready');
   assert.equal((await page.request.post(org + '/releases')).status(), 201);
-  assert.equal((await page.request.patch(org + '/assistant', {data: {published: true}})).status(), 200);
+  for (const kind of ['web', 'api']) assert.equal((await page.request.patch(org + '/channels/' + kind, {data: {enabled: true}})).status(), 200);
   await page.goto(origin + '/chat');
   await ask(page, 'Hello', /Hello! How can I help/);
   await page.waitForURL(origin + '/chat/*');

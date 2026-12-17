@@ -11,6 +11,8 @@ from app.core.errors import register_error_handlers
 from app.core.origin_guard import install_origin_guard
 from app.frontend import serve_frontend
 from app.routers.assistant_router import router as assistant_router
+from app.routers.channel_router import router as channel_router
+from app.routers.channel_webhook_router import router as channel_webhook_router
 from app.routers.auth_router import router as auth_router
 from app.routers.conversation_router import router as conversation_router
 from app.routers.evaluation_router import router as evaluation_router
@@ -51,7 +53,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     install_origin_guard(app, config.public_url)
     for router in (
         tool_router, auth_router, member_router, organization_router, rag_router, session_router,
-        dashboard_router, conversation_router, settings_router, release_router, assistant_router, history_router,
+        dashboard_router, conversation_router, settings_router, release_router, assistant_router, channel_router, channel_webhook_router, history_router,
         evaluation_router, source_router, jobs_router, visitor_router, openai_router,
     ):
         app.include_router(router)

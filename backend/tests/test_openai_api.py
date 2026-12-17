@@ -104,10 +104,10 @@ class CompatibleTests(AssistantCase):
         from app.dependencies import SESSION_COOKIE
         workspace._client.cookies.set(SESSION_COOKIE, self.client.cookies.get(SESSION_COOKIE))
         self.exercise(workspace, "draft")
-        for target in ("live", "r1"):
+        for target in ("latest", "r1"):
             assert "30 days" in workspace.responses.create(model=target, input=QUESTION).output_text
         assert len(self.client.get(self.base + "/sessions").json()) == 4
-        assert self.client.patch(self.base + "/assistant", json={"published": False}).status_code == 200
+        self.share(False)
         with pytest.raises(APIStatusError) as failure:
             self.sdk.responses.create(model="askbase", input="Hello")
         assert failure.value.status_code == 404
@@ -169,6 +169,6 @@ class CompatibleTests(AssistantCase):
         key = self.create_key()
         client = self.connect("/v1", key["key"])
         client.responses.create(model="askbase", input="Hello")
-        assert self.client.delete(self.base + "/assistant/keys/" + key["id"]).status_code == 204
+        assert self.client.delete(self.base + "/channels/api/keys/" + key["id"]).status_code == 204
         with pytest.raises(AuthenticationError):
             client.chat.completions.create(model="askbase", messages=MESSAGES)

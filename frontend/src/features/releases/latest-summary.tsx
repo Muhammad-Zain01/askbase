@@ -13,16 +13,16 @@ function Stat({label, className, children}: {label: string; className?: string; 
   );
 }
 
-/** The release visitors are answered from right now, as one strip of facts split by rules. */
-export function LiveSummary({release}: {release: Release}) {
+/** The newest release, as one strip of facts split by rules. */
+export function LatestSummary({release}: {release: Release}) {
   const {settings} = release;
   return (
-    <dl aria-label="Live release" className="grid grid-cols-2 divide-x divide-y divide-border rounded-lg border border-border bg-surface sm:grid-cols-[minmax(0,1.4fr)_repeat(3,minmax(0,1fr))_auto] sm:divide-y-0">
-      <Stat label="Live release" className="col-span-2 sm:col-span-1">
+    <dl aria-label="Latest release" className="grid grid-cols-2 divide-x divide-y divide-border rounded-lg border border-border bg-surface sm:grid-cols-[minmax(0,1.4fr)_repeat(3,minmax(0,1fr))_auto] sm:divide-y-0">
+      <Stat label="Latest release" className="col-span-2 sm:col-span-1">
         <span className="flex items-center gap-2">
           {release.name ? <span className="truncate font-semibold" title={release.name}>{release.name}</span> : null}
           <span className={release.name ? 'text-xs text-muted' : 'text-lg font-semibold tabular-nums'}>#{release.number}</span>
-          <Badge tone="success" dot>Live</Badge>
+          <Badge tone="success" dot>Latest</Badge>
         </span>
       </Stat>
       <Stat label="Published">

@@ -73,7 +73,7 @@ class PipelineTests(AppTestCase):
         self.upload()
         vectors = self.services.vectors
         self.assertEqual(self.client.post(self.base + "/releases").status_code, 201)
-        live = vectors.passages(self.org_id, Target.live())
+        live = vectors.passages(self.org_id, Target.of_release(1))
         self.assertEqual(len(live), 1)
 
         def snapshot():
@@ -88,7 +88,7 @@ class PipelineTests(AppTestCase):
                 change = self.client.patch(self.base + "/tools/switch", json={"name": "knowledge", "enabled": enabled})
                 self.assertEqual(change.status_code, 204)
                 self.assertEqual(snapshot(), before)
-                self.assertEqual(vectors.passages(self.org_id, Target.live()), live)
+                self.assertEqual(vectors.passages(self.org_id, Target.of_release(1)), live)
                 self.assertTrue(self.client.get(other + "/tools").json()["knowledge_enabled"])
                 if not enabled:
                     self.upload("new.md", b"Second document.")

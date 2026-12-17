@@ -26,14 +26,14 @@ See the [engineering checklist](PROCESS.md) for code review, testing and verific
    organization owns its sources, documents, ingestion jobs, settings, evaluations,
    conversations and Qdrant data. Organizations are fully isolated from one another.
 2. **One assistant per organization.** The assistant is settings only: instructions, chat
-   model, top-k, and an on/off publish state. It has a hosted chat link, a website widget,
-   API keys and a response endpoint. It does not own knowledge.
+   model, top-k, source visibility and history retention. It is offered through channels
+   (Web chat and API today), each with its own on/off switch. It does not own knowledge.
 3. **Draft and releases.** Ingestion and experiments happen on the draft. Publishing creates
-   an immutable release. A live alias points at one release. Rolling back switches the alias
-   to an earlier release.
+   an immutable release. Each channel serves the latest release or one it is pinned to.
+   Rolling back means pinning a channel to an earlier release.
 4. **One evaluation engine.** Questions, runs and reports belong to an organization. A run
-   targets the draft or any release and records the settings it used. Draft and live can be
-   compared.
+   targets the draft or any release and records the settings it used. The draft and the
+   latest release can be compared.
 5. **Visitor history feeds evaluations.** Visitor conversations are stored per organization
    and release. A person can review a visitor question and promote it into an evaluation set.
 6. **Real login.** Users sign in with an email and password. Memberships give each user a
@@ -60,8 +60,9 @@ See the [engineering checklist](PROCESS.md) for code review, testing and verific
 | Membership | A user's role in one organization: owner, admin or member. |
 | Draft | The working knowledge base for an organization. Ingestion writes here. |
 | Release | An immutable copy of the draft at publish time, plus a snapshot of pipeline settings. |
-| Live alias | A Qdrant alias that points at one release. Visitors query only the alias. |
-| Assistant | The organization's single published-facing configuration. |
+| Channel pin | A channel's `release_pin`: the release it serves, or empty to follow the latest release. PostgreSQL is the only source of truth for what is served. |
+| Assistant | The organization's single answering configuration. |
+| Channel | One way visitors reach the assistant (Web chat, API, Slack). One row per organization and kind, with its own switch and settings. |
 | Evaluation target | The draft or a specific release that an evaluation run tests. |
 
 ## Workspace interface
@@ -77,8 +78,8 @@ See the [engineering checklist](PROCESS.md) for code review, testing and verific
   of the requested start, organization creation and current retention cutoff. Unavailable
   days have null counts. Label partial days, including today. Count distinct conversations
   over the window, each outcome by creation day and the latest votes on included exchanges.
-  Only `no_answer` is unanswered. The live release, missing release and failed lookup are
-  distinct. Report sharing independently. Omit content, keys and identities.
+  Only `no_answer` is unanswered. Report the release Web chat serves (`release`) and whether it is
+  pinned (`pinned`), read from PostgreSQL, independently of sharing. Omit content, keys and identities.
 - Knowledge (`/knowledge`) searches filenames and website URLs locally within the current organization.
   Type filters count standalone uploads and websites, excluding scraped pages as separate
   uploads. Switching organizations clears the search and filters and returns from
@@ -100,76 +101,81 @@ See the [engineering checklist](PROCESS.md) for code review, testing and verific
 
 - The Add Source drawer validates website URL format before review or page discovery and shows errors next to the affected fields.
 - Every tenant-owned table has an `org_id`. Every repository query is scoped by it.
-- Qdrant uses one collection per organization draft, one immutable collection per release,
-  and one live alias per organization:
+- Qdrant uses one collection per organization draft and one immutable collection per release:
   - `org_<id>_draft`
   - `org_<id>_r<N>` (never modified after creation)
-  - `org_<id>_live` (alias, holds no data)
 - Collection names are derived in one Qdrant access layer. No other code builds them.
 - Publishing copies the draft's points and vectors into a new release collection without
   re-embedding, records a settings snapshot (provider, chunk size, overlap, embedding model, chat model,
-  instructions, top-k), then moves the alias.
+  instructions, top-k). Channels that follow the latest release serve it at once.
 - A release retention limit keeps the last N releases (default 5, `RELEASE_RETENTION`). The
-  live release and queued or running evaluation targets are protected. Release numbers
-  only grow, even if the newest release is deleted after a rollback.
+  releases in use are protected: one a channel serves (pinned, or the latest while a channel follows
+  latest) or one a queued or running evaluation targets. Release numbers only grow.
 - Changing embedding provider, chunk size, overlap or embedding model on the draft requires re-ingesting the
   draft. Saving such a change queues a `reindex_draft` job that empties the draft and indexes
   every ready document again from its saved file; the draft stays locked meanwhile and
   publishing is refused until the job has completed. It affects visitors only after a new
   release is published.
-- Alias behavior (checked against Qdrant 1.20): deleting and creating an alias in one
-  `update_collection_aliases` request is atomic, so visitors see either the old release or the
-  new one. A search through an alias works like a search of its collection. Deleting a
-  collection removes the aliases that point at it, so the live release cannot be deleted.
-- The live alias is the single source of truth for which release is live. The `releases` table
-  records the number, optional name, settings snapshot and the point count of each release.
-- A release is published, rolled back and listed through
-  `/api/v1/orgs/{org_id}/releases` (`POST` publishes, `POST /{number}/live` moves the alias).
+- `channels.release_pin` (null follows the latest release) is the single source of truth for which
+  release a channel serves. `ChannelService.resolve_release` is the only code that turns a channel
+  into a release number. The `releases` table records the number, optional name, settings snapshot
+  and the point count of each release. `PUT /api/v1/orgs/{org_id}/channels/{kind}/release` with
+  `{"release": N | null}` pins a channel or releases the pin; the release must belong to the
+  organization and the write is checked under the publication lock, so it cannot race a delete.
+- A release is published and listed through `/api/v1/orgs/{org_id}/releases` (`POST` publishes).
   Owners and admins can enter a name of up to 80 characters at publication and confirm
-  deletion of a non-live release via `DELETE /{number}` when another release remains.
-  Chat requests and evaluation runs take a `target`: `draft`, `live` or `r<N>`. A run resolves
-  `live` to the release number at start and records it.
+  deletion of a release that is not in use via `DELETE /{number}` when another release remains.
+  A release response reports `in_use`. Chat requests and evaluation runs take a `target`: `draft`,
+  `latest` or `r<N>`. A run resolves `latest` to the release number at start and records it.
+- A turn keeps its release for its whole run: a publication or pin change mid-turn does not fail
+  it, and the turn records the release it answered from. Reading a release holds the release lock
+  as a reader and deleting one holds it exclusively, so a read never meets a collection being
+  removed; a turn whose release was deleted meanwhile is refused.
 - A run against a release does not lock the draft, because a release never changes.
 
 ## Assistant and delivery
 
-The Assistant page opens on Sharing, followed by Answers, Visitors, Widget and API keys.
-Answer changes apply to the draft until publication. Visitor settings and widget permissions take
-effect on save. Sharing controls access immediately. Editing or saving one tab keeps pending changes
-in the others intact. The status beside the page title opens Sharing.
-Answers shows the saved model and its source, instructions, retrieval limit and Draft tool
-switches separately from the live release. Owners and admins can publish the saved draft
-without saving pending edits or changing public access. Use the existing catalog once per
-Answers visit and keep settings available if the tool summary fails.
+The Channels page replaces the Assistant page. It lists Web chat, API and Slack, each with a status,
+an on/off switch and a drawer. Loading the page sends one channels request and one assistant
+request; opening a channel drawer sends none. A channel serves only while it is on and a release
+exists, and it cannot be turned on before one does. Each row shows the release it serves ("Follows latest · Release 8" or "Pinned · Release 7") and a Change release action. Turning one channel off leaves the others
+answering. Channel settings (the websites allowed to embed the widget, the response API's keys, Slack's connection and allowed people)
+and answer settings save independently, and neither resets the other's pending edits.
+The Answer settings drawer holds the instructions, answer model, passages per search, source
+visibility and visitor history retention, and shows the saved Draft turn. Answer changes apply
+to the draft until publication, history and source settings take effect on save. Owners and
+admins can publish the saved draft from it without saving pending edits or changing any channel.
+Use the existing catalog once per drawer visit and keep settings available if the tool summary fails.
 
 One LangChain `create_agent` loop on LangGraph serves every channel and evaluation. It chooses among authorized tools by intent and can describe its available capabilities directly. It calls `retrieve_knowledge` for indexed evidence. The server binds the organization, knowledge target, settings and optional document filter. Each turn can use four tool calls and five model calls within 60 seconds. Searches share evidence IDs and a conservative 8,000-byte evidence limit. A factual answer must cite supplied evidence. Inline citations determine the displayed sources. Unknown citation markers cause abstention. Conversational replies use server-owned text and enabled capabilities. A repeated or over-budget request after useful evidence triggers a final answer attempt without tools. Greetings need no search. Unsupported models fail explicitly.
 
-- Publishing the assistant turns on the hosted chat link, the widget and the response
-  endpoint for the live release. Unpublishing makes them return an error.
-- Widget settings use one field per allowed website, up to 20 HTTP or HTTPS origins.
+- Web chat covers the hosted chat link and the widget. API covers the response endpoint and the
+  OpenAI-compatible endpoints. Each channel's switch turns it on for the release it serves; an off
+  channel returns "This assistant is not available." and the others keep answering.
+- Widget settings (Web chat) use one field per allowed website, up to 20 HTTP or HTTPS origins.
   Users can add and remove fields, including the last saved address. The backend serves
   the widget with a framing policy that allows its own origin and the saved websites.
   Its launcher uses accessible open and close icons.
 - The assistant's `show_sources` setting controls public citations and inline source markers. Internal chat and visitor history retain their sources.
-- API keys are scoped to one organization's assistant, shown once, and stored as digests.
+- API keys belong to the API channel of one organization, are shown once, and are stored as digests.
 - The response endpoint returns the answer, answer status, citations and the release number.
 - The separate AskBase website hosts public guides and API examples. Key creation and
-  organization-specific snippets remain in Assistant.
-- Internal chat targets Draft, Live or a fixed release. Draft can start without indexed content.
+  organization-specific snippets remain in Channels.
+- Internal chat targets Draft, Latest or a fixed release. Draft can start without indexed content.
   Safe conversational replies need no search. Without tools the assistant declines facts.
   Each completed turn records the requested target and resolved snapshot in its trace.
-  Reloading a session restores its last selection. Live follows publication on the next question.
+  Reloading a session restores its last selection. Latest follows the newest release on the next question.
   A missing fixed release requires an explicit new choice. A new session starts on Draft.
 - The assistant row is created with the organization (off, no instructions, no allowed
   websites). Instructions and top-k are part of the release settings snapshot, so a release
   keeps answering the way it was published; the draft uses the current values.
-- It cannot be turned on until a release is live. Turning it off, or having no live release,
+- It cannot be turned on until a release exists. Turning it off, or having no release,
   makes every visitor door answer 404 "This assistant is not available."
 - Visitor doors: `GET /api/v1/public/assistants/{org_id}` and `POST .../chat` (the hosted page
   and widget, no sign-in), and `POST /api/v1/responses` with `Authorization: Bearer <key>`.
   Send the question and optionally the previous answer’s `id` as `previous_exchange_id`. The server
   loads up to four completed, unexpired exchanges along that branch within the organization.
-  Client history and target overrides are rejected. Only the live alias serves visitors.
+  Client history and target overrides are rejected. A visitor door serves only the release its channel resolves to.
 - The hosted page is `/a/{org_id}`. It is served with `frame-ancestors 'self'` plus the allowed
   origins; every other page is `frame-ancestors 'none'`. These pages are sent with
   `Cache-Control: no-store`, so a changed list applies on the next load. `askbase-widget.js` adds a chat button
@@ -241,11 +247,13 @@ A turn allows one to four web calls (default three) within the overall four-call
 
 Each connection has its own optional Allowed websites switch. New connections default to off. Existing lists remain enabled on upgrade. When on, 1–20 exact HTTPS origins govern tests, draft reads, returned evidence and single-page imports. Context.dev news allows at most three restricted sites. Topic queries use a publication date filter for freshness and the default relevance ranking. A rejected news request reports HTTP 400 or 422 without exposing the provider response. Turning the switch off preserves the list. Direct reads and starting URLs undergo local public address and robots checks. External providers control their own network routing. Web evidence records the source URL and fetch time. Workspace activity shows the operation, provider, result count and duration without exposing raw web requests or responses.
 
-## Channels (planned direction)
+## Channels
 
-Status: direction only. Nothing in this section is built, and the hard rules in `AGENTS.md`
-still apply until a channel ships. A channel is a delivery door for the one assistant. It
-is not a second agent.
+Status: the Channels page, the Web chat, API and Slack channels, their per-channel switches and
+the delivery pipeline are built (see Assistant and delivery, Delivery pipeline and Slack below).
+Slack is the only push channel; every other channel in the priority list is direction only. The
+hard rules in `AGENTS.md` apply to all of them. A channel is a delivery door for the one
+assistant. It is not a second agent.
 
 An agent that only answers on a hosted page or widget waits for visitors to come to it. Business
 value comes from answering in the tools customers and teams already use. AskBase therefore
@@ -254,10 +262,10 @@ adds a channel layer on top of the existing visitor pipeline.
 ### Principles
 
 - **Adapters, not agents.** A channel adapter receives a message, normalizes it, resolves the
-  conversation, calls the same live-release pipeline as the hosted page, and sends the reply.
+  conversation, calls the same pipeline as the hosted page, and sends the reply.
   Retrieval, tools, citations, evaluation and history are unchanged.
-- **Live alias only.** Channels serve the live release of a published assistant and nothing
-  else, like every visitor door.
+- **Channel release only.** Channels serve the release their pin resolves to, while enabled, and
+  nothing else, like every visitor door.
 - **Shared history and evaluation.** Channel exchanges are stored in `visitor_exchanges`
   with their channel, appear in Visitors, can be rated and can be promoted into evaluation
   questions. There is no channel-specific evaluation.
@@ -279,6 +287,68 @@ adds a channel layer on top of the existing visitor pipeline.
 - **Guardrails come before autonomy.** Guardrails are specified separately. No channel that
   acts autonomously on untrusted input ships without them.
 
+### Delivery pipeline
+
+A push channel is a `channels` row of its own kind, with its allow list in `config.allowed_users`
+and its encrypted credentials in `secret`. An adapter (`channels/adapter.py`) only parses and
+sends. The kind-to-adapter mapping is `channel_adapters()` in `app/composition.py`; a channel kind
+without an adapter cannot deliver.
+
+- `ChannelService.receive` takes a verified message and ignores it, storing nothing and calling
+  no model, when the channel is off, has no release, the sender is a bot or is not on the allow
+  list, the text is empty or over 1,000 characters, or the sender or the channel is over its
+  limit (the visitor rate limit per sender, five times that per channel). Otherwise it inserts
+  one `channel_deliveries` row. The provider's event id is unique per organization and kind, so
+  a retry or a concurrent copy inserts nothing.
+- The worker consumes the `channels` queue under its own per-organization lock, never the shared
+  `background` lock. It claims the row with a conditional update, answers through
+  `VisitorService.answer` (so the exchange records its channel and sender), moves the row to
+  `sending`, calls the adapter and marks it `sent`. A message in a known thread continues from
+  that thread's latest exchange.
+- Delivery is at most once. If the channel is off or has no release when the worker runs, the row
+  fails with "This assistant is not available." and no model is called. On worker start, `queued`
+  rows are dispatched again, `answering` rows older than the 60-second turn budget fail, and
+  `sending` rows fail because their outcome is unknown. Failed rows are never retried.
+- A server-owned formatting line per kind (`CHANNEL_FORMATTING`) is added to that channel's turn
+  prompt only. Usage records the turn under the channel's own name.
+- Deliveries follow the history retention period and are purged with the exchanges. The Visitors
+  lists show each conversation's and message's channel; the sender id is stored on the exchange and
+  is never returned.
+
+### Slack
+
+Slack uses the Events API. A person creates a Slack app with the bot scopes `app_mentions:read`,
+`im:history` and `chat:write`, installs it, and connects it on the Channels page with the Bot User
+OAuth Token, the signing secret and the Slack member ids the assistant may answer. Connecting
+creates the `slack` row; disconnecting deletes it with its credentials, and Visitors history keeps
+its channel name. Both secrets are encrypted with `ProviderRepository.encrypt`, are write-only and
+are never returned, logged or shown again. Slack is listed on the page before it is connected, as
+"Needs setup", and cannot be turned on until it is. The row's status is Off, Needs setup, Needs
+attention (the last test or reply failed) or On.
+
+- **Webhook.** Slack posts to `POST /api/v1/channels/{channel_id}/webhook`, an address built from
+  `ASKBASE_PUBLIC_URL`; when that is unset the drawer says so and shows no address. The request is
+  verified against the raw body before anything is parsed, stored or queued: Slack's v0 signature
+  (HMAC-SHA256 of `v0:<timestamp>:<body>` with the signing secret, compared in constant time) and a
+  five-minute window on `X-Slack-Request-Timestamp`. A bad signature or a stale timestamp returns
+  401 and writes nothing; an unknown channel id returns 404. A verified `url_verification` echoes
+  its challenge. A verified `event_callback` is acknowledged at once after `ChannelService.receive`
+  queues it.
+- **Messages.** `app_mention` and direct messages (`message.im`) are handled. Bot, self, edited and
+  every other subtype are ignored, as is anyone not on the allow list (which must be non-empty
+  before the channel can be turned on, and cannot be emptied while it is on). Ignored messages are
+  stored nowhere and call no model. Slack's `event_id` is the dedupe key, so `X-Slack-Retry-Num`
+  retries produce one answer.
+- **Threads.** A mention is answered in its Slack thread (a top-level mention starts a thread; a
+  mention inside a thread continues it). A direct message continues the whole conversation with
+  that person. Each conversation continues from its latest exchange; another thread is
+  independent.
+- **Replies** are sent with `chat.postMessage` through `tools/outbound.py` (bounded, address
+  checked, no redirects), in short Slack mrkdwn with citations as footnotes.
+- **Test connection** calls `auth.test` and reports the bot's name and workspace. A refused token,
+  or a refused reply, records `state.last_error` and the row shows Needs attention until a later
+  test or reply succeeds. The row is never deleted by a failure.
+
 ### Channel priority
 
 Priority reflects business value against build and approval effort.
@@ -286,7 +356,7 @@ Priority reflects business value against build and approval effort.
 | Priority | Channel | Type | Why |
 |---|---|---|---|
 | 1 | Telegram | Messaging | Simplest bot API, no business approval. Proves the adapter design. |
-| 1 | Slack | Team chat | Internal helpdesk, IT, HR and sales enablement. Common first business use. |
+| 1 | Slack (built) | Team chat | Internal helpdesk, IT, HR and sales enablement. Common first business use. |
 | 2 | Email | Business | Highest business value: support and sales inboxes. Starts in draft-and-approve mode. Auto-reply comes later, with loop protection. |
 | 3 | WhatsApp | Business | Where many customers are, but needs Meta business verification, message templates and the 24-hour reply window. Use the Meta Cloud API or a provider such as Twilio. |
 | 3 | Microsoft Teams | Team chat | Required by many enterprises. Heavier app registration. |
@@ -314,8 +384,6 @@ attachments as untrusted text.
 
 - Who is the first customer: a business answering its own customers, or a team using the
   agent internally?
-- Which channel connection model fits best: one Channels page with a card per provider, or
-  a Channels tab on Assistant?
 - Where do human handoff and escalation fit when an answer is unanswered (`no_answer`)?
 
 ## Usage accounting
@@ -377,11 +445,11 @@ spend. Unpriced local observations do not establish that infrastructure is free.
   or a labeled quote cannot be matched to the same passage in the target, ranked metrics are N/A.
 - New reports save the actual Ragas judge verdicts and reasons used for scoring. Historical
   reports retain their recorded metrics and findings.
-- Reports for different targets can be compared, including draft against live. Two reports
+- Reports for different targets can be compared, including draft against the latest release. Two reports
   are comparable when they asked the same questions (the same fingerprint), searched the same
   scope and were graded the same way; what was tested (target, model, instructions, top-k,
   chunking, embedding model, prompt) may differ and is listed as the difference.
-- A run's `config` records `target` (`draft` or `r<N>`, never `live`), `rag` (the pipeline the
+- A run's `config` records `target` (`draft` or `r<N>`, never `latest`), `rag` (the pipeline the
   target answered with) and the grading settings. A run against a release never takes the draft
   lock.
 - There is one evaluation engine. Nothing else grades answers.
@@ -392,8 +460,9 @@ spend. Unpriced local observations do not establish that infrastructure is free.
 - Visitor conversations are stored per organization with a configurable retention period.
 - Visitors can give feedback, and unanswered questions are flagged.
 - Every visitor answer (hosted page, widget, response endpoint) is stored as one
-  `visitor_exchanges` row: question, answer, status, the release that answered, the sources
-  (document, file, page, passage; no passage text) and nothing about the visitor. The response
+  `visitor_exchanges` row: question, answer, status, the release that answered, its channel
+  (`web`, `api` or `slack`), the sources (document, file, page, passage; no passage text) and
+  nothing about the visitor except the sender id of a push channel, which is never returned. The response
   carries the row's `id`; `POST /api/v1/public/assistants/{org_id}/answers/{id}/feedback` and
   `POST /api/v1/responses/{id}/feedback` (with a key) set a thumbs up or down, and rating again
   replaces it. An answer with status `no_answer` is the "unanswered" flag.
@@ -424,7 +493,7 @@ reports that the text is unavailable. A link from Messages highlights the select
 The screens refresh conversation
 activity using organization-scoped server-sent events, with polling as a fallback. A visitor question
 appears as Responding as soon as the API accepts it and is removed if generation fails. A follow-up links to its
-previous exchange in the same organization, including when a new release has gone live.
+previous exchange in the same organization, including when a newer release has been published.
 Older exchanges without a recorded link appear individually. Conversation views apply visitor
 history retention to every exchange.
 
@@ -461,7 +530,7 @@ history retention to every exchange.
   | Role | May |
   | --- | --- |
   | member | Use the workspace: add documents and websites, chat, read releases and history, promote visitor questions, run evaluations, see the team. |
-  | admin | Also publish and roll back releases, change settings, the assistant and evaluation defaults, manage API keys, rename the organization, and add, change and remove members and admins. |
+  | admin | Also publish releases, pin channels to releases, change settings, the assistant and evaluation defaults, manage API keys, rename the organization, and add, change and remove members and admins. |
   | owner | Also change or remove owners. |
 
   The creator is the founding owner and cannot leave, be removed, or change roles. Other members can leave.
@@ -479,7 +548,7 @@ history retention to every exchange.
   isolation tests are required for sources, retrieval, evaluations, conversations and keys.
 - No code path queries Qdrant without going through the access layer that fixes the
   organization.
-- Public endpoints expose only the live release of a published assistant.
+- Public endpoints expose only the release a channel serves, through an enabled channel.
 - Passwords, session tokens, response API keys and model provider credentials are never stored or logged in
   readable form.
 - A provider credential rejection does not invalidate a workspace session. Workspace
@@ -496,8 +565,8 @@ history retention to every exchange.
 ## Definition of success
 
 - Two organizations can ingest and chat with no cross-visibility.
-- A publish, a rollback and a retention cleanup work on a real Qdrant instance.
-- A draft-versus-live evaluation comparison works.
+- A publish, a channel pin and a retention cleanup work on a real Qdrant instance.
+- A draft-versus-latest evaluation comparison works.
 - A visitor question can be promoted into an evaluation set.
 - Several users can belong to several organizations, and an outsider cannot reach any
   organization's data.
@@ -505,8 +574,8 @@ history retention to every exchange.
 
 ## Reliability and evaluation integrity
 
-The API and worker share one service factory. A single Celery worker owns recovery and runs jobs from different organizations concurrently. Retry both job families at `POST /api/v1/orgs/{org_id}/jobs/{job_id}/retry`. A shutdown stops long work at progress boundaries. A failed or superseded rebuild cannot publish partial data. The next publication can reclaim an unrecorded, non-live copy at the next unallocated number.
+The API and worker share one service factory. A single Celery worker owns recovery and runs jobs from different organizations concurrently. Retry both job families at `POST /api/v1/orgs/{org_id}/jobs/{job_id}/retry`. A shutdown stops long work at progress boundaries. A failed or superseded rebuild cannot publish partial data. The next publication can reclaim an unrecorded copy at the next unallocated number.
 
-Live readers share a short alias lock. Draft readers can share an evaluation snapshot and fail promptly during a rebuild. Browser turns have a bounded pool. Workspace messages serialize by organization and conversation across processes sharing the data directory.
+Release readers share a short release lock that deleting a release holds exclusively. Draft readers can share an evaluation snapshot and fail promptly during a rebuild. Browser turns have a bounded pool. Workspace messages serialize by organization and conversation across processes sharing the data directory.
 
 Ranked retrieval metrics use the first indexed query’s original ranks before the evidence budget is applied. Report totals and retries include every case across all datasets. Compare judge providers and ranking methods, and show changes in answer provider, prompt and budgets. A frozen release can be evaluated after its draft document is removed. New retries must match the recorded evaluation conditions.

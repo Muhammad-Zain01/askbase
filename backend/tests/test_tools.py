@@ -252,7 +252,7 @@ class WebToolTests(AssistantCase):
             request.assert_called_with("test-scraper-only", url)
             self.go_live()
             self.provider.scripts.clear()
-            for target in ("live", "r1"):
+            for target in ("latest", "r1"):
                 chat_result(self.client.post(self.base + "/chat", json={"question": question, "target": target}))
                 assert [t["function"]["name"] for t in self.provider.requests[-1][1]["tools"]] == [
                     "retrieve_knowledge"
@@ -281,12 +281,11 @@ class WebToolTests(AssistantCase):
             assert self.client.post(self.base + "/releases").status_code == 201
             assert (
                 "Service marker"
-                in self.client.post(self.base + "/chat", json={"question": "Find it", "target": "live"}).text
+                in self.client.post(self.base + "/chat", json={"question": "Find it", "target": "latest"}).text
             )
-            assert self.client.post(self.base + "/releases/1/live").status_code == 200
             assert (
                 "Service marker"
-                not in self.client.post(self.base + "/chat", json={"question": "Find it", "target": "live"}).text
+                not in self.client.post(self.base + "/chat", json={"question": "Find it", "target": "r1"}).text
             )
 
     def test_contextdev(self):

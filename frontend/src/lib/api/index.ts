@@ -8,5 +8,6 @@ export * from './members';
 export * from './organizations';
 export * from './releases';
 export * from './assistant';
+export * from './channels';
 export * from './visitor';
 export * from './history';
