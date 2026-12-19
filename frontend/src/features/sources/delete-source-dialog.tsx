@@ -1,8 +1,6 @@
 import {useState} from 'react';
 import {errorMessage} from '@/lib/api';
-import {Alert} from '@/ui/alert';
-import {Button} from '@/ui/button';
-import {Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle} from '@/ui/dialog';
+import {ConfirmSheet} from '@/ui/confirm-sheet';
 
 export function DeleteSourceDialog({
   label,
@@ -31,32 +29,16 @@ export function DeleteSourceDialog({
   };
 
   return (
-    <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open && !deleting) onClose();
-      }}
+    <ConfirmSheet
+      title={`Delete ${kind}?`}
+      description={`This permanently removes the ${kind === 'website' ? 'website and all its indexed pages' : kind === 'page' ? 'page and its passages' : 'document and its searchable passages'}. It cannot be undone.`}
+      action={`Delete ${kind}`}
+      busy={deleting}
+      error={error}
+      onClose={onClose}
+      onConfirm={() => void confirm()}
     >
-      <DialogContent>
-        <DialogTitle>Delete {kind}?</DialogTitle>
-        <DialogDescription>
-          This permanently removes the {kind === 'website' ? 'website and all its indexed pages' : kind === 'page' ? 'page and its passages' : 'document and its searchable passages'}. It cannot be undone.
-        </DialogDescription>
-        <p className="mt-3 break-all rounded-md border border-border bg-surface-alt px-2.5 py-1.5 font-mono text-xs">{label}</p>
-        {error ? (
-          <Alert tone="danger" className="mt-3">
-            {error}
-          </Alert>
-        ) : null}
-        <DialogFooter>
-          <Button autoFocus variant="outline" size="sm" disabled={deleting} onClick={onClose}>
-            Cancel
-          </Button>
-          <Button variant="destructive" size="sm" loading={deleting} onClick={() => void confirm()}>
-            Delete {kind}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+      <p className="break-all rounded-md border border-border bg-surface-alt px-2.5 py-1.5 font-mono text-xs">{label}</p>
+    </ConfirmSheet>
   );
 }

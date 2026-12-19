@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest';
-import {draftProblems, nextStep, parseCount, previousStep, stepProblems, type GenerationDraft} from './wizard';
+import {draftProblems, suggestedQuestions, nextStep, parseCount, previousStep, stepProblems, type GenerationDraft} from './wizard';
 
 const draft: GenerationDraft = {documentId: 'doc', count: '5', model: 'openai/gpt-6-luna'};
 
@@ -37,4 +37,11 @@ describe('draftProblems and step order', () => {
     expect(parseCount(' 12 ')).toBe(12);
     expect(parseCount('1e3')).toBeNull();
   });
+});
+
+it('scales the initial request to the searchable text and respects the preferred count', () => {
+  expect(suggestedQuestions(1, 25)).toBe(1);
+  expect(suggestedQuestions(8, 25)).toBe(8);
+  expect(suggestedQuestions(200, 5)).toBe(5);
+  expect(suggestedQuestions(0, 25)).toBe(1);
 });

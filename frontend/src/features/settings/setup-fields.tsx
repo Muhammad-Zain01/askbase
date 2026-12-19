@@ -66,13 +66,13 @@ export function IndexingFields({options, values, rows, onChange, errors, credent
     : id === values.provider;
   const separate = credentials.find((entry) => entry.provider === provider && entry.slot === 'embedding');
   const chunkSize = (
-    <Item label="Chunk size" hint={`${CHUNK_SIZE_MIN} to ${CHUNK_SIZE_MAX} characters per passage`} error={errors?.chunkSize}>
+    <Item label="Chunk size" info={`${CHUNK_SIZE_MIN} to ${CHUNK_SIZE_MAX} characters per passage. Smaller chunks focus on details. Larger chunks keep more context together.`} error={errors?.chunkSize}>
       {(props) => <Input {...props} type="number" min={CHUNK_SIZE_MIN} max={CHUNK_SIZE_MAX} required value={values.chunkSize}
         className={rows ? 'max-w-40' : undefined} onChange={(event) => onChange({chunkSize: event.target.value})} />}
     </Item>
   );
   const chunkOverlap = (
-    <Item label="Chunk overlap" hint="Shared characters between passages" error={errors?.chunkOverlap}>
+    <Item label="Chunk overlap" info="Characters repeated across neighboring passages. Some overlap keeps related sentences together. Too much repeats search results." error={errors?.chunkOverlap}>
       {(props) => <Input {...props} type="number" min={0} max={CHUNK_SIZE_MAX - 1} required value={values.chunkOverlap}
         className={rows ? 'max-w-40' : undefined} onChange={(event) => onChange({chunkOverlap: event.target.value})} />}
     </Item>
@@ -99,7 +99,7 @@ export function IndexingFields({options, values, rows, onChange, errors, credent
       </Item>}
       <KeyTest orgId={orgId} active={active} rows={rows} role="embedding" provider={provider} slot={values.embeddingSlot}
         apiKey={shared ? values.apiKey : values.embeddingApiKey} saved={shared ? canShare(provider) : Boolean(separate)} />
-      <Item label="Embedding model" hint="Turns passages into vectors for search.">
+      <Item label="Embedding model" info="An embedding represents the meaning of text as numbers so a search can find similar ideas even with different wording.">
         {(props) => <Select {...props} value={values.embeddingModel} options={options.embedding_models.map((model) => ({value: model, label: model}))}
           onValueChange={(embeddingModel) => onChange({embeddingModel})} />}
       </Item>

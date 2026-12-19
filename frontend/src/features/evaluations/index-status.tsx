@@ -2,6 +2,7 @@ import {Database} from 'lucide-react';
 import type {AppSettings} from '@/lib/api/settings';
 import type {IndexInfo} from '@/lib/api/evaluations';
 import {pluralize} from '@/lib/format';
+import {InfoTip} from '@/ui/info-tip';
 import {Alert} from '@/ui/alert';
 
 const label = (size: number, overlap: number) => `${size} characters, ${overlap} overlap`;
@@ -20,6 +21,7 @@ export function IndexStatus({info, saved}: {info: IndexInfo; saved: Pick<AppSett
         <Database className="size-3.5 shrink-0 text-muted" aria-hidden />
         <span className="font-medium tabular-nums">{pluralize(info.chunks, 'passage')} indexed</span>
         {info.chunk_settings.length ? <span className="text-muted">with {info.chunk_settings.map((entry) => label(entry.chunk_size, entry.chunk_overlap)).join(' and ')}</span> : null}
+        <InfoTip label="Indexed passages">A passage is a searchable piece of text. Larger passages keep more context. Overlap repeats text at the edges so a sentence can still make sense across a split.</InfoTip>
       </p>
       {differs ? (
         <Alert tone="warning" title="Saved chunk settings differ from this index" className="text-xs">

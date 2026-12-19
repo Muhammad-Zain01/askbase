@@ -25,7 +25,7 @@ export function SettingsTabs<T extends string>({
         aria-label={label}
         items={items}
         value={section}
-        className="max-sm:gap-2 max-sm:*:text-xs max-[22.5rem]:*:text-2xs max-[22.5rem]:*:px-0"
+        className="max-sm:gap-2 max-sm:*:text-xs max-[24rem]:*:text-2xs max-[24rem]:*:px-0"
         onValueChange={(next) => {
           if (next !== section) void navigate({search, hash: next === first ? '' : '#' + next}, {preventScrollReset: true});
         }}

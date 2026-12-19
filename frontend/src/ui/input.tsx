@@ -1,5 +1,6 @@
 import {useId, type ComponentPropsWithRef, type ReactNode} from 'react';
 import {cn} from '@/lib/cn';
+import {Badge} from './badge';
 import {InfoTip} from './info-tip';
 
 /** The flat box every text control shares: border, focus ring, invalid and disabled states. */
@@ -33,9 +34,11 @@ export function Input({className, leading, trailing, ...props}: InputProps) {
  */
 export function Field({label, hint, info, error, optional, className, children}: {label: string; hint?: ReactNode; info?: ReactNode; error?: string; optional?: boolean; className?: string; children: ReactNode | ((props: {id: string; 'aria-describedby'?: string; 'aria-invalid'?: boolean}) => ReactNode)}) {
   const id = useId();
+  const optionalId = `${id}-optional`;
   const messageId = `${id}-message`;
   const message = error ?? hint;
-  const controlProps = {id, 'aria-describedby': message ? messageId : undefined, 'aria-invalid': error ? true : undefined};
+  const describedBy = [optional && optionalId, message && messageId].filter(Boolean).join(' ');
+  const controlProps = {id, 'aria-describedby': describedBy || undefined, 'aria-invalid': error ? true : undefined};
   const linked = typeof children === 'function';
   // Without the function form the whole field is the label, so clicking the name still focuses the control.
   const Wrapper = linked ? 'div' : 'label';
@@ -44,8 +47,8 @@ export function Field({label, hint, info, error, optional, className, children}:
     <Wrapper className={cn('block space-y-2', className)}>
       <span className="flex items-center gap-1 text-xs font-medium">
         <Name {...(linked ? {htmlFor: id} : {})}>{label}</Name>
+        {optional ? <Badge id={optionalId} className="ml-1 h-5 px-2 font-normal">Optional</Badge> : null}
         {info && linked ? <InfoTip label={label}>{info}</InfoTip> : null}
-        {optional ? <span className="ml-auto font-normal text-muted">Optional</span> : null}
       </span>
       {linked ? children(controlProps) : children}
       {message ? (

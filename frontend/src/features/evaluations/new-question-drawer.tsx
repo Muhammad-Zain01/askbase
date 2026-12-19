@@ -28,7 +28,7 @@ function NewQuestionBody({documents, defaultDocumentId, onSave, onClose}: {docum
   return (
     <SheetContent title="Add a question" description="Write a question yourself. It joins the questions of the document you choose." className="w-[min(36rem,100%)]">
       <div className="space-y-4">
-        <Field label="Document" hint="The question is checked against, and tested on, this document.">
+        <Field label="Document" info="The question is checked against, and tested on, this document.">
           {(props) => <Select {...props} value={documentId} onValueChange={setDocumentId} placeholder="Choose a document" options={documents.map((d) => ({value: d.id, label: d.filename}))} />}
         </Field>
         {passages.error ? <Alert tone="danger">Could not read this document’s text: {passages.error}</Alert> : null}

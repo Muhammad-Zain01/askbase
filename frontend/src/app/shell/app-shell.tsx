@@ -1,7 +1,6 @@
 import {useState} from 'react';
 import {Menu, PanelLeft} from 'lucide-react';
 import {Outlet, useLocation} from 'react-router';
-import {AccountMenu} from '@/features/auth/account-menu';
 import {cn} from '@/lib/cn';
 import {Breadcrumb} from '@/ui/breadcrumb';
 import {Button} from '@/ui/button';
@@ -17,7 +16,7 @@ function MobileNavigation() {
       <SheetTrigger asChild>
         <Button variant="ghost" size="icon-sm" className="md:hidden" aria-label="Open navigation"><Menu aria-hidden /></Button>
       </SheetTrigger>
-      <SheetContent title={<BrandLockup />} className="right-auto left-0 w-[min(17rem,88%)] border-r border-l-0" bodyClassName="px-3 py-3">
+      <SheetContent title={<BrandLockup />} className="right-auto left-0 w-[min(17rem,88%)] border-r border-l-0" bodyClassName="flex flex-col overflow-hidden px-0 py-0">
         <Navigation onNavigate={() => setOpen(false)} />
       </SheetContent>
     </Sheet>
@@ -47,9 +46,6 @@ export function AppShell() {
               </div>
               <span className="truncate text-sm font-medium sm:hidden">{current.label}</span>
             </>}
-            <div className="ml-auto">
-              <AccountMenu />
-            </div>
           </header>
           <main className="min-h-0 flex-1">
             <Outlet />

@@ -31,7 +31,10 @@ describe('Questions page generation', () => {
     const html = renderQuestions(status);
 
     expect(html).toContain('Generating questions…');
-    const actions = html.match(/<button\b[^>]*>.*?<\/button>/gs) ?? [];
+    const [help, ...actions] = html.match(/<button\b[^>]*>.*?<\/button>/gs) ?? [];
+    expect(help).toContain('About Questions');
+    expect(help).not.toContain('disabled=""');
+    expect(html).not.toContain('Only approved questions are run.');
     expect(actions.map(action => action.replace(/<[^>]*>/g, '').trim())).toEqual([
       'Add question', 'Run evaluation', 'Generate questions',
     ]);

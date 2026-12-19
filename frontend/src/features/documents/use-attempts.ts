@@ -5,13 +5,13 @@ import {useOrgId} from '@/features/organizations/organization-context';
 type AttemptsState = {status: 'loading'} | {status: 'loaded'; attempts: IngestionAttempt[]} | {status: 'error'; message: string};
 
 /**
- * The indexing attempts for one document. Loads again when `version` changes (pass the document's `updatedAt`, which
- * moves with every attempt). A result only counts for the request it answers, so a stale one is never shown.
+ * The indexing attempts for one document. Loads again when `updatedAt` changes (the document's, which moves with
+ * every attempt). A result only counts for the request it answers, so a stale one is never shown.
  */
-export function useAttempts(documentId: string, version: string) {
+export function useAttempts(documentId: string, updatedAt: string) {
   const orgId = useOrgId();
   const [retries, setRetries] = useState(0);
-  const key = `${documentId}|${version}|${retries}`;
+  const key = `${documentId}|${updatedAt}|${retries}`;
   const [result, setResult] = useState<{key: string; state: AttemptsState} | null>(null);
 
   useEffect(() => {

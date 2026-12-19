@@ -61,12 +61,12 @@ export function CaseEditor({initial, passages, title, onSave, onCancel}: CaseEdi
     <section className="divide-y divide-border" aria-label={title}>
       <div className={section}>
         <Field label="Question">{(props) => <Textarea {...props} maxLength={1000} value={draft.question} onChange={(event) => changeQuestion({question: event.target.value})} className="min-h-0" />}</Field>
-        <Field label="Question type" hint={KIND_HINT[draft.kind]}>
+        <Field label="Question type" info={KIND_HINT[draft.kind]}>
           {(props) => <Select {...props} value={draft.kind} onValueChange={(kind) => change({kind: kind as CaseKind, ...behaviorTemplate(kind as CaseKind, draft)})} options={KIND_OPTIONS} />}
         </Field>
       </div>
       <div className={section}>
-        <Field label={isAnswer ? 'Expected answer' : 'Expected behavior'} hint={isAnswer ? 'What a correct answer should say. The judge compares the real answer with this.' : undefined}>
+        <Field label={isAnswer ? 'Expected answer' : 'Expected behavior'} info={isAnswer ? 'What a correct answer should say. The judge compares the real answer with this.' : undefined}>
           {(props) => <Textarea {...props} maxLength={8000} value={draft.reference_answer} onChange={(event) => changeQuestion({reference_answer: event.target.value})} className="min-h-0" />}
         </Field>
       </div>

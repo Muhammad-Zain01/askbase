@@ -22,7 +22,7 @@ function coverage(aggregate: MetricAggregate) {
   return parts.join(' · ');
 }
 
-/** One table row per metric, grouped. What it measures, what a low score means and how many questions it covers sit behind "i". */
+/** One table row per metric, grouped. What it measures, what a low score means and how many questions it covers. */
 export function MetricBreakdown({run, baseline, behavior}: {run: EvalRun; baseline: EvalRun | undefined; behavior: {passed: number; total: number}}) {
   const metrics = run.summary.metrics ?? {};
   const groups = GROUPS.map((group) => ({...group, shown: group.metrics.filter((name) => name in metrics)})).filter((group) => group.shown.length);
@@ -102,6 +102,7 @@ export function MetricBreakdown({run, baseline, behavior}: {run: EvalRun; baseli
                 <span className="flex items-center gap-1.5">
                   <span className="font-medium">Behavior tests</span>
                   <InfoTip label="Behavior tests">
+                    <p className="font-semibold">{METRIC_INFO.expected_behavior.question}</p>
                     <p>{METRIC_INFO.expected_behavior.how}</p>
                   </InfoTip>
                 </span>

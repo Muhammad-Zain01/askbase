@@ -1,7 +1,7 @@
 import type {ReactNode} from 'react';
 import {cn} from '@/lib/cn';
 
-/** Names and values in two columns: the details of a release, a document, a run. */
+/** Names and values in two columns: the details of a version, a document, a run. */
 export function DescriptionList({items, className}: {items: {label: string; value: ReactNode}[]; className?: string}) {
   return (
     <dl className={cn('grid grid-cols-[minmax(7rem,auto)_1fr] gap-x-6 text-sm', className)}>

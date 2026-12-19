@@ -33,3 +33,8 @@ export const draftProblems = (draft: GenerationDraft): string[] => [...stepProbl
 
 export const nextStep = (step: WizardStep): WizardStep => (step === 'document' ? 'questions' : 'review');
 export const previousStep = (step: WizardStep): WizardStep => (step === 'review' ? 'questions' : 'document');
+
+/** Start with one question per searchable passage, up to the workspace default. */
+export function suggestedQuestions(passages: number, preferred: number) {
+  return Math.max(1, Math.min(passages, preferred, MAX_QUESTIONS));
+}

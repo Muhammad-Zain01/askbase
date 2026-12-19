@@ -84,6 +84,9 @@ See the [engineering checklist](PROCESS.md) for code review, testing and verific
   Word (`.docx`), Markdown and plain text up to 2 MiB each. Read paragraphs and table text from
   the main Word document only, with a maximum of 8 MiB of uncompressed XML and 128 levels of nesting.
   Reject encrypted, malformed or empty documents and XML with a DTD. Ignore external references.
+- Place workspace introductions and background explanations behind a labeled information
+  button that opens on hover, keyboard focus or tap. Keep actions, current state, validation
+  and warnings visible. Keep navigation outside tooltips.
 - Knowledge (`/knowledge`) searches filenames and website URLs locally within the current organization.
   Type filters count standalone uploads and websites, excluding scraped pages as separate
   uploads. Switching organizations clears the search and filters and returns from
@@ -435,6 +438,9 @@ spend. Unpriced local observations do not establish that infrastructure is free.
 ## Evaluations
 
 - Questions, reference answers and evidence belong to an organization.
+- Suggest one question per indexed passage up to the saved count, within 1–50. Changing the source
+  resets the suggestion. Keep edits when moving between steps. Show paid-call guidance and a link
+  to the provider’s pricing before generation. Show metric questions alongside the scores.
 - Generation uses saved passages and AskBase grounding instructions, with most candidates
   focused on a single passage when possible. An evidence review checks
   premises in the question, claims in the expected answer, and answer coverage using only those

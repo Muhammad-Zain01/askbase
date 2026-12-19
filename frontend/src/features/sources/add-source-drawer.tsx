@@ -23,8 +23,8 @@ const FORM_ID = 'add-source-form';
 const MAX_URLS = 10;
 const WEBSITE_URL_ERROR = 'Enter a full HTTP or HTTPS URL without credentials or a custom port.';
 const STEPS = {
-  sources: {label: 'Add', description: 'Upload files or enter web addresses to index.'},
-  pages: {label: 'Pages', description: 'Check the URLs you want to scrape from each website.'},
+  sources: {label: 'Add', description: 'Upload files or import website text for the assistant to search.'},
+  pages: {label: 'Pages', description: 'Choose the pages to import from each website.'},
   review: {label: 'Review', description: 'Review what will be sent for indexing.'},
 } as const;
 
@@ -314,8 +314,8 @@ function AddSourceForm({
                             <X aria-hidden />
                           </Button>
                         </div>
-                        <div className={cn('grid gap-2.5', input.mode === 'selected' && 'sm:grid-cols-[1fr_7rem]')}>
-                          <Field label="Scrape scope">
+                        <div className={cn('grid gap-2.5', input.mode === 'selected' && 'sm:grid-cols-[1fr_9rem]')}>
+                          <Field label="Scrape scope" info="Import only this page, or find related pages and choose which to include.">
                             {(props) => (
                               <Select
                                 {...props}
@@ -330,7 +330,7 @@ function AddSourceForm({
                             )}
                           </Field>
                           {input.mode === 'selected' ? (
-                            <Field label="Discovery limit">
+                            <Field label="Discovery limit" info="Maximum URLs to find before you choose pages.">
                               {(props) => (
                                 <Input
                                   {...props}
@@ -349,7 +349,6 @@ function AddSourceForm({
                           <Checkbox checked={input.extractor === extractor.id} onCheckedChange={checked => changeDraft(id, {extractor: checked === true ? extractor.id : undefined})} />
                           Read with {extractor.name} · Sends this URL and may use credits
                         </label> : null}
-                        {input.mode === 'selected' ? <p className="text-xs text-muted">Maximum URLs to find before you choose pages.</p> : null}
                       </div>
                     );
                   })}

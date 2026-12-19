@@ -97,9 +97,15 @@ no glow, no illustration or decorative imagery, no emoji, no oversized hero type
   `rounded-xl` panel beside it. Use `ScrollPage` and `PageHeader` for pages, with the same left edge everywhere: cap
   settings-style content with `max-w-3xl` but never centre it. Cards have a 20px pad (`--pad`), a header bar with a
   rule below and an optional tinted footer. Do not nest cards.
+- **Drawers.** Use `ui/sheet.tsx` for modal tasks across the workspace. Open at the right edge with a fixed header,
+  scrolling body and fixed footer for actions. Mobile navigation opens on the left. Use `SheetChoice` for setup
+  options, `FormSheet` for single-step forms and `ConfirmSheet` for destructive actions. Keep Cancel available
+  before confirmation and prevent dismissal while saving.
 - **Tables.** Wrap them in a `Card` or `TableFrame`. Headers are 36px and tinted, rows 44px, 14px text, hairline
   rules, no zebra stripes. Put row actions in the last column as `ghost` `icon-sm` buttons or a menu. Status columns
   use `Badge` with `dot`.
+- **Help.** Use `info` on page and card headers, settings rows and labeled fields for background explanations.
+  Keep `InfoTip` content noninteractive. Keep actions, validation, current state and warnings visible.
 - **Empty and loading.** `EmptyState` for empty lists, `Skeleton` rows for loading tables, and a short
   `role="status"` line for anything else.
 

@@ -1,7 +1,8 @@
 import {getSetupOptions} from '@/lib/api/setup';
 import {useResource} from '@/lib/use-resource';
 import {useAppSettings} from '@/features/settings/use-app-settings';
-import {useId, useState, type FormEvent, type ReactNode} from 'react';
+import {SettingsRow} from '@/features/settings/settings-row';
+import {useState, type FormEvent} from 'react';
 import {errorMessage} from '@/lib/api/http';
 import {METRICS, type EvalSettings, type MetricId} from '@/lib/api/evaluations';
 import {modelChoiceOptions} from '@/features/settings/chat-models';
@@ -18,29 +19,11 @@ import {evalSettingsFromForm, formFromEvalSettings, isEvalSettingsDirty, LIMITS,
 import {metricInfo} from './metrics';
 
 const NUMBER_HINTS: Record<NumberField, string> = {
-  question_count: 'How many questions are suggested when you generate a set.',
+  question_count: 'The starting suggestion is capped at this number for longer documents. You can change it before generation.',
   timeout: 'Seconds to wait for each model request.',
   retries: 'How often a failed model request is tried again before giving up.',
   concurrency: 'Model requests made at once while generating questions.',
 };
-/** One setting: its name and short description on the left, the control on the right. */
-function SettingRow({label, description, error, children}: {label: string; description?: string; error?: string; children: (props: {id: string; 'aria-describedby'?: string; 'aria-invalid'?: boolean}) => ReactNode}) {
-  const id = useId();
-  const errorId = `${id}-error`;
-  return (
-    <div className="grid gap-x-8 gap-y-2 px-(--pad) py-3.5 md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
-      <div className="min-w-0">
-        <label htmlFor={id} className="text-sm font-medium">{label}</label>
-        {description ? <p className="mt-0.5 text-xs text-muted">{description}</p> : null}
-      </div>
-      <div className="min-w-0 md:max-w-sm">
-        {children({id, 'aria-describedby': error ? errorId : undefined, 'aria-invalid': error ? true : undefined})}
-        {error ? <p id={errorId} className="mt-1 text-xs text-danger">{error}</p> : null}
-      </div>
-    </div>
-  );
-}
-
 const NUMBER_UNITS: Partial<Record<NumberField, string>> = {timeout: 'seconds'};
 
 /** The settings every new question set and run starts from. Reports keep the settings they were run with. */
@@ -85,24 +68,24 @@ export function EvaluationSettings({saved, onSave}: {saved: EvalSettings; onSave
       <Card>
         <CardHeader title="Models" info="Two models do two jobs. Generating and judging use paid model calls through your OpenRouter key." />
         <div className="divide-y divide-border">
-          <SettingRow label="Question writer provider" description="Uses the provider key saved in Settings.">
+          <SettingsRow label="Question writer provider" info="Uses the provider key saved in Settings.">
             {(props) => <Select {...props} value={form.generator_provider} options={choices} onValueChange={(id) => {
               const next = providers.find((item) => item.id === id);
               if (next) change({generator_provider: next.id, generator_model: next.chat_models[0]});
             }} />}
-          </SettingRow>
-          <SettingRow label="Question writer" description="Reads your document and writes the questions, expected answers and quotes." error={shown('generator_model')}>
+          </SettingsRow>
+          <SettingsRow label="Question writer" info="Reads your document and writes the questions, expected answers and quotes." error={shown('generator_model')}>
             {(props) => <Select {...props} value={form.generator_model} onValueChange={(generator_model) => change({generator_model})} options={modelChoiceOptions(form.generator_model, providers.find((item) => item.id === form.generator_provider)?.chat_models ?? [])} />}
-          </SettingRow>
-          <SettingRow label="Judge provider" description="Uses the provider key saved in Settings.">
+          </SettingsRow>
+          <SettingsRow label="Judge provider" info="Uses the provider key saved in Settings.">
             {(props) => <Select {...props} value={form.judge_provider} options={choices} onValueChange={(id) => {
               const next = providers.find((item) => item.id === id);
               if (next) change({judge_provider: next.id, judge_model: next.chat_models[0]});
             }} />}
-          </SettingRow>
-          <SettingRow label="Judge" description="Scores every answer. Use a strong model: a weak judge gives unreliable scores. Changing it means new reports can’t be compared with old ones." error={shown('judge_model')}>
+          </SettingsRow>
+          <SettingsRow label="Judge" info="Scores every answer. Use a strong model: a weak judge gives unreliable scores. Changing it means new reports can’t be compared with old ones." error={shown('judge_model')}>
             {(props) => <Select {...props} value={form.judge_model} onValueChange={(judge_model) => change({judge_model})} options={modelChoiceOptions(form.judge_model, providers.find((item) => item.id === form.judge_provider)?.chat_models ?? [])} />}
-          </SettingRow>
+          </SettingsRow>
         </div>
       </Card>
 
@@ -119,9 +102,7 @@ export function EvaluationSettings({saved, onSave}: {saved: EvalSettings; onSave
                     <Checkbox checked={form.metrics.includes(metric)} onCheckedChange={(checked) => toggle(metric, checked === true)} />
                     <span className="font-medium">{info.label}</span>
                   </label>
-                  <InfoTip label={info.label}>
-                    <p>{info.question}</p>
-                  </InfoTip>
+                  <InfoTip label={info.label}>{info.question}</InfoTip>
                   <Badge className="ml-auto">{info.about}</Badge>
                 </div>
               );
@@ -135,7 +116,7 @@ export function EvaluationSettings({saved, onSave}: {saved: EvalSettings; onSave
         <CardHeader title="Limits" />
         <div className="divide-y divide-border">
           {(Object.keys(LIMITS) as NumberField[]).map((field) => (
-            <SettingRow key={field} label={LIMITS[field].label} description={NUMBER_HINTS[field]} error={shown(field)}>
+            <SettingsRow key={field} label={LIMITS[field].label} info={NUMBER_HINTS[field]} error={shown(field)}>
               {(props) => (
                 <Input
                   {...props}
@@ -149,7 +130,7 @@ export function EvaluationSettings({saved, onSave}: {saved: EvalSettings; onSave
                   className="max-w-40"
                 />
               )}
-            </SettingRow>
+            </SettingsRow>
           ))}
         </div>
         <CardFooter className="justify-between">

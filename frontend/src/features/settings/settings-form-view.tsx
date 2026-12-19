@@ -68,9 +68,8 @@ export function SettingsFormView({section, active, saved, options, onSave, savin
     <form onSubmit={(event) => void submit(event)} noValidate>
       <Card>
         <CardHeader title={section === 'provider' ? 'Model provider' : 'Indexing'}
-          description={<>{section === 'provider'
-            ? 'Change the answer provider without rebuilding Draft. Evaluation defaults stay separate.'
-            : 'Changing the embedding provider, model or passage sizes rebuilds Draft. Live stays available.'} Follow progress in <Link to="/jobs" className="text-link">Jobs</Link>.</>} />
+          info={section === 'provider' ? 'Change the answer provider without rebuilding Draft. Evaluation defaults stay separate.' : undefined}
+          description={section === 'indexing' && <>Changing the embedding provider, model or passage sizes rebuilds Draft. Live stays available. Follow progress in <Link to="/jobs" className="text-link">Jobs</Link>.</>} />
         <fieldset disabled={saving} className="min-w-0">
           {section === 'provider' ? (
             <ProviderFields rows options={options} values={values} credentials={saved.credentials} orgId={orgId} active={active} allowDefault

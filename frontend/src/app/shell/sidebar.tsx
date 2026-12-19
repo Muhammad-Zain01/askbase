@@ -1,4 +1,5 @@
 import {Link} from 'react-router';
+import {AccountMenu} from '@/features/auth/account-menu';
 import {useIsAdmin} from '@/features/organizations/organization-context';
 import {OrganizationSwitcher} from '@/features/organizations/organization-switcher';
 import {useJobs} from '@/features/jobs/jobs-context';
@@ -11,21 +12,26 @@ export function Navigation({onNavigate}: {onNavigate?: () => void}) {
   const {activeCount} = useJobs();
   const isAdmin = useIsAdmin();
   return (
-    <div className="space-y-4">
-      <OrganizationSwitcher onNavigate={onNavigate} />
-      <nav aria-label="Pages" className="space-y-4">
-        {GROUPS.map((group) => (
-          <div key={group}>
-            <p className="px-2.5 pb-1.5 text-2xs font-semibold uppercase tracking-wider text-muted">{group}</p>
-            <div className="space-y-0.5">
-              {pagesFor(group, isAdmin).map((route) => (
-                <SidebarLink key={route.path} route={route} onNavigate={onNavigate} activeJobs={route.path === '/jobs' ? activeCount : 0} />
-              ))}
+    <>
+      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-3 pt-2 pb-3">
+        <OrganizationSwitcher onNavigate={onNavigate} />
+        <nav aria-label="Pages" className="space-y-4">
+          {GROUPS.map((group) => (
+            <div key={group}>
+              <p className="px-2.5 pb-1.5 text-2xs font-semibold uppercase tracking-wider text-muted">{group}</p>
+              <div className="space-y-0.5">
+                {pagesFor(group, isAdmin).map((route) => (
+                  <SidebarLink key={route.path} route={route} onNavigate={onNavigate} activeJobs={route.path === '/jobs' ? activeCount : 0} />
+                ))}
+              </div>
             </div>
-          </div>
-        ))}
-      </nav>
-    </div>
+          ))}
+        </nav>
+      </div>
+      <div className="mx-3 shrink-0 border-t border-border py-2">
+        <AccountMenu onNavigate={onNavigate} />
+      </div>
+    </>
   );
 }
 
@@ -38,9 +44,7 @@ export function Sidebar() {
           {APP_NAME}
         </Link>
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto px-3 pt-2 pb-3">
-        <Navigation />
-      </div>
+      <Navigation />
     </aside>
   );
 }

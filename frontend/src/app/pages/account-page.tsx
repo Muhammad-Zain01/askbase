@@ -63,7 +63,7 @@ function RecentSignIns() {
   const activity = useResource('sign-ins', listSignIns);
   return (
     <Card>
-      <CardHeader title="Recent sign-ins" description="The latest attempts to sign in to your account." />
+      <CardHeader title="Recent sign-ins" info="The latest attempts to sign in to your account." />
       {activity.error ? <div className="p-(--pad)"><Alert tone="danger">{activity.error}</Alert></div> : null}
       {!activity.data && !activity.error ? <Skeleton role="status" aria-label="Loading sign-ins" className="m-(--pad) h-20" /> : null}
       {activity.data?.length === 0 ? <p className="p-(--pad) text-sm text-muted">Nothing yet.</p> : null}
@@ -97,7 +97,7 @@ export function AccountPage() {
   return (
     <ScrollPage>
       <div className="max-w-3xl space-y-5">
-        <PageHeader title="My account" description="Check your sign-in details and manage your password." />
+        <PageHeader title="My account" info="Check your sign-in details and manage your password." />
         <Card>
           <CardHeader title="Profile" />
           <dl className="divide-y divide-border">

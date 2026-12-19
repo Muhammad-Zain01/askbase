@@ -14,7 +14,6 @@ export function InfoTip({label, children, side = 'top', className}: {label: stri
       <TooltipPrimitive.Trigger asChild>
         <button
           type="button"
-          aria-label={`About ${label}`}
           // Radix closes a tooltip when its trigger is pressed; preventing the default keeps it open for taps.
           onPointerDown={(event) => event.preventDefault()}
           onClick={(event) => {
@@ -22,9 +21,10 @@ export function InfoTip({label, children, side = 'top', className}: {label: stri
             event.stopPropagation();
             setOpen(true);
           }}
-          className={cn('focus-ring inline-flex size-5 shrink-0 items-center justify-center rounded-full align-middle text-muted/70 transition-colors hover:text-primary', className)}
+          className={cn('focus-ring inline-flex size-6 shrink-0 items-center justify-center rounded-full align-middle text-muted/70 transition-colors hover:text-primary', className)}
         >
-          <Info className="size-3.5" aria-hidden />
+          <span className="sr-only">About {label}</span>
+          <Info className="size-4" aria-hidden />
         </button>
       </TooltipPrimitive.Trigger>
       <TooltipPrimitive.Portal>
@@ -33,9 +33,14 @@ export function InfoTip({label, children, side = 'top', className}: {label: stri
           sideOffset={6}
           collisionPadding={12}
           onPointerDownOutside={() => setOpen(false)}
-          className="animate-pop z-[60] max-w-72 space-y-1.5 rounded-lg border border-border bg-surface px-3 py-2.5 text-left font-sans text-xs font-normal normal-case tracking-normal text-fg shadow-pop"
+          className="animate-pop z-[60] max-h-(--radix-tooltip-content-available-height) max-w-[min(20rem,calc(100vw-1.5rem))] space-y-2 overflow-y-auto rounded-lg border border-border bg-surface px-4 py-3 text-left font-sans text-xs leading-5 font-normal normal-case tracking-normal text-fg shadow-pop [overflow-wrap:anywhere]"
         >
-          {children}
+          {typeof children === 'string' ? (
+            <>
+              <p className="font-semibold">{label}</p>
+              <p>{children}</p>
+            </>
+          ) : children}
         </TooltipPrimitive.Content>
       </TooltipPrimitive.Portal>
     </TooltipPrimitive.Root>

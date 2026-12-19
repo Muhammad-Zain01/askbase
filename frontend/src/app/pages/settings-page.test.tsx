@@ -1,3 +1,4 @@
+import {TooltipProvider} from '@/ui/tooltip';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {MemoryRouter} from 'react-router';
 import {expect, it, vi} from 'vitest';
@@ -12,7 +13,7 @@ vi.mock('@/features/jobs/jobs-context', () => ({useJobs: () => ({reload: vi.fn()
 function render(hash: string) {
   return renderToStaticMarkup(
     <MemoryRouter initialEntries={['/settings' + hash]}>
-      <SettingsPage />
+      <TooltipProvider><SettingsPage /></TooltipProvider>
     </MemoryRouter>,
   );
 }
@@ -25,6 +26,8 @@ it.each([
   ['#integrations', 'integrations'],
 ])('opens the right settings tab for /settings%s', (hash, section) => {
   const html = render(hash);
+  expect(html).toContain('About Settings');
+  expect(html).not.toContain('Manage preferences and connected services');
   expect(html.match(/role="tab"/g)).toHaveLength(4);
   expect(html.match(/aria-selected="true"/g)).toHaveLength(1);
   expect(html).toContain(`role="tabpanel" aria-labelledby="settings-tab-${section}"`);

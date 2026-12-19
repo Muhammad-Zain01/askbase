@@ -1,7 +1,8 @@
 import {useState} from 'react';
-import {ListTodo, Plus} from 'lucide-react';
+import {ListTodo, Plus, Settings2} from 'lucide-react';
 import {Link, useNavigate} from 'react-router';
 import {useDocuments} from '@/features/documents/documents-context';
+import {FILE_RULES_SUMMARY} from '@/features/ingestion/file-rules';
 import {useIngestion} from '@/features/ingestion/ingestion-context';
 import {UploadList} from '@/features/ingestion/upload-list';
 import {useJobs} from '@/features/jobs/jobs-context';
@@ -12,6 +13,7 @@ import {addWebsites} from '@/lib/api/sources';
 import {Button} from '@/ui/button';
 import {buttonVariants} from '@/ui/button-variants';
 import {Card, CardHeader} from '@/ui/card';
+import {Menu, MenuContent, MenuItem, MenuTrigger} from '@/ui/menu';
 import {toast} from '@/ui/toast';
 import {PageHeader} from '../shell/page-header';
 import {ScrollPage} from '../shell/scroll-page';
@@ -29,19 +31,35 @@ export function KnowledgePage() {
     <ScrollPage>
       <PageHeader
         title="Knowledge"
-        description={
-          <>
-            Your sources stay indexed even when Draft chat retrieval is off.
-            {isAdmin && (
-              <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1">
-                <Link className="text-link" to="/tools">Draft retrieval in Tools</Link>
-                <Link className="text-link" to="/settings#indexing">Indexing settings</Link>
-              </div>
-            )}
-          </>
+        info={
+          <dl className="space-y-3">
+            <div>
+              <dt className="font-semibold">Indexed sources</dt>
+              <dd>Once a source is indexed, it’s ready to search.</dd>
+            </div>
+            <div>
+              <dt className="font-semibold">Draft chat retrieval</dt>
+              <dd>The assistant can search these sources while you test. Turning retrieval off keeps your files and index.</dd>
+            </div>
+            <div>
+              <dt className="font-semibold">Supported files</dt>
+              <dd>{FILE_RULES_SUMMARY}. PDFs need selectable text and can have up to 100 pages.</dd>
+            </div>
+          </dl>
         }
         actions={
           <>
+            {isAdmin && (
+              <Menu>
+                <MenuTrigger asChild>
+                  <Button variant="outline" size="icon" aria-label="Knowledge settings"><Settings2 aria-hidden /></Button>
+                </MenuTrigger>
+                <MenuContent>
+                  <MenuItem asChild><Link to="/tools">Draft retrieval in Tools</Link></MenuItem>
+                  <MenuItem asChild><Link to="/settings#indexing">Indexing settings</Link></MenuItem>
+                </MenuContent>
+              </Menu>
+            )}
             <Link to="/jobs" className={buttonVariants({variant: 'outline'})}>
               <ListTodo aria-hidden /> View jobs
             </Link>
@@ -56,7 +74,7 @@ export function KnowledgePage() {
         <Card className="@container overflow-hidden">
           <CardHeader
             title="Uploads"
-            description="Files added in this visit"
+            info="Files added in this visit."
             actions={
               items.length > summary.pending ? (
                 <Button size="sm" variant="ghost" onClick={clearFinished}>

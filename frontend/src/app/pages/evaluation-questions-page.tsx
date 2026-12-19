@@ -142,7 +142,7 @@ export function EvaluationQuestionsPage() {
   const header = (
     <PageHeader
       title="Questions"
-      description="Generate or write test questions, then approve the ones you trust. Only approved questions are run."
+      info="Generate or write test questions, then approve the ones you trust. Only approved questions are run."
       actions={
         <>
           <Button variant="outline" disabled={locked} onClick={() => setAdding(true)}>

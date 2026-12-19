@@ -13,8 +13,8 @@ export function EvaluationSettingsPage() {
   const settings = useEvalSettings();
   return (
     <ScrollPage>
-      <div className="w-full max-w-3xl space-y-5">
-        <PageHeader title="Evaluation defaults" description="Choose models, scores and limits for new question sets and reports." />
+      <div className="mx-auto w-full max-w-3xl space-y-5">
+        <PageHeader title="Evaluation defaults" info="Choose models, scores and limits for new question sets and reports." />
         {settings.loading ? <Skeleton className="h-64" role="status" aria-label="Loading evaluation settings" /> : null}
         {settings.error && !settings.data ? (
           <Alert
