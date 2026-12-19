@@ -1,6 +1,6 @@
 import {useMemo} from 'react';
 import {useParams, useSearchParams} from 'react-router';
-import {BrandMark} from '../shell/brand';
+import {ChatSurface} from '@/features/visitor/chat-surface';
 import {useEmbeddedChatOpen} from '@/features/visitor/use-visitor-presence';
 import {VisitorChat} from '@/features/visitor/visitor-chat';
 import {getPublicAssistant, type VisitorAddress} from '@/lib/api';
@@ -8,7 +8,7 @@ import {useResource} from '@/lib/use-resource';
 import {Skeleton} from '@/ui/skeleton';
 
 /**
- * The page visitors open at /a/<channel id>, and the page the widget frames (with ?embed=1, without its own title).
+ * The page visitors open at /a/<channel id>, and the page the widget frames (with ?embed=1).
  * Each surface has a distinct public API. A widget is usable only inside a frame.
  */
 export function HostedAssistantPage() {
@@ -32,16 +32,11 @@ export function HostedAssistantPage() {
     );
   }
   return (
-    <main className="mx-auto flex h-full max-w-4xl flex-col bg-surface sm:border-x sm:border-border">
-      {embedded ? null : (
-        <header className="flex h-11 shrink-0 items-center gap-2 border-b border-border px-4">
-          <BrandMark size={20} />
-          <h1 className="truncate text-sm font-medium">{assistant.data.name}</h1>
-        </header>
-      )}
-      <div className="min-h-0 flex-1">
-        <VisitorChat key={key} channel={channel} welcome={assistant.data.welcome} autofocus={assistant.data.autofocus} name={assistant.data.name} showSources={assistant.data.show_sources} opened={opened} />
-      </div>
+    <main className="h-full">
+      <ChatSurface name={assistant.data.name} embedded={embedded} appearance={assistant.data.appearance}>
+        <VisitorChat key={key} channel={channel} welcome={assistant.data.welcome} autofocus={assistant.data.autofocus}
+          icon={assistant.data.appearance?.icon} name={assistant.data.name} showSources={assistant.data.show_sources} opened={opened} />
+      </ChatSurface>
     </main>
   );
 }

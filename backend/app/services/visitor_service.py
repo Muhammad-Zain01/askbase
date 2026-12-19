@@ -55,9 +55,12 @@ class VisitorService:
     def about(self, org_id: str, channel_id: str) -> PublicAssistant:
         assistant, _, channel = self.open(org_id, channel_id)
         config = channel["config"]
-        name = config.get("title") or self.organizations.get(org_id)["name"]
+        name = config.get("title") or config.get("header_title") or self.organizations.get(org_id)["name"]
+        appearance = config.get("appearance")
+        if appearance and appearance["header"] == "hidden":
+            appearance = {**appearance, "links": []}
         return PublicAssistant(name=name, show_sources=assistant["show_sources"],
-                               welcome=config.get("welcome"), autofocus=config.get("autofocus"))
+                               appearance=appearance, welcome=config.get("welcome"), autofocus=config.get("autofocus"))
 
     def answer(self, org_id: str, channel_id: str, body: VisitorQuestion, events=None, *,
                response_id: str | None = None, sender: str | None = None) -> VisitorAnswer:

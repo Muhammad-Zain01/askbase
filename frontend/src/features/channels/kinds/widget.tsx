@@ -3,8 +3,7 @@ import {useOrgId} from '@/features/organizations/organization-context';
 import {WebsiteInputs} from '@/features/settings/allowed-websites';
 import {websiteFields, type WebsiteField} from '@/features/settings/website-fields';
 import {MAX_ORIGINS, updateChannel, type Channel, type WidgetChannel} from '@/lib/api';
-import {Field, Input} from '@/ui/input';
-import {Switch} from '@/ui/switch';
+import {Field} from '@/ui/input';
 import {ChannelPanel, ChannelSection} from '../channel-section';
 import {useSectionSave} from '../use-section-save';
 import {CopyField} from '../copy-field';
@@ -22,36 +21,7 @@ export function WidgetSections({channel, onChanged}: Props) {
         {!channel.enabled && <p className="text-sm text-muted">Turn on this widget to start answering visitors.</p>}
       </ChannelPanel>
       <AllowedWebsites channel={channel} onChanged={onChanged} />
-      <WidgetExperience channel={channel} onChanged={onChanged} />
     </>
-  );
-}
-
-function WidgetExperience({channel, onChanged}: Props) {
-  const orgId = useOrgId();
-  const save = useSectionSave();
-  const [draft, setDraft] = useState<Pick<WidgetChannel, 'welcome' | 'autofocus'> | null>(null);
-  const {welcome, autofocus} = draft ?? channel;
-  return (
-    <ChannelSection
-      title="When the widget opens"
-      dirty={welcome !== channel.welcome || autofocus !== channel.autofocus}
-      save={save}
-      onSave={() => void save.run(async () => {
-        onChanged(await updateChannel(orgId, channel.id, {welcome: welcome.trim(), autofocus}));
-        setDraft(null);
-      })}
-      onDiscard={() => { setDraft(null); save.reset(); }}
-    >
-      <Field label="Welcome message" optional info="Replaces the default greeting before the first question. Leave blank to use your organization name.">
-        {props => <Input {...props} maxLength={160} placeholder="How can we help?" value={welcome}
-          onChange={e => { setDraft({welcome: e.target.value, autofocus}); save.edited(); }} />}
-      </Field>
-      <label className="flex items-center justify-between gap-4 text-sm">
-        Focus the question box on first open
-        <Switch checked={autofocus} onClick={() => { setDraft({welcome, autofocus: !autofocus}); save.edited(); }} />
-      </label>
-    </ChannelSection>
   );
 }
 

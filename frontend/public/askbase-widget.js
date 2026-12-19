@@ -9,13 +9,13 @@
     const style = document.createElement('style');
     style.textContent = `
       :host { position: fixed; right: 16px; bottom: 16px; z-index: 2147483000; }
-      button { display: grid; place-items: center; margin-left: auto; border: 1px solid #18181b;
+      button { padding: 0; display: grid; place-items: center; margin-left: auto; border: 1px solid #18181b;
         border-radius: 6px; width: 40px; height: 40px; background: #18181b; color: white; cursor: pointer;
         box-shadow: inset 0 1px 0 #ffffff1f, 0 1px 2px #18181b40; }
-      button:hover { background: #2c2c31; }
+      button:hover { filter: brightness(1.12); }
       button:active { background: #18181b; }
       @media (prefers-reduced-motion: no-preference) {
-        button { transition: background-color .12s, box-shadow .12s; }
+        button { transition: filter .12s, box-shadow .12s; }
         button:active { transform: scale(.97); }
       }
       button svg { width: 18px; height: 18px; }
@@ -33,6 +33,14 @@
     const button = document.createElement('button');
     button.type = 'button';
     button.setAttribute('aria-controls', frame.id);
+    // Only local constants can reach styles and SVG, even for a malformed launcher response.
+    const colors = {indigo: '#4f46e5', blue: '#1d4ed8', teal: '#0f766e', plum: '#7e22ce', ink: '#18181b'};
+    const paths = {
+      chat: 'M21 11.5a7.5 7.5 0 0 1-7.5 7.5H7l-4 3V11.5A7.5 7.5 0 0 1 10.5 4h3a7.5 7.5 0 0 1 7.5 7.5Z',
+      support: 'M3 14v-2a9 9 0 0 1 18 0v6q0 3-3 3h-5M3 12h4v6H5q-2 0-2-2Z M21 12h-4v6h4',
+      help: 'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M9 9a3 3 0 1 1 5 2q-2 1-2 3m0 3h.01',
+    };
+    let closedIcon = paths.chat;
     const renderButton = () => {
       const expanded = !frame.hidden;
       const label = expanded ? 'Close chat' : 'Open chat';
@@ -48,7 +56,7 @@
       icon.setAttribute('stroke-linejoin', 'round');
       icon.setAttribute('aria-hidden', 'true');
       const path = document.createElementNS(icon.namespaceURI, 'path');
-      path.setAttribute('d', expanded ? 'm18 6-12 12M6 6l12 12' : 'M21 11.5a7.5 7.5 0 0 1-7.5 7.5H7l-4 3V11.5A7.5 7.5 0 0 1 10.5 4h3a7.5 7.5 0 0 1 7.5 7.5Z');
+      path.setAttribute('d', expanded ? 'm18 6-12 12M6 6l12 12' : closedIcon);
       icon.append(path);
       button.replaceChildren(icon);
     };
@@ -70,6 +78,25 @@
     button.addEventListener('click', toggle);
     shadow.append(style, frame, button);
     document.body.append(host);
+    // Never block opening or load a chat session for a closed button. Sites with a restrictive
+    // connect-src keep the default launcher and still load the configured chat inside the frame.
+    fetch(`${origin}/api/v1/public/widgets/${assistant}/launcher`, {credentials: 'omit', referrerPolicy: 'no-referrer'})
+      .then(response => response.ok ? response.json() : {})
+      .then(({color, icon, shape, side}) => {
+        if (Object.hasOwn(colors, color)) {
+          button.style.backgroundColor = colors[color];
+          button.style.borderColor = colors[color];
+        }
+        if (side === 'left') {
+          host.style.left = '16px';
+          host.style.right = 'auto';
+          button.style.marginLeft = '0';
+        }
+        if (shape === 'circle') button.style.borderRadius = '50%';
+        if (Object.hasOwn(paths, icon)) closedIcon = paths[icon];
+        renderButton();
+      })
+      .catch(() => { /* The unstyled button stays usable. */ });
   };
   if (document.body) mount();
   else document.addEventListener('DOMContentLoaded', mount, {once: true});

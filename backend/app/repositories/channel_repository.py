@@ -63,12 +63,15 @@ class ChannelRepository(OrgRepository):
             found = session.execute(select(Channel.org_id, Channel.kind).where(Channel.id == channel_id)).first()
             return (found.org_id, found.kind) if found else None
 
-    def widget_frame(self, address: str) -> tuple[str, Sequence[str]] | None:
+    def widget_frame(self, address: str) -> tuple[str, Sequence[str], dict] | None:
         """Resolve a public embed address only. Never resolve an alias for management or API calls."""
         with self.read() as session:
-            found = session.execute(select(Channel.id, Channel.config).where(
+            found = session.execute(select(Channel.id, Channel.config, Channel.enabled).where(
                 Channel.kind == "widget", (Channel.id == address) | (Channel.legacy_embed_id == address))).first()
-            return (found.id, found.config["allowed_origins"]) if found else None
+            if not found:
+                return None
+            appearance = found.config.get("appearance") if found.enabled else None
+            return found.id, found.config["allowed_origins"], appearance or {}
 
     def enabled_mailboxes(self, kind: str) -> Sequence[tuple[str, str]]:
         """The organization and id of each channel of this kind that is connected and on. The worker checks their
@@ -105,7 +108,7 @@ class ChannelRepository(OrgRepository):
                 self.require_free_name(session, org_id, changes["name"])
             for key, value in changes.items():
                 # Section saves are patches. Merge under the same organization lock as the write.
-                if key == "config" and item.kind == "widget":
+                if key == "config" and item.kind in ("web", "widget"):
                     value = {**item.config, **value}
                 setattr(item, key, value)
             if "secret" in changes:

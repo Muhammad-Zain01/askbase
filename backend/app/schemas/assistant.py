@@ -2,6 +2,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from app.schemas.channels import ChatAppearance, WidgetAppearance
 from app.schemas.rag import Citation
 from app.core.providers import provider_model
 
@@ -47,6 +48,7 @@ class AssistantResponse(BaseModel):
 
 
 class PublicAssistant(BaseModel):
+    appearance: WidgetAppearance | ChatAppearance | None = None
     welcome: str | None = None
     autofocus: bool | None = None
     name: str

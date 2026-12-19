@@ -117,7 +117,7 @@ class ChannelService:
                 changes["config"] = {**changes["config"], "address": current["config"]["address"]}
             try:
                 kind = current["kind"]
-                changes["config"] = CONFIGS[kind](**changes["config"]).model_dump(exclude_unset=kind == "widget")
+                changes["config"] = CONFIGS[kind](**changes["config"]).model_dump(exclude_unset=kind in ("widget", "web"))
             except ValidationError as error:
                 raise ServiceError(422, error.errors()[0]["msg"].removeprefix("Value error, ")) from None
         if changes.get("enabled") and self.versions.latest_number(org_id) is None:
@@ -299,8 +299,15 @@ class ChannelService:
         frame = self.channels.widget_frame(address)
         if not frame:
             return None
-        channel_id, origins = frame
+        channel_id, origins, _ = frame
         return channel_id, " ".join(["'self'", *origins])
+
+    def widget_launcher(self, address: str) -> dict:
+        """Only these four fixed choices may cross origins before the visitor opens the frame."""
+        frame = self.channels.widget_frame(address)
+        if not frame or not frame[2]:
+            return {}
+        return {key: frame[2][key] for key in ("color", "icon", "side", "shape")}
 
     def create_key(self, org_id: str, channel_id: str, name: str) -> ApiKeyCreated:
         if self.channels.get(org_id, channel_id)["kind"] != "api":

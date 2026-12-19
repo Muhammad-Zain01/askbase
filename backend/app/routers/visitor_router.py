@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, Header, Request, Response
 from fastapi.responses import StreamingResponse
 
 from app.core.errors import ServiceError
-from app.http_providers import VisitorControllerDep, ConfigDep, ToolsDep
+from app.http_providers import ChannelControllerDep, VisitorControllerDep, ConfigDep, ToolsDep
 from app.core.origin_guard import review_proof
 from app.schemas.supabase import Decision
 from app.schemas.assistant import (
@@ -34,6 +34,13 @@ def caller_of(request: Request) -> str:
 @router.get("/public/{surface}/{channel_id}", response_model=PublicAssistant, response_model_exclude_none=True)
 def about_assistant(org: BrowserOrg, channel_id: str, controller: VisitorControllerDep):
     return controller.about(org, channel_id)
+
+
+@router.get("/public/widgets/{channel_id}/launcher")
+def widget_launcher(channel_id: str, response: Response, controller: ChannelControllerDep):
+    response.headers["Access-Control-Allow-Origin"] = "*"
+    response.headers["Cache-Control"] = "no-store"
+    return controller.widget_launcher(channel_id)
 
 
 @router.post("/public/{surface}/{channel_id}/chat", response_class=StreamingResponse)

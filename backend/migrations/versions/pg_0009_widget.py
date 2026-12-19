@@ -74,6 +74,8 @@ def downgrade():
           ON w.org_id=h.org_id AND w.legacy_embed_id=h.id
         WHERE w.id IS NULL OR h.id IS NULL OR h.enabled <> w.enabled
           OR h.instructions <> w.instructions OR h.version_pin IS DISTINCT FROM w.version_pin
+          OR (h.config::jsonb - 'title') <> '{}'::jsonb
+          OR (w.config::jsonb - 'welcome' - 'autofocus' - 'allowed_origins') <> '{}'::jsonb
           OR h.config->>'title' <> '' OR w.config->>'welcome' <> '' OR w.config->>'autofocus' <> 'true'
         UNION ALL SELECT 1 FROM visitor_exchanges WHERE channel_kind='widget'
         UNION ALL SELECT 1 FROM draft_connectors d, json_each(d.definitions) op

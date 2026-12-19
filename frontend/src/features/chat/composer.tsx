@@ -37,7 +37,7 @@ export function Composer({value, onChange, onSubmit, onStop, pending, disabled =
   };
 
   return (
-    <form onSubmit={submit} className="rounded-lg border border-border bg-surface shadow-xs focus-within:border-accent">
+    <form onSubmit={submit} className="@container rounded-lg border border-border bg-surface shadow-xs focus-within:border-accent">
       <label htmlFor="question" className="sr-only">
         Your question
       </label>
@@ -53,8 +53,8 @@ export function Composer({value, onChange, onSubmit, onStop, pending, disabled =
         placeholder="Ask a question…"
         className="block max-h-[200px] min-h-9 w-full resize-none bg-transparent px-3.5 pb-1 pt-3 text-sm outline-none placeholder:text-muted/80"
       />
-      <div className="flex items-center justify-between gap-3 px-2.5 pb-2 text-2xs text-muted">
-        <span className="hidden min-w-0 items-center gap-1 sm:flex">
+      <div className="flex items-center justify-end gap-3 px-2.5 pb-2 text-2xs text-muted">
+        <span className="mr-auto hidden min-w-0 items-center gap-1 @min-[40rem]:flex">
           <Kbd>Enter</Kbd> to send
         </span>
         <span className={cn('ml-auto tabular-nums', value.length < MAX_QUESTION_LENGTH * 0.8 && 'sr-only', value.length >= MAX_QUESTION_LENGTH && 'text-warning')}>

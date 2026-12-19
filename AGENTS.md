@@ -245,7 +245,10 @@ A channel serves only while enabled, and `VisitorService.open(org, channel_id)` 
 (`channels.version_pin`, null follows the latest version). A channel's instructions are appended after the version's, on
 that channel only. Hosted public routes use `/api/v1/public/channels/{channel_id}/…` and `/a/{channel_id}`.
 Widget uses `/api/v1/public/widgets/{channel_id}/…` and `/a/{channel_id}?embed=1`. Enforce the kind on every route.
-Only widget frames accept the saved origins. Resolve legacy embed IDs only at the frame entry point.
+Only widget frames accept the saved origins. Resolve legacy embed IDs only for the frame and its launcher presentation.
+Keep channel appearance in validated config. Share ChatSurface between live chats and the read-only preview.
+The credential-free launcher route exposes only color, icon, shape and side presets. Match askbase-widget.js
+with CHAT_COLORS and ChatIcon. Never start chat, presence or model calls in the appearance preview.
 Keep Supabase migration grants scoped to the exact old review. Never use alias IDs to authorize a turn.
 Both use the same visitor UI and services. Keep new channels independent.
 

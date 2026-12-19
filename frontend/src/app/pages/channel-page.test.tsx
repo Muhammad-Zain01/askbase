@@ -7,7 +7,7 @@ import {ChannelPage} from './channel-page';
 
 const useChannels = vi.fn();
 
-vi.mock('@/features/organizations/organization-context', () => ({useOrgId: () => 'demo'}));
+vi.mock('@/features/organizations/organization-context', () => ({useOrgId: () => 'demo', useOrganizations: () => ({current: {id: 'demo', name: 'Shop'}})}));
 vi.mock('@/features/channels/use-channels', () => ({useChannels: () => useChannels()}));
 vi.mock('@/features/channels/change-version-dialog', () => ({ChangeVersionDialog: () => null}));
 
@@ -37,8 +37,8 @@ function render(path: string, state?: unknown) {
 const regions = (html: string) => [...html.matchAll(/<section aria-label="([^"]+)"/g)].map((match) => match[1]);
 
 it.each([
-  ['w1', ['Status', 'Version', 'Name', 'Instructions', 'Hosted page', 'Page title']],
-  ['b1', ['Status', 'Version', 'Name', 'Instructions', 'Install widget', 'Allowed websites', 'When the widget opens']],
+  ['w1', ['Status', 'Version', 'Appearance', 'Name', 'Instructions', 'Hosted page']],
+  ['b1', ['Status', 'Version', 'Appearance', 'Name', 'Instructions', 'Install widget', 'Allowed websites']],
   ['a1', ['Status', 'Version', 'Name', 'Instructions', 'Endpoint', 'API keys']],
   ['s1', ['Status', 'Version', 'Name', 'Instructions', 'Event URL', 'Allowed people', 'Credentials', 'Connection test']],
   ['g1', ['Status', 'Version', 'Name', 'Instructions', 'Account', 'Allowed senders', 'Credentials', 'Connection test']],
@@ -47,15 +47,15 @@ it.each([
 });
 
 it.each([
-  ['w1', ['Public title']],
-  ['b1', ['Allowed websites', 'Welcome message']],
+  ['w1', ['Public title', 'Welcome message']],
+  ['b1', ['Widget title', 'Welcome message', 'Allowed websites']],
   ['a1', []],
   ['s1', ['Allowed Slack users']],
   ['g1', ['Allowed senders']],
 ])('marks only optional fields beside their labels on %s', (id, extra) => {
   const html = render(`/channels/${id}`);
   const labels = [...html.matchAll(/<label[^>]*>([^<]+)<\/label><span[^>]*>Optional<\/span>/g)].map((match) => match[1]);
-  expect(labels).toEqual(['Instructions for this channel', ...extra]);
+  expect(labels.sort()).toEqual(['Instructions for this channel', ...extra].sort());
   expect(html).not.toContain('Optional.');
 });
 
@@ -84,6 +84,13 @@ it('shows the channel with its name, kind and saved values', () => {
   expect(widget).toContain('askbase-widget.js');
   expect(widget).not.toContain('Hosted link');
   expect(widget).not.toContain('Public title');
+  for (const view of [html, widget]) {
+    for (const label of ['Preview', 'Accent color', 'Icon', 'Header links', 'Welcome message']) expect(view).toContain(label);
+  }
+  for (const label of ['Button shape', 'Button position', 'Widget title']) {
+    expect(widget).toContain(label);
+    expect(html).not.toContain(label);
+  }
   expect(html).toContain('https://ask.example.com/a/w1');
   expect(render('/channels/s1')).toContain('/api/v1/channels/s1/webhook');
   expect(render('/channels/g1')).toContain('help@example.org');

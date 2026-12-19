@@ -17,6 +17,9 @@ class ChannelController:
     def set_version(self, org_id, channel_id, body):
         return self.service.set_version(org_id, channel_id, body)
 
+    def widget_launcher(self, channel_id):
+        return self.service.widget_launcher(channel_id)
+
     def widget_frame(self, channel_id):
         return self.service.widget_frame(channel_id)
 

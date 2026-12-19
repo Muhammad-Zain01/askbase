@@ -2,7 +2,7 @@ import re
 from typing import Literal
 from urllib.parse import urlsplit
 
-from pydantic import BaseModel, ConfigDict, Field, NonNegativeInt, field_validator
+from pydantic import BaseModel, ConfigDict, Field, HttpUrl, NonNegativeInt, field_validator
 
 MAX_ORIGINS = 20
 MAX_NAME = 80
@@ -49,7 +49,48 @@ def normalize_origin(value: str) -> str:
     return f"{parts.scheme}://{parts.netloc.lower()}"
 
 
+class HeaderLink(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    label: str = Field(min_length=1, max_length=32)
+    url: str = Field(max_length=1024)
+
+    @field_validator("label")
+    @classmethod
+    def clean_label(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("Enter a link label.")
+        return " ".join(value.split())
+
+    @field_validator("url")
+    @classmethod
+    def public_url(cls, value: str) -> str:
+        # No fetch. Only an explicit HTTPS destination with no user information.
+        try:
+            parts = urlsplit(value)
+            if (re.search(r"[\s\\\x00-\x1f\x7f]", value) or parts.scheme != "https"
+                    or not parts.hostname or "@" in parts.netloc or not HttpUrl(value).host):
+                raise ValueError
+        except ValueError:
+            raise ValueError("Enter a full HTTPS link without credentials or spaces.") from None
+        return value
+
+
+class ChatAppearance(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    color: Literal["indigo", "blue", "teal", "plum", "ink"]
+    icon: Literal["chat", "support", "help"]
+    header: Literal["plain", "solid", "hidden"]
+    links: list[HeaderLink] = Field(max_length=2)
+
+
+class WidgetAppearance(ChatAppearance):
+    side: Literal["left", "right"]
+    shape: Literal["rounded", "circle"]
+
+
 class WebConfig(BaseModel):
+    appearance: ChatAppearance | None = None
+    welcome: str | None = Field(default=None, max_length=160)
     model_config = ConfigDict(extra="forbid")
     title: str = Field(default="", max_length=80)
 
@@ -63,6 +104,8 @@ class WidgetConfig(BaseModel):
     """Only widget frames allow embedding. Empty origins permit the installation itself."""
 
     model_config = ConfigDict(extra="forbid")
+    appearance: WidgetAppearance | None = None
+    header_title: str | None = Field(default=None, max_length=80)
     welcome: str = Field(default="", max_length=160)
     autofocus: bool = Field(default=True, strict=True)
     allowed_origins: list[str] = Field(default_factory=list, max_length=MAX_ORIGINS)
@@ -204,7 +247,7 @@ CONFIGS: dict[str, type[BaseModel]] = {"web": WebConfig, "widget": WidgetConfig,
 
 
 def default_config(kind: str) -> dict:
-    return CONFIGS[kind]().model_dump()
+    return CONFIGS[kind]().model_dump(exclude_none=True)
 
 
 class ChannelAdd(BaseModel):

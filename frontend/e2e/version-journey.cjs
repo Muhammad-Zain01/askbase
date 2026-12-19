@@ -24,6 +24,8 @@ async function visitorDoors(context, key, checkBlocked) {
     await observe(guest, failures, requests);
     await guest.goto(origin + '/a/' + tenant);
     await guest.getByRole('heading', {level: 1, name: 'Returns desk'}).waitFor();
+    await guest.getByText('Ask about returns', {exact: true}).waitFor();
+    assert.equal(await guest.locator('main header').evaluate(el => getComputedStyle(el).getPropertyValue('--primary')), '#7e22ce');
     await send(guest, policy);
     await checkLayout(guest);
     assert.equal(await guest.getByRole('list', {name: 'Sources'}).count(), 1);
@@ -31,6 +33,11 @@ async function visitorDoors(context, key, checkBlocked) {
     const parent = async host => {
       await guest.route(host + '/', route => route.continue());
       await guest.goto(host);
+      const launcher = guest.getByRole('button', {name: 'Open chat'});
+      await launcher.and(guest.locator('[style*="50%"]')).waitFor();
+      assert.equal(await launcher.evaluate(el => el.getBoundingClientRect().left), 16);
+      assert.equal(await launcher.evaluate(el => getComputedStyle(el).backgroundColor), 'rgb(15, 118, 110)');
+      assert.equal(await guest.locator('iframe').getAttribute('src'), null);
       await press(guest, 'Open chat');
       return guest.frameLocator('iframe');
     };
@@ -46,6 +53,11 @@ async function visitorDoors(context, key, checkBlocked) {
     }
     const widget = await parent(allowed);
     await widget.getByText('Need help with a return?').waitFor();
+    await widget.getByRole('heading', {name: 'Store help'}).waitFor();
+    const link = widget.getByRole('link', {name: 'Get help'});
+    assert.equal(await link.getAttribute('href'), 'https://example.org/help');
+    assert.equal(await link.getAttribute('rel'), 'noopener noreferrer');
+    assert.equal(await widget.locator('header').evaluate(el => getComputedStyle(el).backgroundColor), 'rgb(15, 118, 110)');
     assert.equal(await widget.getByPlaceholder('Ask a question…').evaluate(el => el === document.activeElement), false);
     await widget.getByPlaceholder('Ask a question…').fill(policy);
     await press(widget, 'Send question');

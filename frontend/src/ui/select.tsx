@@ -49,7 +49,7 @@ export function Select({
   id?: string;
   disabled?: boolean;
   /** Muted text before the value, for toolbars: "Status: Active". */
-  prefix?: string;
+  prefix?: ReactNode;
   'aria-label'?: string;
   'aria-describedby'?: string;
   'aria-invalid'?: boolean;

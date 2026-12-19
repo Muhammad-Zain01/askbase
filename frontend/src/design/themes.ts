@@ -47,3 +47,12 @@ export const THEME: Theme = {
   radius: {sm: 6, md: 8, lg: 12, xl: 16},
   fonts: {heading: SANS, body: SANS, mono: MONO},
 };
+
+/** Visitor-only accents with white foregrounds. The standalone launcher mirrors these presets. */
+export const CHAT_COLORS = {
+  indigo: THEME.colors.primary,
+  blue: '#1d4ed8',
+  teal: '#0f766e',
+  plum: '#7e22ce',
+  ink: '#18181b',
+};

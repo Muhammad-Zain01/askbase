@@ -4,8 +4,9 @@ import {ActivitySchema, streamAnswer, type Progress} from './agent-stream';
 import {z} from 'zod';
 import {json, request, requestNoContent} from './http';
 import {CitationSchema} from './conversations';
+import {ChatAppearanceSchema, WidgetAppearanceSchema} from './appearance';
 
-const AboutSchema = z.object({name: z.string(), show_sources: z.boolean(), welcome: z.string().optional(), autofocus: z.boolean().optional()});
+const AboutSchema = z.object({appearance: z.union([WidgetAppearanceSchema, ChatAppearanceSchema]).optional(), name: z.string(), show_sources: z.boolean(), welcome: z.string().optional(), autofocus: z.boolean().optional()});
 
 const AnswerSchema = z.object({
   /** Names the answer, so it can be rated. */

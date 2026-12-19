@@ -8,9 +8,10 @@ import type {SectionSave} from './use-section-save';
  * One block of a channel page with its own Save. It holds its own unsaved edits and its own error, so saving it never
  * resets another section and another section's save never resets it.
  */
-export function ChannelSection({title, description, dirty, canSave = true, save, onSave, onDiscard, children}: {
+export function ChannelSection({title, description, actions, dirty, canSave = true, save, onSave, onDiscard, children}: {
   title: string;
   description?: ReactNode;
+  actions?: ReactNode;
   dirty: boolean;
   /** False while the edit is not valid. */
   canSave?: boolean;
@@ -23,7 +24,7 @@ export function ChannelSection({title, description, dirty, canSave = true, save,
   return (
     <Card>
       <section aria-label={title}>
-        <CardHeader title={title} info={description} />
+        <CardHeader title={title} info={description} actions={actions} />
         <form className="space-y-4 p-(--pad)" onSubmit={(event) => { event.preventDefault(); if (dirty && canSave) onSave(); }}>
           <fieldset disabled={saving} className="min-w-0 space-y-4">{children}</fieldset>
           {error && <Alert tone="danger" title="Changes were not saved">{error}</Alert>}

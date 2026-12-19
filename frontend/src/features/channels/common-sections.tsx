@@ -102,7 +102,7 @@ export function InstructionsSection({channel, onChanged}: {channel: Channel; onC
       onDiscard={() => { setDraft(null); save.reset(); }}
     >
       <Field label="Instructions for this channel" optional>
-        {(props) => <Textarea {...props} value={shown} maxLength={MAX_INSTRUCTIONS} onChange={(event) => { setDraft(event.target.value); save.edited(); }} />}
+        {(props) => <Textarea {...props} placeholder={channel.kind === 'widget' ? 'Keep replies short. Ask one question at a time.' : undefined} value={shown} maxLength={MAX_INSTRUCTIONS} onChange={(event) => { setDraft(event.target.value); save.edited(); }} />}
       </Field>
     </ChannelSection>
   );

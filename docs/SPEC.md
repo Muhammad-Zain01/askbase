@@ -197,7 +197,7 @@ Turning one channel off leaves the others answering.
 
 A channel's name opens its own page, `/channels/{channel_id}`. The heading and settings share a centered column in the main panel.
 It has a section each for status (the switch), version, name
-and instructions, then the sections of its kind: Web chat (hosted link and optional public title), Widget (embed code, allowed websites, welcome message and focus on first open), API (endpoint,
+and instructions, then the sections of its kind: Web chat (appearance and hosted link), Widget (appearance, focus on first open, embed code and allowed websites), API (endpoint,
 keys), Slack (event URL, credentials, allowed people, connection test) and Gmail (account, app password, allowed senders,
 connection test). Owners and admins can rotate secrets with `PUT /channels/{channel_id}/credentials`.
 For Slack, supply `bot_token` and `signing_secret` for the same app. Check the token with `auth.test`. The next signed
@@ -225,6 +225,11 @@ One LangChain `create_agent` loop on LangGraph serves every channel and evaluati
   The optional public title replaces the organization name on that page. Widget embeds a separate chat on allowed websites.
   Its welcome message replaces the default greeting. Autofocus defaults to on. Each channel serves its own selected version
   and has its own switch, instructions, history, usage and tool grants. API remains key protected.
+- Owners and admins can independently set the public title, greeting, icon, accent, header style and up to two
+  labeled HTTPS links per Web chat or Widget. Hide the header to keep saved links out of the public response.
+  Widget also controls launcher shape and bottom corner. A drawer previews unsaved appearance with messaging and
+  navigation disabled, even before publication. Appearance saves leave instructions, origins and version settings intact.
+  Use fixed presets and plain text. No remote icons, custom CSS or markup.
 - Upgrading creates a Widget for every original combined channel, even when only the installation could frame it.
   Copy its switch, instructions, version pin and origins. Keep the original hosted ID and existing history.
   An old embed address resolves only to its migrated widget, independent of whether the original page still exists.
@@ -261,8 +266,10 @@ One LangChain `create_agent` loop on LangGraph serves every channel and evaluati
   Client history and target overrides are rejected. A visitor door serves only the version its channel resolves to.
 - Only `/a/{widget_id}?embed=1` permits framing, with `frame-ancestors 'self'` plus the saved origins.
   All other pages use `frame-ancestors 'none'`. HTML and legacy embed redirects use `Cache-Control: no-store`.
-  The launcher `askbase-widget.js` takes the Widget ID in `data-assistant`. Embedding restrictions govern
-  browser framing. Public channels do not authenticate visitors.
+  The launcher `askbase-widget.js` takes the Widget ID in `data-assistant`. It reads only the four launcher presets
+  from a credential-free cross-origin GET to `/api/v1/public/widgets/{channel_id}/launcher` before first open.
+  Legacy snippets resolve to their migrated Widget here too. Disabled and unavailable IDs return empty settings.
+  Embedding restrictions govern browser framing. Public channels do not authenticate visitors.
 - API keys are `ab_` plus random characters; only a SHA-256 digest and the first ten characters
   are stored. Visitors and keys are rate limited in Redis (`VISITOR_RATE_LIMIT` questions per
   minute, default 20), per caller address or per key.

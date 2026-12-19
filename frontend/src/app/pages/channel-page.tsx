@@ -1,6 +1,7 @@
 import {ArrowLeft, Radio, Trash2} from 'lucide-react';
 import {useState} from 'react';
 import {Link, useLocation, useNavigate, useParams} from 'react-router';
+import {AppearanceSection} from '@/features/channels/appearance-section';
 import {ChangeVersionDialog} from '@/features/channels/change-version-dialog';
 import {InstructionsSection, NameSection, StatusSection, VersionSection} from '@/features/channels/common-sections';
 import {ApiSections} from '@/features/channels/kinds/api';
@@ -75,6 +76,9 @@ export function ChannelPage() {
             />
             <StatusSection channel={channel} onChanged={rows.apply} />
             <VersionSection channel={channel} onChange={() => setChanging(true)} />
+            {(channel.kind === 'web' || channel.kind === 'widget') && (
+              <AppearanceSection key={channel.id} channel={channel} onChanged={rows.apply} />
+            )}
             <NameSection channel={channel} onChanged={rows.apply} />
             <InstructionsSection channel={channel} onChanged={rows.apply} />
             <KindSections channel={channel} onChanged={rows.apply} onReload={rows.reload} />
@@ -95,7 +99,7 @@ export function ChannelPage() {
 
 function KindSections({channel, onChanged, onReload}: {channel: Channel; onChanged: (channel: Channel) => void; onReload: () => void}) {
   switch (channel.kind) {
-    case 'web': return <WebSections channel={channel} onChanged={onChanged} />;
+    case 'web': return <WebSections channel={channel} />;
     case 'widget': return <WidgetSections channel={channel} onChanged={onChanged} />;
     case 'api': return <ApiSections channel={channel} onKeysChanged={onReload} />;
     case 'slack': return <SlackSections channel={channel} onChanged={onChanged} onReload={onReload} />;

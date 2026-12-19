@@ -1,3 +1,4 @@
+import {ChatAppearanceSchema, WidgetAppearanceSchema, type ChatAppearance, type WidgetAppearance} from './appearance';
 import {z} from 'zod';
 import {json, orgBase, request, requestNoContent} from './http';
 
@@ -41,8 +42,8 @@ const common = {
 
 const ChannelSchema = z
   .discriminatedUnion('kind', [
-    z.object({kind: z.literal('web'), ...common, config: z.object({title: z.string()})}),
-    z.object({kind: z.literal('widget'), ...common, accepts_legacy_embed: z.boolean(), config: z.object({allowed_origins: z.array(z.string()), welcome: z.string(), autofocus: z.boolean()})}),
+    z.object({kind: z.literal('web'), ...common, config: z.object({title: z.string(), welcome: z.string().nullish(), appearance: ChatAppearanceSchema.nullish()})}),
+    z.object({kind: z.literal('widget'), ...common, accepts_legacy_embed: z.boolean(), config: z.object({header_title: z.string().nullish(), appearance: WidgetAppearanceSchema.nullish(), allowed_origins: z.array(z.string()), welcome: z.string(), autofocus: z.boolean()})}),
     // The response API's keys come with its row, so opening its page needs no request.
     z.object({kind: z.literal('api'), ...common, config: z.object({}), keys: z.array(ApiKeySchema)}),
     // Slack's event URL is null while the installation has no public address.
@@ -52,8 +53,8 @@ const ChannelSchema = z
   ])
   .transform((row) => {
     const shared = {id: row.id, name: row.name, instructions: row.instructions, enabled: row.enabled, status: row.status, updatedAt: row.updated_at, lastActivityAt: row.last_activity_at, error: row.error, versionPin: row.version_pin, version: row.version};
-    if (row.kind === 'web') return {kind: row.kind, ...shared, title: row.config.title};
-    if (row.kind === 'widget') return {kind: row.kind, ...shared, acceptsLegacyEmbed: row.accepts_legacy_embed, allowedOrigins: row.config.allowed_origins, welcome: row.config.welcome, autofocus: row.config.autofocus};
+    if (row.kind === 'web') return {kind: row.kind, ...shared, ...row.config};
+    if (row.kind === 'widget') return {kind: row.kind, ...shared, headerTitle: row.config.header_title, appearance: row.config.appearance, acceptsLegacyEmbed: row.accepts_legacy_embed, allowedOrigins: row.config.allowed_origins, welcome: row.config.welcome, autofocus: row.config.autofocus};
     if (row.kind === 'api') return {kind: row.kind, ...shared, keys: row.keys};
     if (row.kind === 'gmail') return {kind: row.kind, ...shared, address: row.config.address, allowedUsers: row.config.allowed_users};
     return {kind: row.kind, ...shared, allowedUsers: row.config.allowed_users, webhookUrl: row.webhook_url};
@@ -77,6 +78,8 @@ export interface ChannelChanges {
   instructions?: string;
   enabled?: boolean;
   title?: string;
+  headerTitle?: string;
+  appearance?: ChatAppearance | WidgetAppearance;
   welcome?: string;
   autofocus?: boolean;
   allowedOrigins?: string[];
@@ -97,9 +100,9 @@ const one = (orgId: string, channelId: string) => `${base(orgId)}/${encodeURICom
 export const removeChannel = (orgId: string, channelId: string) => requestNoContent(one(orgId, channelId), {method: 'DELETE'});
 
 export function updateChannel(orgId: string, channelId: string, changes: ChannelChanges): Promise<Channel> {
-  const {title, welcome, autofocus, allowedOrigins, allowedUsers} = changes;
-  const config = [title, welcome, autofocus, allowedOrigins, allowedUsers].some(v => v !== undefined)
-    ? {title, welcome, autofocus, allowed_origins: allowedOrigins, allowed_users: allowedUsers} : undefined;
+  const {title, headerTitle, appearance, welcome, autofocus, allowedOrigins, allowedUsers} = changes;
+  const config = [title, headerTitle, appearance, welcome, autofocus, allowedOrigins, allowedUsers].some(v => v !== undefined)
+    ? {title, header_title: headerTitle, appearance, welcome, autofocus, allowed_origins: allowedOrigins, allowed_users: allowedUsers} : undefined;
   const body = {name: changes.name, instructions: changes.instructions, enabled: changes.enabled, config};
   return request(one(orgId, channelId), json('PATCH', body), ChannelSchema);
 }

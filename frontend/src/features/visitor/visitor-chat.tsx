@@ -4,13 +4,32 @@ import {CitationSheet} from '@/features/chat/citation-sheet';
 import {Composer} from '@/features/chat/composer';
 import {MessageView, PendingAnswer} from '@/features/chat/message-view';
 import {askVisitorQuestion, errorMessage, isAbort, type Citation, type VisitorAddress} from '@/lib/api';
+import type {ChatAppearance} from '@/lib/api/appearance';
+import {ChatIcon} from './chat-surface';
 import {useVisitorPresence} from './use-visitor-presence';
 import {RatingButtons} from './rating-buttons';
 import {Alert} from '@/ui/alert';
 import {answerMessage, userMessage} from './visitor-conversation';
 
+interface WelcomeProps {
+  welcome?: string;
+  name: string;
+  showSources: boolean;
+  icon?: ChatAppearance['icon'];
+}
+
+export function ChatWelcome({welcome, name, showSources, icon}: WelcomeProps) {
+  return (
+    <div className="mx-auto my-auto w-full max-w-sm text-center">
+      {icon && <div className="mx-auto mb-3 grid size-11 place-items-center rounded-lg bg-primary/8 text-primary"><ChatIcon icon={icon} size={22} /></div>}
+      <h2 className="text-base font-medium wrap-anywhere">{welcome || `Ask ${name}`}</h2>
+      <p className="mt-1 text-sm text-muted">{showSources ? 'Answers come from the published documents, with the sources they used.' : 'Answers come from the published documents.'}</p>
+    </div>
+  );
+}
+
 /** The chat a visitor sees, on the hosted page and in the widget. It asks the version its channel serves and keeps its messages in memory. */
-export function VisitorChat({channel, name, welcome, autofocus, showSources, opened: chatOpened}: {channel: VisitorAddress; welcome?: string; autofocus?: boolean; name: string; showSources: boolean; opened: boolean}) {
+export function VisitorChat({channel, name, welcome, icon, autofocus, showSources, opened: chatOpened}: WelcomeProps & {channel: VisitorAddress; autofocus?: boolean; opened: boolean}) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [draft, setDraft] = useState('');
   const [activity, setActivity] = useState<ChatMessage['activity']>();
@@ -52,10 +71,7 @@ export function VisitorChat({channel, name, welcome, autofocus, showSources, ope
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto flex min-h-full w-full max-w-[720px] flex-col gap-5 px-4 py-5">
           {messages.length === 0 && !pending ? (
-            <div className="mx-auto my-auto w-full max-w-sm pb-[15vh] text-center">
-              <h2 className="text-base font-medium wrap-anywhere">{welcome || `Ask ${name}`}</h2>
-              <p className="mt-1 text-sm text-muted">{showSources ? 'Answers come from the published documents, with the sources they used.' : 'Answers come from the published documents.'}</p>
-            </div>
+            <ChatWelcome name={name} icon={icon} welcome={welcome} showSources={showSources} />
           ) : (
             <div className="space-y-5" role="log" aria-label="Conversation" aria-live="polite">
               {messages.map((message) => (

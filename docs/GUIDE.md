@@ -132,6 +132,16 @@ The page lists the channels you have added. **Last activity** shows the latest c
 - **Gmail** answers email sent to a Gmail address you own, optionally only from the senders you allow, with no public address needed. See **Connect Gmail** below.
 - **Answer settings** sets the instructions, answer model, number of passages per search, citations and how long to keep visitor history. **Next Draft turn** shows the saved values. Save your edits and try them in Draft chat. **Publish saved draft** makes a version from the saved settings and indexed content; channels that follow the latest version serve it at once. It leaves unsaved edits in the form and keeps every channel switch unchanged. Saving a shorter history period deletes older exchanges immediately.
 
+### Customize Web chat or Widget
+
+1. Open **Channels**, choose a Web chat or Widget and find **Appearance** below Version. Pick an accent color and icon. Enter a public title and welcome message or leave them blank for the defaults.
+2. For a header, choose **White** or **Accent color**. Use **Add link** for up to two public destinations, such as a help center and a contact page. Use complete HTTPS URLs without private data or credentials. Links open in a new tab. **Hidden** keeps the links saved and removes them from the visitor view.
+3. For a Widget, choose the bottom corner and button shape. You can also turn off automatic focus to avoid opening a phone keyboard.
+4. Select **Preview** to check unsaved edits, even when the channel is off. Try closing and reopening the widget in the drawer. Links and messaging are inactive. Choose **Back to editing**, then **Save changes** or **Discard changes**.
+5. Reload the hosted page or embedding website to see saved changes. Existing snippets work without recopying. If the site's content security policy blocks connections to AskBase, the button keeps its default look. The chat inside the frame still uses the saved appearance when framing is allowed.
+
+Use **Instructions** on that same channel to guide replies, for example “Keep replies short and ask one question at a time.” Save that section separately. Appearance preview does not run the assistant. Test replies in the enabled channel.
+
 ### Upgrading from combined Web chat
 
 This split applies to databases built with the version-based schema and the `pg_0008_supabase_actions.py` migration. The older release-based schema also used revision `pg_0008` and requires a fresh database and new Qdrant collections. Back up that installation and keep it separate.

@@ -68,3 +68,47 @@ class WidgetTests(AssistantCase):
         with self.database() as db:
             assert db.execute("SELECT channel_id, channel_kind, feedback FROM visitor_exchanges WHERE org_id=%s AND id=%s",
                               (self.org_id, answer["id"])).fetchone() == (None, "widget", "up")
+
+    def test_browser_appearance_is_scoped_and_launcher_is_public_presets_only(self):
+        self.go_live()
+        self.client.post(f"{self.base}/channels", json={"kind": "widget", "name": "Shop"}).raise_for_status()
+        widget = self.channel_url("widget")
+        web = self.channel_url("web")
+        public = f"/api/v1/public/widgets/{self.channel_id('widget')}"
+        launcher = public + "/launcher"
+        link = {"label": "Help", "url": "https://example.org/faq?a=1#help"}
+        common = {"header": "solid", "icon": "chat", "color": "teal", "links": [link]}
+        style = dict(common, side="left", shape="circle")
+        config = {"appearance": style, "header_title": "Shop help"}
+        other = self.base_of(self.create_org("Other"))
+        assert self.client.patch(f"{other}/channels/{self.channel_id('widget')}", json={"config": config}).status_code == 404
+        with patch.object(self.services.members, "role_in", return_value="member"):
+            assert self.client.patch(widget, json={"config": config}).status_code == 403
+        self.client.patch(widget, json={"config": config, "instructions": "Private."}).raise_for_status()
+        assert self.client.get(launcher).json() == {}
+        self.client.patch(widget, json={"enabled": True, "config": {"allowed_origins": ["https://shop.example"]}}).raise_for_status()
+        assert self.client.get(public).json() == {"name": "Shop help", "appearance": style, "welcome": "",
+                                                  "autofocus": True, "show_sources": True}
+        response = self.client.get(launcher)
+        assert response.headers["access-control-allow-origin"] == "*"
+        assert response.json() == {key: style[key] for key in ("color", "icon", "side", "shape")}
+        self.client.patch(web, json={"config": {"appearance": common, "welcome": "Hello!"}}).raise_for_status()
+        self.client.patch(web, json={"config": {"title": "Web"}}).raise_for_status()
+        assert self.client.get(self.public()).json() == {"name": "Web", "welcome": "Hello!", "appearance": common,
+                                                       "show_sources": True}
+        assert self.client.get(launcher.replace(self.channel_id("widget"), self.channel_id("web"))).json() == {}
+        assert self.client.patch(web, json={"config": {"appearance": style}}).status_code == 422
+        for invalid in ({"color": "url(evil)"}, {"side": "center"}, {"icon": "<svg>"}, {"shape": "large"},
+                        {"links": [link] * 3}, {"links": [dict(link, label="  ")]}, {"css": "body {}"}):
+            assert self.client.patch(widget, json={"config": {"appearance": {**style, **invalid}}}).status_code == 422
+        for url in ("http://example.org", "javascript:alert(1)", "//example.org", "https://u:p@a.com",
+                    "https://", "https://example.org:65536", "https://a.com\\@b.com", "https://a.com/\n"):
+            bad = dict(common, links=[dict(link, url=url)])
+            assert self.client.patch(web, json={"config": {"appearance": bad}}).status_code == 422
+        assert self.client.get(public).json()["appearance"] == style
+        hidden = dict(style, header="hidden")
+        saved = self.client.patch(widget, json={"config": {"appearance": hidden}}).json()
+        assert saved["config"]["appearance"]["links"] == [link]
+        assert self.client.get(public).json()["appearance"]["links"] == []
+        self.client.patch(widget, json={"enabled": False}).raise_for_status()
+        assert self.client.get(launcher).json() == {}
