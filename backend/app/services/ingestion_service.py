@@ -10,7 +10,7 @@ from app.core.process_lock import OrgLocks
 from app.repositories.document_repository import DocumentRepository
 
 from app.repositories.vector_repository import VectorRepository
-from app.services.document_service import DocumentService
+from app.services.document_service import DocumentService, document_extension
 from app.services.model_service import ModelService
 from app.services.settings_service import SettingsService
 from app.services.usage_service import measure
@@ -36,9 +36,7 @@ class IngestionService:
     def upload_metadata(self, org_id: str, filename: str, content: bytes):
         if len(content) > self.settings.max_file_size:
             raise ServiceError(413, "Upload a file of 2 MiB or less.")
-        suffix = Path(filename).suffix.lower()
-        if suffix not in (".pdf", ".md", ".markdown", ".txt"):
-            raise ServiceError(415, "Upload a PDF, Markdown, or plain text file.")
+        suffix = document_extension(filename)
         self.require_provider(org_id)
         fingerprint = hashlib.sha256(content).hexdigest()
         document_id = str(uuid5(NAMESPACE_URL, f"{org_id}:{fingerprint}:{filename}"))

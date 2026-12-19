@@ -9,19 +9,30 @@ from pypdf.errors import PyPdfError
 from app.core.config import Settings
 from app.core.errors import ServiceError
 from app.schemas.rag import StoredPassage
+from app.services.word_document import word_text
+
+TEXT_TYPES = (".txt", ".md", ".markdown")
+
+
+def document_extension(filename: str) -> str:
+    extension = Path(filename).suffix.lower()
+    if extension not in (*TEXT_TYPES, ".pdf", ".docx"):
+        raise ServiceError(415, "Upload a PDF, Word (.docx), Markdown, or plain text file.")
+    return extension
 
 
 def extract_pages(filename: str, content: bytes):
-    extension = Path(filename).suffix.lower()
-    if extension in (".txt", ".md", ".markdown"):
+    extension = document_extension(filename)
+    if extension in TEXT_TYPES:
         try:
             yield None, content.decode("utf-8-sig")
         except UnicodeDecodeError as exc:
             raise ServiceError(422, "Save this document as UTF-8 and try again.") from exc
         return
 
-    if extension != ".pdf":
-        raise ServiceError(415, "Upload a PDF, Markdown, or plain text file.")
+    if extension == ".docx":
+        yield None, word_text(content)
+        return
 
     try:
         reader = PdfReader(BytesIO(content))
@@ -33,7 +44,6 @@ def extract_pages(filename: str, content: bytes):
             yield number, page.extract_text() or ""
     except (PyPdfError, ValueError, RecursionError) as exc:
         raise ServiceError(422, "Could not read this PDF.") from exc
-
 
 
 class DocumentService:

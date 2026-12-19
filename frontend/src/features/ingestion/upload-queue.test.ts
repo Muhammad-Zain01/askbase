@@ -12,7 +12,7 @@ function added(...names: (string | [string, string])[]): UploadItem[] {
 
 describe('uploadQueueReducer', () => {
   it('queues valid files and rejects invalid ones on arrival', () => {
-    const items = added('a.md', ['b.docx', 'Unsupported']);
+    const items = added('a.md', ['b.doc', 'Unsupported']);
     expect(items.map((item) => item.status)).toEqual(['queued', 'rejected']);
     expect(items[1]?.error).toBe('Unsupported');
   });
@@ -26,7 +26,7 @@ describe('uploadQueueReducer', () => {
   });
 
   it('requeues only failed files on retry', () => {
-    let items = added('a.md', ['b.docx', 'Unsupported']);
+    let items = added('a.md', ['b.doc', 'Unsupported']);
     items = uploadQueueReducer(items, {type: 'failed', id: '0', error: 'Qdrant is unavailable.'});
     items = uploadQueueReducer(items, {type: 'retried', id: '0'});
     items = uploadQueueReducer(items, {type: 'retried', id: '1'});

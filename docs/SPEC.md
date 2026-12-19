@@ -80,6 +80,10 @@ See the [engineering checklist](PROCESS.md) for code review, testing and verific
   over the window, each outcome by creation day and the latest votes on included exchanges.
   Only `no_answer` is unanswered. Report the release Web chat serves (`release`) and whether it is
   pinned (`pinned`), read from PostgreSQL, independently of sharing. Omit content, keys and identities.
+- Show supported formats and limits before file selection. Accept text PDFs (100 pages maximum),
+  Word (`.docx`), Markdown and plain text up to 2 MiB each. Read paragraphs and table text from
+  the main Word document only, with a maximum of 8 MiB of uncompressed XML and 128 levels of nesting.
+  Reject encrypted, malformed or empty documents and XML with a DTD. Ignore external references.
 - Knowledge (`/knowledge`) searches filenames and website URLs locally within the current organization.
   Type filters count standalone uploads and websites, excluding scraped pages as separate
   uploads. Switching organizations clears the search and filters and returns from

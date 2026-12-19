@@ -257,6 +257,7 @@ function AddSourceForm({
                   className="px-4 py-4"
                   onFiles={(picked) => setFiles((current) => [...current, ...picked])}
                 />
+                <p className="text-xs text-muted">PDFs need selectable text and can have up to 100 pages. For Word, use an unencrypted .docx file. Only the main text and tables are imported.</p>
                 {files.length ? (
                   <ul className="divide-y divide-border rounded-lg border border-border" aria-label="Selected documents">
                     {files.map((file, index) => (

@@ -45,7 +45,9 @@ draft or any release. Visitor history can be promoted into evaluation questions.
   `/setup` and `/organizations/new` outside `AppShell`. `AuthGate` protects the workspace
   and redirects guests. The public assistant route remains outside that gate.
 - Knowledge uses `/knowledge` and `/knowledge/sources/:sourceId`. Keep the upload queue mounted
-  across workspace navigation and scoped to the organization.
+  across workspace navigation and scoped to the organization. Keep `file-rules.ts` aligned with
+  `document_extension`. Read only the bounded main DOCX part with `word_document.py`. Never extract a ZIP to disk
+  or resolve embedded references. Keep the 2 MiB file limit and 100-page PDF limit visible.
 - Website source URL format checks live in `frontend/src/features/sources/website-url.ts`.
   Load saved page content only when a row opens `WebsitePagePreview`. Keep the same
   reader mounted when switching between the drawer and full-page view.

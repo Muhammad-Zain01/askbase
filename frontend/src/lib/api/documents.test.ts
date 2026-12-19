@@ -25,8 +25,8 @@ describe('ingestDocument', () => {
   });
 
   it('throws an ApiError with the backend message', async () => {
-    respond(415, {detail: 'Upload a PDF, Markdown, or plain text file.'});
-    await expect(ingestDocument(ORG, new File(['x'], 'a.docx'))).rejects.toEqual(new ApiError('Upload a PDF, Markdown, or plain text file.', 415));
+    respond(415, {detail: 'Upload a PDF, Word (.docx), Markdown, or plain text file.'});
+    await expect(ingestDocument(ORG, new File(['x'], 'a.doc'))).rejects.toEqual(new ApiError('Upload a PDF, Word (.docx), Markdown, or plain text file.', 415));
   });
 });
 

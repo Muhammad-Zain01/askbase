@@ -41,7 +41,7 @@ already connected.
 
 ### 📚 Your knowledge
 
-- Upload PDF, Markdown and text files, or import pages from a website.
+- Upload PDF, Word (`.docx`), Markdown and text files, or import pages from a website.
 - Answers link to the exact passages they used, and say so when the documents do not cover a question.
 - Inspect what was retrieved, how it ranked and what reached the model.
 

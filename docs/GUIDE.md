@@ -65,7 +65,7 @@ empty Compose volumes using the same PostgreSQL major version. Do not mix versio
 
 ## Features
 
-- **Import documents and websites.** Upload text-based PDF, Markdown, or plain text files. For websites, enter a full HTTP or HTTPS URL to import one page or discover pages to scrape. The drawer flags invalid addresses next to the URL field. Review the sources before sending them for indexing.
+- **Import documents and websites.** Upload text-based PDF (up to 100 pages), Word (`.docx`), Markdown or plain text files up to 2 MiB each. Save older `.doc` files as `.docx` first. Word imports use paragraphs and table text from the main document. Images, headers and attachments are excluded. Split large files if the main Word XML exceeds 8 MiB. For websites, enter a full HTTP or HTTPS URL to import one page or discover pages to scrape. The drawer flags invalid addresses next to the URL field. Review the sources before sending them for indexing.
 - **Check activity.** Dashboard opens after setup or sign-in. Choose 7 or 30 days.
   Open **Daily values** to read each UTC date by keyboard. Shaded days are outside
   available history. A longer retention setting cannot bring back deleted history.

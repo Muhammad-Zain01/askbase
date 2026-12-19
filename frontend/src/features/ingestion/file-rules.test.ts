@@ -3,13 +3,13 @@ import {MAX_FILE_BYTES, validateFile} from './file-rules';
 
 describe('validateFile', () => {
   it('accepts supported types regardless of case', () => {
-    for (const name of ['guide.pdf', 'README.MD', 'notes.markdown', 'faq.txt']) {
+    for (const name of ['guide.pdf', 'Policy.DOCX', 'README.MD', 'notes.markdown', 'faq.txt']) {
       expect(validateFile({name, size: 10})).toBeNull();
     }
   });
 
   it('rejects other types', () => {
-    expect(validateFile({name: 'report.docx', size: 10})).toMatch(/Unsupported file type/);
+    expect(validateFile({name: 'report.doc', size: 10})).toMatch(/Unsupported file type/);
     expect(validateFile({name: 'pdf', size: 10})).toMatch(/Unsupported file type/);
   });
 
