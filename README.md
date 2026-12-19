@@ -74,38 +74,9 @@ Draft chat follows those switches. A published version uses only the web, MCP an
 
 ## 📸 Screenshots
 
-<table>
-  <tr>
-    <td width="50%" align="center">
-      <img src="docs/screenshots/ingestion.png" alt="Knowledge page listing indexed documents"><br>
-      <b>📚 Knowledge</b><br><sub>Manage the documents and websites in your draft.</sub>
-    </td>
-    <td width="50%" align="center">
-      <img src="docs/screenshots/chat.png" alt="Chat with cited answers"><br>
-      <b>💬 Chat</b><br><sub>Answers cite the passages they came from.</sub>
-    </td>
-  </tr>
-  <tr>
-    <td align="center">
-      <img src="docs/screenshots/questions.png" alt="Evaluation questions with review status"><br>
-      <b>🧪 Evaluations</b><br><sub>Approve the questions you trust, then run them.</sub>
-    </td>
-    <td align="center">
-      <img src="docs/screenshots/versions.png" alt="List of published versions"><br>
-      <b>🚢 Versions</b><br><sub>Visitors only see what you publish.</sub>
-    </td>
-  </tr>
-  <tr>
-    <td align="center">
-      <img src="docs/screenshots/hosted.png" alt="Hosted public assistant page"><br>
-      <b>🤖 Hosted assistant</b><br><sub>A public chat page for a published version.</sub>
-    </td>
-    <td align="center">
-      <img src="docs/screenshots/visitors.png" alt="Visitor conversations with feedback"><br>
-      <b>👀 Conversations</b><br><sub>See what people ask and how they rate the answers.</sub>
-    </td>
-  </tr>
-</table>
+<img src="docs/screenshots/tour.gif" alt="AskBase tour from adding knowledge and chatting with citations to evaluating answers, publishing a version and reviewing visitor conversations" width="900">
+
+[Knowledge](docs/screenshots/ingestion.png) · [Chat](docs/screenshots/chat.png) · [Evaluations](docs/screenshots/questions.png) · [Versions](docs/screenshots/versions.png) · [Hosted assistant](docs/screenshots/hosted.png) · [Conversations](docs/screenshots/visitors.png)
 
 <sub>Screenshots use fictional sample data and scripted answers.</sub>
 
