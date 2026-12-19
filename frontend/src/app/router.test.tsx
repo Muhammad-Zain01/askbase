@@ -10,13 +10,25 @@ vi.mock('react-router', async importOriginal => {
 
 describe('session boundaries', () => {
   it('only exposes the hosted assistant outside the session gate', async () => {
-    expect(router.routes.map(route => route.path)).toEqual(['/a/:orgId', undefined]);
+    expect(router.routes.map(route => route.path)).toEqual(['/a/:channelId', undefined]);
     await router.navigate('/a/example');
     expect(renderToStaticMarkup(<RouterProvider router={router} />)).toContain('Loading assistant');
   });
 
-  it.each(['/dashboard', '/knowledge', '/channels', '/unknown/path'])('checks the session for %s', async path => {
+  it.each(['/dashboard', '/knowledge', '/channels', '/channels/abc', '/tools', '/tools/web-search', '/tools/custom-api/abc', '/tools/mcp/abc', '/tools/unknown', '/unknown/path'])('checks the session for %s', async path => {
     await router.navigate(path);
     expect(renderToStaticMarkup(<RouterProvider router={router} />)).toContain('Opening workspace');
+  });
+});
+
+describe('tool pages', () => {
+  const paths = (routes: readonly {path?: string; children?: readonly unknown[]}[]): string[] =>
+    routes.flatMap((route) => [route.path ?? '', ...paths((route.children ?? []) as never)]);
+
+  it('has a deep-linkable page for every tool and no drawer routes', () => {
+    const all = paths(router.routes as never);
+    for (const path of ['/tools', '/tools/knowledge-retrieval', '/tools/web-search', '/tools/custom-api/:id', '/tools/mcp/:id', '/tools/*']) {
+      expect(all).toContain(path);
+    }
   });
 });

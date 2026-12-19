@@ -22,15 +22,17 @@ router = APIRouter(prefix=f"{ORG_PREFIX}/visitors", tags=["Visitor history"])
 @router.get("", response_model=ExchangePage)
 def list_exchanges(org_id: OrgId, controller: HistoryControllerDep, status: AnswerStatus | None = None,
                    feedback: Annotated[str | None, Query(pattern="^(up|down)$")] = None,
-                   release: Annotated[int | None, Query(ge=1)] = None,
+                   version: Annotated[int | None, Query(ge=1)] = None,
                    limit: Annotated[int, Query(ge=1, le=100)] = 50, offset: Annotated[int, Query(ge=0)] = 0):
-    return controller.list(org_id, status=status, feedback=feedback, release=release, limit=limit, offset=offset)
+    return controller.list(org_id, status=status, feedback=feedback, version=version, limit=limit, offset=offset)
 
 
 @router.get("/conversations", response_model=ConversationPage)
-def list_conversations(org_id: OrgId, controller: HistoryControllerDep, limit: Annotated[int, Query(ge=1, le=100)] = 50,
-                       offset: Annotated[int, Query(ge=0)] = 0):
-    return controller.conversations(org_id, limit=limit, offset=offset)
+def list_conversations(org_id: OrgId, controller: HistoryControllerDep,
+                       channel_id: Annotated[str | None, Query(min_length=1, max_length=64)] = None,
+                       feedback: Annotated[str | None, Query(pattern="^down$")] = None,
+                       limit: Annotated[int, Query(ge=1, le=100)] = 50, offset: Annotated[int, Query(ge=0)] = 0):
+    return controller.conversations(org_id, channel_id=channel_id, feedback=feedback, limit=limit, offset=offset)
 
 
 @router.get("/conversations/{conversation_id}", response_model=ConversationResponse)

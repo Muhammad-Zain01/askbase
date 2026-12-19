@@ -1,19 +1,22 @@
 import asyncio
+import json
 from uuid import uuid4
 
 from app.core.errors import ServiceError
 from app.core.rate_limit import RateLimiter
 from app.core.roles import at_least
 from app.models.tools import WEB_FIELDS, DraftConnector
+from app.repositories.channel_repository import ChannelRepository
 from app.repositories.connector_repository import ConnectorRepository
 from app.repositories.tool_repository import ToolRepository
-from app.repositories.vector_repository import Target
+from app.core.target import Target
 from app.schemas.connectors import ConnectionResult
 from app.schemas.web import WebLimits
 from app.services.member_service import MemberService
 from app.services.retrieval_service import RetrievalService
 from app.services.usage_service import UsageRecorder
 from app.tools import registry, remote
+from app.tools.policy import KNOWLEDGE_ONLY, RemoteChoice, ToolPolicy
 from app.tools.runtime import MAX_CALLS, Turn
 from app.tools.scrapers import ContextDev, Firecrawl
 
@@ -24,8 +27,10 @@ SCRAPERS = {"firecrawl": Firecrawl(), "contextdev": ContextDev()}
 
 class ToolService:
     def __init__(self, providers, repository: ToolRepository, members: MemberService, limiter: RateLimiter,
-                 connectors: ConnectorRepository, retrieval: RetrievalService, usage: UsageRecorder):
+                 connectors: ConnectorRepository, retrieval: RetrievalService, usage: UsageRecorder,
+                 channels: ChannelRepository):
         self.usage = usage
+        self.channels = channels
         self.connectors = connectors
         self.retrieval = retrieval
         self.limiter = limiter
@@ -37,6 +42,42 @@ class ToolService:
         if not turn.user_id:
             raise ServiceError(404, "Organization not found.")
         self.members.role_in(turn.org_id, turn.user_id)
+
+    def check_caller(self, turn):
+        """Who is asking, checked again before every tool call. A signed-in member must still belong to the
+        organization. A visitor turn is identified by its channel, which must still exist, belong to the organization
+        and be on. An evaluation reads the knowledge only. A turn with none of these is refused."""
+        if turn.user_id:
+            self.check_member(turn)
+        elif turn.channel_id:
+            if not self.channels.serving(turn.org_id, turn.channel_id):
+                raise ServiceError(409, "This assistant is not available.")
+        elif not turn.evaluation:
+            raise ServiceError(404, "Organization not found.")
+
+    def policy_for(self, turn) -> ToolPolicy:
+        """The one decision about what a turn may use. The workspace Draft follows the Tools page switches, a version
+        uses its frozen tools, and an evaluation reads the knowledge only, whatever its target's tools are."""
+        if turn.evaluation:
+            return KNOWLEDGE_ONLY
+        if turn.workspace_draft:
+            return self.draft_policy(turn.org_id)
+        if turn.target.kind == "version":
+            return ToolPolicy.frozen(self.retrieval.versions.tools(turn.org_id, turn.target.version))
+        return KNOWLEDGE_ONLY
+
+    def draft_policy(self, org_id) -> ToolPolicy:
+        settings = self.repository.policy(org_id)
+        switches = settings["draft_switches"]
+        return ToolPolicy(
+            knowledge=switches.get("knowledge", True),
+            web=frozenset(WEB_FIELDS) if switches.get("web", True) else frozenset(),
+            web_call_limit=settings["web_call_limit"],
+            remote=tuple(RemoteChoice(item.id, item.kind, name, revision=item.revision)
+                         for item in self.connectors.catalog(org_id) for name in item.enabled),
+            python=frozenset(name for name, on in switches.items() if on and name not in ("knowledge", "web")),
+            live=True,
+        )
 
     def activity_visible(self, org_id, *, public=False):
         return self.repository.policy(org_id)["visitor_activity" if public else "workspace_activity"]
@@ -53,7 +94,7 @@ class ToolService:
 
     def python_tools(self, org_id, user_id):
         target = Target.draft()
-        pipeline = self.retrieval.releases.pipeline(org_id, target)
+        pipeline = self.retrieval.versions.pipeline(org_id, target)
         turn = Turn(org_id, target, pipeline, None, None, self.retrieval, user_id=user_id)
         return [
             {"name": op.operation_id, "label": op.label or op.name, "description": op.description}
@@ -64,7 +105,7 @@ class ToolService:
     def catalog(self, org_id, user_id):
         catalog = self.web_catalog(org_id)
         switches = catalog.pop("draft_switches")
-        return dict(**catalog, knowledge_enabled=switches.get("knowledge", True), web_enabled=switches.get("web", True),
+        return dict(**catalog, supabase_available=self.supabase.enabled, knowledge_enabled=switches.get("knowledge", True), web_enabled=switches.get("web", True),
                     python_tools=[dict(**op, enabled=switches.get(op["name"], False))
                                   for op in self.python_tools(org_id, user_id)],
                     connectors=[remote.view(item) for item in self.connectors.catalog(org_id)])
@@ -88,13 +129,22 @@ class ToolService:
         def check():
             self.admin_check(org_id, user_id)
 
+        if body.kind == "supabase":
+            return self.supabase.connect(org_id, user_id, body)
         self.limiter.hit("connectors", org_id)
-        token = body.token.get_secret_value() if body.token else None
-        remote.protect_token(body.model_dump(exclude={"token"}), token)
+        token, headers = None, {}
+        if body.kind == "api":
+            headers = {name: secret.get_secret_value() for name, secret in body.headers.items()}
+        elif body.token:
+            token = body.token.get_secret_value()
+        remote.protect_secrets(body.model_dump(exclude={"token", "headers"}), [token, *remote.credentials(headers)])
         preview = None
         if body.kind == "api":
             definitions = remote.api_definition(body)
-            preview = asyncio.run(remote.api_call(body.url, token, body.fields, body.sample, check))
+            if body.method == "GET":
+                # A write is never sent while connecting.
+                (operation,) = definitions.values()
+                preview = asyncio.run(remote.api_call(operation, headers, body.sample, check))
         else:
             definitions = asyncio.run(remote.list_tools(body.url, token, check))
             if not definitions:
@@ -102,6 +152,7 @@ class ToolService:
         check()
         item = DraftConnector(id=uuid4().hex, revision=uuid4().hex, name=body.name, kind=body.kind, url=body.url,
                               encrypted_token=self.providers.encrypt(token) if token else None,
+                              encrypted_headers=self.providers.encrypt(json.dumps(headers)) if headers else None,
                               definitions=definitions, enabled=[])
         self.connectors.add(org_id, item)
         return ConnectionResult(connector=remote.view(item), preview=preview)
@@ -115,6 +166,9 @@ class ToolService:
             self.admin_check(org_id, user_id)
 
         item = self.connectors.get(org_id, identifier)
+        if item.kind == "supabase":
+            self.supabase.discover(org_id, user_id, identifier, force=True)
+            return
         if item.kind != "mcp":
             raise ServiceError(422, "Only MCP servers have a tool catalog.")
         self.limiter.hit("connectors", org_id)
@@ -123,7 +177,34 @@ class ToolService:
         check()
         self.connectors.refresh(org_id, item, definitions)
 
-    def switch_remote(self, org_id, identifier, change):
+    def replace_credentials(self, org_id, user_id, identifier, body):
+        """Keep frozen tools on rotation. Only the Supabase gateway requires a fresh binding probe."""
+        self.admin_check(org_id, user_id)
+        item = self.connectors.get(org_id, identifier)
+        token = body.token.get_secret_value() if body.token else None
+        headers = {name: secret.get_secret_value() for name, secret in body.headers.items()}
+        if item.kind == "supabase":
+            if headers:
+                raise ServiceError(422, "Supply only the integration secret.")
+            return self.supabase.rotate(org_id, user_id, item, token)
+        if item.kind == "mcp":
+            if not token or headers:
+                raise ServiceError(422, "Enter the new bearer token.")
+        else:
+            (operation,) = item.definitions.values()
+            if token or not headers or set(headers) != set(operation["request"]["headers"]):
+                raise ServiceError(422, "Enter a new value for each secret header of this connection.")
+        remote.protect_secrets([item.name, item.url, item.definitions], [token, *remote.credentials(headers)])
+        self.connectors.replace_credentials(
+            org_id, identifier,
+            self.providers.encrypt(token) if token else None,
+            self.providers.encrypt(json.dumps(headers)) if headers else None,
+        )
+
+    def switch_remote(self, org_id, identifier, change, *, user=None):
+        item = self.connectors.get(org_id, identifier)
+        if item.kind == "supabase" and change.enabled:
+            self.supabase.approve(org_id, user, item, change)
         self.connectors.toggle(org_id, identifier, change)
 
     def remove_remote(self, org_id, identifier):

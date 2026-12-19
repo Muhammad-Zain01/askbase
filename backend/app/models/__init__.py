@@ -7,7 +7,7 @@ from app.models.document import Document, IngestionAttempt
 from app.models.evaluation import EvaluationCase, EvaluationDataset, EvaluationJob, EvaluationResult, EvaluationRun, EvaluationSettings
 from app.models.ingestion_job import IngestionJob
 from app.models.organization import Organization, OrganizationSettings
-from app.models.release import Release
+from app.models.version import Version
 from app.models.source import WebsitePage, WebsiteSource
 from app.models.tools import DraftConnector, ToolSettings, ToolConnection
 from app.models.usage import UsageAttempt, UsageCoverage
@@ -17,5 +17,5 @@ __all__ = [
     "UsageAttempt", "UsageCoverage",
     "DraftConnector", "ToolSettings", "ToolConnection", "ApiKey", "Assistant", "AuthSession", "Base", "Channel", "ChannelDelivery", "ChatSession", "Document", "EvaluationCase", "EvaluationDataset", "EvaluationJob", "EvaluationResult",
     "EvaluationRun", "EvaluationSettings", "IngestionAttempt", "IngestionJob", "Membership", "Message", "Organization",
-    "OrganizationSettings", "Release", "SignInEvent", "User", "VisitorExchange", "WebsitePage", "WebsiteSource",
+    "OrganizationSettings", "Version", "SignInEvent", "User", "VisitorExchange", "WebsitePage", "WebsiteSource",
 ]

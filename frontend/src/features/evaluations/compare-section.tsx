@@ -1,4 +1,4 @@
-import {targetLabel} from '@/features/releases/target';
+import {targetLabel} from '@/features/versions/target';
 import type {EvalRun} from '@/lib/api/evaluations';
 import {formatDateTime} from '@/lib/format';
 import {Alert} from '@/ui/alert';

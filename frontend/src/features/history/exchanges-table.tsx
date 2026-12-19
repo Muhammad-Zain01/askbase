@@ -5,7 +5,7 @@ import type {Exchange} from '@/lib/api';
 import {formatRelative} from '@/lib/format';
 import {Badge} from '@/ui/badge';
 import {Table, TableBody, TableCell, TableHead, TableHeaderCell, TableRow} from '@/ui/table';
-import {ANSWER_STATUS, CHANNEL_LABEL, FEEDBACK_LABEL} from './exchange-labels';
+import {ANSWER_STATUS, channelLabel, FEEDBACK_LABEL} from './exchange-labels';
 import {visitorConversationPath} from './visitor-conversation-path';
 
 /** Visitor questions, newest first. Open a row to see the visitor conversation. */
@@ -19,7 +19,7 @@ export function ExchangesTable({items, stale}: {items: Exchange[]; stale: boolea
             <TableHeaderCell>Question</TableHeaderCell>
             <TableHeaderCell className="hidden md:table-cell">Result</TableHeaderCell>
             <TableHeaderCell className="hidden sm:table-cell">Channel</TableHeaderCell>
-            <TableHeaderCell className="hidden sm:table-cell">Release</TableHeaderCell>
+            <TableHeaderCell className="hidden sm:table-cell">Version</TableHeaderCell>
             <TableHeaderCell className="w-10" aria-label="Conversation" />
           </tr>
         </TableHead>
@@ -43,8 +43,8 @@ export function ExchangesTable({items, stale}: {items: Exchange[]; stale: boolea
                   {item.promotedCaseId ? <Badge tone="outline">Test</Badge> : null}
                 </span>
               </TableCell>
-              <TableCell className="hidden whitespace-nowrap text-xs text-muted sm:table-cell">{CHANNEL_LABEL[item.channel]}</TableCell>
-              <TableCell className="hidden whitespace-nowrap font-mono text-xs text-muted sm:table-cell">r{item.release}</TableCell>
+              <TableCell className="hidden whitespace-nowrap text-xs text-muted sm:table-cell">{channelLabel(item)}</TableCell>
+              <TableCell className="hidden whitespace-nowrap font-mono text-xs text-muted sm:table-cell">v{item.version}</TableCell>
               <TableCell className="text-right">
                 <Link to={visitorConversationPath(item.conversationId, item.id)} aria-label={`Open conversation for ${item.question}`}
                   className="focus-ring inline-grid size-8 place-items-center rounded-md text-muted hover:bg-fg/6 hover:text-fg">

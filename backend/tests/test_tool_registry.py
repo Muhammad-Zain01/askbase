@@ -8,77 +8,15 @@ from unittest.mock import patch
 import support
 from app.agent_events.wire import Events
 from app.core.errors import ServiceError
-from app.repositories.base import utc_now
-from app.repositories.vector_repository import Target
+from app.core.target import Target
 from app.schemas.rag import ChatRequest, Citation
 from app.services.tool_service import SCRAPERS
 from app.tools import registry
-from app.tools.runtime import Operation, ToolGroup, Turn
+from app.tools.runtime import Turn
 from langchain_core.tools import ToolException
-from pydantic import BaseModel, ConfigDict, Field
 from support import AppTestCase, call, chat_frames, chat_result, final
-
-
-class Ticket(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
-    ticket: int = Field(gt=0)
-
-
-class TicketAdapter:
-    """Test-only registration. No production tools, model or agent code knows about tickets."""
-
-    def __init__(self, org_id):
-        self.enabled = {org_id}
-        self.calls = []
-        self.error = None
-
-    def group(self, turn, service, question):
-        if turn.org_id not in self.enabled:
-            return ToolGroup([])
-
-        def check_access():
-            if turn.org_id not in self.enabled:
-                raise ServiceError(409, "Ticket access was revoked.")
-
-        async def lookup(args):
-            self.calls.append((turn.org_id, turn.user_id, args.ticket))
-            if self.error:
-                raise self.error
-            return [
-                Citation(
-                    id=42,
-                    kind="tool",
-                    point_id=str(args.ticket),
-                    filename=f"Ticket {args.ticket}",
-                    text="Open",
-                    page=None,
-                    chunk=1,
-                    chunk_size=4,
-                    chunk_overlap=0,
-                    score=None,
-                    fetched_at=utc_now(),
-                )
-            ]
-
-        return ToolGroup(
-            [
-                Operation(
-                    operation_id="support.ticket",
-                    name="lookup_ticket",
-                    schema=Ticket,
-                    label="Look up ticket",
-                    description="Read a support ticket's current status.",
-                    kind="tool",
-                    provider="Support",
-                    connection_id="support",
-                    budgets=("tickets",),
-                    check_access=check_access,
-                    identity=lambda args: str(args.ticket),
-                    execute=lookup,
-                )
-            ],
-            limits={"tickets": 2},
-        )
+from tool_adapters import TicketAdapter
+from version_names import DEFAULT_TOOLS
 
 
 def batch(*steps):
@@ -98,11 +36,15 @@ class RegistryTests(AppTestCase):
         self.provider.scripts[question] = steps
         return self.client.post(self.base + "/chat", json={"question": question, **options})
 
+    def allow(self, bound, *operation_ids):
+        """Widens this turn's policy to more test operations, so `register` reaches the check under test."""
+        bound.policy = replace(bound.policy, python=bound.policy.python | set(operation_ids))
+
     def turn(self, **options):
         return Turn(
             self.org_id,
             Target.draft(),
-            self.rag.releases.pipeline(self.org_id, Target.draft()),
+            self.rag.versions.pipeline(self.org_id, Target.draft()),
             None,
             None,
             self.rag.retrieval,
@@ -140,19 +82,22 @@ class RegistryTests(AppTestCase):
         assert chat_frames(response)[-1]["type"] == "run.failed"
         assert "lookup_ticket" not in json.dumps(self.provider.requests[-1][1]["tools"])
         turn = self.turn()
+        # Versions 1 and 2 need not exist here: only what their frozen tools allow is under test.
+        self.enterContext(patch.object(self.rag.versions, "tools", return_value=DEFAULT_TOOLS))
         for scoped in (
             replace(turn, evaluation=True),
-            replace(turn, target=Target.of_release(1)),
-            replace(turn, target=Target.of_release(2)),
-            replace(turn, user_id=None),
+            replace(turn, target=Target.of_version(1)),
+            replace(turn, target=Target.of_version(2)),
             replace(turn, events=Events(lambda _: None, visible=True, public=True)),
         ):
             tools = registry.ToolRegistry(scoped, self.rag.tools, "Check")
             assert list(tools.operations) == ["retrieve_knowledge"]
             with self.assertRaises(ServiceError):
-                tools.register_draft(self.adapter.group(turn, self.rag.tools, "Check").operations[0])
+                tools.register(self.adapter.group(turn, self.rag.tools, "Check").operations[0])
         with self.assertRaises(ServiceError):
             registry.ToolRegistry(replace(turn, user_id="removed-user"), self.rag.tools, "Check")
+        with self.assertRaises(ServiceError):
+            registry.ToolRegistry(replace(turn, user_id=None), self.rag.tools, "Check")
         assert not self.adapter.calls
 
     def test_revocation_after_model_request_and_before_dispatch(self):
@@ -228,6 +173,10 @@ class RegistryTests(AppTestCase):
     def test_duplicate_ids_and_ambiguous_names_fail_registration(self):
         bound = registry.ToolRegistry(self.turn(), self.rag.tools, "Check")
         lookup = bound.operations["lookup_ticket"]
+        with self.assertRaises(ServiceError) as refused:
+            bound.register(replace(lookup, name="other_lookup", operation_id="other"))
+        assert refused.exception.status_code == 403 and list(bound.operations) == ["retrieve_knowledge", "lookup_ticket"]
+        self.allow(bound, "other")
         for change in (
             {"name": "other"},
             {"operation_id": "other", "name": "LOOKUP_TICKET"},
@@ -237,7 +186,7 @@ class RegistryTests(AppTestCase):
             {"connection_id": None},
         ):
             with self.assertRaises(ValueError):
-                bound.register_draft(replace(lookup, **change))
+                bound.register(replace(lookup, **change))
 
     def test_duplicate_evidence_keys_across_connections_and_replay_protection(self):
         turn = self.turn()
@@ -248,7 +197,8 @@ class RegistryTests(AppTestCase):
             operation_id="other.ticket",
             connection_id="other",
         )
-        bound.register_draft(other)
+        self.allow(bound, "other.ticket")
+        bound.register(other)
         bound.prepare([{"name": name, "args": {"ticket": 1}} for name in ("lookup_ticket", "other_lookup")])
         tools = {tool.name: tool for tool in bound.tools()}
         for name in ("lookup_ticket", "other_lookup"):
@@ -356,7 +306,8 @@ class RegistryTests(AppTestCase):
                 )
             ]
 
-        bound.register_draft(replace(lookup, name="bad_tool", operation_id="bad.tool", execute=wrong_kind))
+        self.allow(bound, "bad.tool")
+        bound.register(replace(lookup, name="bad_tool", operation_id="bad.tool", execute=wrong_kind))
         bound.prepare([{"name": "bad_tool", "args": {"ticket": 1}}])
         invalid = next(t for t in bound.tools() if t.name == "bad_tool")
         with self.assertRaisesRegex(ServiceError, "invalid evidence"):

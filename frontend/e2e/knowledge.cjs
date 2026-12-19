@@ -7,6 +7,8 @@ module.exports = async function knowledge({page, origin, width, journey, passwor
   const dialog = page.getByRole('dialog');
   const search = page.getByRole('searchbox', {name: 'Search sources'});
   const link = name => page.getByRole('link', {name, exact: true}).press('Enter');
+  const settings = page.getByRole('button', {name: 'Knowledge settings'});
+  const shortcut = name => page.getByRole('menuitem', {name, exact: true});
   const protectedReads = [];
   const bodies = [];
   page.on('request', request => {
@@ -16,6 +18,34 @@ module.exports = async function knowledge({page, origin, width, journey, passwor
   await setup(page, '/knowledge');
   const [tenant] = await (await page.request.get(api + '/orgs')).json();
   const org = api + '/orgs/' + tenant.id;
+
+  if (journey === 'E2-C') {
+    const info = page.getByRole('button', {name: 'About Knowledge', exact: true});
+    const tip = page.getByRole('tooltip');
+    await settings.waitFor();
+    assert.doesNotMatch(await page.locator('body').innerText(), /Indexed means|Draft chat retrieval|selectable text/i);
+    if (width === 360) await info.tap();
+    else await info.hover();
+    await tip.waitFor();
+    const content = await tip.innerText();
+    for (const term of ['Indexed', 'Draft chat retrieval', 'Word (.docx)', '2.0 MB', '100 pages']) assert.ok(content.includes(term), term);
+    const bounds = await tip.boundingBox();
+    assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= width && bounds.y >= 0 && bounds.y + bounds.height <= page.viewportSize().height);
+    if (width === 360) await page.getByRole('heading', {name: 'Knowledge', exact: true}).tap();
+    else {
+      // Move through the gap into the help, then leave its hover area.
+      await tip.hover();
+      await page.mouse.move(width - 20, 20, {steps: 12});
+    }
+    await tip.waitFor({state: 'hidden'});
+    await settings.focus();
+    await page.keyboard.press('Shift+Tab');
+    assert.ok(await info.evaluate(node => node === document.activeElement));
+    await tip.waitFor();
+    await page.keyboard.press('Escape');
+    await tip.waitFor({state: 'hidden'});
+    await checkLayout(page);
+  }
 
   async function signInAt(path, email) {
     assert.equal((await page.request.post(api + '/auth/logout')).status(), 204);
@@ -39,6 +69,7 @@ module.exports = async function knowledge({page, origin, width, journey, passwor
     assert.equal((await page.request.post(org + '/members', {data: {email, password}})).status(), 201);
     await signInAt(library, email);
     await visible(page, 'No sources yet');
+    assert.equal(await settings.count(), 0);
     assert.equal(await page.getByRole('link', {name: 'Draft retrieval in Tools'}).count(), 0);
     assert.equal(await page.getByRole('link', {name: 'Indexing settings'}).count(), 0);
     assert.deepEqual(protectedReads, []);
@@ -50,9 +81,10 @@ module.exports = async function knowledge({page, origin, width, journey, passwor
       await route.fallback();
     }, {times: 1});
     await press(page, 'Add source');
-    await page.locator('input[type=file]').setInputFiles(['alpha', 'beta'].map(name => ({
-      name: name + '.md', mimeType: 'text/markdown', buffer: Buffer.from('Fixture ' + name),
-    })));
+    await page.locator('input[type=file]').setInputFiles([
+      {name: 'alpha.md', mimeType: 'text/markdown', buffer: Buffer.from('Fixture alpha')},
+      {name: 'beta.docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', buffer: Buffer.from(process.env.TEST_DOCX, 'base64')},
+    ]);
     await press(dialog, 'Continue');
     await press(dialog, 'Add sources');
     await paused.promise;
@@ -64,6 +96,7 @@ module.exports = async function knowledge({page, origin, width, journey, passwor
     resume.resolve();
     const table = page.getByRole('table', {name: 'Sources'});
     await table.getByText('Ready', {exact: true}).nth(1).waitFor();
+    await visible(table, 'beta.docx');
     await checkLayout(page);
   }
 
@@ -107,24 +140,26 @@ module.exports = async function knowledge({page, origin, width, journey, passwor
     await visible(page, '2 sources');
     await page.getByRole('table', {name: 'Sources'}).getByText('Ready', {exact: true}).nth(1).waitFor();
     assert.deepEqual(protectedReads, []);
-    await link('Indexing settings');
+    await settings.press('Enter');
+    await shortcut('Indexing settings').press('Enter');
     await page.waitForURL(origin + '/settings#indexing');
     await page.getByLabel('Chunk size', {exact: true}).waitFor();
     await page.goBack();
     await page.waitForURL(library);
-    assert.equal((await page.request.post(org + '/releases')).status(), 201);
+    assert.equal((await page.request.post(org + '/versions', {data: {name: 'Version 1'}})).status(), 201);
     const get = async suffix => {
       const response = await page.request.get(org + suffix);
       assert.equal(response.status(), 200);
       return response.json();
     };
-    const releases = await get('/releases');
+    const versions = await get('/versions');
     const original = await get('/documents');
     assert.equal(original.length, 4);
     for (const enabled of [false, true]) {
       const docs = await get('/documents');
       const jobs = await get('/jobs');
-      await link('Draft retrieval in Tools');
+      await settings.press('Enter');
+      await shortcut('Draft retrieval in Tools').press('Enter');
       const toggle = page.getByRole('switch', {name: 'Knowledge retrieval in draft chat'});
       assert.equal(await toggle.getAttribute('aria-checked'), String(!enabled));
       const saved = page.waitForResponse(r => r.url() === org + '/tools/switch' && r.status() === 204);
@@ -135,7 +170,7 @@ module.exports = async function knowledge({page, origin, width, journey, passwor
       assert.equal((await get('/tools')).knowledge_enabled, enabled);
       assert.deepEqual(await get('/documents'), docs);
       assert.deepEqual(await get('/jobs'), jobs);
-      assert.deepEqual(await get('/releases'), releases);
+      assert.deepEqual(await get('/versions'), versions);
       await page.goBack();
       await page.waitForURL(library);
       if (!enabled) {
@@ -247,8 +282,10 @@ module.exports = async function knowledge({page, origin, width, journey, passwor
     await visible(page, 'Support Home');
     assert.equal(bodies.length, 0);
     await page.locator('a[href="/knowledge"]').last().press('Enter');
-    await page.getByRole('link', {name: 'Draft retrieval in Tools'}).waitFor();
-    await page.getByRole('link', {name: 'Indexing settings'}).waitFor();
+    await settings.press('Enter');
+    await shortcut('Draft retrieval in Tools').waitFor();
+    await shortcut('Indexing settings').waitFor();
+    await page.keyboard.press('Escape');
     assert.deepEqual(protectedReads, []);
     await press(page, site);
     await page.waitForURL(path);
@@ -269,12 +306,12 @@ module.exports = async function knowledge({page, origin, width, journey, passwor
     await page.keyboard.press('Escape');
     await dialog.waitFor({state: 'hidden'});
     const delayed = Promise.withResolvers();
-    const release = Promise.withResolvers();
+    const version = Promise.withResolvers();
     const settled = Promise.withResolvers();
     await page.route('**/pages/*/content', async route => {
       const response = await route.fetch();
       delayed.resolve();
-      await release.promise;
+      await version.promise;
       await route.fulfill({response});
       settled.resolve();
     }, {times: 1});
@@ -285,7 +322,7 @@ module.exports = async function knowledge({page, origin, width, journey, passwor
     await dialog.waitFor({state: 'hidden'});
     await press(page, 'Billing');
     await visible(reader, 'Billing');
-    release.resolve();
+    version.resolve();
     await settled.promise;
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => resolve())));
     assert.doesNotMatch(await reader.innerText(), /Line 39/);

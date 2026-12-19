@@ -27,9 +27,11 @@ def seed_activity(db, org_id: str, now: datetime = NOW) -> None:
     ]:
         db.execute("""
             insert into visitor_exchanges
-                (org_id, id, conversation_id, release, question, answer, status, feedback, sources, created_at)
-            values (%s, %s, %s, 1, 'private-question', 'private-answer', %s, %s, '[]', %s)
-        """, (org_id, org_id + name, thread, status, vote, at.isoformat()))
+                (org_id, id, conversation_id, version, question, answer, status, feedback, sources, channel_kind, channel_id,
+                 created_at)
+            values (%s, %s, %s, 1, 'private-question', 'private-answer', %s, %s, '[]', 'web',
+                    (select id from channels where org_id = %s and kind = 'web'), %s)
+        """, (org_id, org_id + name, thread, status, vote, org_id, at.isoformat()))
 
 
 class ActivityTests(AppTestCase):
@@ -82,7 +84,7 @@ class SummaryTests(AppTestCase):
             with patch.object(self.services.vectors, "client", None):
                 data = self.client.get(url).json()
             self.assertEqual((data["completed"], data["days"]), (3, 7))
-            self.assertEqual((data["release"], data["pinned"]), (None, False))
+            self.assertEqual(data["serving"], [], "no channel is on")
             self.assertFalse(data["published"])
             with self.database() as db:
                 db.execute("update assistants set history_retention_days = 1 where org_id = %s", (self.org_id,))
@@ -115,15 +117,19 @@ class SummaryTests(AppTestCase):
         for size in (1, 100, 101, 1000):
             with self.database() as db:
                 db.execute("""
-                    insert into visitor_exchanges (org_id, id, conversation_id, release, question, answer,
-                                                   status, sources, created_at)
-                    select %s, 'v'||i, 'c'||i, 1, 'private-question', 'private-answer', 'answered', '[]', %s
+                    insert into visitor_exchanges (org_id, id, conversation_id, version, question, answer,
+                                                   status, sources, channel_kind, created_at)
+                    select %s, 'v'||i, 'c'||i, 1, 'private-question', 'private-answer', 'answered', '[]', 'web', %s
                     from generate_series(1, %s) i on conflict do nothing
                 """, (self.org_id, datetime.now(timezone.utc).isoformat(), size))
             statements.clear()
             response = self.client.get(self.base + "/dashboard?days=30")
             self.assertEqual(response.status_code, 200)
-            self.assertEqual(len(statements), 6)
+            self.assertEqual(len(statements), 5, "the same queries for every size")
+            serving = [sql for sql in statements if "FROM channels" in sql]
+            self.assertEqual(len(serving), 1)
+            self.assertIn("max(versions.number)", serving[0])
+            self.assertNotIn("channels.secret", serving[0])
             self.assertNotIn("private-", response.text)
             self.assertEqual(response.json()["completed"], size)
             self.assertEqual(response.json()["active_conversations"], size)

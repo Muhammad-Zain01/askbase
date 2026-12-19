@@ -1,4 +1,4 @@
-"""Lock ordering: publication -> corpus -> release, or ingestion mutations -> corpus.
+"""Lock ordering: publication -> corpus -> version, or ingestion mutations -> corpus.
 Readers share a separate descriptor. Never upgrade a shared lock or wait inside a DB transaction.
 """
 import fcntl
@@ -52,7 +52,7 @@ class ProcessLock:
         try:
             if self._depth == 0:
                 file, self._file = self._file, None
-                file.close()  # Closing the descriptor also releases flock.
+                file.close()  # Closing the descriptor also unlocks the file.
         finally:
             self._thread_lock.release()
 

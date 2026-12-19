@@ -2,6 +2,11 @@ import type {ReactElement} from 'react';
 import {createBrowserRouter, Navigate} from 'react-router';
 import {DashboardPage} from './pages/dashboard-page';
 import {ToolsPage} from './pages/tools-page';
+import {ConnectorPage} from './pages/connector-page';
+import {KnowledgeRetrievalPage} from './pages/knowledge-retrieval-page';
+import {WebSearchPage} from './pages/web-search-page';
+import {ToolNotFound, ToolPage} from '@/features/tools/tool-page';
+import {ChannelPage} from './pages/channel-page';
 import {ChannelsPage} from './pages/channels-page';
 import {ChatPage} from './pages/chat-page';
 import {AccountPage} from './pages/account-page';
@@ -12,7 +17,7 @@ import {EvaluationSettingsPage} from './pages/evaluation-settings-page';
 import {HostedAssistantPage} from './pages/hosted-assistant-page';
 import {KnowledgePage} from './pages/knowledge-page';
 import {JobsPage} from './pages/jobs-page';
-import {ReleasesPage} from './pages/releases-page';
+import {VersionsPage} from './pages/versions-page';
 import {VisitorsPage} from './pages/visitors-page';
 import {VisitorConversationPage} from './pages/visitor-conversation-page';
 import {SettingsPage} from './pages/settings-page';
@@ -31,7 +36,7 @@ const PAGES: Record<PagePath, ReactElement> = {
   '/dashboard': <DashboardPage />,
   '/knowledge': <KnowledgePage />,
   '/chat': <ChatPage />,
-  '/releases': <ReleasesPage />,
+  '/versions': <VersionsPage />,
   '/tools': <ToolsPage />,
   '/channels': <ChannelsPage />,
   '/visitors': <VisitorsPage />,
@@ -46,7 +51,7 @@ const PAGES: Record<PagePath, ReactElement> = {
 
 export const router = createBrowserRouter([
   // The hosted assistant is public and never loads a workspace session.
-  {path: '/a/:orgId', element: <HostedAssistantPage />},
+  {path: '/a/:channelId', element: <HostedAssistantPage />},
   {
     element: <AuthGate />,
     children: [
@@ -61,6 +66,13 @@ export const router = createBrowserRouter([
             children: [
               {index: true, element: <Navigate to={HOME_PATH} replace />},
               {path: '/knowledge/sources/:sourceId', element: <WebsiteSourcePage />},
+              {path: '/channels/:channelId', element: <AdminOnly><ChannelPage /></AdminOnly>},
+              {path: '/tools/knowledge-retrieval', element: <AdminOnly><KnowledgeRetrievalPage /></AdminOnly>},
+              {path: '/tools/web-search', element: <AdminOnly><WebSearchPage /></AdminOnly>},
+              {path: '/tools/supabase/:id', element: <AdminOnly><ConnectorPage kind="supabase" /></AdminOnly>},
+              {path: '/tools/custom-api/:id', element: <AdminOnly><ConnectorPage kind="api" /></AdminOnly>},
+              {path: '/tools/mcp/:id', element: <AdminOnly><ConnectorPage kind="mcp" /></AdminOnly>},
+              {path: '/tools/*', element: <AdminOnly><ToolPage>{() => <ToolNotFound />}</ToolPage></AdminOnly>},
               {path: '/visitors/conversations/:conversationId', element: <VisitorConversationPage />},
               ...ROUTES.map((route) => ({path: route.pattern ?? route.path, element: route.admin ? <AdminOnly>{PAGES[route.path]}</AdminOnly> : PAGES[route.path]})),
               {path: '*', element: <Navigate to={HOME_PATH} replace />},

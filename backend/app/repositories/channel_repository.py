@@ -1,11 +1,15 @@
+from collections.abc import Sequence
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import select, update
+from sqlalchemy import exists, func, select, update
 from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.exc import IntegrityError
 
 from app.core.errors import TURN_SECONDS, ServiceError
 from app.core.ids import new_id
 from app.models.channel import ApiKey, Channel, ChannelDelivery
+from app.models.version import Version
+from app.models.visitor import VisitorExchange
 from app.repositories.base import OrgRepository, row, utc_now
 
 HIDDEN = ("secret",)
@@ -17,90 +21,157 @@ def view(item: Channel) -> dict:
 
 
 class ChannelRepository(OrgRepository):
+    def enabled_with_latest(self, org_id: str) -> list[dict]:
+        """The dashboard needs a consistent read of pins and latest, without keys, secrets or config."""
+        latest = select(func.max(Version.number)).where(Version.org_id == org_id).scalar_subquery()
+        query = select(Channel.id, Channel.name, Channel.kind, Channel.version_pin, latest.label("latest")).where(
+            Channel.org_id == org_id, Channel.enabled.is_(True))
+        with self.read() as session:
+            return [dict(item) for item in session.execute(query).mappings()]
+
+    def with_activity(self, org_id: str, channel_id: str | None = None) -> list[dict]:
+        """One query for the management view. Use the newest retained completed exchange."""
+        latest = select(VisitorExchange.created_at).where(
+            VisitorExchange.org_id == org_id, VisitorExchange.channel_id == Channel.id,
+            VisitorExchange.status != "pending",
+        ).order_by(VisitorExchange.created_at.desc()).limit(1).scalar_subquery()
+        query = select(Channel, latest).where(Channel.org_id == org_id)
+        if channel_id is not None:
+            query = query.where(Channel.id == channel_id)
+        with self.read() as session:
+            return [dict(view(item), last_activity_at=timestamp) for item, timestamp in session.execute(query)]
+
     def list(self, org_id: str) -> list[dict]:
         with self.read() as session:
             return [view(item) for item in session.scalars(
-                select(Channel).where(Channel.org_id == org_id).order_by(Channel.kind))]
+                select(Channel).where(Channel.org_id == org_id).order_by(Channel.name, Channel.id))]
 
-    def get(self, org_id: str, kind: str) -> dict:
+    def get(self, org_id: str, channel_id: str) -> dict:
         with self.read() as session:
-            return view(self.require_kind(session, org_id, kind))
+            return view(self.require(session, Channel, org_id, channel_id, "Channel not found."))
+
+    def serving(self, org_id: str, channel_id: str) -> bool:
+        """True while the channel exists in this organization and is on. One cheap query, for a tool call's recheck."""
+        with self.read() as session:
+            return bool(session.scalar(select(exists().where(
+                Channel.org_id == org_id, Channel.id == channel_id, Channel.enabled.is_(True)))))
 
     def locate(self, channel_id: str) -> tuple[str, str] | None:
-        """The organization and kind of a channel id. A provider's webhook carries only the id, so this is the one
-        lookup besides API keys that does not start from an organization."""
+        """The organization and kind of a channel id. A provider's webhook and a public page carry only the id, so
+        this is the one lookup besides API keys that does not start from an organization."""
         with self.read() as session:
             found = session.execute(select(Channel.org_id, Channel.kind).where(Channel.id == channel_id)).first()
             return (found.org_id, found.kind) if found else None
 
-    def create(self, org_id: str, kind: str, config: dict, secret: str) -> dict:
+    def widget_frame(self, address: str) -> tuple[str, Sequence[str]] | None:
+        """Resolve a public embed address only. Never resolve an alias for management or API calls."""
+        with self.read() as session:
+            found = session.execute(select(Channel.id, Channel.config).where(
+                Channel.kind == "widget", (Channel.id == address) | (Channel.legacy_embed_id == address))).first()
+            return (found.id, found.config["allowed_origins"]) if found else None
+
+    def enabled_mailboxes(self, kind: str) -> Sequence[tuple[str, str]]:
+        """The organization and id of each channel of this kind that is connected and on. The worker checks their
+        mailboxes, so this is the one lookup besides `locate` that does not start from an organization."""
+        with self.read() as session:
+            return [(found.org_id, found.id) for found in session.execute(select(Channel.org_id, Channel.id).where(
+                Channel.kind == kind, Channel.enabled.is_(True), Channel.secret.is_not(None))
+                .order_by(Channel.org_id, Channel.id))]
+
+    def create(self, org_id: str, kind: str, name: str, config: dict, secret: str | None,
+               state: dict | None = None) -> dict:
         with self.write(org_id) as session:
-            if session.scalar(select(Channel.id).where(Channel.org_id == org_id, Channel.kind == kind)):
-                raise ServiceError(409, "This channel is already connected.")
-            item = self.new(org_id, kind, config)
+            self.require_free_name(session, org_id, name)
+            if kind == "gmail" and any(
+                    item.config.get("address") == config.get("address") for item in session.scalars(
+                        select(Channel).where(Channel.org_id == org_id, Channel.kind == "gmail"))):
+                raise ServiceError(409, "This Gmail address is already connected to another channel.")
+            item = self.new(org_id, kind, name, config)
             item.secret = secret
+            item.state = state or {}
             session.add(item)
             session.flush()
             return view(item)
 
-    def delete(self, org_id: str, kind: str) -> None:
+    def delete(self, org_id: str, channel_id: str) -> None:
+        """Deletes the channel. The database removes its keys and deliveries with it and keeps its conversations."""
         with self.write(org_id) as session:
-            session.delete(self.require_kind(session, org_id, kind))
+            session.delete(self.require(session, Channel, org_id, channel_id, "Channel not found."))
 
-    def update(self, org_id: str, kind: str, changes: dict) -> dict:
+    def update(self, org_id: str, channel_id: str, changes: dict) -> dict:
         with self.write(org_id) as session:
-            item = self.require_kind(session, org_id, kind)
+            item = self.require(session, Channel, org_id, channel_id, "Channel not found.")
+            if "name" in changes and changes["name"] != item.name:
+                self.require_free_name(session, org_id, changes["name"])
             for key, value in changes.items():
+                # Section saves are patches. Merge under the same organization lock as the write.
+                if key == "config" and item.kind == "widget":
+                    value = {**item.config, **value}
                 setattr(item, key, value)
+            if "secret" in changes:
+                item.state = {**item.state, "last_error": None}
             item.updated_at = utc_now()
             return view(item)
 
-    def secret(self, org_id: str, kind: str) -> str | None:
+    def merge_state(self, org_id: str, channel_id: str, changes: dict) -> None:
+        """Adds to the channel's state in one transaction under the organization's lock, so the mailbox cursor and the
+        last error written by different callers never overwrite each other."""
+        with self.write(org_id) as session:
+            item = self.require(session, Channel, org_id, channel_id, "Channel not found.")
+            item.state = {**item.state, **changes}
+
+    def secret(self, org_id: str, channel_id: str) -> str | None:
         """The encrypted credentials, for the one service that sends with them."""
         with self.read() as session:
-            return self.require_kind(session, org_id, kind).secret
+            return self.require(session, Channel, org_id, channel_id, "Channel not found.").secret
 
-    def set_pin(self, org_id: str, kind: str, release: int | None) -> dict:
-        return self.update(org_id, kind, {"release_pin": release})
-
-    @staticmethod
-    def require_kind(session, org_id: str, kind: str) -> Channel:
-        item = session.scalar(select(Channel).where(Channel.org_id == org_id, Channel.kind == kind))
-        if item is None:
-            raise ServiceError(404, "Channel not found.")
-        return item
+    def set_pin(self, org_id: str, channel_id: str, version: int | None) -> dict:
+        return self.update(org_id, channel_id, {"version_pin": version})
 
     @staticmethod
-    def new(org_id: str, kind: str, config: dict) -> Channel:
-        return Channel(id=new_id(), org_id=org_id, kind=kind, enabled=False, release_pin=None, config=config, state={},
-                       updated_at=utc_now())
+    def new(org_id: str, kind: str, name: str, config: dict) -> Channel:
+        return Channel(id=new_id(), org_id=org_id, kind=kind, name=name, instructions="", enabled=False,
+                       version_pin=None, config=config, state={}, updated_at=utc_now())
+
+    @staticmethod
+    def require_free_name(session, org_id: str, name: str) -> None:
+        if session.scalar(select(Channel.id).where(Channel.org_id == org_id, Channel.name == name)):
+            raise ServiceError(409, "A channel with this name already exists.")
 
 
 class ApiKeyRepository(OrgRepository):
     DIGEST_FIELDS = ("digest",)
 
-    def list(self, org_id: str) -> list[dict]:
+    def list(self, org_id: str) -> dict[str, Sequence[dict]]:
+        """Every key of the organization, grouped by the channel it belongs to."""
         with self.read() as session:
-            return [row(item, exclude=self.DIGEST_FIELDS) for item in session.scalars(
-                select(ApiKey).where(ApiKey.org_id == org_id).order_by(ApiKey.created_at.desc(), ApiKey.id))]
+            grouped: dict[str, list] = {}
+            for item in session.scalars(select(ApiKey).where(ApiKey.org_id == org_id)
+                                        .order_by(ApiKey.created_at.desc(), ApiKey.id)):
+                grouped.setdefault(item.channel_id, []).append(row(item, exclude=self.DIGEST_FIELDS))
+            return grouped
 
-    def create(self, org_id: str, name: str, prefix: str, digest: str) -> dict:
+    def create(self, org_id: str, channel_id: str, name: str, prefix: str, digest: str) -> dict:
         with self.write() as session:
-            item = ApiKey(id=new_id(), org_id=org_id, name=name, prefix=prefix, digest=digest, created_at=utc_now())
+            item = ApiKey(id=new_id(), org_id=org_id, channel_id=channel_id, name=name, prefix=prefix, digest=digest,
+                          created_at=utc_now())
             session.add(item)
             session.flush()
             return row(item, exclude=self.DIGEST_FIELDS)
 
-    def delete(self, org_id: str, key_id: str) -> None:
+    def delete(self, org_id: str, channel_id: str, key_id: str) -> None:
         with self.write() as session:
             item = self.require(session, ApiKey, org_id, key_id, "API key not found.")
+            if item.channel_id != channel_id:
+                raise ServiceError(404, "API key not found.")
             session.delete(item)
 
-    def organization_of(self, digest: str) -> str | None:
-        """The organization a key belongs to. This is how a request that carries only a key gets its organization,
-        so it is the one lookup that does not start from one."""
+    def channel_of(self, digest: str) -> tuple[str, str] | None:
+        """The organization and API channel a key belongs to. This is how a request that carries only a key gets its
+        channel, so it is the one lookup that does not start from an organization."""
         with self.read() as session:
-            return session.scalar(select(ApiKey.org_id).where(ApiKey.digest == digest))
+            found = session.execute(select(ApiKey.org_id, ApiKey.channel_id).where(ApiKey.digest == digest)).first()
+            return (found.org_id, found.channel_id) if found else None
 
 
 INTERRUPTED = "The answer was interrupted. It was not retried."
@@ -113,15 +184,20 @@ class DeliveryRepository(OrgRepository):
     """Messages received on push channels. Every status change is one conditional update, so two workers can never
     both own a delivery and a reply is never sent twice."""
 
-    def insert(self, org_id: str, kind: str, *, external_id: str, thread_key: str, sender: str, question: str) -> str | None:
-        """Stores the message and returns its id, or None when this event id was already received (the unique key)."""
+    def insert(self, org_id: str, channel_id: str, *, external_id: str, thread_key: str, sender: str, question: str,
+               reply: dict | None = None) -> str | None:
+        """Stores the message and returns its id, or None when this event id was already received (the unique key) or the
+        channel no longer exists."""
         now = utc_now()
         statement = insert(ChannelDelivery).values(
-            id=new_id(), org_id=org_id, channel_kind=kind, external_id=external_id, thread_key=thread_key, sender=sender,
-            question=question, status="queued", created_at=now, updated_at=now,
+            id=new_id(), org_id=org_id, channel_id=channel_id, external_id=external_id, thread_key=thread_key, sender=sender,
+            question=question, reply=reply, status="queued", created_at=now, updated_at=now,
         ).on_conflict_do_nothing(constraint="uq_channel_delivery_external").returning(ChannelDelivery.id)
-        with self.write() as session:
-            return session.scalar(statement)
+        try:
+            with self.write() as session:
+                return session.scalar(statement)
+        except IntegrityError:
+            return None  # The channel was removed after the message was accepted.
 
     def get(self, org_id: str, delivery_id: str) -> dict:
         with self.read() as session:
@@ -138,7 +214,24 @@ class DeliveryRepository(OrgRepository):
             return row(item) if item is not None else None
 
     def claim(self, org_id: str, delivery_id: str) -> dict | None:
-        return self.transition(org_id, delivery_id, expected="queued", status="answering")
+        """Takes a queued delivery, but only while its channel still exists and is on: the same statement that claims
+        it checks, so a channel switched off or removed meanwhile is never answered."""
+        on = exists().where(Channel.id == ChannelDelivery.channel_id, Channel.org_id == org_id, Channel.enabled.is_(True))
+        statement = (update(ChannelDelivery)
+                     .where(ChannelDelivery.org_id == org_id, ChannelDelivery.id == delivery_id,
+                            ChannelDelivery.status == "queued", on)
+                     .values(status="answering", updated_at=utc_now()).returning(ChannelDelivery))
+        with self.write() as session:
+            item = session.scalar(statement)
+            return row(item) if item is not None else None
+
+    def fail_unavailable(self, org_id: str, delivery_id: str, reason: str) -> None:
+        """Fails a queued delivery whose channel was switched off. One whose channel was removed is already gone."""
+        off = ~exists().where(Channel.id == ChannelDelivery.channel_id, Channel.enabled.is_(True))
+        with self.write() as session:
+            session.execute(update(ChannelDelivery).where(
+                ChannelDelivery.org_id == org_id, ChannelDelivery.id == delivery_id, ChannelDelivery.status == "queued",
+                off).values(status="failed", reason=reason, question=None, updated_at=utc_now()))
 
     def sending(self, org_id: str, delivery_id: str, exchange_id: str) -> bool:
         """The exchange now holds the question, so the delivery no longer keeps it."""
@@ -173,11 +266,11 @@ class DeliveryRepository(OrgRepository):
                     ChannelDelivery.org_id == org_id, ChannelDelivery.status == expected, *extra,
                 ).values(status="failed", reason=reason, question=None, updated_at=utc_now()))
 
-    def previous_exchange(self, org_id: str, kind: str, thread_key: str, delivery_id: str) -> str | None:
+    def previous_exchange(self, org_id: str, channel_id: str, thread_key: str, delivery_id: str) -> str | None:
         """The latest exchange answered in this thread, which a new message in it continues from."""
         with self.read() as session:
             return session.scalar(select(ChannelDelivery.exchange_id).where(
-                ChannelDelivery.org_id == org_id, ChannelDelivery.channel_kind == kind,
+                ChannelDelivery.org_id == org_id, ChannelDelivery.channel_id == channel_id,
                 ChannelDelivery.thread_key == thread_key, ChannelDelivery.id != delivery_id,
                 ChannelDelivery.exchange_id.is_not(None),
             ).order_by(ChannelDelivery.created_at.desc(), ChannelDelivery.id.desc()).limit(1))

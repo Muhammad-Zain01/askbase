@@ -6,9 +6,9 @@ from fastapi.testclient import TestClient
 
 from app.core.providers import PROVIDERS
 from app.application import create_app
-from app.repositories.vector_repository import Target
 from support import AppTestCase
 from test_sources import ROOT, fixture_fetch
+from tests.version_names import named
 
 
 class OrganizationTests(AppTestCase):
@@ -58,9 +58,9 @@ class OrganizationTests(AppTestCase):
         self.assertEqual(self.provider.requests[-2][1]["model"], large)
 
 
-    def test_provider_switch_keeps_old_releases_using_their_original_provider_and_key(self):
+    def test_provider_switch_keeps_old_versions_using_their_original_provider_and_key(self):
         self.upload()
-        self.assertEqual(self.client.post(f"{self.base}/releases").status_code, 201)
+        self.assertEqual(self.client.post(f"{self.base}/versions", json=named()).status_code, 201)
         self.assertEqual(self.client.patch(f"{self.base}/settings", json={"provider": "openai"}).status_code, 422)
         secret = "test-openai-key"
         response = self.client.patch(f"{self.base}/settings", json={
@@ -79,7 +79,7 @@ class OrganizationTests(AppTestCase):
         jobs.execute(self.org_id, jobs.repository.queued_ids(self.org_id)[0])
         self.provider.requests.clear()
         self.provider.credentials.clear()
-        for target in ("draft", "r1"):
+        for target in ("draft", "v1"):
             answer = self.client.post(f"{self.base}/chat", json={"question": "How long?", "target": target})
             self.assertEqual(answer.status_code, 200, answer.text)
         self.assertEqual([body["model"] for _, body in self.provider.requests], [
@@ -124,11 +124,11 @@ class IsolationTests(AppTestCase):
     def test_retrieval_and_chat_only_see_the_organizations_own_passages(self):
         vectors = self.services.vectors
         vector = [1.0] + [0.0] * 1535
-        mine = vectors.search(self.org_id, Target.draft(), vector, 10)
-        theirs = vectors.search(self.other_id, Target.draft(), vector, 10)
+        mine = vectors.search(self.org_id, "draft", vector, 10)
+        theirs = vectors.search(self.other_id, "draft", vector, 10)
         self.assertEqual([c.filename for c in mine], ["policy.md"])
         self.assertEqual([c.filename for c in theirs], ["warranty.md"])
-        self.assertEqual({p["filename"] for p in vectors.passages(self.org_id, Target.draft())}, {"policy.md"})
+        self.assertEqual({p["filename"] for p in vectors.passages(self.org_id, "draft")}, {"policy.md"})
         answer = chat_result(self.client.post(f"{self.other}/chat", json={"question": "How long?"}))
         self.assertEqual({c["filename"] for c in answer["citations"]}, {"warranty.md"})
         context = self.provider.requests[-1][1]["messages"][-1]["content"]

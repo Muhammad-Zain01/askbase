@@ -12,7 +12,7 @@ from alembic.config import Config
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
-from app.repositories.vector_repository import Target, VectorRepository
+from app.repositories.vector_repository import VectorRepository
 from app.schemas.rag import StoredPassage
 from app.schemas.model_roles import EmbeddingProfile
 from tests.postgres import test_schema as isolated_schema
@@ -31,7 +31,7 @@ def populate(engine, org="a"):
     upgrade(engine, "pg_0004")
     with engine.begin() as db:
         db.exec_driver_sql("""
-            INSERT INTO organizations (id,name,created_at,updated_at,last_release_number)
+            INSERT INTO organizations (id,name,created_at,updated_at,last_version_number)
             VALUES ('a','Alpha','t','t',2), ('b','Beta','t','t',0);
             INSERT INTO organization_settings VALUES
               ('a','openai','openai/chat','openai/text-embedding-3-small',500,20,'t'),
@@ -40,9 +40,9 @@ def populate(engine, org="a"):
               ('a','openai','cipher1'), ('a','openrouter','cipher2'), ('b','openrouter','cipher3');
             INSERT INTO evaluation_settings VALUES
               ('a','{"generator_model":"other/incompatible","judge_model":"openai/custom","timeout":40}');
-            INSERT INTO releases VALUES
-              ('r1',NULL,1,'{"provider":"openrouter","chat_model":"other/old","embedding_model":"openai/text-embedding-3-small"}',3,'t','a'),
-              ('r2',NULL,2,'{"provider":"openai","chat_model":"openai/new","embedding_model":"openai/text-embedding-3-large"}',9,'t','a');
+            INSERT INTO versions VALUES
+              ('v1','One',NULL,1,1,'{"provider":"openrouter","chat_model":"other/old","embedding_model":"openai/text-embedding-3-small"}','{"knowledge": true, "web": [], "web_call_limit": 3, "operations": []}',3,'t','a'),
+              ('v2','Two',NULL,2,2,'{"provider":"openai","chat_model":"openai/new","embedding_model":"openai/text-embedding-3-large"}','{"knowledge": true, "web": [], "web_call_limit": 3, "operations": []}',9,'t','a');
             INSERT INTO evaluation_datasets VALUES ('d','doc','name',1,'ready','{}',
               '{"provider":"openrouter","generator_model":"other/old","embedding_model":"openai/text-embedding-3-small"}','t','a');
             INSERT INTO evaluation_runs VALUES
@@ -62,7 +62,7 @@ def test_upgrade_preserves_frozen_selections_and_credential_ownership():
         upgrade(engine)
         with engine.connect() as db:
             query = db.exec_driver_sql
-            assert query("SELECT * FROM alembic_version").scalar() == "pg_0008"
+            assert query("SELECT * FROM alembic_version").scalar() == "pg_0009"
             assert query("SELECT org_id,provider,slot,encrypted_key FROM provider_credentials ORDER BY 1,2").all() == [
                 ("a", "openai", "primary", "cipher1"), ("a", "openrouter", "primary", "cipher2"),
                 ("b", "openrouter", "primary", "cipher3")]
@@ -72,10 +72,10 @@ def test_upgrade_preserves_frozen_selections_and_credential_ownership():
             assert first["generator_model"] == "openai/gpt-5-mini" and first["judge_model"] == "openai/custom"
             assert first["timeout"] == 40 and first["judge_provider"] == "openai"
             assert second["generator_provider"] == second["judge_provider"] == "openrouter"
-            old, new = query("SELECT settings FROM releases WHERE org_id='a' ORDER BY number").scalars()
+            old, new = query("SELECT settings FROM versions WHERE org_id='a' ORDER BY number").scalars()
             assert old["embedding_profile"] == EmbeddingProfile.resolve("openrouter", MODEL).model_dump()
             assert new["embedding_profile"]["dimensions"] == 3072
-            assert query("SELECT number,point_count,created_at FROM releases WHERE org_id='a' ORDER BY 1").all() == [
+            assert query("SELECT number,point_count,created_at FROM versions WHERE org_id='a' ORDER BY 1").all() == [
                 (1, 3, "t"), (2, 9, "t")]
             dataset = query("SELECT config FROM evaluation_datasets WHERE org_id='a'").scalar()
             assert dataset["generator_provider"] == "openrouter"
@@ -105,17 +105,17 @@ def test_ambiguous_frozen_run_rolls_back_the_whole_upgrade():
             upgrade(engine)
         with engine.connect() as db:
             assert db.exec_driver_sql("SELECT * FROM alembic_version").scalar() == "pg_0004"
-            assert "embedding_profile" not in db.exec_driver_sql("SELECT settings FROM releases WHERE org_id='a'").scalar()
+            assert "embedding_profile" not in db.exec_driver_sql("SELECT settings FROM versions WHERE org_id='a'").scalar()
             assert db.exec_driver_sql("SELECT count(*) FROM provider_credentials").scalar() == 3
 
 
-def test_release_vectors_survive_upgrade_and_every_channel_follows_latest(tmp_path):
+def test_version_vectors_survive_upgrade_and_every_channel_follows_latest(tmp_path):
     org = uuid4().hex
     with isolated_schema(initialize=False) as engine, closing(QdrantClient(
             url=os.environ["TEST_QDRANT_URL"], check_compatibility=False)) as client:
         populate(engine, org)
         vectors = VectorRepository(client, tmp_path, 10)
-        targets = [Target.of_release(1), Target.of_release(2)]
+        targets = [1, 2]
 
         def manifest():
             return [vectors.passages(org, target) for target in targets]
@@ -126,7 +126,7 @@ def test_release_vectors_survive_upgrade_and_every_channel_follows_latest(tmp_pa
                 passages = [StoredPassage(filename="a.txt", text=f"Version {number}", page=1, chunk=i,
                                           chunk_size=500, chunk_overlap=20) for i in range(1, count + 1)]
                 vectors.store(org, dimensions, "document", passages, [[1.] + [0.] * (dimensions - 1)] * count)
-                assert vectors.publish(org, number) == count
+                assert vectors.publish_snapshot(org, number) == count
             before = manifest()
             assert list(map(len, before)) == [3, 9]
             upgrade(engine)
@@ -136,6 +136,6 @@ def test_release_vectors_survive_upgrade_and_every_channel_follows_latest(tmp_pa
                     assert db.scalar(text(f"SELECT count(*) FROM {table} WHERE org_id=:org"), {"org": org}) == 0
         finally:
             for number in (1, 2):
-                if vectors.release_exists(org, number):
-                    vectors.delete_release(org, number)
+                if vectors.snapshot_exists(org, number):
+                    vectors.delete_snapshot(org, number)
             vectors.reset_draft(org)

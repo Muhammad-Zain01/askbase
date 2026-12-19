@@ -11,12 +11,14 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.composition import Services, shared_services
 from app.core.config import Settings
 from app.core.process_lock import OrgLocks, ProcessLock
+from app.schemas.channels import MAILBOXES
 from app.workers.celery_queue import (
     CHANNEL_QUEUE, CHANNEL_TASK, EVALUATION_QUEUE, EVALUATION_TASK, INGESTION_QUEUE, INGESTION_TASK,
 )
 
 
 MAINTENANCE_SECONDS = 15 * 60
+MAILBOX_SECONDS = 60
 
 
 def maintain_usage(services: Services, stopped: Event) -> None:
@@ -28,11 +30,36 @@ def maintain_usage(services: Services, stopped: Event) -> None:
                     return
                 try:
                     services.usage.repository.maintain(org_id, datetime.now(timezone.utc))
+                    services.tools.actions.records.expire(org_id)
                 except SQLAlchemyError:
                     logging.warning("Usage cleanup failed for an organization. Will retry.")
         except SQLAlchemyError:
             logging.warning("Usage cleanup could not read organizations. Will retry.")
         stopped.wait(MAINTENANCE_SECONDS)
+
+
+def poll_mailboxes(services: Services, lock_for, stopped: Event, seconds: float = MAILBOX_SECONDS) -> None:
+    """Checks every connected, enabled mailbox channel about once a minute. Each check holds the organization's
+    `channels` lock, so it never overlaps another check or a reply for the same organization; a busy organization is
+    simply checked on the next round. AskBase only connects out, so this needs no public address."""
+    while not stopped.is_set():
+        try:
+            for kind in MAILBOXES:
+                for org_id, channel_id in services.channels.mailboxes(kind):
+                    if stopped.is_set():
+                        return
+                    lock = lock_for(org_id)
+                    if not lock.acquire(blocking=False):
+                        continue
+                    try:
+                        services.channels.check_mailbox(org_id, channel_id)
+                    except Exception as error:
+                        logging.warning("A mailbox check failed (%s). Will retry.", type(error).__name__)
+                    finally:
+                        lock.release()
+        except Exception as error:  # One organization's failure must not stop the thread for everyone.
+            logging.warning("Mailbox polling failed (%s). Will retry.", type(error).__name__)
+        stopped.wait(seconds)
 
 
 def run_worker(settings: Settings) -> None:
@@ -91,6 +118,8 @@ def consume_jobs(settings: Settings) -> None:
         stopped = Event()
         maintenance = Thread(target=maintain_usage, args=(services, stopped), name="usage-maintenance")
         maintenance.start()
+        mailboxes = Thread(target=poll_mailboxes, args=(services, locks["channels"], stopped), name="mailbox-checks")
+        mailboxes.start()
         try:
             celery.worker_main([
                 "worker", "--pool=threads", f"--concurrency={settings.worker_concurrency}", "--loglevel=INFO", "--queues",
@@ -99,6 +128,7 @@ def consume_jobs(settings: Settings) -> None:
         finally:
             stopped.set()
             maintenance.join()
+            mailboxes.join()
             worker_ready.disconnect(recover_queue)
             worker_shutting_down.disconnect(shutdown)
 

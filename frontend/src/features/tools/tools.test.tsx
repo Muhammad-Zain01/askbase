@@ -1,9 +1,11 @@
+import {TooltipProvider} from '@/ui/tooltip';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {MemoryRouter} from 'react-router';
 import {expect, it} from 'vitest';
 import type {Integration, ToolCatalog} from '@/lib/api/tools';
 import {newsUnavailable, providerDraft, webAssignments} from './web-tools';
-import {ToolChoices, WebSettings} from './add-tool-drawer';
+import {ToolChoices} from './tool-drawer';
+import {WebSettings} from './web-search-sections';
 import {ToolsTable} from './tools-table';
 
 const firecrawl: Integration = {
@@ -28,8 +30,8 @@ const catalog: ToolCatalog = {
 function settings(providers: Integration[]) {
   return renderToStaticMarkup(
     <MemoryRouter>
-      <WebSettings providers={providers} provider={providers[0]} enabled={['scraper']} busy={false}
-        edit={() => {}} limits={providers[0]?.limits} setLimits={() => {}} toggle={() => {}} select={() => {}} limit={3} setLimit={() => {}} />
+      <TooltipProvider><WebSettings providers={providers} provider={providers[0]} enabled={['scraper']} busy={false}
+        edit={() => {}} limits={providers[0]?.limits} setLimits={() => {}} toggle={() => {}} select={() => {}} limit={3} setLimit={() => {}} /></TooltipProvider>
     </MemoryRouter>,
   );
 }
@@ -37,7 +39,9 @@ function settings(providers: Integration[]) {
 it('offers a single Web search tool before configuration', () => {
   const html = renderToStaticMarkup(<ToolChoices added={false} onSelect={() => {}} />);
   expect(html).toContain('Web search');
-  expect(html).toContain('Set up');
+  expect(html).toContain('Custom API');
+  expect(html).toContain('MCP server');
+  expect(html.match(/<button/g)).toHaveLength(3);
   expect(html).not.toContain('combobox');
   expect(html).not.toContain('role="switch"');
 });
@@ -45,7 +49,7 @@ it('offers a single Web search tool before configuration', () => {
 it('groups active capabilities in one row and makes reader-only access explicit', () => {
   const list = (data: ToolCatalog) => renderToStaticMarkup(
     <MemoryRouter>
-      <ToolsTable catalog={data} busy={false} onToggle={() => {}} onManage={() => {}} onRemove={() => {}} onConfigure={() => {}} />
+      <ToolsTable catalog={data} busy={false} onToggle={() => {}} onRemove={() => {}} />
     </MemoryRouter>,
   );
   expect(list(catalog)).toContain('Knowledge retrieval');
@@ -55,8 +59,8 @@ it('groups active capabilities in one row and makes reader-only access explicit'
   expect(html).toContain('News search · Page reading');
   expect(html).toContain('Firecrawl, Context.dev');
   expect(html).toContain('Draft chat, single-page imports');
-  expect(html.match(/Configure web search/g)).toHaveLength(1);
-  expect(html).toContain('Remove web search');
+  expect(html.match(/Actions for Web search/g)).toHaveLength(1);
+  expect(html).not.toContain('Remove web search');
   expect(html).not.toContain('Website crawling');
 });
 
@@ -78,6 +82,8 @@ it('keeps each provider’s last selection separate from the active capabilities
 it('uses one integration picker, a call limit and six switches', () => {
   const html = settings([firecrawl, context]);
   expect(html.match(/role="combobox"/g)).toHaveLength(2);
+  expect(html).toContain('About Capabilities');
+  expect(html).not.toContain('Set the maximum per request');
   expect(html.match(/role="switch"/g)).toHaveLength(6);
   expect(html.match(/aria-checked="true"/g)).toHaveLength(1);
   expect(html).toContain('https://docs.example.org');
@@ -104,9 +110,9 @@ it('only shows the credit cap for Firecrawl and shows limits for selected action
   function render(provider: Integration) {
     return renderToStaticMarkup(
       <MemoryRouter>
-        <WebSettings providers={[firecrawl, context]} provider={provider} enabled={['research_web', 'crawl_site']}
+        <TooltipProvider><WebSettings providers={[firecrawl, context]} provider={provider} enabled={['research_web', 'crawl_site']}
           limits={provider.limits} edit={() => {}} setLimits={() => {}} busy={false}
-          toggle={() => {}} select={() => {}} limit={3} setLimit={() => {}} />
+          toggle={() => {}} select={() => {}} limit={3} setLimit={() => {}} /></TooltipProvider>
       </MemoryRouter>,
     );
   }
@@ -120,24 +126,24 @@ it('only shows the credit cap for Firecrawl and shows limits for selected action
 
 it('shows independent draft switches for built-in, Python and remote tools with identical names', () => {
   const connector = {
-    id: 'one', kind: 'mcp' as const, name: 'Support', url: 'https://support.example.org/mcp', revision: 'r1', fields: [],
-    tools: [{name: 'lookup', description: 'Read status', model_name: 'support_lookup', enabled: false, changed: true, parameters: {}}],
+    id: 'one', kind: 'mcp' as const, name: 'Support', url: 'https://support.example.org/mcp', revision: 'r1', fields: [], headers: [],
+    tools: [{name: 'lookup', method: null, description: 'Read status', model_name: 'support_lookup', enabled: false, changed: true, parameters: {}}],
   };
   const data = {...catalog, knowledge_enabled: false, web_enabled: false, search_web: firecrawl.id,
-    python_tools: [{label: 'Date difference', name: 'dates.difference', description: 'Count days', enabled: true}],
+    python_tools: [{label: 'Day count', name: 'test.days', description: 'Count days', enabled: true}],
     connectors: [connector, {...connector, id: 'two', name: 'Sales', tools: [{...connector.tools[0]!, model_name: 'sales_lookup', enabled: true, changed: false}]}],
   };
   const html = renderToStaticMarkup(
     <MemoryRouter>
-      <ToolsTable catalog={data} busy={false} onToggle={() => {}} onManage={() => {}} onRemove={() => {}} onConfigure={() => {}} />
+      <ToolsTable catalog={data} busy={false} onToggle={() => {}} onRemove={() => {}} />
     </MemoryRouter>,
   );
   expect(html.match(/role="switch"/g)).toHaveLength(5);
   expect(html.match(/aria-checked="true"/g)).toHaveLength(2);
   expect(html).toContain('Support lookup in draft chat');
   expect(html).toContain('Sales lookup in draft chat');
-  expect(html).toContain('Date difference in draft chat');
-  expect(html).toContain('Latest and releases');
+  expect(html).toContain('Day count in draft chat');
+  expect(html).toContain('Versions only');
   expect(html).toContain('Definition changed');
   expect(html).toContain('Verified');
   expect(html).toContain('Off');

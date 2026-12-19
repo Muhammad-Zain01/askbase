@@ -1,9 +1,9 @@
 import {useState} from 'react';
 import {Link} from 'react-router';
 import {useOrgId} from '@/features/organizations/organization-context';
-import {ReleaseDialog} from '@/features/releases/release-dialog';
+import {VersionDialog} from '@/features/versions/version-dialog';
 import {activeCapabilities} from '@/features/tools/web-tools';
-import type {Assistant} from '@/lib/api';
+import type {Assistant, Channel} from '@/lib/api';
 import {getTools, type ToolCatalog} from '@/lib/api/tools';
 import {pluralize} from '@/lib/format';
 import {useResource} from '@/lib/use-resource';
@@ -24,9 +24,10 @@ function ToolSummary({catalog}: {catalog: ToolCatalog}) {
   );
 }
 
-/** Only saved settings determine a turn or release. Edits stay in the independent form below. */
-export function DraftSummary({saved, disabled, onPublished}: {
+/** Only saved settings determine a turn or version. Edits stay in the independent form below. */
+export function DraftSummary({saved, channels, disabled, onPublished}: {
   saved: Assistant;
+  channels?: Channel[];
   disabled: boolean;
   onPublished: () => void;
 }) {
@@ -37,7 +38,7 @@ export function DraftSummary({saved, disabled, onPublished}: {
   return (
     <>
       <Card>
-        <CardHeader title="Next Draft turn" description="Draft chat uses these saved settings until you save changes below." />
+        <CardHeader title="Next Draft turn" info="Draft chat uses these saved settings until you save changes below." />
         <CardContent className="space-y-2 text-sm">
           <p className="break-words">
             <span className="font-mono">{saved.effectiveChatModel}</span>
@@ -64,15 +65,15 @@ export function DraftSummary({saved, disabled, onPublished}: {
           </div>
         </CardContent>
         <CardFooter className="flex-wrap justify-between gap-2">
-          <Link to="/releases" className="text-xs text-link">
-            Releases
+          <Link to="/versions" className="text-xs text-link">
+            Versions
           </Link>
           <Button variant="outline" size="sm" disabled={disabled} onClick={() => setPublishing(true)}>Publish saved draft</Button>
         </CardFooter>
       </Card>
       {publishing && (
-        <ReleaseDialog action={{kind: 'publish'}} onClose={() => setPublishing(false)}
-          onSuccess={release => { if (release) onPublished(); }} />
+        <VersionDialog tools={tools} assistant={saved} channels={channels} action={{kind: 'publish'}} onClose={() => setPublishing(false)}
+          onSuccess={version => { if (version) onPublished(); }} />
       )}
     </>
   );

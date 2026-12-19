@@ -8,27 +8,28 @@ from app.core.errors import ServiceError
 from sqlalchemy import select
 
 from app.models.usage import UsageAttempt
-from app.repositories.vector_repository import Target
+from app.core.target import Target
 from test_evaluations import EvaluationHarness
 from support import AppTestCase, chat_result
 from tests.usage_fixture import generation_workload, structured_reply
+from tests.version_names import named
 
 
 class RoleRoutingTests(AppTestCase):
     def save(self, **values):
         return self.client.patch(self.base + "/settings", json=values)
 
-    def test_split_rotation_release_and_unrelated_outage(self):
+    def test_split_rotation_version_and_unrelated_outage(self):
         response = self.save(embedding_slot="embedding", embedding_api_key="separate")
         assert response.status_code == 200 and "separate" not in response.text
         assert self.upload().status_code == 202
         assert self.provider.credentials == ["Bearer separate"]
-        assert self.client.post(self.base + "/releases").status_code == 201
+        assert self.client.post(self.base + "/versions", json=named()).status_code == 201
         self.publish_ingestion.reset_mock()
         assert self.save(provider="openai", chat_model="openai/answer", api_key="answer").status_code == 200
         self.publish_ingestion.assert_not_called()
         self.provider.credentials.clear()
-        for target in ("draft", "r1"):
+        for target in ("draft", "v1"):
             chat_result(self.client.post(self.base + "/chat", json={"question": "How long?", "target": target}))
         assert self.provider.credentials == ["Bearer answer", "Bearer separate", "Bearer answer",
                                              "Bearer test-only", "Bearer separate", "Bearer test-only"]
@@ -54,7 +55,7 @@ class RoleRoutingTests(AppTestCase):
                       metrics=["context_precision"], retries=0)
         assert self.client.patch(path, json=config).status_code == 200
         service = self.services.evaluations
-        pipeline = service.releases.pipeline(self.org_id, Target.draft())
+        pipeline = service.versions.pipeline(self.org_id, Target.draft())
         config.update(pipeline.embedding_settings())
         passage = {"text": "Returns are accepted within 30 days.", "chunk": 1, "page": None}
         with patch("app.services.ragas_service.question_generator", generation_workload):
@@ -71,30 +72,30 @@ class RoleRoutingTests(AppTestCase):
                 assert provider == "openrouter"
                 assert credential == ("Bearer vectors" if operation == "embed_generation" else "Bearer test-only")
 
-    def test_release_refuses_equal_dimension_profile_changes_before_any_send(self):
+    def test_version_refuses_equal_dimension_profile_changes_before_any_send(self):
         self.upload()
-        assert self.client.post(self.base + "/releases").status_code == 201
+        assert self.client.post(self.base + "/versions", json=named()).status_code == 201
         retrieval = self.services.evaluations.rag.retrieval
-        target = Target.of_release(1)
-        original = retrieval.releases.pipeline(self.org_id, target)
+        target = Target.of_version(1)
+        original = retrieval.versions.pipeline(self.org_id, target)
         self.provider.requests.clear()
         for changes in ({"revision": "other"}, {"provider": "openai"}, {"dimensions": 3072},
                         {"normalization": "l2"}, {"document_mode": "different"}):
             profile = original.embedding_profile.model_copy(update=changes)
             pipeline = original.model_copy(update={"embedding_profile": profile})
-            turn = SimpleNamespace(org_id=self.org_id, target=target, pipeline=pipeline, release=1)
+            turn = SimpleNamespace(org_id=self.org_id, target=target, pipeline=pipeline, version=1)
             with pytest.raises(ServiceError, match="embedding profile"):
                 retrieval.search(turn, "How long?")
         assert self.provider.requests == []
 
 
 class FrozenRoleTests(EvaluationHarness):
-    def test_old_release_after_draft_change_and_deletion_uses_current_judge(self):
+    def test_old_version_after_draft_change_and_deletion_uses_current_judge(self):
         self.provider.structured = structured_reply
         self.addCleanup(delattr, self.provider, "structured")
         dataset = self.generate()["dataset_id"]
         self.approve(dataset)
-        assert self.client.post(self.base + "/releases").status_code == 201
+        assert self.client.post(self.base + "/versions", json=named()).status_code == 201
         changed = self.client.patch(self.base + "/settings", json={
             "provider": "openai", "api_key": "direct", "chat_model": "openai/new",
             "embedding_provider": "openai", "embedding_slot": "primary"})
@@ -102,14 +103,14 @@ class FrozenRoleTests(EvaluationHarness):
         jobs = self.services.ingestion_jobs
         rebuild, = jobs.repository.queued_ids(self.org_id)
         jobs.execute(self.org_id, rebuild)
-        assert self.client.post(self.base + "/releases").status_code == 201
+        assert self.client.post(self.base + "/versions", json=named()).status_code == 201
         path = self.base + "/evaluations/settings"
         config = dict(self.client.get(path).json(), judge_provider="openai", judge_model="openai/judge",
                       metrics=["context_precision"], retries=0)
         assert self.client.patch(path, json=config).status_code == 200
         assert self.client.delete(self.base + "/documents/" + self.doc["id"]).status_code == 204
         url = self.base + "/evaluations/runs"
-        run = self.client.post(url, json={"dataset_id": dataset, "target": "r1"}).json()
+        run = self.client.post(url, json={"dataset_id": dataset, "target": "v1"}).json()
         self.provider.credentials.clear()
         self.service.process(self.claim())
         report = self.client.get(url + "/" + run["run_id"]).json()
@@ -123,15 +124,15 @@ class FrozenRoleTests(EvaluationHarness):
                 UsageAttempt.provider.in_(["openrouter", "openai"])).order_by(UsageAttempt.started_at)).all() == [
                     ("answer", "openrouter"), ("embed_query", "openrouter"),
                     ("answer", "openrouter"), ("judge", "openai")]
-        assert self.client.put(self.base + "/channels/web/release", json={"release": 1}).status_code == 200
-        assert self.service.releases.channels.resolve_release(self.org_id, "web") == 1
+        assert self.client.put(self.channel_url("web") + "/version", json={"version": 1}).status_code == 200
+        assert self.service.versions.channels.resolve_version(self.org_id, self.channel_id("web")) == 1
 
 
 class RebuildTests(AppTestCase):
     def test_recovery_discards_late_completion_and_retains_last_good_settings(self):
         self.upload()
         self.upload("more.txt")
-        assert self.client.post(self.base + "/releases").status_code == 201
+        assert self.client.post(self.base + "/versions", json=named()).status_code == 201
         changes = dict(chunk_size=500, chunk_overlap=40, embedding_provider="openai",
                        embedding_slot="embedding", embedding_api_key="vector")
         jobs = self.services.ingestion_jobs
@@ -145,13 +146,13 @@ class RebuildTests(AppTestCase):
         first = repo.claim(self.org_id, job)
         assert repo.claim(self.org_id, job) is None
         assert self.client.patch(path, json={"chunk_size": 600}).status_code == 200
-        assert self.client.post(self.base + "/releases").status_code == 409
+        assert self.client.post(self.base + "/versions", json=named()).status_code == 409
         repo.recover(self.org_id)
         current = repo.claim(self.org_id, job)
         assert current["attempts"] > first["attempts"]
         assert not repo.finish(self.org_id, job, attempt=first["attempts"])
         assert repo.get(self.org_id, job)["status"] == "running"
-        assert self.client.post(self.base + "/releases").status_code == 409
+        assert self.client.post(self.base + "/versions", json=named()).status_code == 409
         completed = []
         original = jobs.reindex_document
 
@@ -167,7 +168,7 @@ class RebuildTests(AppTestCase):
         assert repo.get(self.org_id, job)["status"] == "failed"
         recovery = self.client.get(path).json()["previous_index"]
         assert (recovery["chunk_size"], recovery["embedding_provider"]) == (1000, "openrouter")
-        assert self.client.post(self.base + "/releases").status_code == 409
+        assert self.client.post(self.base + "/versions", json=named()).status_code == 409
         chat_result(self.client.post(self.base + "/chat", json={"question": "How long?", "target": "latest"}))
         assert self.provider.credentials[-3:] == ["Bearer test-only"] * 3
         jobs.retry(self.org_id, job)
@@ -175,8 +176,8 @@ class RebuildTests(AppTestCase):
         assert self.provider.credentials[-2:] == ["Bearer vector"] * 2
         assert not repo.draft_stale(self.org_id)
         assert self.client.get(path).json()["previous_index"] is None
-        assert self.client.post(self.base + "/releases").json()["point_count"] == 2
-        assert {p["chunk_size"] for p in self.services.vectors.passages(self.org_id, Target.draft())} == {600}
+        assert self.client.post(self.base + "/versions", json=named()).json()["point_count"] == 2
+        assert {p["chunk_size"] for p in self.services.vectors.passages(self.org_id, "draft")} == {600}
 
     def test_unreadable_embedding_key_does_not_erase_draft(self):
         self.upload()
@@ -188,7 +189,7 @@ class RebuildTests(AppTestCase):
             db.execute("UPDATE provider_credentials SET encrypted_key='' WHERE org_id=%s", (self.org_id,))
         jobs.execute(self.org_id, job)
         assert jobs.repository.get(self.org_id, job)["status"] == "failed"
-        assert len(self.services.vectors.passages(self.org_id, Target.draft())) == 1
+        assert len(self.services.vectors.passages(self.org_id, "draft")) == 1
 
 
 class RoleSettingsTests(AppTestCase):

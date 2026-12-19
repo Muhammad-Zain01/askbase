@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.core.errors import ServiceError
@@ -17,10 +17,16 @@ def serve_frontend(app, dist: Path):
         headers = {"Content-Security-Policy": f"frame-ancestors {frame_ancestors}", "Cache-Control": "no-store"}
         return FileResponse(dist / "index.html", headers=headers)
 
-    @app.get("/a/{org_id}", include_in_schema=False)
-    def hosted_assistant(org_id: str, controller: ChannelControllerDep):
-        # The hosted chat page. The widget embeds it in a frame, so only the allowed websites may do that.
-        return page(controller.frame_ancestors(org_id))
+    @app.get("/a/{channel_id}", include_in_schema=False)
+    def hosted_assistant(channel_id: str, controller: ChannelControllerDep, embed: str = ""):
+        if embed == "1":
+            frame = controller.widget_frame(channel_id)
+            if frame:
+                canonical, ancestors = frame
+                if canonical != channel_id:
+                    return RedirectResponse(f"/a/{canonical}?embed=1", headers={"Cache-Control": "no-store"})
+                return page(ancestors)
+        return page("'none'")
 
     @app.api_route("/{path:path}", methods=["GET", "HEAD"], include_in_schema=False)
     def workspace(path: str):

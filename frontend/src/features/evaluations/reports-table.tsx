@@ -1,5 +1,5 @@
 import {Ellipsis, ExternalLink, Trash2} from 'lucide-react';
-import {targetLabel} from '@/features/releases/target';
+import {targetLabel} from '@/features/versions/target';
 import type {EvalRun} from '@/lib/api/evaluations';
 import {formatDateTime} from '@/lib/format';
 import {Badge} from '@/ui/badge';

@@ -1,3 +1,4 @@
+import {bindReview} from './review';
 import {AgentStore, consumeAgentStream, decodeAgentEventStream, type ChatAdapter} from '@agentdock-ai/react';
 import {z} from 'zod';
 import {ApiError, call, isAbort, json, readableMessage} from './http';
@@ -17,9 +18,13 @@ export type Progress = (activity: Activity[]) => void;
 // The application owns saved messages. AgentDock owns the live run until the server commits the turn.
 export async function streamAnswer<T>(path: string, body: {question: string; previous_exchange_id?: string}, schema: z.ZodType<T>, signal?: AbortSignal, progress?: Progress) {
   const store = new AgentStore();
+  const proof = globalThis.isSecureContext
+    ? Array.from(crypto.getRandomValues(new Uint8Array(32)), b => b.toString(16).padStart(2, '0')).join('') : '';
   const adapter: ChatAdapter = {
     async *sendMessage({signal}) {
-      const response = await call(path, json('POST', body), signal);
+      const init = json('POST', body);
+      if (proof) init.headers = {...init.headers, 'X-AskBase-Review': proof};
+      const response = await call(path, init, signal);
       if (!response.body) throw new ApiError('The response stream was empty.');
       if (response.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase() !== 'text/event-stream') {
         throw new ApiError(INTERRUPTED);
@@ -60,6 +65,10 @@ export async function streamAnswer<T>(path: string, body: {question: string; pre
     if (meta?.type !== 'custom' || !meta.data || typeof meta.data !== 'object' || !answer) throw new ApiError('Incomplete answer.');
     const result = schema.safeParse({...meta.data, answer});
     if (!result.success) throw new ApiError('The response did not match the expected answer format.');
+    if ('review_id' in meta.data && result.data && typeof result.data === 'object') {
+      if (!proof) throw new ApiError(INTERRUPTED);
+      bindReview(result.data, path, meta.data.review_id, proof);
+    }
     return result.data;
   } catch (error) {
     signal?.throwIfAborted();

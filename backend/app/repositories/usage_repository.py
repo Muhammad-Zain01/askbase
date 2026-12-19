@@ -1,7 +1,7 @@
 """Each write commits independently of provider work and application transactions."""
 
 from collections import Counter
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Literal
 from uuid import UUID
 
@@ -93,7 +93,7 @@ class UsageRepository(OrgRepository):
         total = series("total")[0]
         gap = coverage.gap_at is not None and coverage.gap_at >= start
         return UsageSummary(
-            days=days, requested_from=start, tracking_since=coverage.started_at, computed_at=now, gap=gap,
+            days=days, requested_from=start, tracking_since=coverage.started_at.astimezone(timezone.utc), computed_at=now, gap=gap,
             partial=bool(gap or coverage.started_at > start or total.unpriced or total.withdrawn
                          or total.incomplete or total.uncertain),
             total=total, daily=series("day"), providers=series("provider"), models=series("model"),

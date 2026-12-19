@@ -24,12 +24,16 @@ export function PromoteForm({exchange, onDone}: {exchange: Exchange; onDone: () 
   const {documents} = useDocuments();
   const ready = (documents ?? []).filter((document) => document.status === 'ready');
   const cited = exchange.sources.find((source) => ready.some((document) => document.id === source.document_id))?.document_id;
-  const [documentId, setDocumentId] = useState(cited ?? ready[0]?.id ?? '');
+  const [documentId, setDocumentId] = useState('');
   const [question, setQuestion] = useState(exchange.question);
-  const [kind, setKind] = useState<'answer' | 'unanswerable'>(exchange.unanswered ? 'unanswerable' : 'answer');
+  const [kind, setKind] = useState<'answer' | 'unanswerable' | ''>('');
   const [referenceAnswer, setReferenceAnswer] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const selected = ready.find(document => document.id === documentId);
+  const suggested = ready.find(document => document.id === cited);
+  const valid = !!selected && !!kind && !!question.trim() && !!referenceAnswer.trim();
 
   if (exchange.promotedCaseId) {
     return (
@@ -49,6 +53,7 @@ export function PromoteForm({exchange, onDone}: {exchange: Exchange; onDone: () 
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
+    if (!valid || !kind || busy) return;
     setBusy(true);
     setError(null);
     try {
@@ -65,15 +70,18 @@ export function PromoteForm({exchange, onDone}: {exchange: Exchange; onDone: () 
     <form onSubmit={(event) => void submit(event)} className="space-y-3">
       {error ? <Alert tone="danger">{error}</Alert> : null}
       <Field label="Question">{(props) => <Input {...props} required maxLength={1000} value={question} onChange={(event) => setQuestion(event.target.value)} />}</Field>
-      <Field label="Document" hint="The document this question is tested against.">
-        {(props) => <Select {...props} value={documentId} onValueChange={setDocumentId} options={ready.map((document) => ({value: document.id, label: document.filename}))} />}
+      <Field label="Document" hint={suggested ? `The reply cited ${suggested.filename}. Check that it is the right source for this question.` : 'Choose the document you want to test, even if it does not contain the answer.'}>
+        {(props) => <Select {...props} placeholder="Choose a document" value={selected?.id ?? ''} onValueChange={value => { setDocumentId(value); setKind(''); }} options={ready.map((document) => ({value: document.id, label: document.filename}))} />}
       </Field>
-      <Field label="Expected result">{(props) => <Select {...props} value={kind} onValueChange={(value) => setKind(value === 'unanswerable' ? 'unanswerable' : 'answer')} options={KINDS} />}</Field>
-      <Field label="Reference answer" hint={kind === 'unanswerable' ? 'For example: The documents do not say.' : 'What a correct answer says, in your own words.'}>
+      <Field label="Expected result" info="If the document lacks the answer, choose “The documents do not answer it” to test whether the assistant avoids guessing.">
+        {(props) => <Select {...props} disabled={!selected} placeholder="Choose what should happen" value={kind}
+          onValueChange={value => { if (value === 'answer' || value === 'unanswerable') setKind(value); }} options={KINDS} />}
+      </Field>
+      <Field label="Reference answer" info={kind === 'unanswerable' ? 'Describe how the assistant should explain that the information is missing.' : 'What a correct answer says, in your own words.'}>
         {(props) => <Textarea {...props} required rows={3} maxLength={8000} value={referenceAnswer} onChange={(event) => setReferenceAnswer(event.target.value)} />}
       </Field>
       <div className="flex justify-end">
-        <Button type="submit" loading={busy} disabled={!question.trim() || !referenceAnswer.trim() || !documentId}>
+        <Button type="submit" loading={busy} disabled={!valid}>
           Add to evaluation questions
         </Button>
       </div>

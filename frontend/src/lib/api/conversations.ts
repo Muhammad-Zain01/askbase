@@ -18,8 +18,8 @@ export const CitationSchema = z.object({
 
 const RetrievalTraceSchema = z.object({
   status: z.enum(['answered', 'conversation', 'no_answer']).nullish(),
-  requested_target: z.string().regex(/^(draft|latest|r[1-9]\d*)$/).nullish(),
-  target: z.string().regex(/^(draft|r[1-9]\d*)$/).nullish(),
+  requested_target: z.string().regex(/^(draft|latest|v[1-9]\d*)$/).nullish(),
+  target: z.string().regex(/^(draft|v[1-9]\d*)$/).nullish(),
   activity: z.array(ActivitySchema).optional(),
   latency_ms: z.number().nonnegative(),
   passages: z.array(CitationSchema.extend({search: z.number().int().positive().optional(), rank: z.number().int().positive(), sent_to_model: z.boolean()})),
@@ -84,7 +84,7 @@ const sessionPath = (orgId: string, sessionId: string) => `${orgBase(orgId)}/ses
 /**
  * Asks a question. Without a session the backend starts one (titled after the question) and returns its id; with one,
  * the backend adds the turn to it and uses its saved history for follow-ups. `target` is what answers: `draft`
- * (the backend's default), `latest`, or a release such as `r2`.
+ * (the backend's default), `latest`, or a version such as `v2`.
  */
 export function askQuestion(orgId: string, question: string, sessionId: string | null, target: string, signal?: AbortSignal, progress?: Progress): Promise<ChatResult> {
   const body = {question, target, ...(sessionId ? {session_id: sessionId} : {})};

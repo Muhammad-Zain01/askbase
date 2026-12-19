@@ -8,7 +8,7 @@ class Organization(Base):
     __tablename__ = "organizations"
     id: Mapped[str] = mapped_column(Text, primary_key=True)
     name: Mapped[str] = mapped_column(Text)
-    last_release_number: Mapped[int] = mapped_column(Integer, server_default="0")
+    last_version_number: Mapped[int] = mapped_column(Integer, server_default="0")
     created_at: Mapped[str] = mapped_column(Text)
     updated_at: Mapped[str] = mapped_column(Text)
 

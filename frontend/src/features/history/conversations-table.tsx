@@ -4,28 +4,38 @@ import {Link} from 'react-router';
 import {listVisitorConversations} from '@/lib/api';
 import {formatRelative, pluralize} from '@/lib/format';
 import {useResource} from '@/lib/use-resource';
-import {useOrgId} from '@/features/organizations/organization-context';
+import {useIsAdmin, useOrgId} from '@/features/organizations/organization-context';
 import {Alert} from '@/ui/alert';
 import {Button} from '@/ui/button';
 import {Card, CardHeader} from '@/ui/card';
 import {EmptyState} from '@/ui/empty-state';
+import {Segmented} from '@/ui/segmented';
+import {Select} from '@/ui/select';
 import {Skeleton} from '@/ui/skeleton';
 import {Table, TableBody, TableCell, TableHead, TableHeaderCell, TableRow} from '@/ui/table';
 import {ConversationStatus} from './conversation-status';
-import {CHANNEL_LABEL} from './exchange-labels';
+import {useChannels} from '@/features/channels/use-channels';
+import {CHANNEL_LABEL, channelLabel} from './exchange-labels';
 import {Pager} from './pager';
 import {useVisitorUpdates, VISITOR_REFRESH_FALLBACK_MS} from './use-visitor-updates';
 import {visitorConversationPath} from './visitor-conversation-path';
 
 const PAGE_SIZE = 50;
+const ALL_CHANNELS = 'all';
+type Show = 'all' | 'down';
 
 /** Visitor conversations, newest activity first. */
 export function ConversationsTable() {
   const orgId = useOrgId();
   const [offset, setOffset] = useState(0);
-  const sessions = useResource(`visitor-conversations:${orgId}:${offset}`,
-    (signal) => listVisitorConversations(orgId, PAGE_SIZE, offset, signal),
-    () => VISITOR_REFRESH_FALLBACK_MS);
+  const admin = useIsAdmin();
+  const channels = useChannels(admin);
+  const [channel, setChannel] = useState<string | null>(null);
+  const [show, setShow] = useState<Show>('all');
+  const filtered = channel !== null || show !== 'all';
+  const sessions = useResource(`visitor-conversations:${orgId}:${channel ?? ALL_CHANNELS}:${show}:${offset}`,
+    (signal) => listVisitorConversations(orgId, PAGE_SIZE, offset, {channelId: channel ?? undefined, unhelpful: show === 'down'}, signal),
+    () => VISITOR_REFRESH_FALLBACK_MS, {keepPrevious: true});
   useVisitorUpdates(sessions.reload);
   const data = sessions.data;
   const rows = data?.items ?? [];
@@ -33,7 +43,15 @@ export function ConversationsTable() {
   return (
     <Card>
       <CardHeader title="Conversations">
-        {data ? <span className="ml-auto text-xs tabular-nums text-muted">{pluralize(data.total, 'conversation')}</span> : null}
+        <div className="ml-auto flex flex-wrap items-center gap-2">
+          <Segmented<Show> size="sm" aria-label="Show" value={show}
+            onValueChange={(value) => {setShow(value); setOffset(0);}}
+            options={[{value: 'all', label: 'All'}, {value: 'down', label: 'Not helpful'}]} />
+          {admin && <Select aria-label="Channel" className="h-8 w-36 text-xs" value={channel ?? ALL_CHANNELS}
+            onValueChange={(value) => {setChannel(value === ALL_CHANNELS ? null : value); setOffset(0);}}
+            options={[{value: ALL_CHANNELS, label: 'All channels'}, ...(channels.data ?? []).map((item) => ({value: item.id, label: item.name, detail: CHANNEL_LABEL[item.kind]}))]} />}
+          {data ? <span className="text-xs tabular-nums text-muted">{pluralize(data.total, 'conversation')}</span> : null}
+        </div>
       </CardHeader>
       {sessions.error ? (
         <div className="p-(--pad)">
@@ -68,7 +86,7 @@ export function ConversationsTable() {
                   <TableCell className="w-full max-w-0">
                     <Link to={path} title={item.title} className="focus-ring block truncate rounded-sm font-medium hover:underline">{item.title}</Link>
                   </TableCell>
-                  <TableCell className="hidden whitespace-nowrap text-xs text-muted sm:table-cell">{CHANNEL_LABEL[item.channel]}</TableCell>
+                  <TableCell className="hidden whitespace-nowrap text-xs text-muted sm:table-cell">{channelLabel(item)}</TableCell>
                   <TableCell className="hidden text-right tabular-nums sm:table-cell">{item.exchangeCount}</TableCell>
                   <TableCell><ConversationStatus status={item.status} /></TableCell>
                   <TableCell className="hidden whitespace-nowrap text-xs text-muted sm:table-cell">
@@ -88,10 +106,10 @@ export function ConversationsTable() {
           </TableBody>
         </Table>
       ) : data && offset === 0 && data.items.length === 0 ? (
-        <EmptyState icon={<MessagesSquare aria-hidden />} title="No visitor conversations yet"
-          description="Conversations appear here after visitors chat with your assistant." />
+        <EmptyState icon={<MessagesSquare aria-hidden />} title={filtered ? 'No conversations match' : 'No conversations yet'}
+          description={filtered ? 'Try another filter.' : 'Conversations appear here after visitors chat with your assistant.'} />
       ) : null}
-      {data ? <Pager offset={offset} pageSize={PAGE_SIZE} shown={data.items.length} total={data.total} noun="conversation" onPage={setOffset} /> : null}
+      {data ? <Pager offset={offset} pageSize={PAGE_SIZE} shown={data.items.length} total={data.total} noun="conversation" busy={sessions.stale} onPage={setOffset} /> : null}
     </Card>
   );
 }

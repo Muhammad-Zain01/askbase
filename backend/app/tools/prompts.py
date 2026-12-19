@@ -31,4 +31,8 @@ CHANNEL_FORMATTING = {
         "bulleted lines) and no headings or tables, and list each cited source as a footnote line "
         "under the reply."
     ),
+    "gmail": (
+        "You are replying to an email. Write plain text only: no markdown, headings, tables or links in "
+        "markup, and keep the reply short. List each cited source as a short numbered list under the reply."
+    ),
 }

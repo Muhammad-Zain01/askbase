@@ -34,25 +34,25 @@ it('keeps only public connection fields in the settings state', async () => {
 
 it('scopes discovery, activation, review and removal and discards secrets in responses', async () => {
   const item = {
-    name: 'Support', id: 'abc', revision: 'rev', kind: 'mcp', url: 'https://example.org/mcp', fields: [],
-    tools: [{name: 'lookup', model_name: 'mcp_lookup', description: 'Get status', parameters: {}, enabled: false, changed: false}],
+    name: 'Support', id: 'abc', revision: 'rev', kind: 'mcp', url: 'https://example.org/mcp', fields: [], headers: [],
+    tools: [{name: 'lookup', method: null, model_name: 'mcp_lookup', description: 'Get status', parameters: {}, enabled: false, changed: false}],
   };
   const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(null, {status: 204}));
   fetch.mockResolvedValueOnce(Response.json({connector: {...item, token: 'secret'}, preview: null}, {status: 201}));
-  const {connector} = await addConnector('org', {kind: 'mcp', name: item.name, url: item.url, shared_read_only: true, token: 'secret'});
+  const {connector} = await addConnector('org', {kind: 'mcp', name: item.name, url: item.url, shared: true, token: 'secret'});
   expect(connector).toEqual(item);
   await switchTool('org', 'lookup', true, connector);
   await approveChangedTool('org', connector, 'lookup');
   await refreshConnector('org', item.id);
   await removeConnector('org', item.id);
-  await switchTool('org', 'dates.difference', false);
+  await switchTool('org', 'test.days', false);
   const path = '/api/v1/orgs/org/tools';
   expect(fetch.mock.calls.slice(1).map(([url, opts]) => [url, opts?.method, opts?.body && JSON.parse(String(opts.body))])).toEqual([
     [path + '/connectors/abc', 'PATCH', {name: 'lookup', revision: 'rev', enabled: true}],
     [path + '/connectors/abc', 'PATCH', {name: 'lookup', revision: 'rev', enabled: true, reviewed: true}],
     [path + '/connectors/abc/refresh', 'POST', undefined],
     [path + '/connectors/abc', 'DELETE', undefined],
-    [path + '/switch', 'PATCH', {name: 'dates.difference', enabled: false}],
+    [path + '/switch', 'PATCH', {name: 'test.days', enabled: false}],
   ]);
 });
 

@@ -2,20 +2,37 @@ import re
 from typing import Literal
 from urllib.parse import urlsplit
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, NonNegativeInt, field_validator
 
 MAX_ORIGINS = 20
+MAX_NAME = 80
+# Appended to the version's instructions, so it is held to the same limit as the assistant's own.
+MAX_INSTRUCTIONS = 2000
 
 MAX_ALLOWED_USERS = 50
 # A Slack member id: "U" or "W" and capital letters or digits.
 SLACK_USER = re.compile(r"[UW][A-Z0-9]{8,14}")
 
-ChannelKind = Literal["web", "api", "slack"]
-# Created with the organization, then those a person connects. This is the order the page lists them.
+ChannelKind = Literal["web", "widget", "api", "slack", "gmail"]
+# Created with the organization and added again without credentials, then those a person connects with credentials.
+# This is the order the page lists them.
 CREATED: tuple[ChannelKind, ...] = ("web", "api")
-CONNECTED: tuple[ChannelKind, ...] = ("slack",)
-KINDS: tuple[ChannelKind, ...] = (*CREATED, *CONNECTED)
-ChannelStatus = Literal["off", "setup", "attention", "connected"]
+# What the organization's first Web chat and API channel are called.
+DEFAULT_NAMES = {"web": "Web chat", "api": "API"}
+AddableKind = Literal["web", "widget", "api"]
+CONNECTED: tuple[ChannelKind, ...] = ("slack", "gmail")
+# Of those, the ones whose provider calls AskBase, and the ones AskBase checks for new messages.
+WEBHOOKED: tuple[ChannelKind, ...] = ("slack",)
+MAILBOXES: tuple[ChannelKind, ...] = ("gmail",)
+KINDS: tuple[ChannelKind, ...] = ("web", "widget", "api", *CONNECTED)
+ChannelStatus = Literal["off", "attention", "connected"]
+
+
+def clean_name(value: str) -> str:
+    value = " ".join(value.split())
+    if not value:
+        raise ValueError("Enter a name for the channel.")
+    return value
 
 
 def normalize_origin(value: str) -> str:
@@ -25,17 +42,35 @@ def normalize_origin(value: str) -> str:
         _ = parts.port  # Validate the port before returning the origin.
     except ValueError:
         raise ValueError("Enter a website origin such as https://example.com.") from None
-    if (parts.scheme not in ("http", "https") or not parts.hostname
+    if (re.search(r"[\s*;,'\\\x00-\x1f\x7f]", value.strip()) or not parts.netloc.isascii()
+            or parts.scheme not in ("http", "https") or not parts.hostname
             or parts.path not in ("", "/") or parts.query or parts.fragment or parts.username or parts.password):
         raise ValueError("Enter a website origin such as https://example.com.")
     return f"{parts.scheme}://{parts.netloc.lower()}"
 
 
 class WebConfig(BaseModel):
-    """The websites that may embed the widget. The hosted page itself is always allowed on this site."""
+    model_config = ConfigDict(extra="forbid")
+    title: str = Field(default="", max_length=80)
+
+    @field_validator("title")
+    @classmethod
+    def clean_title(cls, value: str) -> str:
+        return " ".join(value.split())
+
+
+class WidgetConfig(BaseModel):
+    """Only widget frames allow embedding. Empty origins permit the installation itself."""
 
     model_config = ConfigDict(extra="forbid")
+    welcome: str = Field(default="", max_length=160)
+    autofocus: bool = Field(default=True, strict=True)
     allowed_origins: list[str] = Field(default_factory=list, max_length=MAX_ORIGINS)
+
+    @field_validator("welcome")
+    @classmethod
+    def trim_welcome(cls, value: str) -> str:
+        return value.strip()
 
     @field_validator("allowed_origins")
     @classmethod
@@ -66,9 +101,10 @@ class SlackConfig(BaseModel):
         return clean_users(value)
 
 
-class SlackConnect(SlackConfig):
+class SlackCredentials(BaseModel):
     """Both secrets are write-only: stored encrypted and never returned."""
 
+    model_config = ConfigDict(extra="forbid")
     bot_token: str = Field(min_length=1, max_length=300)
     signing_secret: str = Field(min_length=1, max_length=200)
 
@@ -88,32 +124,133 @@ class SlackConnect(SlackConfig):
         return value
 
 
-CONFIGS: dict[str, type[BaseModel]] = {"web": WebConfig, "api": ApiConfig, "slack": SlackConfig}
+class SlackConnect(SlackConfig, SlackCredentials):
+    name: str = Field(min_length=1, max_length=MAX_NAME)
+
+    @field_validator("name")
+    @classmethod
+    def trim_name(cls, value: str) -> str:
+        return clean_name(value)
+
+
+# An email address, or a whole domain written @example.com.
+SENDER = re.compile(r"[^\s@<>,;\"()\[\]\\]+@[a-z0-9-]+(\.[a-z0-9-]+)+|@[a-z0-9-]+(\.[a-z0-9-]+)+")
+MAIL_ADDRESS = re.compile(r"[^\s@<>,;\"()\[\]\\]+@[a-z0-9-]+(\.[a-z0-9-]+)+")
+
+
+def clean_senders(value: list[str]) -> list[str]:
+    senders = list(dict.fromkeys(sender.strip().lower() for sender in value))
+    if not all(SENDER.fullmatch(sender) for sender in senders):
+        raise ValueError("Enter email addresses such as person@example.com, or a whole domain such as @example.com.")
+    return senders
+
+
+class GmailConfig(BaseModel):
+    """The connected address, which only connecting again can change, and the senders the assistant answers. Everyone
+    else is ignored."""
+
+    model_config = ConfigDict(extra="forbid")
+    address: str = ""
+    allowed_users: list[str] = Field(default_factory=list, max_length=MAX_ALLOWED_USERS)
+
+    @field_validator("allowed_users")
+    @classmethod
+    def clean_allowed(cls, value: list[str]) -> list[str]:
+        return clean_senders(value)
+
+
+class GmailCredentials(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    app_password: str = Field(min_length=1, max_length=100)
+
+    @field_validator("app_password")
+    @classmethod
+    def clean_password(cls, value: str) -> str:
+        # Google shows an app password in groups of four letters separated by spaces.
+        value = "".join(value.split())
+        if not value.isascii() or not 8 <= len(value) <= 64:
+            raise ValueError("Paste the 16-letter app password from your Google account.")
+        return value
+
+
+class GmailConnect(GmailCredentials):
+    """The app password is write-only: stored encrypted and never returned."""
+
+    model_config = ConfigDict(extra="forbid")
+    name: str = Field(min_length=1, max_length=MAX_NAME)
+    address: str = Field(min_length=1, max_length=254)
+    allowed_users: list[str] = Field(default_factory=list, max_length=MAX_ALLOWED_USERS)
+
+    @field_validator("name")
+    @classmethod
+    def trim_name(cls, value: str) -> str:
+        return clean_name(value)
+
+    @field_validator("address")
+    @classmethod
+    def clean_address(cls, value: str) -> str:
+        value = value.strip().lower()
+        if not MAIL_ADDRESS.fullmatch(value):
+            raise ValueError("Enter the Gmail address, such as assistant@gmail.com.")
+        return value
+
+    @field_validator("allowed_users")
+    @classmethod
+    def clean_allowed(cls, value: list[str]) -> list[str]:
+        return clean_senders(value)
+
+
+CONFIGS: dict[str, type[BaseModel]] = {"web": WebConfig, "widget": WidgetConfig, "api": ApiConfig, "slack": SlackConfig, "gmail": GmailConfig}
 
 
 def default_config(kind: str) -> dict:
     return CONFIGS[kind]().model_dump()
 
 
+class ChannelAdd(BaseModel):
+    """A channel that needs no credentials: Web chat, Widget or the response API."""
+
+    model_config = ConfigDict(extra="forbid")
+    kind: AddableKind
+    name: str = Field(min_length=1, max_length=MAX_NAME)
+
+    @field_validator("name")
+    @classmethod
+    def trim_name(cls, value: str) -> str:
+        return clean_name(value)
+
+
 class ChannelUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    name: str | None = Field(default=None, max_length=MAX_NAME)
+    instructions: str | None = Field(default=None, max_length=MAX_INSTRUCTIONS)
     enabled: bool | None = None
     # Validated against the channel's own kind by the service.
     config: dict | None = None
 
-    @field_validator("enabled", "config")
+    @field_validator("name", "instructions", "enabled", "config")
     @classmethod
     def not_null(cls, value):
         if value is None:
             raise ValueError("This setting cannot be null.")
         return value
 
+    @field_validator("name")
+    @classmethod
+    def trim_name(cls, value: str) -> str:
+        return clean_name(value)
 
-class ChannelRelease(BaseModel):
-    """`release` is required: null means follow the latest release, and leaving it out must not mean that."""
+    @field_validator("instructions")
+    @classmethod
+    def trim_instructions(cls, value: str) -> str:
+        return value.strip()
+
+
+class ChannelVersion(BaseModel):
+    """`version` is required: null means follow the latest version, and leaving it out must not mean that."""
 
     model_config = ConfigDict(extra="forbid")
-    release: int | None = Field(ge=1)
+    version: int | None = Field(ge=1)
 
 
 class ApiKeyInput(BaseModel):
@@ -141,22 +278,37 @@ class ApiKeyCreated(ApiKeyResponse):
     key: str
 
 
-class ChannelResponse(BaseModel):
+class ServedChannel(BaseModel):
+    """An enabled channel and the version it serves now, for the Dashboard."""
+    id: str
+    name: str
     kind: ChannelKind
+    version: NonNegativeInt | None
+    # Pinned to that version, rather than following the latest.
+    pinned: bool
+
+
+class ChannelResponse(BaseModel):
+    id: str
+    kind: ChannelKind
+    name: str
+    instructions: str
     enabled: bool
     status: ChannelStatus
     config: dict
-    # The response API's keys, so opening its drawer needs no request. None for other kinds.
+    accepts_legacy_embed: bool = False
+    # This API channel's keys, so opening it needs no request. None for other kinds.
     keys: list[ApiKeyResponse] | None = None
     updated_at: str | None
+    last_activity_at: str | None = None
     # The last failure of a test or a reply, for a channel that needs attention.
     error: str | None = None
-    # Slack's event URL. None until Slack is connected, and while ASKBASE_PUBLIC_URL is not set.
+    # Slack's event URL. None for other channels, and while ASKBASE_PUBLIC_URL is not set.
     webhook_url: str | None = None
-    # The pinned release number, or None while the channel follows the latest release.
-    release_pin: int | None
-    # The release the channel serves now: the pin, or the newest release. None before the first publication.
-    release: int | None
+    # The pinned version number, or None while the channel follows the latest version.
+    version_pin: int | None
+    # The version the channel serves now: the pin, or the newest version. None before the first publication.
+    version: int | None
 
 
 class ChannelTest(BaseModel):
@@ -164,3 +316,9 @@ class ChannelTest(BaseModel):
 
     team: str
     bot: str
+
+
+class GmailTest(BaseModel):
+    """The address the saved credentials sign in as."""
+
+    address: str

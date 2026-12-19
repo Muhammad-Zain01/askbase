@@ -4,6 +4,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, NonNegativeInt, field_serializer
 
+from app.schemas.channels import ServedChannel
+
 
 class DailyActivity(BaseModel):
     day: date
@@ -25,13 +27,12 @@ class Activity(BaseModel):
     up: NonNegativeInt
     down: NonNegativeInt
     daily: list[DailyActivity]
-    published: bool
 
 
 class Dashboard(Activity):
-    # The release Web chat serves, or None before the first publication, and whether it is pinned.
-    release: NonNegativeInt | None
-    pinned: bool
+    published: bool
+    # Each enabled channel and the version it serves.
+    serving: list[ServedChannel]
 
 
 class Spend(BaseModel):

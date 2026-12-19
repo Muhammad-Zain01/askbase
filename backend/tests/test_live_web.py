@@ -23,7 +23,7 @@ def test_live_web_contract(name, capability):
             page = adapter.scrape(key, url, None)
             valid = page.url == url and bool(page.markdown.strip())
         else:
-            value = url if capability in ("map_site", "crawl_site") else "Python programming language releases"
+            value = url if capability in ("map_site", "crawl_site") else "Python programming language versions"
             rows = adapter.run(key, capability, value, None, lambda: None,
                                limits=WebLimits(crawl_pages=2, research_sources=2))
             valid = bool(rows) and all(row.url.startswith("https://") for row in rows)

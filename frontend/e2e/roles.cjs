@@ -46,16 +46,16 @@ module.exports = async ({page, origin, press, setup, checkLayout, failures}) => 
   await chat.fill('role-sentinel-rotate');
   assert.equal(await page.getByText(/provider declined/).count(), 0);
   const paused = Promise.withResolvers();
-  const release = Promise.withResolvers();
+  const version = Promise.withResolvers();
   await page.route('**/settings/test', async route => {
     paused.resolve();
-    await release.promise;
+    await version.promise;
     await route.fulfill({status: 204});
   }, {times: 1});
   await press(page, 'Test chat key');
   await paused.promise;
   await tab('Indexing');
-  release.resolve();
+  version.resolve();
   await tab('Model provider');
   assert.equal(await chat.inputValue(), 'role-sentinel-rotate');
   await pick('Model provider', 'OpenAI');

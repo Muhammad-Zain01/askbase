@@ -34,7 +34,7 @@ describe('request', () => {
     sessionEvents.addEventListener('unauthorized', expired);
     try {
       vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(null, {status: 401}));
-      for (const path of ['/api/v1/auth/login', '/api/v1/public/assistants/example/chat']) {
+      for (const path of ['/api/v1/auth/login', '/api/v1/public/channels/example/chat']) {
         await expect(requestNoContent(path, {})).rejects.toMatchObject({status: 401});
       }
       expect(expired).not.toHaveBeenCalled();

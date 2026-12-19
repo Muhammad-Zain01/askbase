@@ -27,8 +27,9 @@ def prepare(origin: str, database_url: str, case: str) -> tuple[str, str]:
                 if monotonic() > deadline:
                     raise RuntimeError("Dashboard source never reached ready")
                 sleep(0.1)
-            api.post(base + "releases").raise_for_status()
-            api.patch(base + "channels/web", json={"enabled": True}).raise_for_status()
+            api.post(base + "versions", json={"name": "Returns policy"}).raise_for_status()
+            web = next(item["id"] for item in api.get(base + "channels").raise_for_status().json() if item["kind"] == "web")
+            api.patch(f"{base}channels/{web}", json={"enabled": True}).raise_for_status()
         if case == "E1-C":
             api.post(f"orgs/{second}/members", json={
                 "email": "outsider@example.org", "password": "synthetic browser fixture",
@@ -39,18 +40,18 @@ def prepare(origin: str, database_url: str, case: str) -> tuple[str, str]:
             db.execute("update organizations set created_at = %s where id = %s", ((NOW - 3 * DAY).isoformat(), second))
             db.execute("update assistants set history_retention_days = 1 where org_id = %s", (second,))
             db.execute("""
-                insert into visitor_exchanges (org_id, id, conversation_id, release, question, answer,
-                                               status, sources, created_at)
-                select %s, 'v'||i, 'c'||i, 1, 'fixture', 'test', 'answered', '[]', %s
+                insert into visitor_exchanges (org_id, id, conversation_id, version, question, answer,
+                                               status, sources, channel_kind, created_at)
+                select %s, 'v'||i, 'c'||i, 1, 'fixture', 'test', 'answered', '[]', 'web', %s
                 from generate_series(1, 1000) i
             """, (second, NOW.isoformat()))
         else:
             seed_activity(db, first)
             if case == "E1-B":
                 db.execute("""
-                    insert into visitor_exchanges (org_id, id, conversation_id, release, question, answer,
-                                                   status, sources, created_at)
-                    values (%s, 'other', 'other', 1, 'foreign-marker', 'test', 'answered', '[]', %s)
+                    insert into visitor_exchanges (org_id, id, conversation_id, version, question, answer,
+                                                   status, sources, channel_kind, created_at)
+                    values (%s, 'other', 'other', 1, 'foreign-marker', 'test', 'answered', '[]', 'web', %s)
                 """, (second, NOW.isoformat()))
             db.execute("update organizations set created_at = %s where id = %s", ((NOW - DAY).isoformat(), second))
     return first, second

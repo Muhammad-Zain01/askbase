@@ -11,13 +11,14 @@ from app.core.config import EMBEDDING_MODELS
 from app.core.providers import PROVIDERS
 
 Channel = Literal[
-    "draft", "release", "hosted", "response_api", "evaluation", "generation", "ingestion",
-    "reindex", "import", "probe", "publication", "slack",
+    "draft", "version", "hosted", "widget", "response_api", "evaluation", "generation", "ingestion",
+    "reindex", "import", "probe", "publication", "slack", "gmail",
 ]
 Operation = Literal[
     "answer", "embed_query", "embed_document", "embed_generation", "generate", "review", "judge",
     "scraper", "search_web", "search_news", "map_site", "crawl_site", "research_web", "poll", "cancel",
-    "mcp_discover", "mcp_call", "api_get", "fetch", "python", "extract", "vector_search", "vector_write",
+    "supabase_check", "supabase_read", "supabase_write",
+    "mcp_discover", "mcp_call", "api_get", "api_write", "fetch", "python", "extract", "vector_search", "vector_write",
 ]
 MAX_COUNT = 2**63 - 1
 Count = Annotated[int, Field(strict=True, ge=0, le=MAX_COUNT)]
@@ -66,7 +67,7 @@ def model_usage(usage: object, *, texts: int | None = None) -> Quantities:
     )
 
 
-Provider = Literal["openrouter", "openai", "anthropic", "gemini", "contextdev", "firecrawl", "mcp", "api", "website", "local", "qdrant"]
+Provider = Literal["openrouter", "openai", "anthropic", "gemini", "contextdev", "firecrawl", "mcp", "api", "supabase", "website", "local", "qdrant"]
 Outcome = Literal["completed", "failed", "rejected", "uncertain", "cancelled"]
 PUBLIC_MODELS = frozenset(EMBEDDING_MODELS).union(*(provider.chat_models for provider in PROVIDERS.values()))
 
@@ -83,7 +84,7 @@ class Attempt(BaseModel):
     model: str | None = None
     job_id: UUID | None = None
     run_id: UUID | None = None
-    release: int | None = Field(default=None, gt=0, strict=True)
+    version: int | None = Field(default=None, gt=0, strict=True)
 
     @field_validator("model")
     @classmethod

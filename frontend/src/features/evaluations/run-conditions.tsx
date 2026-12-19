@@ -3,7 +3,7 @@ import {Alert} from '@/ui/alert';
 import {Card, CardHeader} from '@/ui/card';
 import {DescriptionList} from '@/ui/description-list';
 import {pluralize} from '@/lib/format';
-import {targetLabel} from '@/features/releases/target';
+import {targetLabel} from '@/features/versions/target';
 import {describeIndex, runTotals} from './report';
 
 const seconds = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
@@ -18,7 +18,7 @@ export function RunConditions({run, results, documentName}: {run: EvalRun; resul
 
   const items = [
     {label: 'Document', value: documentName},
-    {label: 'Questions', value: `${questions === undefined ? '—' : pluralize(questions, 'question')} · version ${run.revision}`},
+    {label: 'Questions', value: `${questions === undefined ? '—' : pluralize(questions, 'question')} · revision ${run.revision}`},
     {label: 'Question writers', value: run.config.generators.map(({provider, model}) => `${provider} · ${model}`).join(', ') || 'No recorded generator'},
     {label: 'Embedding provider', value: rag.embedding_profile.provider},
     {label: 'Tested', value: targetLabel(run.config.target)},
@@ -26,6 +26,7 @@ export function RunConditions({run, results, documentName}: {run: EvalRun; resul
     {label: 'Judge provider', value: run.config.judge_provider},
     {label: 'Ranking', value: run.config.ranking === 'first_knowledge_query' ? 'First knowledge query' : 'Not recorded'},
     {label: 'Evidence budget', value: run.config.evidence_bytes ? `${run.config.evidence_bytes} bytes` : 'Not recorded'},
+    {label: 'Tools', value: run.config.tools === 'knowledge_only' ? 'Knowledge only. No web or Custom API calls.' : 'Not recorded'},
     {label: 'Searched', value: run.scope === 'library' ? 'The whole library (like the real chat)' : 'This document only'},
     {
       label: 'Answer model',
@@ -39,7 +40,7 @@ export function RunConditions({run, results, documentName}: {run: EvalRun; resul
     {label: 'Instructions', value: rag.instructions || 'None'},
     {label: 'Retrieval', value: (
         <>
-          Top {rag.top_k} passages · <span className="font-mono text-xs">{rag.embedding_model}</span>
+          Up to {rag.top_k} passages per search · <span className="font-mono text-xs">{rag.embedding_model}</span>
         </>
       ),
     },
@@ -88,8 +89,9 @@ export function RunConditionsStrip({run}: {run: EvalRun}) {
     {label: 'Judge provider', value: run.config.judge_provider},
     {label: 'Ranking', value: run.config.ranking === 'first_knowledge_query' ? 'First knowledge query' : 'Not recorded'},
     {label: 'Evidence budget', value: run.config.evidence_bytes ? `${run.config.evidence_bytes} bytes` : 'Not recorded'},
+    {label: 'Tools', value: run.config.tools === 'knowledge_only' ? 'Knowledge only. No web or Custom API calls.' : 'Not recorded'},
     {label: 'Searched', value: run.scope === 'library' ? 'Whole library' : 'This document'},
-    {label: 'Settings', value: `Top ${rag.top_k} · ${rag.chunk_size}/${rag.chunk_overlap} chunks`},
+    {label: 'Settings', value: `Up to ${rag.top_k} passages per search · ${rag.chunk_size} characters each with ${rag.chunk_overlap} overlapping`},
   ];
   return (
     <dl aria-label="Run conditions" className="grid grid-cols-2 divide-border rounded-lg border border-border bg-surface sm:grid-cols-3 lg:grid-flow-col lg:auto-cols-fr lg:divide-x">

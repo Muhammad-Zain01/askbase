@@ -16,6 +16,7 @@ def upgrade():
         sa.Column("name", sa.Text(), nullable=False),
         sa.Column("url", sa.Text(), nullable=False),
         sa.Column("encrypted_token", sa.Text()),
+        sa.Column("encrypted_headers", sa.Text()),
         sa.Column("revision", sa.Text(), nullable=False),
         sa.Column("definitions", sa.JSON(), nullable=False),
         sa.Column("enabled", sa.JSON(), nullable=False),

@@ -1,37 +1,45 @@
 from sqlalchemy import JSON, Boolean, CheckConstraint, ForeignKey, Index, Integer, Text, UniqueConstraint, false
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base, OrgOwned
 
 
 class Channel(OrgOwned, Base):
-    """One way visitors reach the assistant: one row per organization and kind. Its `enabled` flag is the switch;
-    a channel serves only while it is enabled and the organization has a release."""
+    """One way visitors reach the assistant. An organization has any number of channels of any kind. Its `enabled` flag
+    is the switch; a channel serves only while it is enabled and the organization has a version."""
 
     __tablename__ = "channels"
     __table_args__ = (
-        UniqueConstraint("org_id", "kind", name="uq_channel_org_kind"),
-        CheckConstraint("kind IN ('web', 'api', 'slack')", name="ck_channel_kind"),
+        UniqueConstraint("org_id", "name", name="uq_channel_org_name"),
+        CheckConstraint("kind IN ('web', 'widget', 'api', 'slack', 'gmail')", name="ck_channel_kind"),
     )
     id: Mapped[str] = mapped_column(Text, primary_key=True)
     kind: Mapped[str] = mapped_column(Text)
+    # What the organization calls it. Never copied into usage records: it is a customer label.
+    name: Mapped[str] = mapped_column(Text)
+    # Appended after the version's own instructions for answers through this channel only.
+    instructions: Mapped[str] = mapped_column(Text, server_default="")
     enabled: Mapped[bool] = mapped_column(Boolean, server_default=false())
-    # The release this channel serves. Null follows the latest release.
-    release_pin: Mapped[int | None] = mapped_column(Integer)
-    # web: {"allowed_origins": [...]}; api: {}.
+    # The version this channel serves. Null follows the latest version.
+    version_pin: Mapped[int | None] = mapped_column(Integer)
+    # The old embed address belongs to this widget, independent of the original hosted channel.
+    legacy_embed_id: Mapped[str | None] = mapped_column(Text, unique=True)
     config: Mapped[dict] = mapped_column(JSON)
     # Encrypted JSON for kinds that hold credentials. Never returned.
     secret: Mapped[str | None] = mapped_column(Text)
-    # {"last_error": ..., "last_ok_at": ...}
+    # {"last_error": ..., "last_ok_at": ...}, and for a mailbox channel the cursor {"uidvalidity", "last_uid"}.
     state: Mapped[dict] = mapped_column(JSON)
     updated_at: Mapped[str] = mapped_column(Text)
 
 
 class ApiKey(OrgOwned, Base):
-    """A key for the response endpoint. Only the digest is stored: the key itself is shown once, when created."""
+    """A key for one API channel. Only the digest is stored: the key itself is shown once, when created. Removing the
+    channel removes its keys."""
 
     __tablename__ = "api_keys"
     id: Mapped[str] = mapped_column(Text, primary_key=True)
+    channel_id: Mapped[str] = mapped_column(Text, ForeignKey("channels.id", ondelete="CASCADE"), index=True)
     name: Mapped[str] = mapped_column(Text)
     # The first characters of the key, so a person can tell keys apart.
     prefix: Mapped[str] = mapped_column(Text)
@@ -45,17 +53,21 @@ class ChannelDelivery(OrgOwned, Base):
 
     __tablename__ = "channel_deliveries"
     __table_args__ = (
-        UniqueConstraint("org_id", "channel_kind", "external_id", name="uq_channel_delivery_external"),
+        UniqueConstraint("org_id", "channel_id", "external_id", name="uq_channel_delivery_external"),
         CheckConstraint("status IN ('queued', 'answering', 'sending', 'sent', 'failed')", name="ck_channel_delivery_status"),
-        Index("ix_channel_deliveries_org_thread", "org_id", "channel_kind", "thread_key", "created_at"),
+        Index("ix_channel_deliveries_org_thread", "org_id", "channel_id", "thread_key", "created_at"),
         Index("ix_channel_deliveries_org_status", "org_id", "status"),
     )
     id: Mapped[str] = mapped_column(Text, primary_key=True)
-    channel_kind: Mapped[str] = mapped_column(Text)
+    # Removing the channel removes its deliveries, so a queued or answering message is never sent after it.
+    channel_id: Mapped[str] = mapped_column(Text, ForeignKey("channels.id", ondelete="CASCADE"))
     external_id: Mapped[str] = mapped_column(Text)
     # The provider's conversation: a Slack thread, or the direct-message channel.
     thread_key: Mapped[str] = mapped_column(Text)
     sender: Mapped[str] = mapped_column(Text)
+    # What the reply needs besides the thread, for a channel that answers by email: {to, subject, message_id,
+    # references}. Deleted with the delivery.
+    reply: Mapped[dict | None] = mapped_column(JSONB)
     # The text to answer. Cleared once the exchange holds it.
     question: Mapped[str | None] = mapped_column(Text)
     exchange_id: Mapped[str | None] = mapped_column(Text, ForeignKey("visitor_exchanges.id", ondelete="SET NULL"))

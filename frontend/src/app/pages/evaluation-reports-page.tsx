@@ -40,7 +40,7 @@ function ReportsList() {
     <ScrollPage>
       <PageHeader
         title="Reports"
-        description="Review scores and individual answers from past evaluation runs."
+        info="Review scores and individual answers from past evaluation runs."
       />
       {runs.error ? (
         <Alert

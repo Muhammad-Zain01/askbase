@@ -1,14 +1,25 @@
 const assert = require('node:assert/strict');
+const channelUrl = require('./channel-url.cjs');
 
 async function breakdown(page, checkLayout) {
-  for (const title of ['Daily spend (UTC)', 'By operation', 'By provider', 'By model', 'By channel']) {
-    const summary = page.locator('summary', {hasText: title});
-    await summary.press('Enter');
-    assert.ok(await summary.evaluate(el => el.matches(':focus-visible')));
-    await page.getByRole('table', {name: title, exact: true}).waitFor();
+  const trigger = page.getByRole('button', {name: 'Usage details'});
+  assert.equal(await page.locator('main summary, main table').count(), 0);
+  await trigger.press('Enter');
+  const drawer = page.getByRole('dialog', {name: 'Usage details'});
+  await require('./drawer.cjs')(page, drawer);
+  const group = drawer.getByRole('combobox', {name: 'Group by'});
+  for (const label of ['Operation', 'Channel', 'Provider', 'Model', 'Day (UTC)']) {
+    await group.press('Enter');
+    await page.getByRole('option', {name: label, exact: true}).press('Enter');
+    const list = drawer.getByRole('list', {name: label});
+    await list.getByRole('listitem').first().waitFor();
+    assert.match(await list.innerText(), /attempt/);
+    assert.equal(await drawer.getByRole('table').count(), 0);
     await checkLayout(page);
-    await summary.press('Enter');
   }
+  await page.keyboard.press('Escape');
+  await drawer.waitFor({state: 'hidden'});
+  await trigger.and(page.locator(':focus')).waitFor();
 }
 
 module.exports = async function usage(context) {
@@ -42,14 +53,25 @@ module.exports = async function usage(context) {
       await visible(page, '0.003 USD');
       await visible(page, '0.0029 EUR');
       await visible(page, 'Partial coverage');
+      const selector = page.getByRole('combobox', {name: 'Chart currency'});
+      await selector.press('Enter');
+      await page.getByRole('option', {name: 'USD'}).press('Enter');
+      const chart = page.getByRole('group', {name: 'Daily spend in USD'});
+      const selected = chart.getByRole('button', {pressed: true});
+      assert.match(await selected.getAttribute('aria-label'), /Partial day, 4 recorded attempts · 1 free, Reported 0.003, 1 missing price/);
+      await selected.press('Home');
+      await visible(chart, 'Before tracking began');
+      assert.doesNotMatch(await selected.getAttribute('aria-label'), /Reported 0|0 recorded/);
+      await selected.press('End');
+      await visible(chart, '1 missing price');
       await breakdown(page, checkLayout);
       assert.equal((await page.request.get(b + '/dashboard/usage')).status(), 404);
-      const release = Promise.withResolvers();
+      const version = Promise.withResolvers();
       const held = Promise.withResolvers();
       await page.route(match, async route => {
         const response = await route.fetch();
         held.resolve(response.status());
-        await release.promise;
+        await version.promise;
         await route.fulfill({response});
       }, {times: 1});
       await page.getByRole('radio', {checked: true}).press('ArrowRight');
@@ -57,7 +79,7 @@ module.exports = async function usage(context) {
       await role('member');
       await page.reload();
       await visible(page, 'Active conversations');
-      release.resolve();
+      version.resolve();
       assert.equal((await page.request.get(a + '/dashboard/usage')).status(), 403);
       assert.equal(await page.getByRole('region', {name: 'Usage and spend'}).count(), 0);
       assert.doesNotMatch(await page.locator('body').innerText(), /USD|EUR|Usage and spend/);
@@ -78,11 +100,11 @@ module.exports = async function usage(context) {
     await visible(page, '0.003 USD');
     assert.deepEqual(failures.splice(0), ['console HTTP 503']);
     const held = Promise.withResolvers();
-    const release = Promise.withResolvers();
+    const version = Promise.withResolvers();
     await page.route(match, async route => {
       const response = await route.fetch();
       held.resolve(response.status());
-      await release.promise;
+      await version.promise;
       await route.fulfill({response});
     }, {times: 1});
     await page.getByRole('radio', {checked: true}).press('ArrowLeft');
@@ -91,7 +113,7 @@ module.exports = async function usage(context) {
     await press(page, 'Organization: Workspace A');
     await page.getByRole('menuitem', {name: 'Workspace B'}).press('Enter');
     await visible(page, '3 USD');
-    release.resolve();
+    version.resolve();
     await breakdown(page, checkLayout);
     assert.doesNotMatch(await page.locator('body').innerText(), /0\.003 USD/);
     assert.deepEqual(counts, ['7', '30', '30', '7', '7']);
@@ -125,15 +147,15 @@ async function workload({page, origin, setup, upload, visible, checkLayout}) {
   await completed(2);
   assert.ok((await api.patch(org + '/settings', {data: {chunk_size: 800}})).ok());
   await completed(3);
-  await post(org + '/releases');
-  for (const kind of ['web', 'api']) assert.ok((await api.patch(org + '/channels/' + kind, {data: {enabled: true}})).ok());
+  await post(org + '/versions', {name: 'Version 1'});
+  for (const kind of ['web', 'api']) assert.ok((await api.patch(await channelUrl(api, org, kind), {data: {enabled: true}})).ok());
   const question = 'How long are returns accepted?';
-  for (const target of ['draft', 'r1', 'hosted']) {
-    const url = target === 'hosted' ? origin + '/api/v1/public/assistants/' + id : org;
+  for (const target of ['draft', 'v1', 'hosted']) {
+    const url = target === 'hosted' ? origin + '/api/v1/public/channels/' + (await channelUrl(api, org, 'web')).split('/').at(-1) : org;
     const reply = await api.post(url + '/chat', {data: target === 'hosted' ? {question} : {question, target}});
     assert.match(await reply.text(), /run.completed/);
   }
-  const {key} = await post(org + '/channels/api/keys', {name: 'fixture'});
+  const {key} = await post((await channelUrl(api, org, 'api')) + '/keys', {name: 'fixture'});
   const reply = await api.post(origin + '/api/v1/responses', {headers: {Authorization: 'Bearer ' + key}, data: {question}});
   assert.equal((await reply.json()).answer, '30 days. [1]');
   const settings = await get(evaluations + '/settings');

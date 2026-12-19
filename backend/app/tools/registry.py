@@ -12,37 +12,39 @@ from pydantic import ValidationError
 from app.core.errors import ServiceError
 from app.schemas.rag import Citation
 from app.services.usage_service import measure_async
-from app.tools.dates import date_group
 from app.tools.knowledge import knowledge_operation
 from app.tools.remote import remote_group
+from app.tools.policy import ToolPolicy
 from app.tools.runtime import (
     MAX_CALLS,
     BudgetExceeded,
     Operation,
+    ReviewRequested,
     Turn,
 )
 from app.tools.web import web_group
 
-# Only the built-in knowledge operation is available outside authenticated workspace Draft chat.
-DRAFT_GROUPS = (web_group, remote_group, date_group)
+# Authenticated Draft groups. Web and remote groups are bound from the turn's policy like any other.
+DRAFT_GROUPS = (web_group, remote_group)
 
 
 def python_groups():
     return tuple(factory for factory in DRAFT_GROUPS if factory not in (web_group, remote_group))
 
 
-def python_enabled(operation: Operation, switches: dict) -> bool:
+def python_enabled(operation: Operation, policy: ToolPolicy) -> bool:
     if operation.operation_id in {"web", "knowledge"} or operation.name == "retrieve_knowledge":
         raise ValueError("Reserved tool name or operation ID.")
-    return switches.get(operation.operation_id, False)
+    return operation.operation_id in policy.python
 
 
 class ToolRegistry:
     def __init__(self, turn: Turn, service, question: str):
         self.turn = turn
         self.service = service
-        knowledge = knowledge_operation(turn)
-        self.operations = {knowledge.name: knowledge}
+        # One policy decides what this turn binds: the Draft switches, a version's frozen tools, or knowledge only.
+        self.policy = service.policy_for(turn)
+        self.operations = {}
         self.limits: dict[str, int] = {}
         self.instructions = []
         self.context = []
@@ -51,41 +53,44 @@ class ToolRegistry:
         self.pending: dict[tuple[str, str], int] = {}
         self.rejection = None
         self.python_ids: set[str] = set()
-        if turn.user_id:
-            service.check_member(turn)
-        if turn.workspace_draft:
-            python_factories = python_groups()
-            switches = service.repository.policy(turn.org_id)["draft_switches"]
-            if not switches.get("knowledge", True):
-                self.operations.clear()
-            for factory in DRAFT_GROUPS:
-                if factory is web_group and not switches.get("web", True):
-                    continue
+        service.check_caller(turn)
+        if self.policy.knowledge:
+            knowledge = knowledge_operation(turn)
+            self.operations[knowledge.name] = knowledge
+        python_factories = python_groups()
+        for factory in DRAFT_GROUPS:
+            if factory is web_group:
+                group = web_group(turn, service, question, self.policy)
+            elif factory is remote_group:
+                group = remote_group(turn, service, question, self.policy)
+            elif self.policy.python:
                 group = factory(turn, service, question)
-                operations = group.operations
-                if factory in python_factories:
-                    operations = [op for op in operations if python_enabled(op, switches)]
-                    self.python_ids.update(op.operation_id for op in operations)
-                if not operations:
-                    continue
-                if (
-                    "total" in group.limits
-                    or self.limits.keys() & group.limits.keys()
-                    or any(n < 1 for n in group.limits.values())
-                ):
-                    raise ValueError("Invalid or duplicate tool budget.")
-                self.limits.update(group.limits)
-                for operation in operations:
-                    self.register_draft(operation)
-                # Group context can refer to siblings that have been disabled.
-                if len(operations) == len(group.operations):
-                    self.instructions.append(group.instructions)
-                    self.context.extend(group.context)
+            else:
+                continue
+            operations = group.operations
+            if factory in python_factories:
+                operations = [op for op in operations if python_enabled(op, self.policy)]
+                self.python_ids.update(op.operation_id for op in operations)
+            if not operations:
+                continue
+            if (
+                "total" in group.limits
+                or self.limits.keys() & group.limits.keys()
+                or any(n < 1 for n in group.limits.values())
+            ):
+                raise ValueError("Invalid or duplicate tool budget.")
+            self.limits.update(group.limits)
+            for operation in operations:
+                self.register(operation)
+            # Group context can refer to siblings that have been disabled.
+            if len(operations) == len(group.operations):
+                self.instructions.append(group.instructions)
+                self.context.extend(group.context)
         self.finalizing = False
 
-    def register_draft(self, operation: Operation):
-        if not self.turn.workspace_draft:
-            raise ServiceError(403, "This tool requires workspace Draft chat.")
+    def register(self, operation: Operation):
+        if not self.policy.allows(operation):
+            raise ServiceError(403, "This tool is not available for this turn.")
         if (
             not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", operation.name)
             or not operation.operation_id
@@ -132,11 +137,12 @@ class ToolRegistry:
     def check_access(self, operation):
         if self.turn.events:
             self.turn.events.check()
-        if self.turn.user_id:
-            self.service.check_member(self.turn)
-        if self.turn.workspace_draft and (operation.kind == "indexed" or operation.operation_id in self.python_ids):
-            key = "knowledge" if operation.kind == "indexed" else operation.operation_id
-            if not self.service.repository.policy(self.turn.org_id)["draft_switches"].get(key, key == "knowledge"):
+        self.service.check_caller(self.turn)
+        if self.policy.live:
+            # The Draft follows the switches as they are now, not as they were when the turn started.
+            key = {"indexed": "knowledge", "web": "web"}.get(operation.kind) or (
+                operation.operation_id if operation.operation_id in self.python_ids else None)
+            if key and not self.service.repository.policy(self.turn.org_id)["draft_switches"].get(key, key in ("knowledge", "web")):
                 raise ServiceError(409, "This tool is off.")
         if operation.check_access:
             operation.check_access()
@@ -148,6 +154,9 @@ class ToolRegistry:
         self.rejection = None
         used = self.used.copy()
         seen = self.seen.copy()
+        if any(self.operations.get(c["name"]) and self.operations[c["name"]].proposal for c in calls):
+            if len(calls) != 1 or self.turn.write_sent:
+                raise ServiceError(409, "Request one database change at a time.")
         if used["total"] + len(calls) > MAX_CALLS or not self.turn.remaining:
             raise BudgetExceeded()
         ids = [call["id"] for call in calls if call.get("id")]
@@ -209,14 +218,16 @@ class ToolRegistry:
                                     tool_call_id=call["id"], status="error")
                         for call in reply.tool_calls
                     ]}
-            elif self.turn.user_id:
-                self.service.check_member(self.turn)
+            else:
+                self.service.check_caller(self.turn)
 
         return guard
 
     def final_answer(self):
         @wrap_model_call
         async def restrict(request, handler):
+            if self.turn.events and getattr(self.turn.events, "proposal", None):
+                raise ReviewRequested()
             if self.finalizing or self.used["total"] >= MAX_CALLS or not self.turn.remaining:
                 request = request.override(tools=[])
             return await handler(request)

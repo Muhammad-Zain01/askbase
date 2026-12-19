@@ -6,7 +6,7 @@ from app.db.base import Base
 
 class Assistant(Base):
     """The organization's one assistant: settings only. It owns no knowledge; it answers from the organization's
-    releases, so it is created with the organization and never removed."""
+    versions, so it is created with the organization and never removed."""
 
     __tablename__ = "assistants"
     __table_args__ = (CheckConstraint("top_k >= 1 AND top_k <= 20"),

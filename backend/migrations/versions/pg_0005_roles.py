@@ -117,7 +117,7 @@ def upgrade():
     if db.scalar(sa.text("""
         SELECT EXISTS (
           SELECT FROM (
-            SELECT org_id, settings->>'provider' AS provider FROM releases
+            SELECT org_id, settings->>'provider' AS provider FROM versions
             UNION SELECT org_id, config->>'provider' FROM evaluation_datasets
               WHERE config->>'embedding_model' IS NOT NULL
             UNION SELECT org_id, config->>'provider' FROM evaluation_runs
@@ -139,7 +139,7 @@ def upgrade():
                        .values(embedding_profile=profile))
     op.alter_column("organization_settings", "embedding_profile", nullable=False)
     _evaluation_defaults()
-    _rewrite("releases", "settings", _pipeline)
+    _rewrite("versions", "settings", _pipeline)
     _rewrite("evaluation_datasets", "config", _dataset)
     _rewrite("evaluation_runs", "config", _run)
     # A run may include multiple generated sets and hand-written questions. Never infer
@@ -161,7 +161,7 @@ def upgrade():
 def downgrade():
     if op.get_bind().scalar(sa.text("""
         SELECT EXISTS (SELECT FROM organization_settings) OR EXISTS (SELECT FROM provider_credentials)
-            OR EXISTS (SELECT FROM releases) OR EXISTS (SELECT FROM evaluation_settings)
+            OR EXISTS (SELECT FROM versions) OR EXISTS (SELECT FROM evaluation_settings)
             OR EXISTS (SELECT FROM evaluation_datasets)
     """)):
         raise RuntimeError("Stop writes and restore the matched database, data and application backup.")

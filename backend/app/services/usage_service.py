@@ -63,9 +63,9 @@ class UsageRecorder:
 
     @contextmanager
     def scope(self, org_id: str, channel: Channel, *, job_id: str | None = None,
-              run_id: str | None = None, release: int | None = None) -> Iterator[None]:
+              run_id: str | None = None, version: int | None = None) -> Iterator[None]:
         scope = Scope(self, org_id, channel, UUID(job_id) if job_id else None,
-                      UUID(run_id) if run_id else None, release)
+                      UUID(run_id) if run_id else None, version)
         token = _scope.set(scope)
         try:
             yield
@@ -80,7 +80,7 @@ class Scope:
     channel: Channel
     job_id: UUID | None
     run_id: UUID | None
-    release: int | None
+    version: int | None
     parent_id: UUID = field(default_factory=uuid4)
 
 
@@ -123,7 +123,7 @@ class Dispatch:
 
 def start(scope: Scope, provider: Provider, operation: Operation, model: str | None = None) -> Dispatch:
     attempt = Attempt(parent_id=scope.parent_id, channel=scope.channel, job_id=scope.job_id,
-                      run_id=scope.run_id, release=scope.release, provider=provider, operation=operation,
+                      run_id=scope.run_id, version=scope.version, provider=provider, operation=operation,
                       model=model, started_at=datetime.now(timezone.utc))
     scope.recorder.start(scope.org_id, attempt)
     return Dispatch(scope, attempt)

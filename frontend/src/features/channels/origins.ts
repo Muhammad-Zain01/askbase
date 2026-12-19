@@ -5,7 +5,7 @@ import {parseWebsiteFields, type WebsiteField} from '@/features/settings/website
 /** `https://example.com` for a website address, or null when it is not a bare origin (a path, another scheme...). */
 export function normalizeOrigin(value: string): string | null {
   const text = value.trim();
-  if (!/^https?:\/\/[^/?#,*\\\s]+\/?$/i.test(text)) return null;
+  if (!/^https?:\/\/[^/?#,;'*\\\s]+\/?$/i.test(text)) return null;
   try {
     const url = new URL(text);
     return (url.pathname === '/' || url.pathname === '') && !url.search && !url.hash && !url.username && !url.password ? url.origin : null;

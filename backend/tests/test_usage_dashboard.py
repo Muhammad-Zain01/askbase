@@ -39,6 +39,7 @@ class UsageDashboardTests(AuthCase):
             assert response.headers["cache-control"] == "no-store"
             assert len(counts) == 4
             data = response.json()
+            assert data["tracking_since"].endswith("Z"), data["tracking_since"]
             assert data["total"]["reported"] == size
             assert len(data["models"]) == 1
             assert "custom-" not in response.text

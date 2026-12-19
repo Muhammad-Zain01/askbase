@@ -22,5 +22,5 @@ class DashboardService:
 
     def summary(self, org_id: str, days: Literal[7, 30]) -> Dashboard:
         activity = self.records.activity(org_id, days, utc_now())
-        release, pinned = self.channels.serving(org_id, "web")
-        return Dashboard(**activity.model_dump(), release=release, pinned=pinned)
+        serving = list(self.channels.serving(org_id))
+        return Dashboard(**activity.model_dump(), published=bool(serving), serving=serving)

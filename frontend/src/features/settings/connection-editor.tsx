@@ -11,11 +11,11 @@ import {AllowedWebsites} from './allowed-websites';
 import {ConnectionTest, type TestState} from './connection-test';
 import {websiteFields, websiteList} from './website-fields';
 
-export function ConnectionEditor({item, reload, close, inline = false, onBusy}: {
+/** A web provider's connection: key, allowed websites, a test and disconnecting. It lives on the web search page. */
+export function ConnectionEditor({item, reload, close, onBusy}: {
   item: Integration;
   reload: () => void;
   close: () => void;
-  inline?: boolean;
   onBusy?: (busy: boolean) => void;
 }) {
   const org = useOrgId();
@@ -47,7 +47,6 @@ export function ConnectionEditor({item, reload, close, inline = false, onBusy}: 
         setCapability('scraper');
         setUrl(origins[0] ?? '');
         setSites(websiteFields(origins));
-        if (!inline) toast('Connection saved. Test it before adding the tool.');
       } else if (action === 'test') {
         await testConnection(org, item.id, url.trim(), capability);
         setTest({status: 'success'});
@@ -93,7 +92,7 @@ export function ConnectionEditor({item, reload, close, inline = false, onBusy}: 
         <>
           <ConnectionTest
             item={item}
-            inline={inline}
+            inline
             edited={edited}
             state={test}
             capability={capability}
@@ -109,12 +108,12 @@ export function ConnectionEditor({item, reload, close, inline = false, onBusy}: 
             }}
             onTest={() => void submit('test')}
           />
-          {!inline && <Button variant="ghost" loading={pending === 'disconnect'} disabled={busy} onClick={() => (confirm ? void submit('disconnect') : setConfirm(true))}>
+          <Button variant="ghost" loading={pending === 'disconnect'} disabled={busy} onClick={() => (confirm ? void submit('disconnect') : setConfirm(true))}>
             {pending === 'disconnect' ? 'Disconnecting…' : confirm ? 'Confirm disconnect and remove key' : 'Disconnect'}
-          </Button>}
+          </Button>
         </>
       )}
-      {inline && item.verified && !edited && test.status !== 'failed' && (
+      {item.verified && !edited && test.status !== 'failed' && (
         <Button variant="outline" onClick={close}>Continue to capabilities</Button>
       )}
       {error ? <Alert tone="danger">{error}</Alert> : null}

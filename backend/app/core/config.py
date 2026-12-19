@@ -26,7 +26,7 @@ class Settings:
     chunk_overlap: int = 150
     embedding_batch_size: int = 32
     top_k: int = 5
-    release_retention: int = 5
+    version_retention: int = 5
     # Questions one visitor, or one API key, may ask per minute.
     visitor_rate_limit: int = 20
     web_rate_limit: int = 20
@@ -43,6 +43,7 @@ class Settings:
     login_rate_limit: int = 10
     # Days the sign-in audit trail is kept.
     sign_in_audit_days: int = 90
+    supabase_tools: bool = False
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -68,9 +69,10 @@ class Settings:
 
         return cls(
             database_url=database_url,
+            supabase_tools=os.getenv("ASKBASE_SUPABASE_TOOLS") == "1",
             qdrant_url=os.getenv("QDRANT_URL") or cls.qdrant_url,
             redis_url=os.getenv("REDIS_URL") or cls.redis_url,
-            release_retention=positive_int("RELEASE_RETENTION", cls.release_retention),
+            version_retention=positive_int("VERSION_RETENTION", cls.version_retention),
             web_rate_limit=positive_int("WEB_RATE_LIMIT", cls.web_rate_limit),
             worker_concurrency=positive_int("WORKER_CONCURRENCY", cls.worker_concurrency),
             chat_concurrency=positive_int("CHAT_CONCURRENCY", cls.chat_concurrency),

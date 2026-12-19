@@ -1,0 +1,11 @@
+import type {Channel} from '@/lib/api';
+
+/** A channel as the list returns it, for tests. */
+export function channel(overrides: Record<string, unknown> = {}): Channel {
+  const kind = (overrides.kind as string | undefined) ?? 'web';
+  const extra = kind === 'api' ? {keys: []} : kind === 'slack' ? {allowedUsers: [], webhookUrl: null} : kind === 'gmail' ? {address: 'bot@gmail.com', allowedUsers: []} : kind === 'widget' ? {acceptsLegacyEmbed: false, allowedOrigins: [], welcome: '', autofocus: true} : {title: ''};
+  return {
+    id: 'c1', name: 'Web chat', instructions: '', kind, enabled: true, status: 'connected', updatedAt: '2026-12-12T10:00:00Z', lastActivityAt: null,
+    versionPin: null, version: 8, error: null, ...extra, ...overrides,
+  } as Channel;
+}

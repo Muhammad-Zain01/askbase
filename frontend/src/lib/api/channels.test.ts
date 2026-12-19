@@ -1,10 +1,10 @@
 import {afterEach, describe, expect, it, vi} from 'vitest';
-import {connectSlack, createApiKey, deleteApiKey, disconnectSlack, listChannels, SLACK_USER, setChannelRelease, testSlack, updateChannel} from './channels';
+import {addChannel, connectSlack, createApiKey, deleteApiKey, listChannels, removeChannel, SLACK_USER, setChannelVersion, testSlack, updateChannel} from './channels';
 
 // Shaped like the FastAPI response in backend/app/schemas/channels.py.
-const web = {kind: 'web', enabled: true, status: 'connected', config: {allowed_origins: ['https://example.com']}, keys: null, updated_at: 't', error: null, webhook_url: null, release_pin: null, release: 3};
-const api = {kind: 'api', enabled: false, status: 'off', config: {}, keys: [{id: 'k1', name: 'Server', prefix: 'ab_12345678', created_at: 't'}], updated_at: 't', error: null, webhook_url: null, release_pin: 2, release: 2};
-const slack = {kind: 'slack', enabled: false, status: 'setup', config: {allowed_users: []}, updated_at: null, error: null, webhook_url: null, release_pin: null, release: 3};
+const web = {id: 'w1', name: 'Web chat', instructions: '', kind: 'web', enabled: true, status: 'connected', config: {title: 'Docs'}, keys: null, updated_at: 't', last_activity_at: null, error: null, webhook_url: null, version_pin: null, version: 3};
+const api = {id: 'a1', name: 'API', instructions: 'Be brief.', kind: 'api', enabled: false, status: 'off', config: {}, keys: [{id: 'k1', name: 'Server', prefix: 'ab_12345678', created_at: 't'}], updated_at: 't', last_activity_at: null, error: null, webhook_url: null, version_pin: 2, version: 2};
+const slack = {id: 's1', name: 'Slack', instructions: '', kind: 'slack', enabled: false, status: 'off', config: {allowed_users: []}, updated_at: 't', last_activity_at: null, error: null, webhook_url: null, version_pin: null, version: 3};
 const respond = (status: number, body: unknown) => vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(JSON.stringify(body), {status}));
 
 afterEach(() => {
@@ -15,25 +15,25 @@ describe('channels', () => {
   it('lists the channels in one request, with the API keys on their row', async () => {
     const fetch = respond(200, [web, api]);
     expect(await listChannels('org-1')).toEqual([
-      {kind: 'web', enabled: true, status: 'connected', updatedAt: 't', error: null, releasePin: null, release: 3, allowedOrigins: ['https://example.com']},
-      {kind: 'api', enabled: false, status: 'off', updatedAt: 't', error: null, releasePin: 2, release: 2, keys: [{id: 'k1', name: 'Server', prefix: 'ab_12345678', createdAt: 't'}]},
+      {id: 'w1', name: 'Web chat', instructions: '', kind: 'web', enabled: true, status: 'connected', updatedAt: 't', lastActivityAt: null, error: null, versionPin: null, version: 3, title: 'Docs'},
+      {id: 'a1', name: 'API', instructions: 'Be brief.', kind: 'api', enabled: false, status: 'off', updatedAt: 't', lastActivityAt: null, error: null, versionPin: 2, version: 2, keys: [{id: 'k1', name: 'Server', prefix: 'ab_12345678', createdAt: 't'}]},
     ]);
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(fetch.mock.calls[0]![0]).toBe('/api/v1/orgs/org-1/channels');
   });
 
-  it('pins a channel to a release or lets it follow the latest one', async () => {
+  it('pins a channel to a version or lets it follow the latest one', async () => {
     const fetch = respond(200, api);
-    await setChannelRelease('org-1', 'api', 2);
-    expect(fetch.mock.calls[0]![0]).toBe('/api/v1/orgs/org-1/channels/api/release');
+    await setChannelVersion('org-1', 'a1', 2);
+    expect(fetch.mock.calls[0]![0]).toBe('/api/v1/orgs/org-1/channels/a1/version');
     expect(fetch.mock.calls[0]![1]!.method).toBe('PUT');
-    expect(JSON.parse(String(fetch.mock.calls[0]![1]!.body))).toEqual({release: 2});
-    await setChannelRelease('org-1', 'api', null);
-    expect(JSON.parse(String(fetch.mock.calls[1]![1]!.body))).toEqual({release: null});
+    expect(JSON.parse(String(fetch.mock.calls[0]![1]!.body))).toEqual({version: 2});
+    await setChannelVersion('org-1', 'a1', null);
+    expect(JSON.parse(String(fetch.mock.calls[1]![1]!.body))).toEqual({version: null});
   });
 
-  it('refuses a response with no release fields', async () => {
-    const {release_pin: _pin, ...incomplete} = web;
+  it('refuses a response with no version fields', async () => {
+    const {version_pin: _pin, ...incomplete} = web;
     respond(200, [incomplete]);
     await expect(listChannels('org-1')).rejects.toThrow();
   });
@@ -44,34 +44,37 @@ describe('channels', () => {
   });
 
   it('sends only what changed', async () => {
-    const fetch = respond(200, web);
-    await updateChannel('org-1', 'web', {allowedOrigins: ['https://example.com']});
-    expect(fetch.mock.calls[0]![0]).toBe('/api/v1/orgs/org-1/channels/web');
+    const widget = {...web, kind: 'widget', accepts_legacy_embed: false, config: {welcome: 'Hi', autofocus: false, allowed_origins: []}};
+    const fetch = respond(200, widget);
+    await updateChannel('org-1', 'w1', {allowedOrigins: ['https://example.com']});
+    expect(fetch.mock.calls[0]![0]).toBe('/api/v1/orgs/org-1/channels/w1');
     expect(fetch.mock.calls[0]![1]!.method).toBe('PATCH');
     expect(JSON.parse(String(fetch.mock.calls[0]![1]!.body))).toEqual({config: {allowed_origins: ['https://example.com']}});
-    await updateChannel('org-1', 'web', {enabled: false});
+    await updateChannel('org-1', 'w1', {enabled: false});
     expect(JSON.parse(String(fetch.mock.calls[1]![1]!.body))).toEqual({enabled: false});
+    await updateChannel('org-1', 'w1', {name: 'Docs', instructions: 'Answer briefly.'});
+    expect(JSON.parse(String(fetch.mock.calls[2]![1]!.body))).toEqual({name: 'Docs', instructions: 'Answer briefly.'});
   });
 
   it('shows why a channel could not be turned on', async () => {
-    respond(409, {detail: 'Publish a release before turning a channel on.'});
-    await expect(updateChannel('org-1', 'api', {enabled: true})).rejects.toThrow('Publish a release');
+    respond(409, {detail: 'Publish a version before turning a channel on.'});
+    await expect(updateChannel('org-1', 'a1', {enabled: true})).rejects.toThrow('Publish a version');
   });
 
   it('returns a key once, when it is created, and deletes it by id', async () => {
     const fetch = respond(201, {id: 'k1', name: 'Server', prefix: 'ab_12345678', created_at: 't', key: 'ab_12345678secret'});
-    expect((await createApiKey('org-1', 'Server')).key).toBe('ab_12345678secret');
-    expect(fetch.mock.calls[0]![0]).toBe('/api/v1/orgs/org-1/channels/api/keys');
+    expect((await createApiKey('org-1', 'a1', 'Server')).key).toBe('ab_12345678secret');
+    expect(fetch.mock.calls[0]![0]).toBe('/api/v1/orgs/org-1/channels/a1/keys');
     expect(JSON.parse(String(fetch.mock.calls[0]![1]!.body))).toEqual({name: 'Server'});
     fetch.mockImplementation(async () => new Response(null, {status: 204}));
-    await deleteApiKey('org-1', 'k/1');
-    expect(fetch.mock.calls[1]![0]).toBe('/api/v1/orgs/org-1/channels/api/keys/k%2F1');
+    await deleteApiKey('org-1', 'a1', 'k/1');
+    expect(fetch.mock.calls[1]![0]).toBe('/api/v1/orgs/org-1/channels/a1/keys/k%2F1');
   });
 
-  it('lists Slack before it is connected, with its event URL once it is', async () => {
-    respond(200, [slack, {...slack, status: 'off', config: {allowed_users: ['U01ALLOWED']}, updated_at: 't', webhook_url: 'https://askbase.example.com/api/v1/channels/c1/webhook'}]);
-    const [unconnected, connected] = await listChannels('org-1');
-    expect(unconnected).toMatchObject({kind: 'slack', status: 'setup', allowedUsers: [], webhookUrl: null, updatedAt: null});
+  it('lists Slack with its event URL once the installation has a public address', async () => {
+    respond(200, [slack, {...slack, config: {allowed_users: ['U01ALLOWED']}, webhook_url: 'https://askbase.example.com/api/v1/channels/c1/webhook'}]);
+    const [withoutAddress, connected] = await listChannels('org-1');
+    expect(withoutAddress).toMatchObject({kind: 'slack', status: 'off', allowedUsers: [], webhookUrl: null});
     expect(connected).toMatchObject({allowedUsers: ['U01ALLOWED'], webhookUrl: 'https://askbase.example.com/api/v1/channels/c1/webhook'});
   });
 
@@ -83,28 +86,54 @@ describe('channels', () => {
 
   it('connects Slack with write-only secrets and sends the allowed users as config', async () => {
     const fetch = respond(201, slack);
-    await connectSlack('org-1', {botToken: 'xoxb-1', signingSecret: 'secret', allowedUsers: ['U01ALLOWED']});
+    await connectSlack('org-1', {name: 'Support', botToken: 'xoxb-1', signingSecret: 'secret', allowedUsers: ['U01ALLOWED']});
     expect(fetch.mock.calls[0]![0]).toBe('/api/v1/orgs/org-1/channels/slack');
     expect(fetch.mock.calls[0]![1]!.method).toBe('POST');
-    expect(JSON.parse(String(fetch.mock.calls[0]![1]!.body))).toEqual({bot_token: 'xoxb-1', signing_secret: 'secret', allowed_users: ['U01ALLOWED']});
-    await updateChannel('org-1', 'slack', {allowedUsers: ['U02ALLOWED']});
+    expect(JSON.parse(String(fetch.mock.calls[0]![1]!.body))).toEqual({name: 'Support', bot_token: 'xoxb-1', signing_secret: 'secret', allowed_users: ['U01ALLOWED']});
+    await updateChannel('org-1', 's1', {allowedUsers: ['U02ALLOWED']});
     expect(JSON.parse(String(fetch.mock.calls[1]![1]!.body))).toEqual({config: {allowed_users: ['U02ALLOWED']}});
   });
 
-  it('tests and disconnects Slack', async () => {
+  it('adds a channel with a name and removes one by id', async () => {
+    const fetch = respond(201, web);
+    expect(await addChannel('org-1', 'web', 'Docs')).toMatchObject({kind: 'web'});
+    expect(fetch.mock.calls[0]![0]).toBe('/api/v1/orgs/org-1/channels');
+    expect(fetch.mock.calls[0]![1]!.method).toBe('POST');
+    expect(JSON.parse(String(fetch.mock.calls[0]![1]!.body))).toEqual({kind: 'web', name: 'Docs'});
+    fetch.mockImplementation(async () => new Response(null, {status: 204}));
+    await removeChannel('org-1', 'a1');
+    expect(fetch.mock.calls[1]![0]).toBe('/api/v1/orgs/org-1/channels/a1');
+    expect(fetch.mock.calls[1]![1]!.method).toBe('DELETE');
+  });
+
+  it('lists several channels of one kind, each with its own id', async () => {
+    respond(200, [web, {...web, id: 'w2', name: 'Docs'}]);
+    expect((await listChannels('org-1')).map((channel) => [channel.id, channel.name])).toEqual([['w1', 'Web chat'], ['w2', 'Docs']]);
+  });
+
+  it('refuses a channel with no id or name', async () => {
+    const {id: _id, ...noId} = web;
+    respond(200, [noId]);
+    await expect(listChannels('org-1')).rejects.toThrow();
+    const {name: _name, ...noName} = web;
+    respond(200, [noName]);
+    await expect(listChannels('org-1')).rejects.toThrow();
+  });
+
+  it('tests and removes Slack by id', async () => {
     const fetch = respond(200, {team: 'Acme', bot: 'askbase'});
-    expect(await testSlack('org-1')).toEqual({team: 'Acme', bot: 'askbase'});
-    expect(fetch.mock.calls[0]![0]).toBe('/api/v1/orgs/org-1/channels/slack/test');
+    expect(await testSlack('org-1', 's1')).toEqual({team: 'Acme', bot: 'askbase'});
+    expect(fetch.mock.calls[0]![0]).toBe('/api/v1/orgs/org-1/channels/s1/test');
     expect(fetch.mock.calls[0]![1]!.method).toBe('POST');
     fetch.mockImplementation(async () => new Response(null, {status: 204}));
-    await disconnectSlack('org-1');
-    expect(fetch.mock.calls[1]![0]).toBe('/api/v1/orgs/org-1/channels/slack');
+    await removeChannel('org-1', 's1');
+    expect(fetch.mock.calls[1]![0]).toBe('/api/v1/orgs/org-1/channels/s1');
     expect(fetch.mock.calls[1]![1]!.method).toBe('DELETE');
   });
 
   it('shows why Slack could not be turned on', async () => {
     respond(422, {detail: 'Slack needs at least one allowed Slack user to be on.'});
-    await expect(updateChannel('org-1', 'slack', {enabled: true})).rejects.toThrow('allowed Slack user');
+    await expect(updateChannel('org-1', 's1', {enabled: true})).rejects.toThrow('allowed Slack user');
   });
 
   it('recognizes Slack member ids', () => {

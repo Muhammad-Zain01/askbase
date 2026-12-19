@@ -14,12 +14,18 @@ from test_connectors import mcp_response
 @contextmanager
 def simulated_tools(case: str):
     """Exercise the real catalog, permissions, SDK and persistence with isolated transports."""
-    if case not in ("E3-C", "E3-D"):
+    if case not in ("E3-C", "E3-D", "E3-G"):
         yield
         return
     counts = Counter()
 
     def remote(request: httpx.Request) -> httpx.Response:
+        if case == "E3-G":
+            assert request.method == "POST" and request.url.path == "/notes"
+            assert request.headers["x-api-key"] == "fixture-rotated"
+            assert json.loads(request.content) == {"title": "Delivery"}
+            counts["writes"] += 1
+            return httpx.Response(201, json={"status": "Added", "hidden": "excluded-field"})
         if request.method == "GET":
             counts["preview"] += 1
             return httpx.Response(200, json={"state": "Open"})
@@ -46,6 +52,9 @@ def simulated_tools(case: str):
     ):
         yield
     print("Simulated capabilities", dict(counts))
+    if case == "E3-G":
+        assert counts == {"writes": 1}
+        return
     if case == "E3-C":
         assert counts == {"reader": 1, "search_web": 1, "initialize": 2, "notifications/initialized": 2, "tools/list": 2}
     else:
@@ -59,6 +68,21 @@ def check_assistant(engine: Engine, case: str, requests: list) -> None:
             select instructions, top_k, show_sources,
               exists (select 1 from channels c where c.org_id = a.org_id and c.enabled) from assistants a where org_id = :org
         """), {"org": org}).one()
+        if case == "E3-G":
+            versions = db.execute(text("""
+                select snapshot, tools from versions where org_id = :org order by number
+            """), {"org": org}).all()
+            assert [v.snapshot for v in versions] == [1, 1]
+            operation, = versions[0].tools["operations"]
+            assert operation["definition"]["request"]["method"] == "POST"
+            assert versions[1].tools["operations"] == [] and versions[1].tools["knowledge"]
+            answer, = db.execute(text("""
+                select version, sources from visitor_exchanges where org_id = :org
+            """), {"org": org}).all()
+            assert answer.version == 1 and answer.sources[0]["kind"] == "tool"
+            assert "fixture-rotated" not in str(versions) + str(requests) + str(answer)
+            assert "excluded-field" not in str(requests) + str(answer)
+            return
         if case == "E3-B":
             rows = db.execute(text("select role from messages where org_id = :org"), {"org": org})
             assert sorted(rows.scalars()) == ["assistant", "user"]
@@ -76,15 +100,15 @@ def check_assistant(engine: Engine, case: str, requests: list) -> None:
                 select enabled, changed from draft_connectors where org_id = :org
             """), {"org": org}).one()
             assert connector == (["lookup"], [])
-        releases = db.execute(text("select settings from releases where org_id = :org"), {"org": org}).scalars().all()
+        versions = db.execute(text("select settings from versions where org_id = :org"), {"org": org}).scalars().all()
     if case == "E3-A":
         assert saved == ("Use the synthetic return policy.", 3, False, False)
-        release, = releases
-        assert release["instructions"] == "" and release["top_k"] == 5
+        version, = versions
+        assert version["instructions"] == "" and version["top_k"] == 5
         prompts = [body["messages"][0]["content"] for path, body in requests if path.endswith("/chat/completions")]
         assert len(prompts) == 2 and all(saved.instructions in prompt for prompt in prompts)
     elif case == "E3-D":
-        assert saved == ("", 5, True, True) and len(releases) == 1
+        assert saved == ("", 5, True, True) and len(versions) == 1
     else:
         assert saved == ("", 5, True, False)
-        assert not releases
+        assert not versions

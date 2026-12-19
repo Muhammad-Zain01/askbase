@@ -2,7 +2,7 @@ import {useState, type FormEvent} from 'react';
 import {Link} from 'react-router';
 import {DEFAULT_MODEL_VALUE, modelChoiceOptions} from '@/features/settings/chat-models';
 import {useProviderModels} from '@/features/settings/use-provider-models';
-import {errorMessage, MAX_INSTRUCTIONS, RETENTION_MAX, RETENTION_MIN, TOP_K_MAX, TOP_K_MIN, updateAssistant, type Assistant} from '@/lib/api';
+import {errorMessage, MAX_INSTRUCTIONS, RETENTION_MAX, RETENTION_MIN, TOP_K_MAX, TOP_K_MIN, updateAssistant, type Assistant, type Channel} from '@/lib/api';
 import {Alert} from '@/ui/alert';
 import {Button} from '@/ui/button';
 import {Checkbox} from '@/ui/checkbox';
@@ -18,10 +18,11 @@ const FORM_ID = 'answer-settings';
 
 /**
  * How the assistant answers, wherever it is offered: instructions, model, passages, citations and visitor history.
- * Saving updates Draft chat and the history setting at once; Publish copies the saved Draft into a new release.
+ * Saving updates Draft chat and the history setting at once; Publish copies the saved Draft into a new version.
  */
-export function AnswerSettingsDrawer({saved, onSaved, onPublished}: {
+export function AnswerSettingsDrawer({saved, channels, onSaved, onPublished}: {
   saved: Assistant;
+  channels?: Channel[];
   onSaved: (assistant: Assistant) => void;
   onPublished: () => void;
 }) {
@@ -62,7 +63,7 @@ export function AnswerSettingsDrawer({saved, onSaved, onPublished}: {
   return (
     <SheetContent
       title="Answer settings"
-      description="How the assistant answers in every channel. Saving updates Draft chat; publish a release to change what visitors get."
+      description="How the assistant answers in every channel. Saving updates Draft chat; publish a version to change what visitors get."
       footer={
         <>
           <span role="status" className="mr-auto text-xs text-muted">
@@ -84,10 +85,10 @@ export function AnswerSettingsDrawer({saved, onSaved, onPublished}: {
       }
     >
       <div className="space-y-5">
-        <DraftSummary saved={saved} disabled={saving} onPublished={onPublished} />
+        <DraftSummary saved={saved} channels={channels} disabled={saving} onPublished={onPublished} />
         <form id={FORM_ID} onSubmit={(event) => void submit(event)} noValidate>
           <fieldset disabled={saving} className="min-w-0 space-y-4">
-            <Field label="Instructions" optional error={errors.instructions} hint="Describe the tone, scope and level of detail you want.">
+            <Field label="Instructions" optional error={errors.instructions} info="Describe the tone, scope and level of detail you want.">
               {(props) => (
                 <Textarea
                   {...props}
@@ -105,7 +106,7 @@ export function AnswerSettingsDrawer({saved, onSaved, onPublished}: {
               error={errors.chatModel}
               onChange={(chatModel) => change({chatModel})}
             />
-            <Field label="Passages per search" error={errors.topK} hint={`How many passages each search can return. Choose ${TOP_K_MIN}–${TOP_K_MAX}.`}>
+            <Field label="Passages per search" error={errors.topK} info={`Choose ${TOP_K_MIN}–${TOP_K_MAX} passages (top K). Try more if answers miss details. Fewer can reduce noise, cost and response time.`}>
               {(props) => (
                 <Input
                   {...props}

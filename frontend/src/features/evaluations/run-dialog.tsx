@@ -1,13 +1,13 @@
 import {useState} from 'react';
 import {Play} from 'lucide-react';
-import {DRAFT, type Target} from '@/features/releases/target';
-import {TargetSelect} from '@/features/releases/target-select';
+import {DRAFT, type Target} from '@/features/versions/target';
+import {TargetSelect} from '@/features/versions/target-select';
 import {errorMessage} from '@/lib/api/http';
 import type {EvalRun, QuestionList} from '@/lib/api/evaluations';
 import {pluralize} from '@/lib/format';
 import {Alert} from '@/ui/alert';
 import {Button} from '@/ui/button';
-import {Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle} from '@/ui/dialog';
+import {Sheet, SheetContent} from '@/ui/sheet';
 import {InfoTip} from '@/ui/info-tip';
 import {Field} from '@/ui/input';
 import {Segmented} from '@/ui/segmented';
@@ -48,10 +48,23 @@ function RunBody({documents, defaultDocumentId, answerModel, judgeModel, onRun, 
   };
 
   return (
-    <DialogContent>
-      <DialogTitle>Run an evaluation</DialogTitle>
-      <DialogDescription>Asks the approved questions, then scores the answers.</DialogDescription>
-      <div className="mt-3 space-y-3">
+    <SheetContent
+      title="Run an evaluation"
+      description="Asks the approved questions, then scores the answers."
+      closeDisabled={starting}
+      footer={
+        <>
+          <Button variant="outline" onClick={onClose} disabled={starting}>
+            Cancel
+          </Button>
+          <Button loading={starting} disabled={!chosen} onClick={() => void start()}>
+            <Play aria-hidden />
+            Run evaluation
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-4">
         {!ready.length ? (
           <Alert tone="info" title="No approved questions yet">
             Open a question and approve it first. Only approved questions are run.
@@ -61,10 +74,10 @@ function RunBody({documents, defaultDocumentId, answerModel, judgeModel, onRun, 
             <Field label="Document" hint={chosen ? `${pluralize(chosen.approved, 'approved question')} will be run.` : undefined}>
               {(props) => <Select {...props} value={documentId} onValueChange={setDocumentId} options={ready.map((d) => ({value: d.document_id, label: d.document_name ?? 'Deleted document', detail: `${d.approved} approved`}))} />}
             </Field>
-            <Field label="Test" hint={target === DRAFT ? 'The working copy, as it is now. Uploads pause until the run finishes.' : 'A published release, exactly as visitors saw it. Uploads are not paused.'}>
+            <Field label="Test" hint={target === DRAFT ? 'The working copy, as it is now. Uploads pause until the run finishes.' : 'A published version, exactly as visitors saw it. Uploads are not paused.'}>
               {(props) => <TargetSelect {...props} value={target} onValueChange={setTarget} />}
             </Field>
-            <Field label="Where to search" hint={SCOPES.find((option) => option.value === scope)?.hint}>
+            <Field label="Where to search" info={SCOPES.find((option) => option.value === scope)?.hint}>
               {() => <Segmented aria-label="Where to search" value={scope} onValueChange={setScope} options={SCOPES.map(({value, label}) => ({value, label}))} />}
             </Field>
             <p className="text-xs text-muted">
@@ -77,24 +90,15 @@ function RunBody({documents, defaultDocumentId, answerModel, judgeModel, onRun, 
         )}
         {error ? <Alert tone="danger">{error}</Alert> : null}
       </div>
-      <DialogFooter>
-        <Button variant="outline" onClick={onClose} disabled={starting}>
-          Cancel
-        </Button>
-        <Button loading={starting} disabled={!chosen} onClick={() => void start()}>
-          <Play aria-hidden />
-          Run evaluation
-        </Button>
-      </DialogFooter>
-    </DialogContent>
+    </SheetContent>
   );
 }
 
-/** Starts a run: which document's approved questions, whether to test the draft or a release, and where to search. */
+/** Starts a run: which document's approved questions, whether to test the draft or a version, and where to search. */
 export function RunDialog({open, ...rest}: RunDialogProps & {open: boolean}) {
   return (
-    <Dialog open={open} onOpenChange={(next) => (next ? undefined : rest.onClose())}>
+    <Sheet open={open} onOpenChange={(next) => (next ? undefined : rest.onClose())}>
       {open ? <RunBody {...rest} /> : null}
-    </Dialog>
+    </Sheet>
   );
 }

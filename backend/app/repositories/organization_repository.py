@@ -13,7 +13,7 @@ from app.models.organization import Organization, OrganizationSettings
 from app.repositories.base import OrgRepository, row, utc_now
 from app.repositories.channel_repository import ChannelRepository
 from app.repositories.provider_repository import ProviderRepository
-from app.schemas.channels import CREATED, default_config
+from app.schemas.channels import CREATED, DEFAULT_NAMES, default_config
 
 
 class OrganizationRepository(OrgRepository):
@@ -77,7 +77,7 @@ class OrganizationRepository(OrgRepository):
                          UsageCoverage(org_id=org_id, started_at=func.now()),
                          OrganizationSettings(org_id=org_id, updated_at=now, **settings),
                          Assistant(org_id=org_id, chat_model=None, updated_at=now, **assistant),
-                         *(ChannelRepository.new(org_id, kind, default_config(kind)) for kind in CREATED),
+                         *(ChannelRepository.new(org_id, kind, DEFAULT_NAMES[kind], default_config(kind)) for kind in CREATED),
                          Membership(org_id=org_id, user_id=owner_id, role="owner", is_founder=True, created_at=now)])
         return row(item)
 

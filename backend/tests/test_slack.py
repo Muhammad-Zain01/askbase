@@ -32,24 +32,24 @@ class SlackCase(AssistantCase):
         return [body for path, body in self.provider.requests
                 if path.endswith("/chat/completions") and body["messages"][-1]["role"] == "user"]
 
-    def channel_id(self, org_id=None):
+    def slack_id(self, org_id=None):
         return self.query("select id from channels where org_id = %s and kind = 'slack'", org_id or self.org_id)[0][0]
 
-    def connect(self, org_id=None, *, token=BOT_TOKEN, secret=SIGNING_SECRET, users=USERS):
-        response = self.client.post(self.channel_url("slack", org_id), json={
-            "bot_token": token, "signing_secret": secret, "allowed_users": users})
+    def connect(self, org_id=None, *, token=BOT_TOKEN, secret=SIGNING_SECRET, users=USERS, name="Slack"):
+        response = self.client.post(f"{self.base_of(org_id or self.org_id)}/channels/slack", json={
+            "name": name, "bot_token": token, "signing_secret": secret, "allowed_users": users})
         self.assertEqual(response.status_code, 201, response.text)
         return response.json()
 
     def live(self, org_id=None):
-        """Slack connected, a release published, and the channel on."""
+        """Slack connected, a version published, and the channel on."""
         self.go_live(org_id)
         self.connect(org_id)
         response = self.client.patch(self.channel_url("slack", org_id), json={"enabled": True})
         self.assertEqual(response.status_code, 200, response.text)
 
     def post(self, body: bytes, headers=None, channel_id=None):
-        return self.client.post(f"/api/v1/channels/{channel_id or self.channel_id()}/webhook", content=body,
+        return self.client.post(f"/api/v1/channels/{channel_id or self.slack_id()}/webhook", content=body,
                                 headers=signed(body) if headers is None else headers)
 
     def event(self, event, event_id="Ev0001", **options):
@@ -63,11 +63,25 @@ class SlackCase(AssistantCase):
 
 
 class SlackSetupTests(SlackCase):
-    def test_slack_is_listed_before_it_is_connected_and_connecting_stores_both_secrets_encrypted(self):
-        listed = {item["kind"]: item for item in self.client.get(f"{self.base}/channels").json()}
-        self.assertEqual((listed["slack"]["status"], listed["slack"]["enabled"], listed["slack"]["webhook_url"]),
-                         ("setup", False, None))
-        self.assertEqual(listed["slack"]["config"], {"allowed_users": []})
+    def test_rotation_checks_the_new_token_and_keeps_the_channel(self):
+        old = self.connect()
+        url = f"{self.base}/channels/{old['id']}/credentials"
+        body = {"bot_token": "xoxb-replacement", "signing_secret": "rotated-secret"}
+        self.assertEqual(self.client.put(url, json=body).status_code, 502)
+        self.assertEqual(self.services.channels.credentials(self.org_id, old["id"])["bot_token"], BOT_TOKEN)
+        self.slack.valid.add(body["bot_token"])
+        saved = self.client.put(url, json=body)
+        self.assertEqual(saved.status_code, 200)
+        for key in ("name", "id", "config", "enabled", "version_pin"):
+            self.assertEqual(saved.json()[key], old[key])
+        self.assertEqual(self.services.channels.credentials(self.org_id, old["id"]), body)
+        for value in body.values():
+            self.assertNotIn(value, saved.text)
+        other = self.base_of(self.create_org("Other"))
+        self.assertEqual(self.client.put(url.replace(self.base, other), json=body).status_code, 404)
+
+    def test_slack_is_listed_once_connected_and_connecting_stores_both_secrets_encrypted(self):
+        self.assertNotIn("slack", [item["kind"] for item in self.client.get(f"{self.base}/channels").json()])
         created = self.connect()
         self.assertEqual((created["status"], created["enabled"], created["config"]), ("off", False, {"allowed_users": USERS}))
         self.assertNotIn("secret", created)
@@ -75,15 +89,16 @@ class SlackSetupTests(SlackCase):
             self.assertNotIn(sentinel, json.dumps(self.client.get(f"{self.base}/channels").json()))
             stored = self.query("select secret from channels where kind = 'slack'")[0][0]
             self.assertNotIn(sentinel, stored)
-        self.assertEqual(self.client.post(self.channel_url("slack"), json={
-            "bot_token": BOT_TOKEN, "signing_secret": SIGNING_SECRET}).status_code, 409)
+        self.assertEqual(self.client.post(f"{self.base}/channels/slack", json={
+            "name": "Slack", "bot_token": BOT_TOKEN, "signing_secret": SIGNING_SECRET}).status_code, 409,
+            "a name is used once in an organization")
 
     def test_the_webhook_url_comes_from_the_public_url_and_is_absent_without_one(self):
         self.connect()
         slack = lambda: next(i for i in self.client.get(f"{self.base}/channels").json() if i["kind"] == "slack")
         self.assertIsNone(slack()["webhook_url"])
         with patch.object(self.services.channels, "public_url", "https://askbase.example.com"):
-            self.assertEqual(slack()["webhook_url"], f"https://askbase.example.com/api/v1/channels/{self.channel_id()}/webhook")
+            self.assertEqual(slack()["webhook_url"], f"https://askbase.example.com/api/v1/channels/{self.slack_id()}/webhook")
 
     def test_bad_credentials_and_users_are_refused_and_create_nothing(self):
         for change in ({"bot_token": "not-a-bot-token"}, {"bot_token": "xoxb-has space"}, {"bot_token": ""},
@@ -91,53 +106,63 @@ class SlackSetupTests(SlackCase):
                        {"allowed_users": ["someone@example.com"]}, {"allowed_users": [f"U{n:08d}" for n in range(51)]},
                        {"extra": 1}):
             with self.subTest(change=change):
-                body = {"bot_token": BOT_TOKEN, "signing_secret": SIGNING_SECRET, "allowed_users": USERS, **change}
-                self.assertEqual(self.client.post(self.channel_url("slack"), json=body).status_code, 422)
+                body = {"name": "Slack", "bot_token": BOT_TOKEN, "signing_secret": SIGNING_SECRET, "allowed_users": USERS, **change}
+                self.assertEqual(self.client.post(f"{self.base}/channels/slack", json=body).status_code, 422)
         self.assertEqual(self.count("channels"), 2)
 
-    def test_the_row_cannot_be_enabled_with_an_empty_allow_list_or_emptied_while_on(self):
+    def test_the_allow_list_is_optional_and_can_be_emptied_while_on(self):
         self.go_live()
         self.assertEqual(self.client.patch(self.channel_url("slack"), json={"enabled": True}).status_code, 404,
                          "nothing to turn on before Slack is connected")
         self.connect(users=[])
-        refused = self.client.patch(self.channel_url("slack"), json={"enabled": True})
-        self.assertEqual(refused.status_code, 422)
-        self.assertIn("allowed Slack user", refused.json()["detail"])
-        both = self.client.patch(self.channel_url("slack"), json={"enabled": True, "config": {"allowed_users": [ALLOWED]}})
-        self.assertEqual((both.status_code, both.json()["enabled"]), (200, True))
+        enabled = self.client.patch(self.channel_url("slack"), json={"enabled": True})
+        self.assertEqual((enabled.status_code, enabled.json()["enabled"]), (200, True))
+        limited = self.client.patch(self.channel_url("slack"), json={"config": {"allowed_users": [ALLOWED]}})
+        self.assertEqual((limited.status_code, limited.json()["config"]), (200, {"allowed_users": [ALLOWED]}))
         emptied = self.client.patch(self.channel_url("slack"), json={"config": {"allowed_users": []}})
-        self.assertEqual(emptied.status_code, 422)
-        self.assertEqual(self.client.patch(self.channel_url("slack"), json={"enabled": False}).json()["status"], "off")
-        self.assertEqual(self.client.patch(self.channel_url("slack"), json={"config": {"allowed_users": []}}).status_code, 200)
+        self.assertEqual((emptied.status_code, emptied.json()["enabled"]), (200, True))
 
-    def test_disconnecting_deletes_the_row_and_secrets_but_history_keeps_its_channel(self):
+    def test_an_empty_allow_list_answers_anyone_but_bots_and_a_list_limits_it(self):
+        self.connect(users=[])
+        self.go_live()
+        self.client.patch(self.channel_url("slack"), json={"enabled": True})
+        self.assertEqual(self.event(direct_message(user=STRANGER), event_id="EvOpen").status_code, 200)
+        self.assertEqual(self.event(direct_message(user=STRANGER, bot_id="B01"), event_id="EvBot").status_code, 200)
+        self.assertEqual(self.count("channel_deliveries"), 1, "anyone is answered, a bot never is")
+        self.client.patch(self.channel_url("slack"), json={"config": {"allowed_users": [ALLOWED]}})
+        self.assertEqual(self.event(direct_message(user=STRANGER), event_id="EvLimited").status_code, 200)
+        self.assertEqual(self.count("channel_deliveries"), 1, "once there is a list, only those people are answered")
+
+    def test_removing_deletes_the_row_and_secrets_but_history_keeps_its_channel(self):
         self.live()
         self.event(direct_message())
         self.deliver_all()
         self.assertEqual(self.client.delete(self.channel_url("slack")).status_code, 204)
         self.assertEqual(self.count("channels"), 2)
-        self.assertEqual(self.client.get(f"{self.base}/channels").json()[2]["status"], "setup")
-        self.assertEqual(self.query("select channel, sender from visitor_exchanges")[0], ("slack", ALLOWED))
+        self.assertEqual([item["kind"] for item in self.client.get(f"{self.base}/channels").json()], ["web", "api"])
+        self.assertEqual(self.query("select channel_kind, channel_id, sender from visitor_exchanges")[0],
+                         ("slack", None, ALLOWED), "the exchange keeps its kind and no longer points at a channel")
         self.assertEqual(self.client.delete(self.channel_url("slack")).status_code, 404)
-        self.assertEqual(self.client.delete(self.channel_url("web")).status_code, 405, "only a connected channel can be removed")
 
     def test_only_signed_in_admins_manage_slack(self):
+        self.connect()
+        channel = f"{self.base}/channels/{self.slack_id()}"
         self.client.cookies.clear()
-        for method, path in (("post", "slack"), ("delete", "slack"), ("post", "slack/test")):
-            response = getattr(self.client, method)(self.channel_url("slack").replace("/slack", "/" + path),
-                                                    **({"json": {}} if method == "post" else {}))
-            self.assertEqual(response.status_code, 401, path)
+        for method, url in (("post", f"{self.base}/channels/slack"), ("delete", channel), ("post", f"{channel}/test"),
+                            ("patch", channel)):
+            response = getattr(self.client, method)(url, **({"json": {}} if method in ("post", "patch") else {}))
+            self.assertEqual(response.status_code, 401, url)
 
     def test_two_organizations_keep_their_own_slack_credentials_and_users(self):
         other = self.create_org("Globex")
         self.go_live(other)
         self.connect(users=[ALLOWED])
         self.connect(other, token="xoxb-globex-private", secret="globexsecret", users=[STRANGER])
-        self.assertNotEqual(self.channel_id(), self.channel_id(other))
+        self.assertNotEqual(self.slack_id(), self.slack_id(other))
         self.assertEqual(self.client.delete(self.channel_url("slack", other)).status_code, 204)
         self.assertEqual(self.count("channels"), 3)
         self.assertEqual(self.client.get(f"{self.base}/channels").json()[2]["config"], {"allowed_users": [ALLOWED]})
-        self.assertEqual(self.client.get(f"{self.base_of(other)}/channels").json()[2]["status"], "setup")
+        self.assertEqual(len(self.client.get(f"{self.base_of(other)}/channels").json()), 2)
 
 
 class WebhookTests(SlackCase):
@@ -192,7 +217,7 @@ class WebhookTests(SlackCase):
         self.connect(other, secret="globexsecret")
         body = verification()
         self.assertEqual(self.post(body, signed(body, secret="globexsecret")).status_code, 401)
-        self.assertEqual(self.post(body, signed(body, secret="globexsecret"), channel_id=self.channel_id(other)).status_code, 200)
+        self.assertEqual(self.post(body, signed(body, secret="globexsecret"), channel_id=self.slack_id(other)).status_code, 200)
 
 
 class ConversationTests(SlackCase):
@@ -211,7 +236,7 @@ class ConversationTests(SlackCase):
         self.assertTrue(post["text"])
         token = self.slack.requests[-1][1]
         self.assertEqual(token, BOT_TOKEN)
-        self.assertEqual(self.query("select channel, sender, question from visitor_exchanges"),
+        self.assertEqual(self.query("select channel_kind, sender, question from visitor_exchanges"),
                          [("slack", ALLOWED, "How long are returns accepted?")])
 
     def test_a_mention_is_answered_in_its_thread_without_the_mention_in_the_question(self):
@@ -286,10 +311,10 @@ class ConversationTests(SlackCase):
         # U9 is allowed in Globex only, and U1 in Acme only.
         self.assertEqual(self.event(direct_message(user=STRANGER), "EvA").status_code, 200)
         body = callback(direct_message(user=ALLOWED), "EvB")
-        self.post(body, signed(body, secret="globexsecret"), channel_id=self.channel_id(other))
+        self.post(body, signed(body, secret="globexsecret"), channel_id=self.slack_id(other))
         self.assertEqual((self.count("channel_deliveries"), self.count("channel_deliveries", other)), (0, 0))
         body = callback(direct_message(user=STRANGER), "EvC")
-        self.post(body, signed(body, secret="globexsecret"), channel_id=self.channel_id(other))
+        self.post(body, signed(body, secret="globexsecret"), channel_id=self.slack_id(other))
         self.assertEqual(self.event(direct_message(user=ALLOWED), "EvC").status_code, 200)
         self.assertEqual((self.count("channel_deliveries"), self.count("channel_deliveries", other)), (1, 1))
         for org_id in (self.org_id, other):

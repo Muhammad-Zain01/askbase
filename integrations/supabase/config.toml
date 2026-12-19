@@ -1,0 +1,2 @@
+[functions.askbase-v1]
+verify_jwt = false

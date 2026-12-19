@@ -25,28 +25,41 @@ class ChannelDeliveryService(BackgroundJobs):
         self.visitors = visitors
         self.adapters = adapters
 
+    def execute(self, org_id, job_id):
+        """Claims the delivery only while its channel exists and is on. One whose channel was switched off is failed
+        quietly; one whose channel was removed is already gone with it."""
+        delivery = self.repository.claim(org_id, job_id)
+        if delivery is None:
+            self.repository.fail_unavailable(org_id, job_id, NOT_CONFIGURED)
+        else:
+            self.process(delivery)
+
     def process(self, delivery: dict) -> None:
-        org_id, delivery_id, kind = delivery["org_id"], delivery["id"], delivery["channel_kind"]
+        org_id, delivery_id, channel_id = delivery["org_id"], delivery["id"], delivery["channel_id"]
         try:
-            adapter = self.adapters.get(kind)
+            adapter = self.adapters.get(self.channels.kind_of(org_id, channel_id))
             if adapter is None:
                 self.repository.fail(org_id, delivery_id, NOT_CONFIGURED)
                 return
-            credentials = self.channels.credentials(org_id, kind)
-            previous = self.repository.previous_exchange(org_id, kind, delivery["thread_key"], delivery_id)
+            previous = self.repository.previous_exchange(org_id, channel_id, delivery["thread_key"], delivery_id)
             answer = self.visitors.answer(
-                org_id, VisitorQuestion(question=delivery["question"], previous_exchange_id=previous),
-                channel=kind, sender=delivery["sender"],
+                org_id, channel_id, VisitorQuestion(question=delivery["question"], previous_exchange_id=previous),
+                sender=delivery["sender"],
             )
             if not self.repository.sending(org_id, delivery_id, answer.id):
                 return
+            credentials = self.channels.credentials(org_id, channel_id)
+            if not self.channels.is_enabled(org_id, channel_id):
+                # Switched off or removed while the answer was written: it is not sent.
+                self.repository.fail(org_id, delivery_id, NOT_CONFIGURED)
+                return
             try:
-                adapter.send(credentials, delivery["thread_key"], answer.answer)
+                adapter.send(credentials, delivery["thread_key"], answer.answer, delivery["reply"])
             except ServiceError as error:
-                self.channels.record(org_id, kind, error.detail)
+                self.channels.record(org_id, channel_id, error.detail)
                 raise
-            self.channels.record(org_id, kind, None)
+            self.channels.record(org_id, channel_id, None)
             self.repository.sent(org_id, delivery_id)
         except Exception as error:
-            logger.warning("A %s delivery failed (%s)", kind, type(error).__name__)
+            logger.warning("A channel delivery failed (%s)", type(error).__name__)
             self.repository.fail(org_id, delivery_id, safe_error_message(error))

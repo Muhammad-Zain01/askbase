@@ -1,16 +1,17 @@
 """The one place that talks to Qdrant.
 
-Collection and alias names are derived here and nowhere else. Every method takes the organization first, so no
-caller can reach a collection that is not its own, and release collections have no write methods: they are created
-whole by `publish` and removed whole by `delete_release`.
+Collection names are derived here and nowhere else. Every method takes the organization first, so no caller can
+reach a collection that is not its own. Snapshot collections have no write methods: they are created whole by
+`publish_snapshot` and removed whole by `delete_snapshot`. Callers pass `"draft"` or a snapshot number; only
+`VersionRepository` knows which snapshot a version reads.
 
     org_<id>_draft   the working copy that ingestion writes to
-    org_<id>_r<N>    an immutable copy of the draft, made when release N was published
+    org_<id>_s<N>    an immutable copy of the draft, made when version N was published. Versions saved from it
+                     share it, so it lives until the last of them is deleted.
 """
-from dataclasses import dataclass
 from pathlib import Path
-from threading import Lock
 from typing import Literal
+from threading import Lock
 from uuid import NAMESPACE_URL, uuid5
 
 from qdrant_client import QdrantClient, models
@@ -23,39 +24,6 @@ from app.schemas.rag import Citation, StoredPassage
 COPY_BATCH = 256
 
 
-@dataclass(frozen=True)
-class Target:
-    """Which knowledge a question is answered from: the draft, one release, or the newest release. `latest` is a
-    request: it is resolved to a release number before any collection is read."""
-
-    kind: Literal["draft", "release", "latest"]
-    release: int | None = None
-
-    @classmethod
-    def draft(cls) -> "Target":
-        return cls("draft")
-
-    @classmethod
-    def latest(cls) -> "Target":
-        return cls("latest")
-
-    @classmethod
-    def of_release(cls, number: int) -> "Target":
-        return cls("release", number)
-
-    @classmethod
-    def parse(cls, value: str) -> "Target":
-        """The text form used in requests and saved reports: `draft`, `latest` or `r<N>`."""
-        if value in ("draft", "latest"):
-            return cls(value)
-        if value.startswith("r") and value[1:].isdigit() and int(value[1:]) > 0:
-            return cls.of_release(int(value[1:]))
-        raise ServiceError(422, "Use draft, latest or a release such as r2.")
-
-    def __str__(self) -> str:
-        return f"r{self.release}" if self.kind == "release" else self.kind
-
-
 def point_id(fingerprint: str, filename: str, chunk: int) -> str:
     return str(uuid5(NAMESPACE_URL, f"{fingerprint}:{filename}:{chunk}"))
 
@@ -64,16 +32,26 @@ def _draft(org_id: str) -> str:
     return f"org_{org_id}_draft"
 
 
-def _release(org_id: str, number: int) -> str:
-    return f"org_{org_id}_r{number}"
+def _snapshot_prefix(org_id: str) -> str:
+    return f"org_{org_id}_s"
 
 
-def _name(org_id: str, target: Target) -> str:
-    if target.kind == "draft":
+def _snapshot(org_id: str, snapshot: int) -> str:
+    return _snapshot_prefix(org_id) + str(snapshot)
+
+
+DRAFT: Literal["draft"] = "draft"
+# What a read names: the draft, or one snapshot by number. A version that no longer exists has no snapshot, and
+# `None` is refused here, so a caller that forgets to check can never read the draft by accident.
+Knowledge = int | Literal["draft"]
+
+
+def _name(org_id: str, knowledge: Knowledge) -> str:
+    if knowledge == DRAFT:
         return _draft(org_id)
-    if target.release is None:
-        raise ValueError("Resolve the target to a release before reading it.")
-    return _release(org_id, target.release)
+    if isinstance(knowledge, int) and not isinstance(knowledge, bool):
+        return _snapshot(org_id, knowledge)
+    raise ValueError(f"Read the draft or a snapshot number, not {knowledge!r}.")
 
 
 class VectorRepository:
@@ -82,8 +60,8 @@ class VectorRepository:
         self.max_chunks = max_chunks
         self._guard = Lock()
         self._write_locks: dict[str, Lock] = {}
-        # Readers hold it while they read a release; deleting a release holds it exclusively.
-        self.release_lock = OrgLocks(data_dir / "locks", "release")
+        # Readers hold it while they read a version; deleting a version holds it exclusively.
+        self.version_lock = OrgLocks(data_dir / "locks", "version")
         # Held while an organization's draft is being changed or read as a whole.
         self.corpus_lock = OrgLocks(data_dir / "locks", "corpus")
 
@@ -93,14 +71,14 @@ class VectorRepository:
 
     # --- Reading -----------------------------------------------------------------------------------------------
 
-    def has_documents(self, org_id: str, target: Target) -> bool:
-        name = _name(org_id, target)
+    def has_documents(self, org_id: str, knowledge: Knowledge) -> bool:
+        name = _name(org_id, knowledge)
         return self.client.collection_exists(name) and self.client.count(name).count > 0
 
-    def search(self, org_id: str, target: Target, vector: list[float], top_k: int,
+    def search(self, org_id: str, knowledge: Knowledge, vector: list[float], top_k: int,
                document_id: str | None = None) -> list[Citation]:
         result = self.client.query_points(
-            collection_name=_name(org_id, target),
+            collection_name=_name(org_id, knowledge),
             query=vector,
             query_filter=self.document_filter(document_id) if document_id else None,
             limit=top_k,
@@ -116,8 +94,8 @@ class VectorRepository:
     def document_filter(document_id):
         return models.Filter(must=[models.FieldCondition(key="document_id", match=models.MatchValue(value=document_id))])
 
-    def passages(self, org_id: str, target: Target, document_id=None):
-        name = _name(org_id, target)
+    def passages(self, org_id: str, knowledge: Knowledge, document_id=None):
+        name = _name(org_id, knowledge)
         if not self.client.collection_exists(name):
             return []
         passages, offset = [], None
@@ -130,7 +108,7 @@ class VectorRepository:
             if offset is None:
                 return sorted(passages, key=lambda p: (p.get("document_id") or "", p["chunk"]))
 
-    def passage_text(self, org_id: str, target: Target, *, document_id: str | None, filename: str,
+    def passage_text(self, org_id: str, snapshot: int, *, document_id: str | None, filename: str,
                      page: int | None, chunk: int, source_url: str | None) -> str | None:
         location = {"document_id": document_id, "filename": filename, "page": page,
                     "chunk": chunk, "source_url": source_url}
@@ -140,11 +118,11 @@ class VectorRepository:
             for key, value in location.items()
         ]
         try:
-            points, _ = self.client.scroll(_name(org_id, target), scroll_filter=models.Filter(must=conditions),
+            points, _ = self.client.scroll(_snapshot(org_id, snapshot), scroll_filter=models.Filter(must=conditions),
                                            limit=2, with_payload=["text"], with_vectors=False)
         except UnexpectedResponse as error:
             if error.status_code == 404:
-                return None  # Release retention can remove a collection while an exchange is still visible.
+                return None
             raise
         if len(points) != 1 or not points[0].payload:
             return None
@@ -202,17 +180,17 @@ class VectorRepository:
             if self.client.collection_exists(_draft(org_id)):
                 self.client.delete_collection(_draft(org_id))
 
-    # --- Releases ----------------------------------------------------------------------------------------------
+    # --- Snapshots ---------------------------------------------------------------------------------------------
 
-    def publish(self, org_id: str, number: int) -> int:
-        """Copies the draft's points and vectors into a new release collection, without embedding anything again.
+    def publish_snapshot(self, org_id: str, snapshot: int) -> int:
+        """Copies the draft's points and vectors into the new snapshot collection, without embedding anything again.
         Returns how many points were copied."""
-        source, target = _draft(org_id), _release(org_id, number)
+        source, target = _draft(org_id), _snapshot(org_id, snapshot)
         with self.write_lock(org_id):
             if not self.client.collection_exists(source) or not self.client.count(source).count:
                 raise ServiceError(409, "Add and index at least one source before publishing.")
             if self.client.collection_exists(target):
-                raise ServiceError(409, f"Release {number} already exists.")
+                raise ServiceError(409, f"Snapshot {snapshot} already exists.")
             configuration = self.client.get_collection(source).config.params.vectors
             self.client.create_collection(collection_name=target, vectors_config=configuration)
             copied, offset = 0, None
@@ -226,14 +204,24 @@ class VectorRepository:
                     if offset is None:
                         return copied
             except Exception:
-                # A half-copied release never served traffic and is not recorded anywhere: remove it whole.
+                # A half-copied snapshot never served traffic and is not recorded anywhere: remove it whole.
                 self.client.delete_collection(target)
                 raise
 
-    def delete_release(self, org_id: str, number: int) -> None:
-        name = _release(org_id, number)
+    def delete_snapshot(self, org_id: str, snapshot: int) -> None:
+        name = _snapshot(org_id, snapshot)
         if self.client.collection_exists(name):
             self.client.delete_collection(name)
 
-    def release_exists(self, org_id: str, number: int) -> bool:
-        return self.client.collection_exists(_release(org_id, number))
+    def snapshots(self, org_id: str) -> set[int]:
+        """Only exact snapshot names belonging to this organization."""
+        prefix = _snapshot_prefix(org_id)
+        numbers = set()
+        for collection in self.client.get_collections().collections:
+            suffix = collection.name.removeprefix(prefix)
+            if suffix.isdecimal() and collection.name == _snapshot(org_id, int(suffix)):
+                numbers.add(int(suffix))
+        return numbers
+
+    def snapshot_exists(self, org_id: str, snapshot: int) -> bool:
+        return self.client.collection_exists(_snapshot(org_id, snapshot))

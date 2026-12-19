@@ -4,9 +4,12 @@ import {json, orgBase, request, requestNoContent} from './http';
 /** Limits from backend/app/schemas/channels.py. */
 export const MAX_ORIGINS = 20;
 export const MAX_KEY_NAME = 80;
+export const MAX_CHANNEL_NAME = 80;
 export const MAX_ALLOWED_USERS = 50;
 /** A Slack member id: "U" or "W" and capital letters or digits. */
 export const SLACK_USER = /^[UW][A-Z0-9]{8,14}$/;
+/** An email sender the assistant may answer: an address, or a whole domain written @example.com. */
+export const EMAIL_SENDER = /^([^\s@<>,;"()[\]\\]+@[a-z0-9-]+(\.[a-z0-9-]+)+|@[a-z0-9-]+(\.[a-z0-9-]+)+)$/i;
 
 const ApiKeySchema = z
   .object({id: z.string(), name: z.string(), prefix: z.string(), created_at: z.string()})
@@ -21,77 +24,129 @@ export type ApiKey = z.output<typeof ApiKeySchema>;
 export type CreatedApiKey = z.output<typeof CreatedKeySchema>;
 
 const common = {
+  id: z.string(),
+  name: z.string(),
+  // Appended to the version's instructions on this channel only.
+  instructions: z.string(),
   enabled: z.boolean(),
-  status: z.enum(['off', 'setup', 'attention', 'connected']),
+  status: z.enum(['off', 'attention', 'connected']),
   updated_at: z.string().nullable(),
+  last_activity_at: z.string().nullable(),
   // The last failure of a test or a reply, while the channel needs attention.
   error: z.string().nullable(),
-  // The pinned release, or null while the channel follows the latest. `release` is the one it serves now.
-  release_pin: z.number().int().positive().nullable(),
-  release: z.number().int().positive().nullable(),
+  // The pinned version, or null while the channel follows the latest. `version` is the one it serves now.
+  version_pin: z.number().int().positive().nullable(),
+  version: z.number().int().positive().nullable(),
 };
 
 const ChannelSchema = z
   .discriminatedUnion('kind', [
-    z.object({kind: z.literal('web'), ...common, config: z.object({allowed_origins: z.array(z.string())})}),
-    // The response API's keys come with its row, so opening its drawer needs no request.
+    z.object({kind: z.literal('web'), ...common, config: z.object({title: z.string()})}),
+    z.object({kind: z.literal('widget'), ...common, accepts_legacy_embed: z.boolean(), config: z.object({allowed_origins: z.array(z.string()), welcome: z.string(), autofocus: z.boolean()})}),
+    // The response API's keys come with its row, so opening its page needs no request.
     z.object({kind: z.literal('api'), ...common, config: z.object({}), keys: z.array(ApiKeySchema)}),
-    // Slack's event URL is null until it is connected and while the installation has no public address.
+    // Slack's event URL is null while the installation has no public address.
     z.object({kind: z.literal('slack'), ...common, config: z.object({allowed_users: z.array(z.string())}), webhook_url: z.string().nullable()}),
+    // Gmail needs no public address: AskBase checks the inbox itself. Its app password is never returned.
+    z.object({kind: z.literal('gmail'), ...common, config: z.object({address: z.string(), allowed_users: z.array(z.string())})}),
   ])
   .transform((row) => {
-    const shared = {enabled: row.enabled, status: row.status, updatedAt: row.updated_at, error: row.error, releasePin: row.release_pin, release: row.release};
-    if (row.kind === 'web') return {kind: row.kind, ...shared, allowedOrigins: row.config.allowed_origins};
+    const shared = {id: row.id, name: row.name, instructions: row.instructions, enabled: row.enabled, status: row.status, updatedAt: row.updated_at, lastActivityAt: row.last_activity_at, error: row.error, versionPin: row.version_pin, version: row.version};
+    if (row.kind === 'web') return {kind: row.kind, ...shared, title: row.config.title};
+    if (row.kind === 'widget') return {kind: row.kind, ...shared, acceptsLegacyEmbed: row.accepts_legacy_embed, allowedOrigins: row.config.allowed_origins, welcome: row.config.welcome, autofocus: row.config.autofocus};
     if (row.kind === 'api') return {kind: row.kind, ...shared, keys: row.keys};
+    if (row.kind === 'gmail') return {kind: row.kind, ...shared, address: row.config.address, allowedUsers: row.config.allowed_users};
     return {kind: row.kind, ...shared, allowedUsers: row.config.allowed_users, webhookUrl: row.webhook_url};
   });
 
 export type Channel = z.output<typeof ChannelSchema>;
 export type ChannelKind = Channel['kind'];
 export type WebChannel = Extract<Channel, {kind: 'web'}>;
+export type WidgetChannel = Extract<Channel, {kind: 'widget'}>;
 export type ApiChannel = Extract<Channel, {kind: 'api'}>;
 export type SlackChannel = Extract<Channel, {kind: 'slack'}>;
+export type GmailChannel = Extract<Channel, {kind: 'gmail'}>;
+/** Every kind there is, in the order the page lists them. */
+export const CHANNEL_KINDS: readonly ChannelKind[] = ['web', 'widget', 'api', 'slack', 'gmail'];
+/** Kinds added with a name alone. Slack and Gmail are added by connecting them with their credentials. */
+export type AddableKind = Exclude<ChannelKind, 'slack' | 'gmail'>;
 
-/** What can be changed on one channel: its switch, the websites allowed to embed the widget, or the Slack members it answers. */
+/** What can be changed on one channel: its name, instructions, switch, the websites allowed to embed the widget, or the people or senders it answers. */
 export interface ChannelChanges {
+  name?: string;
+  instructions?: string;
   enabled?: boolean;
+  title?: string;
+  welcome?: string;
+  autofocus?: boolean;
   allowedOrigins?: string[];
   allowedUsers?: string[];
 }
 
 const base = (orgId: string) => `${orgBase(orgId)}/channels`;
 
+/** The organization's channels: as many of a kind as it has added, by kind and then name. */
 export const listChannels = (orgId: string, signal?: AbortSignal) => request(base(orgId), {}, z.array(ChannelSchema), signal);
 
-export function updateChannel(orgId: string, kind: ChannelKind, changes: ChannelChanges): Promise<Channel> {
-  const config = changes.allowedOrigins !== undefined ? {allowed_origins: changes.allowedOrigins}
-    : changes.allowedUsers !== undefined ? {allowed_users: changes.allowedUsers} : undefined;
-  const body = {enabled: changes.enabled, config};
-  return request(`${base(orgId)}/${kind}`, json('PATCH', body), ChannelSchema);
+/** Adds a channel that needs no credentials. It starts off with its default settings. */
+export const addChannel = (orgId: string, kind: AddableKind, name: string) => request(base(orgId), json('POST', {kind, name}), ChannelSchema);
+
+const one = (orgId: string, channelId: string) => `${base(orgId)}/${encodeURIComponent(channelId)}`;
+
+/** Removes a channel with its settings and credentials; removing an API channel also revokes its keys. */
+export const removeChannel = (orgId: string, channelId: string) => requestNoContent(one(orgId, channelId), {method: 'DELETE'});
+
+export function updateChannel(orgId: string, channelId: string, changes: ChannelChanges): Promise<Channel> {
+  const {title, welcome, autofocus, allowedOrigins, allowedUsers} = changes;
+  const config = [title, welcome, autofocus, allowedOrigins, allowedUsers].some(v => v !== undefined)
+    ? {title, welcome, autofocus, allowed_origins: allowedOrigins, allowed_users: allowedUsers} : undefined;
+  const body = {name: changes.name, instructions: changes.instructions, enabled: changes.enabled, config};
+  return request(one(orgId, channelId), json('PATCH', body), ChannelSchema);
 }
 
-/** Pins a channel to a release, or `null` to follow the latest release. */
-export const setChannelRelease = (orgId: string, kind: ChannelKind, release: number | null) =>
-  request(`${base(orgId)}/${kind}/release`, json('PUT', {release}), ChannelSchema);
+/** Pins a channel to a version, or `null` to follow the latest version. */
+export const setChannelVersion = (orgId: string, channelId: string, version: number | null) =>
+  request(`${one(orgId, channelId)}/version`, json('PUT', {version}), ChannelSchema);
 
-export const createApiKey = (orgId: string, name: string) => request(`${base(orgId)}/api/keys`, json('POST', {name}), CreatedKeySchema);
+export const createApiKey = (orgId: string, channelId: string, name: string) =>
+  request(`${one(orgId, channelId)}/keys`, json('POST', {name}), CreatedKeySchema);
 
-export const deleteApiKey = (orgId: string, keyId: string) => requestNoContent(`${base(orgId)}/api/keys/${encodeURIComponent(keyId)}`, {method: 'DELETE'});
+export const deleteApiKey = (orgId: string, channelId: string, keyId: string) =>
+  requestNoContent(`${one(orgId, channelId)}/keys/${encodeURIComponent(keyId)}`, {method: 'DELETE'});
 
 /** Both secrets are write-only: the server stores them encrypted and never returns them. */
 export interface SlackConnection {
+  name: string;
   botToken: string;
   signingSecret: string;
   allowedUsers: string[];
 }
 
 const SlackTestSchema = z.object({team: z.string(), bot: z.string()});
-export type SlackIdentity = z.output<typeof SlackTestSchema>;
 
 export const connectSlack = (orgId: string, connection: SlackConnection) =>
-  request(`${base(orgId)}/slack`, json('POST', {bot_token: connection.botToken, signing_secret: connection.signingSecret, allowed_users: connection.allowedUsers}), ChannelSchema);
-
-export const disconnectSlack = (orgId: string) => requestNoContent(`${base(orgId)}/slack`, {method: 'DELETE'});
+  request(`${base(orgId)}/slack`, json('POST', {name: connection.name, bot_token: connection.botToken, signing_secret: connection.signingSecret, allowed_users: connection.allowedUsers}), ChannelSchema);
 
 /** Asks Slack who the saved token belongs to. */
-export const testSlack = (orgId: string) => request(`${base(orgId)}/slack/test`, {method: 'POST'}, SlackTestSchema);
+export const testSlack = (orgId: string, channelId: string) => request(`${one(orgId, channelId)}/test`, {method: 'POST'}, SlackTestSchema);
+
+/** The app password is write-only: the server stores it encrypted and never returns it. */
+export interface GmailConnection {
+  name: string;
+  address: string;
+  appPassword: string;
+  allowedUsers: string[];
+}
+
+const GmailTestSchema = z.object({address: z.string()});
+
+/** Logs in to Gmail's IMAP and SMTP with the app password before anything is saved. */
+export const connectGmail = (orgId: string, connection: GmailConnection) =>
+  request(`${base(orgId)}/gmail`, json('POST', {name: connection.name, address: connection.address, app_password: connection.appPassword, allowed_users: connection.allowedUsers}), ChannelSchema);
+
+/** Logs in again with the saved app password and reports the address. */
+export const testGmail = (orgId: string, channelId: string) => request(`${one(orgId, channelId)}/test`, {method: 'POST'}, GmailTestSchema);
+
+export const replaceChannelCredentials = (orgId: string, channelId: string,
+  credentials: {bot_token: string; signing_secret: string} | {app_password: string}) =>
+  request(`${one(orgId, channelId)}/credentials`, json('PUT', credentials), ChannelSchema);

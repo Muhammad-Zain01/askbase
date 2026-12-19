@@ -11,6 +11,7 @@ from starlette.concurrency import run_in_threadpool
 
 from app.agent_events.stream import ChatPool
 from app.channels.adapter import ChannelAdapter
+from app.channels.gmail import GmailAdapter
 from app.channels.slack import SlackAdapter
 from app.core.config import Settings
 from app.core.rate_limit import RateLimiter
@@ -28,7 +29,7 @@ from app.repositories.evaluation_repository import EvaluationRepository
 from app.repositories.ingestion_job_repository import IngestionJobRepository
 from app.repositories.organization_repository import OrganizationRepository
 from app.repositories.provider_repository import ProviderRepository
-from app.repositories.release_repository import ReleaseRepository
+from app.repositories.version_repository import VersionRepository
 from app.repositories.settings_repository import SettingsRepository
 from app.repositories.source_repository import SourceRepository
 from app.repositories.tool_repository import ToolRepository
@@ -51,11 +52,14 @@ from app.services.model_service import ModelService
 from app.services.organization_service import OrganizationService
 from app.services.rag_service import RagService
 from app.services.ragas_service import RagasService
-from app.services.release_service import ReleaseService
+from app.services.version_service import VersionService
+from app.services.version_tools import ToolFreezer
 from app.services.retrieval_service import RetrievalService
 from app.services.settings_service import SettingsService
 from app.services.source_service import SourceService
 from app.services.tool_service import ToolService
+from app.services.supabase_service import SupabaseService
+from app.services.supabase_actions import SupabaseActions
 from app.services.usage_pricing import PriceBook
 from app.services.usage_service import UsageRecorder
 from app.services.visitor_service import VisitorService
@@ -70,7 +74,7 @@ CHANNEL_LIMIT_MULTIPLE = 5
 def channel_adapters() -> dict[str, ChannelAdapter]:
     """The adapter that speaks each push channel's protocol, by channel kind. A channel kind without an adapter here
     cannot deliver. Each push channel registers its adapter in this mapping."""
-    return {"slack": SlackAdapter()}
+    return {"slack": SlackAdapter(), "gmail": GmailAdapter()}
 
 
 @dataclass(frozen=True, slots=True)
@@ -90,7 +94,7 @@ class Services:
     channel_deliveries: ChannelDeliveryService
     visitors: VisitorService
     updates: VisitorUpdates
-    releases: ReleaseService
+    versions: VersionService
     tools: ToolService
     rag: RagService
     ingestion: IngestionService
@@ -126,18 +130,23 @@ def shared_services(config: Settings) -> Generator[Services, None, None]:
         settings = SettingsService(SettingsRepository(engine), assistant_records, config, providers)
         models = ModelService(config, providers)
         jobs = IngestionJobRepository(engine)
-        release_records = ReleaseRepository(engine)
+        version_records = VersionRepository(engine)
         deliveries = DeliveryRepository(engine)
         publish = partial(publish_delivery, queue)
         adapters = channel_adapters()
-        channels = ChannelService(ChannelRepository(engine), ApiKeyRepository(engine), release_records, settings,
+        channel_records = ChannelRepository(engine)
+        channels = ChannelService(channel_records, ApiKeyRepository(engine), version_records, settings,
                                   deliveries, sender_limit, channel_limit, BackgroundJobs(deliveries, publish, "channels").dispatch,
                                   adapters, config.public_url)
-        releases = ReleaseService(release_records, vectors, settings, jobs, config.release_retention, usage, channels)
+        tool_records, connector_records = ToolRepository(engine), ConnectorRepository(engine)
+        versions = VersionService(version_records, vectors, settings, jobs, config.version_retention, usage, channels,
+                                  ToolFreezer(tool_records, connector_records))
         member_records = MemberRepository(engine)
         members = MemberService(member_records)
-        retrieval = RetrievalService(models, releases, vectors)
-        tools = ToolService(providers, ToolRepository(engine), members, web_limit, ConnectorRepository(engine), retrieval, usage)
+        retrieval = RetrievalService(models, versions, vectors)
+        tools = ToolService(providers, tool_records, members, web_limit, connector_records, retrieval, usage, channel_records)
+        tools.supabase = SupabaseService(tools, config.supabase_tools)
+        tools.actions = SupabaseActions(tools)
         rag = RagService(models, retrieval, tools, usage)
         ingestion = IngestionService(DocumentService(config), models, vectors, records, config, settings)
         sources = SourceService(SourceRepository(engine), ingestion, tools)
@@ -158,14 +167,14 @@ def shared_services(config: Settings) -> Generator[Services, None, None]:
             channel_deliveries=ChannelDeliveryService(deliveries, publish, channels, visitors, adapters),
             visitors=visitors,
             updates=updates,
-            releases=releases,
+            versions=versions,
             tools=tools,
             rag=rag,
             ingestion=ingestion,
             sources=sources,
             ingestion_jobs=IngestionJobsService(jobs, ingestion, sources, partial(publish_ingestion, queue), usage),
             evaluations=EvaluationService(
-                EvaluationRepository(engine), records, rag, RagasService(providers, usage), releases,
+                EvaluationRepository(engine), records, rag, RagasService(providers, usage), versions,
                 partial(publish_evaluation, queue), usage,
             ),
             members=members,
@@ -220,7 +229,7 @@ async def api_services(config: Settings) -> AsyncGenerator[ApiServices, None]:
             conversations=ConversationService(ConversationRepository(engine), shared.rag, config.data_dir / "locks/chat"),
             visitors=shared.visitors,
             dashboard=DashboardService(DashboardRepository(engine), shared.channels, shared.usage),
-            history=HistoryService(visitor_records, assistant_records, shared.evaluations, shared.visitors.presence, shared.vectors),
+            history=HistoryService(visitor_records, assistant_records, shared.evaluations, shared.visitors.presence, shared.vectors, shared.versions),
             updates=updates,
             visitor_limit=visitor_limit,
             chat_pool=pool,

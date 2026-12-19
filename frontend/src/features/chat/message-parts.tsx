@@ -27,13 +27,13 @@ export function AssistantHeader({name = APP_NAME, meta}: {name?: string; meta?: 
   );
 }
 
-/** An answer: header, body, and the sources and actions the caller adds. Actions show on hover or focus. */
+/** An answer: header, body, and the sources and actions the caller adds. Keep feedback available on touch and desktop. */
 export function AssistantMessage({label = 'Answer', name, meta, children, actions}: {label?: string; name?: string; meta?: ReactNode; children: ReactNode; actions?: ReactNode}) {
   return (
     <article aria-label={label} className="animate-rise group min-w-0">
       <AssistantHeader name={name} meta={meta} />
       <div className="min-w-0 text-sm">{children}</div>
-      {actions ? <div className="mt-1.5 -ml-1.5 flex items-center gap-0.5 transition-opacity pointer-fine:opacity-0 focus-within:opacity-100 group-hover:opacity-100">{actions}</div> : null}
+      {actions ? <div className="mt-1.5 -ml-1.5 flex items-center flex-wrap gap-0.5">{actions}</div> : null}
     </article>
   );
 }

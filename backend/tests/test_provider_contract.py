@@ -9,6 +9,7 @@ from app.services.model_service import checked_embeddings
 from native_fixture import NATIVE_MODELS
 from support import chat_frames, chat_result
 from test_assistant import AssistantCase
+from tests.version_names import named
 
 
 def test_embedding_batch_requires_one_finite_vector_for_each_input():
@@ -38,7 +39,7 @@ class ProviderContractTests(AssistantCase):
         assert response.status_code == 200
         assert response.json()["embedding_provider"] == "openrouter"
 
-    def test_native_draft_release_usage_and_pin(self):
+    def test_native_draft_version_usage_and_pin(self):
         self.go_live()
         self.publish_ingestion.reset_mock()
         key = self.create_key()["key"]
@@ -46,16 +47,16 @@ class ProviderContractTests(AssistantCase):
             self.switch(name)
             reply = chat_result(self.client.post(self.base + "/chat", json={"question": "How long?"}))
             assert reply["citations"] and "30 days" in reply["answer"]
-            assert self.client.post(self.base + "/releases").status_code == 201
+            assert self.client.post(self.base + "/versions", json=named()).status_code == 201
             assert self.respond(key).json()["citations"]
             with self.database() as db:
                 rows = db.execute("""SELECT status, (quantities->>'input_tokens')::int,
                     (quantities->>'output_tokens')::int FROM usage_attempts
                     WHERE org_id=%s AND provider=%s""", (self.org_id, name)).fetchall()
                 assert rows == [("completed", 50, 10)] * 4
-            assert self.client.put(self.base + "/channels/api/release", json={"release": 1}).status_code == 200
-            assert self.respond(key).json()["release"] == 1
-            assert self.client.put(self.base + "/channels/api/release", json={"release": None}).status_code == 200
+            assert self.client.put(self.channel_url("api") + "/version", json={"version": 1}).status_code == 200
+            assert self.respond(key).json()["version"] == 1
+            assert self.client.put(self.channel_url("api") + "/version", json={"version": None}).status_code == 200
         assert len(self.provider.native_requests) == 8
         self.publish_ingestion.assert_not_called()
 

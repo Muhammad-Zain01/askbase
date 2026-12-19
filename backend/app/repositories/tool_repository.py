@@ -104,13 +104,14 @@ class ToolRepository(OrgRepository):
             connection.verified = False
             db.add(connection)
 
-    def check_assignment(self, org_id, provider, capability, expected, limit):
-        """Reject stale turn permissions before dispatch, without returning any secrets."""
+    def check_assignment(self, org_id, provider, capability, expected):
+        """Reject a changed provider assignment or connection before dispatch, without returning any secrets. Whether
+        the turn may use web tools at all is the turn's policy, checked by the registry."""
         with self.read() as db:
             policy = db.get(ToolSettings, org_id)
             connection = db.get(ToolConnection, (org_id, provider))
             if (
-                not policy or not policy.draft_switches.get("web", True) or getattr(policy, capability) != provider or policy.web_call_limit != limit
+                not policy or getattr(policy, capability) != provider
                 or not connection or not connection.verified or connection.tested_at != expected["tested_at"]
                 or connection.restrict_websites != expected["restrict_websites"]
                 or connection.websites != expected["origins"]

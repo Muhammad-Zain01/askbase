@@ -1,4 +1,4 @@
-"""Release comparison with real indexing, agent and Ragas, and synthetic model responses."""
+"""Version comparison with real indexing, agent and Ragas, and synthetic model responses."""
 from collections import Counter
 from contextlib import contextmanager
 from decimal import Decimal
@@ -48,10 +48,10 @@ def check_journey(engine: Engine, requests: list):
             return db.execute(text(query), {"org": org}).all()
 
         turns = scoped("select content, retrieval from messages where org_id=:org and role='assistant' order by position")
-        assert [r["target"] for _, r in turns] == ["draft", "draft", "draft", "r1"]
+        assert [r["target"] for _, r in turns] == ["draft", "draft", "draft", "v1"]
         assert [answer for answer, _ in turns] == ["Seven days. [1]", "30 days. [1]", "45 days. [1]", "30 days. [1]"]
         visitors = scoped("""
-            select release, answer, feedback, promoted_case_id from visitor_exchanges where org_id=:org
+            select version, answer, feedback, promoted_case_id from visitor_exchanges where org_id=:org
         """)
         assert len(visitors) == 6 and all(r == 1 and a == "30 days. [1]" for r, a, _, _ in visitors)
         promoted, = [row for row in visitors if row.promoted_case_id]
@@ -65,7 +65,7 @@ def check_journey(engine: Engine, requests: list):
 
     chats = [body for path, body in requests if path.endswith("/chat/completions")]
     offers = Counter(tuple(sorted(tool["function"]["name"] for tool in body["tools"])) for body in chats)
-    assert offers == {("date_difference", "retrieve_knowledge"): 6, ("retrieve_knowledge",): 18}
+    assert offers == {("day_count", "retrieve_knowledge"): 6, ("retrieve_knowledge",): 18}
     assert sum("Use the revised policy" in body["messages"][0]["content"] for body in chats) == 4
 
 
@@ -79,7 +79,7 @@ def check_activity(event, frames):
             assert "activity" not in data.get("retrieval", data)
         elif turn >= 2:
             item, = data["retrieval"]["activity"]
-            assert item["name"] == ("retrieve_knowledge" if turn == 2 else "date_difference")
+            assert item["name"] == ("retrieve_knowledge" if turn == 2 else "day_count")
             assert item["status"] == "complete" and item["elapsed"] >= 0 and item["count"] == 1
 
 
@@ -109,7 +109,7 @@ def check_chat(engine: Engine, case: str, frames: list, requests: list):
                 "select retrieval from messages where role='assistant' order by position"
             ))
             assert [(t["requested_target"], t["target"]) for t in traces] == [
-                ("latest", "r1"), ("r1", "r1"), *([("draft", "draft")] * 4)
+                ("latest", "v1"), ("v1", "v1"), *([("draft", "draft")] * 4)
             ]
             assert connection.scalar(text("select count(*) from visitor_exchanges")) == 2
         assert [kind for _, kind in frames].count("tool.called") == 2

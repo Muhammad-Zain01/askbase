@@ -15,7 +15,7 @@ class FakeAdapter:
         self.outcome = None
         self.lock = Lock()
 
-    def send(self, credentials: dict, thread_key: str, text: str) -> None:
+    def send(self, credentials: dict, thread_key: str, text: str, reply: dict | None = None) -> None:
         with self.lock:
             self.attempts += 1
         if self.outcome is not None:
@@ -28,13 +28,14 @@ def inbound(external_id="E1", *, sender="U1", thread="T1", text="How long?", bot
     return Inbound(external_id=external_id, thread_key=thread, sender=sender, text=text, bot=bot)
 
 
-def add_channel(database, providers, org_id: str, *, allowed=("U1",), enabled=True, secret: dict | None = None,
-                kind="slack") -> None:
-    """A row of the test-only kind. `providers` encrypts the secret as the application does."""
+def add_channel(database, providers, org_id: str, *, name="Slack", allowed=("U1",), enabled=True,
+                secret: dict | None = None, kind="slack") -> str:
+    """A row of the test-only kind, returning its id. `providers` encrypts the secret as the application does."""
     encrypted = providers.encrypt(json.dumps(secret)) if secret else None
+    channel_id = f"channel-{org_id}-{name}"
     with database() as db:
         db.execute("""
-            insert into channels (id, org_id, kind, enabled, config, secret, state, updated_at)
-            values (%s, %s, %s, %s, %s::json, %s, '{}'::json, 't')
-        """, (f"channel-{org_id}-{kind}", org_id, kind, enabled, json.dumps({"allowed_users": list(allowed)}), encrypted))
-
+            insert into channels (id, org_id, kind, name, enabled, config, secret, state, updated_at)
+            values (%s, %s, %s, %s, %s, %s::json, %s, '{}'::json, 't')
+        """, (channel_id, org_id, kind, name, enabled, json.dumps({"allowed_users": list(allowed)}), encrypted))
+    return channel_id

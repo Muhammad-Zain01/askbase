@@ -1,5 +1,6 @@
 """Explicit browser suite. Run from backend with PYTHONPATH=. and disposable services."""
 import argparse
+import base64
 import os
 import socket
 import subprocess
@@ -27,7 +28,7 @@ from app.agent_events.wire import frame
 from app.application import create_app
 from app.core.config import Settings
 from app.core.providers import PROVIDERS
-from app.repositories.vector_repository import Target, VectorRepository
+from app.repositories.vector_repository import VectorRepository
 from app.workers.worker import run_worker
 from assistant_fixture import check_assistant, simulated_tools
 from chat_fixture import check_activity, check_chat, simulated_judge
@@ -36,10 +37,14 @@ from dispatch_fixture import (
     ControlledProvider, PausedAnswer, check_offers, observe_cancellation, observe_dispatch, race_scripts,
 )
 from knowledge_fixture import check_knowledge, website
+from gmail_fixture import check_gmail, simulated_gmail, worker_adapters
 from slack_fixture import check_slack, simulated_slack
-from support import ProviderHandler
+from push_fixture import check_push, push_servers, push_worker
+from support import ProviderHandler, call, final
 from tests.postgres import test_schema
+from tool_adapters import day_tool
 from usage_fixture import WebsiteConnection, check_usage, generation_workload, seed_usage, structured_reply
+from word_fixture import paragraph, word
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -52,9 +57,12 @@ class Expected:
     failed: int = 0
     ingestion: int = 0
     evaluation: int = 0
+    deliveries: int = 0
 
 
 CASES = {
+    "SBR": Expected(embeddings=1, ingestion=1, chat=12, streams=9),
+    "SB": Expected(embeddings=1, ingestion=1, chat=3, streams=3),
     "E7-setup": Expected(),
     "E6-B": Expected(),
     "E5-D": Expected(),
@@ -81,6 +89,9 @@ CASES = {
     "E3-C": Expected(),
     "E3-D": Expected(embeddings=7, chat=13, streams=5, ingestion=1, evaluation=1),
     "E3-E": Expected(embeddings=1, ingestion=1),
+    "E3-F": Expected(embeddings=1, ingestion=1),
+    "E3-G": Expected(embeddings=1, ingestion=1, chat=2),
+    "E3-H": Expected(embeddings=3, ingestion=1, chat=4, deliveries=1),
 }
 FRONTEND = Path(__file__).resolve().parents[2] / "frontend"
 
@@ -108,12 +119,17 @@ def worker(config: Settings, provider_url: str, ready, case: str) -> None:
     with (ExitStack() as stack,
           observe_dispatch(case, worker=True),
           simulated_judge(case)):
+        stack.enter_context(day_tool())
         if case == "E5-B":
             stack.enter_context(patch("app.services.ragas_service.question_generator", generation_workload))
             stack.enter_context(patch("app.services.website_crawler.public_addresses", return_value=["192.0.2.1"]))
             stack.enter_context(patch("app.services.website_crawler.http.client.HTTPSConnection", WebsiteConnection))
         else:
             stack.enter_context(patch("app.services.website_crawler.fetch", website(case)))
+        if case == "E3-H":
+            stack.enter_context(push_worker())
+        elif adapters := worker_adapters():  # The worker checks mailboxes, so it must reach the local mail servers.
+            stack.enter_context(patch("app.composition.channel_adapters", adapters))
         run_worker(config)
         if case == "E5-B":
             assert WebsiteConnection.requests == ["/robots.txt", "/"]
@@ -170,6 +186,47 @@ def model(case: str):
         if case == "E4-C":
             provider.chat_usage = {"prompt_tokens": 50, "completion_tokens": 10, "total_tokens": 60, "cost": 0.003}
             provider.scripts = {"stop": PausedAnswer(), "disconnect": PausedAnswer()}
+        if case in ("SB", "SBR"):
+            def submit(body):
+                tools = [t["function"] for t in body["tools"] if t["function"]["name"].startswith("supabase_")]
+                if case == "SBR":
+                    import re
+
+                    question = next(m["content"] for m in reversed(body["messages"]) if m["role"] == "user")
+                    if question == "Submit open":
+                        provider.exposures = [*getattr(provider, "exposures", []), len(tools)]
+                    if body["messages"][-1]["role"] == "tool":
+                        if question == "Count open":
+                            assert "count" in body["messages"][-1]["content"]
+                            return final("Count checked. [1]", [1])
+                        assert "slot" in body["messages"][-1]["content"]
+                        return final("Slot available. [1]", [1])
+                    if question == "Count open":
+                        tool, = [t for t in tools if not t["parameters"]["properties"]]
+                        return call(tool["name"])
+                    if question.startswith("Close "):
+                        tool, = [t for t in tools if "reference" in t["parameters"]["properties"]]
+                        return call(tool["name"], reference=question.split()[1])
+                    match = re.search(r"(Check|Book) (slot[a-f0-9]+)", question)
+                    if match:
+                        assert len(tools) == 3
+                        if match[1] == "Check":
+                            tool, = [t for t in tools if "code" in t["parameters"]["properties"]]
+                            return call(tool["name"], code=match[2])
+                        tool, = [t for t in tools if "slot_code" in t["parameters"]["properties"]]
+                        return call(tool["name"], slot_code=match[2], email="test@example.invalid")
+                tool, = [t for t in tools if "description" in t["parameters"]["properties"]]
+                return call(tool["name"], description="open")
+            provider.structured = submit
+        if case == "E3-G":
+            def write_note(body):
+                if body["messages"][-1]["role"] == "tool":
+                    return final("Added. [1]", [1])
+                tool, = body["tools"]
+                assert tool["function"]["name"].startswith("api_Notes_request_")
+                return call(tool["function"]["name"], title="Delivery")
+
+            provider.structured = write_note
         if case == "E5-B":
             provider.structured = structured_reply
             provider.chat_usage = {"prompt_tokens": 50, "completion_tokens": 10, "total_tokens": 60, "cost": 0.003}
@@ -199,8 +256,8 @@ def verify(engine: Engine, vectors: VectorRepository, case: str) -> None:
             assert rows("select status from evaluation_runs") == [("completed",)]
             result, = rows("select status, data from evaluation_results")
             assert result.status == "completed" and result.data["metrics"]["expected_behavior"]["value"] == 1
-            assert sorted(rows("select number, point_count from releases")) == [(1, 1), (2, 1)]
-            assert rows("select release, feedback from visitor_exchanges") == [(2, "up")]
+            assert sorted(rows("select number, point_count from versions")) == [(1, 1), (2, 1)]
+            assert rows("select version, feedback from visitor_exchanges") == [(2, "up")]
             # Keep the rated exchange inside retention but outside a seven-day window.
             aged = (datetime.now(timezone.utc) - timedelta(days=10)).isoformat()
             db.execute(text("update visitor_exchanges set created_at = :at where org_id = :org"),
@@ -211,11 +268,11 @@ def verify(engine: Engine, vectors: VectorRepository, case: str) -> None:
             citation, = next(row.citations for row in messages if row.role == "assistant")
             assert citation["filename"] == "policy.md"
             assert citation["text"] == "Returns are accepted within 30 days."
-            assert rows("select review_status from evaluation_cases") == [("approved",)]
+            assert sorted(rows("select review_status from evaluation_cases")) == [("approved",), ("pending",)]
             assert rows("select status from evaluation_jobs") == [("completed",)]
         else:
             assert not rows("select id from evaluation_jobs")
-    passage, = vectors.passages(org, Target.draft())
+    passage, = vectors.passages(org, "draft")
     assert passage["text"] == "Returns are accepted within 30 days."
 
 
@@ -224,8 +281,8 @@ def cleanup(engine: Engine, vectors: VectorRepository) -> None:
         orgs = db.execute(text("select id from organizations")).scalars().all()
     for org in orgs:
         for number in (1, 2):
-            if vectors.release_exists(org, number):
-                vectors.delete_release(org, number)
+            if vectors.snapshot_exists(org, number):
+                vectors.delete_snapshot(org, number)
         vectors.reset_draft(org)
 
 
@@ -277,6 +334,13 @@ def run(case: str, width: int) -> None:
         engine = resources.enter_context(test_schema())
         config = Settings(database_url=engine.url.set(drivername="postgresql").render_as_string(hide_password=False),
                           data_dir=directory, redis_url=broker, qdrant_url=url)
+        if os.getenv("ASKBASE_TEST_FRONTEND"):
+            config = replace(config, frontend_dir=Path(os.environ["ASKBASE_TEST_FRONTEND"]))
+        if case in ("SB", "SBR"):
+            from supabase_fixture import browser_gateway
+            gateway = browser_gateway(resources, booking=case == "SBR")
+
+            config = replace(config, supabase_tools=True)
         vectors = VectorRepository(client, directory, config.max_chunks)
         resources.callback(cleanup, engine, vectors)
         provider = resources.enter_context(model(case))
@@ -303,13 +367,22 @@ def run(case: str, width: int) -> None:
             return encoded
 
         resources.enter_context(patch("app.agent_events.stream.frame", capture))
+        resources.enter_context(day_tool())
         slack = resources.enter_context(simulated_slack(case))
+        gmail = resources.enter_context(simulated_gmail(case))
+        if case == "E3-H":
+            push = resources.enter_context(push_servers())
         with (running_worker(config, provider_url, case), serving(config) as origin,
               dashboard_fixture(origin, config.database_url, case), simulated_tools(case), metrics(url), observe_dispatch(case)):
             if case in ("E5-D", "E5-E"):
                 seed_usage(origin, config.database_url, case)
+            env = os.environ.copy()
+            if case == "SBR":
+                env["TEST_SLOTS"] = ",".join(gateway.slots)
+            if case == "E2-A":
+                env["TEST_DOCX"] = base64.b64encode(word(paragraph("Fixture beta"))).decode("ascii")
             subprocess.run(["node", str(FRONTEND / "e2e/workspace.cjs"), origin, case, str(width), provider_url],
-                           check=True, timeout=120)
+                           check=True, timeout=120, env=env)
         starts = [run for run, kind in frames if kind == "run.started"]
         ends = [run for run, kind in frames if kind in ("run.failed", "run.completed", "run.cancelled")]
         expected = CASES[case]
@@ -326,7 +399,17 @@ def run(case: str, width: int) -> None:
             assert starts == ends
         assert len(set(starts)) == len(starts) == expected.streams
         assert sum(kind == "run.failed" for _, kind in frames) == expected.failed
-        if case == "E7-setup":
+        if case in ("SB", "SBR"):
+            gateway.verify()
+            if case == "SBR":
+                assert provider.exposures == [5, 3, 3]
+            assert len(gateway.receipts) == (5 if case == "SBR" else 2)
+            # Builder checks a count and, in SQL mode, both empty and matching reads.
+            assert sum(d["op"] == "execute" for d in gateway.calls) == (11 if case == "SBR" else 3)
+            with engine.connect() as db:
+                assert sorted(db.exec_driver_sql("select status from supabase_actions where encrypted is null").scalars()) == [
+                    *(["completed"] * len(gateway.receipts)), "declined"]
+        elif case == "E7-setup":
             with engine.connect() as db:
                 assert db.exec_driver_sql("""
                     SELECT provider,embedding_provider,values->>'judge_provider' FROM organization_settings s
@@ -351,15 +434,21 @@ def run(case: str, width: int) -> None:
             check_knowledge(engine, vectors, case)
         elif case.startswith("E4-"):
             check_chat(engine, case, frames, provider.requests)
+        elif case == "E3-H":
+            check_push(engine, *push)
         elif case == "E3-E":
             check_slack(engine, slack)
+        elif case == "E3-F":
+            check_gmail(engine, gmail)
         elif case.startswith("E3-"):
             check_assistant(engine, case, provider.requests)
             check_offers(case, provider.requests)
         else:
             verify(engine, vectors, case)
         print(case, width, "dispatches", dict(calls), "model", dict(Counter(p for p, _ in provider.requests)))
-        assert calls == Counter({"askbase.ingest": expected.ingestion, "askbase.evaluate": expected.evaluation})
+        # Only API submissions are observed here. Mailbox polling submits from inside the worker.
+        assert calls == Counter({"askbase.ingest": expected.ingestion, "askbase.evaluate": expected.evaluation,
+                                 "askbase.deliver": expected.deliveries})
         assert Counter(path for path, _ in provider.requests) == Counter({
             "/api/v1/embeddings": expected.embeddings, "/api/v1/chat/completions": expected.chat,
         })
@@ -370,6 +459,6 @@ def run(case: str, width: int) -> None:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("case", choices=CASES)
-    parser.add_argument("width", type=int, choices=[360, 1440])
+    parser.add_argument("width", type=int, choices=[360, 767, 768, 1440])
     args = parser.parse_args()
     run(args.case, args.width)

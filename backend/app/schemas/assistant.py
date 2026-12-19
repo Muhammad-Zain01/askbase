@@ -47,6 +47,8 @@ class AssistantResponse(BaseModel):
 
 
 class PublicAssistant(BaseModel):
+    welcome: str | None = None
+    autofocus: bool | None = None
     name: str
     show_sources: bool
 
@@ -83,5 +85,5 @@ class VisitorAnswer(BaseModel):
     # answered: grounded in the documents; conversation: a greeting or thanks; no_answer: the documents do not say.
     status: Literal["answered", "conversation", "no_answer"]
     citations: list[Citation]
-    # The release the answer came from.
-    release: int
+    # The version the answer came from.
+    version: int

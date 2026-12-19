@@ -3,12 +3,17 @@ import type {BadgeTone} from '@/ui/badge';
 
 export const ANSWER_STATUS: Record<Exchange['status'], {label: string; tone: BadgeTone}> = {
   pending: {label: 'Responding', tone: 'primary'},
-  answered: {label: 'Answered', tone: 'success'},
+  answered: {label: 'Answered', tone: 'neutral'},
   conversation: {label: 'Chat', tone: 'neutral'},
   no_answer: {label: 'Unanswered', tone: 'warning'},
 };
 
 export const FEEDBACK_LABEL: Record<NonNullable<Exchange['feedback']>, string> = {up: 'Helpful', down: 'Not helpful'};
 
-/** What the Visitors lists call each channel. */
-export const CHANNEL_LABEL: Record<VisitorChannel, string> = {web: 'Web chat', api: 'API', slack: 'Slack'};
+/** What the Conversations lists call each kind of channel. */
+export const CHANNEL_LABEL: Record<VisitorChannel, string> = {web: 'Web chat', widget: 'Widget', api: 'API', slack: 'Slack', gmail: 'Gmail'};
+
+/** The channel's own name, or its kind once it has been removed: its conversations stay. */
+export function channelLabel(item: {channelKind: VisitorChannel; channelName: string | null}): string {
+  return item.channelName ?? `${CHANNEL_LABEL[item.channelKind]} (removed)`;
+}

@@ -11,6 +11,7 @@ from openai import APIStatusError, APITimeoutError
 from app.core.errors import register_error_handlers, safe_error_message
 from support import ProviderHandler, chat_frames
 from test_assistant import AssistantCase
+from tests.version_names import named
 
 PRIVATE = "private-provider-sentinel"
 REQUEST = httpx.Request("POST", "https://service.invalid/" + PRIVATE)
@@ -54,7 +55,8 @@ def test_untrusted_retry_delay_is_not_reflected():
 
 class FailureBoundaryTests(AssistantCase):
     def test_bad_origin_gets_a_safe_message_without_the_input(self):
-        result = self.client.patch(self.channel_url("web"), json={"config": {"allowed_origins": ["https://example.org/" + PRIVATE]}})
+        self.client.post(f"{self.base}/channels", json={"kind": "widget", "name": "Shop"}).raise_for_status()
+        result = self.client.patch(self.channel_url("widget"), json={"config": {"allowed_origins": ["https://example.org/" + PRIVATE]}})
         assert result.status_code == 422
         assert result.json()["detail"] == "Enter a website origin such as https://example.com."
         assert PRIVATE not in result.text
@@ -105,7 +107,7 @@ class FailureBoundaryTests(AssistantCase):
         assert result.status_code == 422
         assert "model" in result.json()["detail"]
         assert self.client.patch(self.base + "/settings", json={"chunk_size": 500}).is_success
-        response = self.client.post(self.base + "/releases")
+        response = self.client.post(self.base + "/versions", json=named())
         assert response.status_code == 409
         assert "index" in response.json()["detail"].lower()
         assert self.provider.requests == []

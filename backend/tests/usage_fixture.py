@@ -69,7 +69,7 @@ def check_usage(engine, case):
                 for channel, n in (("import", 1), ("ingestion", 1), ("reindex", 2)):
                     for operation in ("embed_document", "extract", "vector_write"):
                         expected[channel, operation] = n
-                for channel in ("draft", "release", "hosted", "response_api", "evaluation"):
+                for channel in ("draft", "version", "hosted", "response_api", "evaluation"):
                     expected[channel, "answer"] = 2
                     expected[channel, "embed_query"] = 1
                     expected[channel, "vector_search"] = 1

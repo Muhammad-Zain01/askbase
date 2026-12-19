@@ -1,0 +1,86 @@
+import {useState} from 'react';
+import {useOrgId} from '@/features/organizations/organization-context';
+import {testGmail, updateChannel, type Channel, type GmailChannel} from '@/lib/api';
+import {Field, Input} from '@/ui/input';
+import {PasswordInput} from '@/ui/password-input';
+import {ChannelPanel, ChannelSection} from '../channel-section';
+import {useSectionSave} from '../use-section-save';
+import {parseSenders} from '../senders';
+import {sameUsers} from '../slack-users';
+import {ChannelCredentials} from './channel-credentials';
+import {ConnectionTestSection} from './connection-test';
+
+const SENDERS_HINT = 'Separate email addresses or domains like @example.com with commas. Leave this blank to answer everyone who emails this account.';
+
+export function GmailSections({channel, onChanged, onReload}: {channel: GmailChannel; onChanged: (channel: Channel) => void; onReload: () => void}) {
+  const orgId = useOrgId();
+  return (
+    <>
+      <ChannelPanel title="Account" description="AskBase checks the inbox about once a minute and replies in the same thread.">
+        <p className="text-sm">
+          Answering as <span className="font-mono break-all">{channel.address}</span>.
+        </p>
+      </ChannelPanel>
+      <AllowedSenders channel={channel} onChanged={onChanged} />
+      <ChannelCredentials channel={channel} onChanged={onChanged} />
+      <ConnectionTestSection
+        provider="Gmail"
+        ask="Sign in to Gmail with the saved app password."
+        progress="Signing in to read and send mail."
+        run={async () => `Signed in as ${(await testGmail(orgId, channel.id)).address}.`}
+        onTested={onReload}
+      />
+    </>
+  );
+}
+
+function AllowedSenders({channel, onChanged}: {channel: GmailChannel; onChanged: (channel: Channel) => void}) {
+  const orgId = useOrgId();
+  const [text, setText] = useState<string | null>(null);
+  const save = useSectionSave();
+  const shown = text ?? channel.allowedUsers.join(', ');
+  const parsed = parseSenders(shown);
+  const dirty = !!parsed.error || !sameUsers(parsed.users, channel.allowedUsers);
+  return (
+    <ChannelSection
+      title="Allowed senders"
+      dirty={dirty}
+      canSave={!parsed.error}
+      save={save}
+      onSave={() => void save.run(async () => { onChanged(await updateChannel(orgId, channel.id, {allowedUsers: parsed.users})); setText(null); })}
+      onDiscard={() => { setText(null); save.reset(); }}
+    >
+      <Field label="Allowed senders" optional error={parsed.error || undefined} hint={SENDERS_HINT}>
+        {(props) => <Input {...props} value={shown} autoComplete="off" placeholder="ann@example.com, @example.org" onChange={(event) => { setText(event.target.value); save.edited(); }} />}
+      </Field>
+    </ChannelSection>
+  );
+}
+
+export interface GmailFields {
+  address: string;
+  password: string;
+  people: string;
+}
+
+export function GmailConnectionFields({value, error, onChange}: {
+  value: GmailFields;
+  error: string;
+  onChange: (patch: Partial<GmailFields>) => void;
+}) {
+  const {address, password, people} = value;
+  return (
+    <>
+      <p className="text-xs text-muted">Use a separate Gmail account with 2-Step Verification. Create an app password under Security → App passwords. AskBase checks for new mail about once a minute and replies in the same thread. It skips mail already in the inbox.</p>
+      <Field label="Gmail address" info="The account the assistant reads and answers from. An address can be connected once.">
+        {(props) => <Input {...props} type="email" value={address} autoComplete="off" placeholder="assistant@gmail.com" onChange={(event) => onChange({address: event.target.value})} />}
+      </Field>
+      <Field label="App password" info="The 16 letters Google shows, with or without spaces.">
+        {(props) => <PasswordInput {...props} value={password} autoComplete="off" onChange={(event) => onChange({password: event.target.value})} />}
+      </Field>
+      <Field label="Allowed senders" optional error={error || undefined} hint={SENDERS_HINT}>
+        {(props) => <Input {...props} value={people} autoComplete="off" placeholder="ann@example.com, @example.org" onChange={(event) => onChange({people: event.target.value})} />}
+      </Field>
+    </>
+  );
+}

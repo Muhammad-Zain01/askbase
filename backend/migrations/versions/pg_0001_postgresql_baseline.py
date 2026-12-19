@@ -17,7 +17,7 @@ def upgrade() -> None:
     op.create_table('organizations',
     sa.Column('id', sa.Text(), nullable=False),
     sa.Column('name', sa.Text(), nullable=False),
-    sa.Column('last_release_number', sa.Integer(), server_default='0', nullable=False),
+    sa.Column('last_version_number', sa.Integer(), server_default='0', nullable=False),
     sa.Column('created_at', sa.Text(), nullable=False),
     sa.Column('updated_at', sa.Text(), nullable=False),
     sa.PrimaryKeyConstraint('id')
@@ -191,19 +191,23 @@ def upgrade() -> None:
     sa.ForeignKeyConstraint(['org_id'], ['organizations.id'], ),
     sa.PrimaryKeyConstraint('org_id', 'provider')
     )
-    op.create_table('releases',
+    op.create_table('versions',
     sa.Column('id', sa.Text(), nullable=False),
-    sa.Column('name', sa.Text(), nullable=True),
+    sa.Column('name', sa.Text(), nullable=False),
+    sa.Column('note', sa.Text(), nullable=True),
     sa.Column('number', sa.Integer(), nullable=False),
+    sa.Column('snapshot', sa.Integer(), nullable=False),
     sa.Column('settings', sa.JSON(), nullable=False),
+    sa.Column('tools', sa.JSON(), nullable=False),
     sa.Column('point_count', sa.Integer(), nullable=False),
     sa.Column('created_at', sa.Text(), nullable=False),
     sa.Column('org_id', sa.Text(), nullable=False),
     sa.ForeignKeyConstraint(['org_id'], ['organizations.id'], ),
     sa.PrimaryKeyConstraint('id'),
-    sa.UniqueConstraint('org_id', 'number', name='uq_releases_org_number')
+    sa.UniqueConstraint('org_id', 'name', name='uq_versions_org_name'),
+    sa.UniqueConstraint('org_id', 'number', name='uq_versions_org_number')
     )
-    op.create_index(op.f('ix_releases_org_id'), 'releases', ['org_id'], unique=False)
+    op.create_index(op.f('ix_versions_org_id'), 'versions', ['org_id'], unique=False)
     op.create_table('sign_in_events',
     sa.Column('id', sa.Text(), nullable=False),
     sa.Column('user_id', sa.Text(), nullable=True),
@@ -364,7 +368,7 @@ def upgrade() -> None:
     sa.Column('id', sa.Text(), nullable=False),
     sa.Column('previous_exchange_id', sa.Text(), nullable=True),
     sa.Column('conversation_id', sa.Text(), nullable=False),
-    sa.Column('release', sa.Integer(), nullable=False),
+    sa.Column('version', sa.Integer(), nullable=False),
     sa.Column('question', sa.Text(), nullable=False),
     sa.Column('answer', sa.Text(), nullable=False),
     sa.Column('status', sa.Text(), nullable=False),
@@ -414,8 +418,8 @@ def downgrade() -> None:
     op.drop_table('tool_connections')
     op.drop_index('ix_sign_in_events_user_created', table_name='sign_in_events')
     op.drop_table('sign_in_events')
-    op.drop_index(op.f('ix_releases_org_id'), table_name='releases')
-    op.drop_table('releases')
+    op.drop_index(op.f('ix_versions_org_id'), table_name='versions')
+    op.drop_table('versions')
     op.drop_table('provider_credentials')
     op.drop_table('organization_settings')
     op.drop_index(op.f('ix_memberships_user_id'), table_name='memberships')

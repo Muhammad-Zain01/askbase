@@ -64,7 +64,7 @@ it('rejects invalid tool results and truncated streams', async () => {
 afterEach(() => { vi.restoreAllMocks(); });
 
 const ask = () => askQuestion('org', 'Hi', null, 'draft');
-const visit = () => askVisitorQuestion('org', 'Hi');
+const visit = () => askVisitorQuestion({id: 'org', kind: 'web'}, 'Hi');
 const headers = {'Content-Type': 'text/event-stream; charset=utf-8'};
 
 it.each([ask, visit])('sanitizes dropped and malformed streams for %s', async (send) => {

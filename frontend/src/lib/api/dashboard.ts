@@ -8,6 +8,15 @@ const daily = z.union([
   z.strictObject({day, coverage: z.literal('unavailable'), answered: z.null(), conversation: z.null(), no_answer: z.null()}),
 ]);
 
+// Each enabled channel and the version it serves. A pinned channel always has one.
+const serving = z.strictObject({
+  id: z.string(),
+  name: z.string(),
+  kind: z.enum(['web', 'widget', 'api', 'slack', 'gmail']),
+  version: z.int().positive().nullable(),
+  pinned: z.boolean(),
+}).refine((channel) => !channel.pinned || channel.version !== null);
+
 const dashboard = z.strictObject({
   days: z.literal([7, 30]),
   timezone: z.literal('UTC'),
@@ -15,8 +24,7 @@ const dashboard = z.strictObject({
   effective_from: z.iso.datetime(),
   computed_at: z.iso.datetime(),
   published: z.boolean(),
-  release: z.int().positive().nullable(),
-  pinned: z.boolean(),
+  serving: z.array(serving),
   active_conversations: count,
   completed: count,
   unanswered: count,
@@ -24,7 +32,6 @@ const dashboard = z.strictObject({
   down: count,
   daily: z.array(daily).max(30),
 }).refine((data) => {
-  if (data.pinned && data.release === null) return false;
   if (data.days !== data.daily.length || data.active_conversations > data.completed || data.up + data.down > data.completed) return false;
   const start = Date.parse(data.requested_from);
   const effective = Date.parse(data.effective_from);

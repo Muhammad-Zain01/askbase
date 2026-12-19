@@ -11,7 +11,7 @@ const MAX_HEIGHT = 200;
  * The question box: Enter sends, Shift+Enter adds a line. It grows with the text up to a limit. `disabled` locks it
  * while the conversation cannot take a question (its messages are still loading, say).
  */
-export function Composer({value, onChange, onSubmit, onStop, pending, disabled = false}: {value: string; onChange: (value: string) => void; onSubmit: () => void; onStop: () => void; pending: boolean; disabled?: boolean}) {
+export function Composer({value, onChange, onSubmit, onStop, pending, disabled = false, focusOnLoad = true}: {value: string; onChange: (value: string) => void; onSubmit: () => void; onStop: () => void; pending: boolean; disabled?: boolean; focusOnLoad?: boolean}) {
   const textarea = useRef<HTMLTextAreaElement>(null);
   const canSend = value.trim().length > 0 && !pending && !disabled;
 
@@ -24,8 +24,8 @@ export function Composer({value, onChange, onSubmit, onStop, pending, disabled =
 
   // Focus the box whenever it becomes usable (on arrival, and once a conversation has loaded).
   useEffect(() => {
-    if (!disabled) textarea.current?.focus();
-  }, [disabled]);
+    if (focusOnLoad && !disabled) textarea.current?.focus();
+  }, [disabled, focusOnLoad]);
 
   const submit = (event: FormEvent) => {
     event.preventDefault();

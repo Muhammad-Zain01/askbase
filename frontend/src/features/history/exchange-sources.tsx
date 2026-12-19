@@ -26,18 +26,24 @@ export function ExchangeSources({exchange}: {exchange: Exchange}) {
     <ul aria-label="Sources" className="mt-2.5 flex flex-wrap gap-1.5">
       {exchange.sources.map((source, index) => {
         const title = source.source_title || source.filename;
-        const location = source.page === null ? passageLocation(source) : `${passageLocation(source)} · Chunk ${source.chunk}`;
+        const external = source.kind === 'tool' || source.kind === 'web';
+        const location = external ? sourceDetail(source) : source.page === null ? passageLocation(source) : `${passageLocation(source)} · Chunk ${source.chunk}`;
         return (
           <li key={index} className="max-w-full">
             <Sheet>
               <SheetTrigger asChild>
                 <SourceChip number={index + 1} title={title} detail={sourceDetail(source)} />
               </SheetTrigger>
-              <SheetContent title={title} description={`${location} · Release ${exchange.release}`}>
+              <SheetContent title={title} description={`${location} · Version ${exchange.version}`}>
                 {source.source_url?.match(/^https?:\/\//i) ? (
                   <a href={source.source_url} target="_blank" rel="noreferrer" className="mb-3 block text-xs wrap-anywhere text-link">{source.source_url}</a>
                 ) : null}
-                <SourcePassage exchangeId={exchange.id} sourceIndex={index} />
+                {!external && (
+                  <p className="mb-3 text-xs text-muted">Source {index + 1} is a reference from this reply. Chunk {source.chunk} is the numbered passage in the saved document.</p>
+                )}
+                {external
+                  ? <p className="text-sm text-muted">The original result is not stored in conversation history.</p>
+                  : <SourcePassage exchangeId={exchange.id} sourceIndex={index} />}
               </SheetContent>
             </Sheet>
           </li>

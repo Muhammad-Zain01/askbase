@@ -28,7 +28,7 @@ def upgrade() -> None:
         sa.Column("model", sa.Text()),
         sa.Column("job_id", sa.Uuid()),
         sa.Column("run_id", sa.Uuid()),
-        sa.Column("release", sa.Integer()),
+        sa.Column("version", sa.Integer()),
         sa.Column("status", sa.Text(), nullable=False),
         sa.Column("quantities", JSONB(), nullable=False),
         sa.Column("basis", sa.Text(), nullable=False),

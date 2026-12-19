@@ -48,25 +48,25 @@ already connected.
 ### 🧩 Your tools
 
 - Web search, news, page reading, site mapping, crawling and research through Firecrawl or Context.dev.
-- Connect read-only MCP servers and custom HTTPS GET APIs, or add tools in Python.
+- Connect read-only MCP servers and custom HTTPS APIs that read or change data, or add tools in Python.
 - Owners and admins can switch individual tools on or off for draft chat.
 - Each reply runs within a fixed budget of tool calls, model calls and time.
 
-Tools run in the workspace's draft chat today. Published assistants answer from your knowledge only.
+Draft chat follows those switches. A published version uses only the web, MCP and API tools you chose for it.
 
 ### 🧪 Built-in evaluations
 
 - Generate test questions from your sources, or write your own, and approve the ones you trust.
 - Score answers with Ragas, and measure retrieval against passages you label.
-- Compare your draft with a published release before visitors see a change.
+- Compare your draft with a published version before visitors see a change.
 
 ### 🚢 And everything around it
 
 | | |
 | --- | --- |
-| **Dashboard** | See the release Web chat serves, daily visitor activity, unanswered questions and feedback. Owners and admins can also review usage and spend. |
-| **Releases** | Work on a private draft, publish a fixed copy and pin a channel to an earlier one when needed. |
-| **Channels** | Turn on a hosted chat page, a website widget, OpenAI-compatible Chat Completions and Responses for text, and Slack for allowed people, each with its own switch. |
+| **Dashboard** | See the version each enabled channel serves, daily visitor activity, unanswered questions and feedback. Owners and admins can also review usage and spend. |
+| **Versions** | Work on a private draft, publish a fixed copy and pin a channel to an earlier one when needed. |
+| **Channels** | Turn on a hosted chat page, a website widget, OpenAI-compatible Chat Completions and Responses for text, and Slack and Gmail for allowed people, each with its own switch. |
 | **Visitor history** | Review conversations and feedback, and turn questions into test cases. |
 | **Teams** | Each organization has its own sources, settings and member roles. |
 | **Models** | Choose OpenAI, Anthropic, Gemini or OpenRouter for chat. Configure indexing and evaluation models separately. |
@@ -91,18 +91,18 @@ Tools run in the workspace's draft chat today. Published assistants answer from 
       <b>🧪 Evaluations</b><br><sub>Approve the questions you trust, then run them.</sub>
     </td>
     <td align="center">
-      <img src="docs/screenshots/releases.png" alt="List of published releases"><br>
-      <b>🚢 Releases</b><br><sub>Visitors only see what you publish.</sub>
+      <img src="docs/screenshots/versions.png" alt="List of published versions"><br>
+      <b>🚢 Versions</b><br><sub>Visitors only see what you publish.</sub>
     </td>
   </tr>
   <tr>
     <td align="center">
       <img src="docs/screenshots/hosted.png" alt="Hosted public assistant page"><br>
-      <b>🤖 Hosted assistant</b><br><sub>A public chat page for your latest release.</sub>
+      <b>🤖 Hosted assistant</b><br><sub>A public chat page for a published version.</sub>
     </td>
     <td align="center">
       <img src="docs/screenshots/visitors.png" alt="Visitor conversations with feedback"><br>
-      <b>👀 Visitors</b><br><sub>See what people ask and how they rate the answers.</sub>
+      <b>👀 Conversations</b><br><sub>See what people ask and how they rate the answers.</sub>
     </td>
   </tr>
 </table>
@@ -181,14 +181,14 @@ Register it in `backend/app/tools/registry.py`:
 ```python
 from app.tools.orders import orders_group
 
-DRAFT_GROUPS = (web_group, remote_group, date_group, orders_group)
+DRAFT_GROUPS = (web_group, remote_group, orders_group)
 ```
 
 </details>
 
 Restart the backend and enable the operation in **Tools** for each organization that needs it.
 Check the organization and the signed-in user before returning private data. `turn.org_id` and `turn.user_id` are
-bound by the server. [`test_tool_registry.py`](backend/tests/test_tool_registry.py) shows a fuller adapter with call
+bound by the server. [`tool_adapters.py`](backend/tests/tool_adapters.py) holds a fuller test adapter with call
 limits and revocation.
 
 ## 🧠 How it works
@@ -231,7 +231,7 @@ Issues and pull requests are welcome. Run the checks before opening a pull reque
 
 ## 📄 License
 
-Released under the [MIT License](LICENSE). Authored by [Muhammad Zain](https://muhammad-zain.com). © 2026.
+Licensed under the [MIT License](LICENSE). Authored by [Muhammad Zain](https://muhammad-zain.com). © 2026.
 
 <div align="center">
 <br>

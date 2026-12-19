@@ -2,10 +2,9 @@
 from datetime import datetime, timedelta
 from typing import Literal
 
-from sqlalchemy import distinct, exists, func, select, tuple_
+from sqlalchemy import distinct, func, select, tuple_
 
 from app.models.assistant import Assistant
-from app.models.channel import Channel
 from app.models.organization import Organization
 from app.models.visitor import VisitorExchange
 from app.repositories.base import OrgRepository
@@ -18,9 +17,8 @@ class DashboardRepository(OrgRepository):
     def activity(self, org_id: str, days: Literal[7, 30], now: datetime) -> Activity:
         start = now.replace(hour=0, minute=0, second=0, microsecond=0) - (days - 1) * DAY
         with self.read() as session:
-            created, retention, sharing = session.execute(
-                select(Organization.created_at, Assistant.history_retention_days,
-                       exists().where(Channel.org_id == org_id, Channel.enabled))
+            created, retention = session.execute(
+                select(Organization.created_at, Assistant.history_retention_days)
                 .join(Assistant, Assistant.org_id == Organization.id)
                 .where(Organization.id == org_id)
             ).one()
@@ -43,7 +41,7 @@ class DashboardRepository(OrgRepository):
                     no_answer=item.no_answer if item else 0,
                 ))
         return Activity(
-            days=days, requested_from=start, effective_from=effective, computed_at=now, published=sharing,
+            days=days, requested_from=start, effective_from=effective, computed_at=now,
             active_conversations=total.threads, completed=total.completed, unanswered=total.no_answer,
             up=total.up, down=total.down, daily=daily,
         )

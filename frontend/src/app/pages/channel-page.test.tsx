@@ -1,0 +1,125 @@
+import * as Tooltip from '@radix-ui/react-tooltip';
+import {renderToStaticMarkup} from 'react-dom/server';
+import {MemoryRouter, Route, Routes} from 'react-router';
+import {beforeEach, expect, it, vi} from 'vitest';
+import {channel} from '@/features/channels/channel-fixtures';
+import {ChannelPage} from './channel-page';
+
+const useChannels = vi.fn();
+
+vi.mock('@/features/organizations/organization-context', () => ({useOrgId: () => 'demo'}));
+vi.mock('@/features/channels/use-channels', () => ({useChannels: () => useChannels()}));
+vi.mock('@/features/channels/change-version-dialog', () => ({ChangeVersionDialog: () => null}));
+
+const channels = [
+  channel({id: 'w1', kind: 'web', name: 'Docs', instructions: 'Be brief.'}),
+  channel({id: 'b1', kind: 'widget', name: 'Shop'}),
+  channel({id: 'a1', kind: 'api', name: 'Backend'}),
+  channel({id: 's1', kind: 'slack', name: 'Support Slack', webhookUrl: 'https://ask.example.com/api/v1/channels/s1/webhook'}),
+  channel({id: 'g1', kind: 'gmail', name: 'Help desk', address: 'help@example.org'}),
+];
+
+beforeEach(() => {
+  vi.stubGlobal('window', {location: {origin: 'https://ask.example.com'}});
+  useChannels.mockReset().mockReturnValue({data: channels, error: undefined, reload: vi.fn()});
+});
+
+function render(path: string, state?: unknown) {
+  return renderToStaticMarkup(
+    <MemoryRouter initialEntries={[{pathname: path, state}]}>
+      <Tooltip.Provider>
+        <Routes><Route path="/channels/:channelId" element={<ChannelPage />} /></Routes>
+      </Tooltip.Provider>
+    </MemoryRouter>,
+  );
+}
+
+const regions = (html: string) => [...html.matchAll(/<section aria-label="([^"]+)"/g)].map((match) => match[1]);
+
+it.each([
+  ['w1', ['Status', 'Version', 'Name', 'Instructions', 'Hosted page', 'Page title']],
+  ['b1', ['Status', 'Version', 'Name', 'Instructions', 'Install widget', 'Allowed websites', 'When the widget opens']],
+  ['a1', ['Status', 'Version', 'Name', 'Instructions', 'Endpoint', 'API keys']],
+  ['s1', ['Status', 'Version', 'Name', 'Instructions', 'Event URL', 'Allowed people', 'Credentials', 'Connection test']],
+  ['g1', ['Status', 'Version', 'Name', 'Instructions', 'Account', 'Allowed senders', 'Credentials', 'Connection test']],
+])('shows the common sections and then those of the kind for %s', (id, expected) => {
+  expect(regions(render(`/channels/${id}`))).toEqual(expected);
+});
+
+it.each([
+  ['w1', ['Public title']],
+  ['b1', ['Allowed websites', 'Welcome message']],
+  ['a1', []],
+  ['s1', ['Allowed Slack users']],
+  ['g1', ['Allowed senders']],
+])('marks only optional fields beside their labels on %s', (id, extra) => {
+  const html = render(`/channels/${id}`);
+  const labels = [...html.matchAll(/<label[^>]*>([^<]+)<\/label><span[^>]*>Optional<\/span>/g)].map((match) => match[1]);
+  expect(labels).toEqual(['Instructions for this channel', ...extra]);
+  expect(html).not.toContain('Optional.');
+});
+
+it('gives every section that saves its own Save button, and none to the rest', () => {
+  const html = render('/channels/s1');
+  expect(html.match(/Save changes/g)).toHaveLength(4);
+  expect(render('/channels/a1').match(/Save changes/g)).toHaveLength(2);
+  expect(render('/channels/w1').match(/Save changes/g)).toHaveLength(3);
+});
+
+it('starts every section clean, so no save is offered until something changes', () => {
+  const html = render('/channels/w1');
+  expect(html).not.toContain('Unsaved changes');
+  expect(html).not.toContain('Discard changes');
+  expect(html.match(/<button[^>]*disabled=""[^>]*>(?:(?!<\/button>).)*Save changes/gs)).toHaveLength(3);
+});
+
+it('shows the channel with its name, kind and saved values', () => {
+  const html = render('/channels/w1');
+  expect(html).toContain('<h1');
+  expect(html).toContain('Docs');
+  expect(html).toContain('Web chat · Standalone chat page');
+  expect(html).toContain('Be brief.');
+  expect(html).not.toContain('Embed code');
+  const widget = render('/channels/b1');
+  expect(widget).toContain('askbase-widget.js');
+  expect(widget).not.toContain('Hosted link');
+  expect(widget).not.toContain('Public title');
+  expect(html).toContain('https://ask.example.com/a/w1');
+  expect(render('/channels/s1')).toContain('/api/v1/channels/s1/webhook');
+  expect(render('/channels/g1')).toContain('help@example.org');
+});
+
+it('says a channel is not found for an unknown id, which is how another organization\'s id looks', () => {
+  const html = render('/channels/not-mine');
+  expect(html).toContain('Channel not found');
+  expect(html).not.toContain('<section');
+  expect(html).not.toContain('Remove channel');
+});
+
+it('shows a loading state, then an error with a way to try again', () => {
+  useChannels.mockReturnValue({data: undefined, error: undefined, reload: vi.fn()});
+  expect(render('/channels/w1')).toContain('Loading channel');
+  useChannels.mockReturnValue({data: undefined, error: 'Server unavailable', reload: vi.fn()});
+  const html = render('/channels/w1');
+  expect(html).toContain('Could not load this channel');
+  expect(html).toContain('Try again');
+});
+
+it('returns to the table with the filters it was opened from, and only those', () => {
+  expect(render('/channels/w1', {search: '?kind=web&q=docs'})).toContain('href="/channels?kind=web&amp;q=docs"');
+  expect(render('/channels/w1')).toContain('href="/channels"');
+  expect(render('/channels/w1', {search: 'https://evil.example'})).toContain('href="/channels"');
+});
+
+it('offers to turn a channel on only once a version exists', () => {
+  useChannels.mockReturnValue({data: [channel({id: 'w1', version: null, enabled: false, status: 'off'})], error: undefined, reload: vi.fn()});
+  const html = render('/channels/w1');
+  expect(html).toContain('Publish a version');
+  expect(html).toMatch(/<button[^>]*role="switch"[^>]*disabled=""/);
+});
+
+it('identifies a migrated widget that still serves existing embed codes', () => {
+  expect(render('/channels/b1')).not.toContain('Existing embed codes');
+  useChannels.mockReturnValue({data: [channel({id: 'b1', kind: 'widget', acceptsLegacyEmbed: true})], reload: vi.fn()});
+  expect(render('/channels/b1')).toContain('Existing embed codes');
+});

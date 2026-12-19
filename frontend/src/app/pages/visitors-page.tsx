@@ -22,12 +22,12 @@ import {PageHeader} from '../shell/page-header';
 import {ScrollPage} from '../shell/scroll-page';
 
 const PAGE_SIZE = 50;
-const ALL_RELEASES = 'all';
+const ALL_VERSIONS = 'all';
 type View = 'all' | 'unanswered' | 'down';
 
 type VisitorsView = 'conversations' | 'messages';
 const TABS = [
-  {value: 'conversations', label: 'Conversations'},
+  {value: 'conversations', label: 'Threads'},
   {value: 'messages', label: 'Messages'},
 ] satisfies {value: VisitorsView; label: string}[];
 
@@ -36,7 +36,7 @@ export function VisitorsPage() {
   const view: VisitorsView = params.get('view') === 'messages' ? 'messages' : 'conversations';
   return (
     <ScrollPage>
-      <PageHeader title="Visitors" description="Review visitor conversations and feedback." />
+      <PageHeader title="Conversations" info="Answered means the assistant gave a reply. Check the sources and visitor feedback to judge whether it was correct." />
       <Tabs id="visitors" aria-label="Visitor history" items={TABS} value={view}
         onValueChange={(next) => setParams(next === 'messages' ? {view: next} : {})} />
       <TabPanel id="visitors" value={view}>
@@ -49,13 +49,13 @@ export function VisitorsPage() {
 function VisitorMessages() {
   const orgId = useOrgId();
   const [view, setView] = useState<View>('all');
-  const [release, setRelease] = useState<number | null>(null);
+  const [version, setVersion] = useState<number | null>(null);
   const [offset, setOffset] = useState(0);
-  const filters: ExchangeFilters = {status: view === 'unanswered' ? 'no_answer' : '', feedback: view === 'down' ? 'down' : '', release, limit: PAGE_SIZE, offset};
-  const list = useResource(`visitors:${view}:${release ?? ALL_RELEASES}:${offset}`, (signal) => listExchanges(orgId, filters, signal), () => VISITOR_REFRESH_FALLBACK_MS, {keepPrevious: true});
+  const filters: ExchangeFilters = {status: view === 'unanswered' ? 'no_answer' : '', feedback: view === 'down' ? 'down' : '', version, limit: PAGE_SIZE, offset};
+  const list = useResource(`visitors:${view}:${version ?? ALL_VERSIONS}:${offset}`, (signal) => listExchanges(orgId, filters, signal), () => VISITOR_REFRESH_FALLBACK_MS, {keepPrevious: true});
   useVisitorUpdates(list.reload);
   const data = list.data;
-  const filtered = view !== 'all' || release !== null;
+  const filtered = view !== 'all' || version !== null;
 
   const choose = <T,>(set: (value: T) => void) => (value: T) => {
     set(value);
@@ -77,13 +77,13 @@ function VisitorMessages() {
               {value: 'down', label: 'Not helpful'},
             ]}
           />
-          {data && data.releases.length > 0 ? (
+          {data && data.versions.length > 0 ? (
             <Select
-              aria-label="Release"
+              aria-label="Version"
               className="h-8 w-36 text-xs"
-              value={release === null ? ALL_RELEASES : String(release)}
-              onValueChange={(value) => choose(setRelease)(value === ALL_RELEASES ? null : Number(value))}
-              options={[{value: ALL_RELEASES, label: 'All releases'}, ...data.releases.map((number) => ({value: String(number), label: `Release ${number}`}))]}
+              value={version === null ? ALL_VERSIONS : String(version)}
+              onValueChange={(value) => choose(setVersion)(value === ALL_VERSIONS ? null : Number(value))}
+              options={[{value: ALL_VERSIONS, label: 'All versions'}, ...data.versions.map((number) => ({value: String(number), label: `Version ${number}`}))]}
             />
           ) : null}
           {data ? <span className="text-xs tabular-nums text-muted">{pluralize(data.total, 'message')}</span> : null}

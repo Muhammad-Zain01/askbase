@@ -11,8 +11,8 @@ import {MessagesSkeleton, MessageView, PendingAnswer} from '@/features/chat/mess
 import {RetrievalInspector, RetrievalPassages} from '@/features/chat/retrieval-inspector';
 import {useMediaQuery} from '@/features/chat/use-media-query';
 import {StartHere} from '@/features/chat/start-here';
-import {targetLabel, targetOptions} from '@/features/releases/target';
-import {useReleases} from '@/features/releases/use-releases';
+import {targetLabel, targetOptions, versionLabel, versionTarget} from '@/features/versions/target';
+import {useVersions} from '@/features/versions/use-versions';
 import {Select} from '@/ui/select';
 import {SessionList} from '@/features/sessions/session-list';
 import {useSessions} from '@/features/sessions/sessions-context';
@@ -24,7 +24,7 @@ import {InfoTip} from '@/ui/info-tip';
 import {Sheet, SheetContent} from '@/ui/sheet';
 import {Tooltip} from '@/ui/tooltip';
 
-function ConversationBody({conversation, released, onRetry, onOpenCitation, onInspect, inspectedId}: {conversation: Conversation; released?: boolean; onRetry: () => void; onOpenCitation: (citation: Citation) => void; onInspect: (message: ChatMessage) => void; inspectedId: string | undefined}) {
+function ConversationBody({conversation, hasVersion, onRetry, onOpenCitation, onInspect, inspectedId}: {conversation: Conversation; hasVersion?: boolean; onRetry: () => void; onOpenCitation: (citation: Citation) => void; onInspect: (message: ChatMessage) => void; inspectedId: string | undefined}) {
   if (conversation.status === 'loading') return <MessagesSkeleton />;
   if (conversation.status === 'error') {
     return (
@@ -46,7 +46,7 @@ function ConversationBody({conversation, released, onRetry, onOpenCitation, onIn
       </Alert>
     );
   }
-  if (!conversation.messages.length && !conversation.pending) return <StartHere target={conversation.target} released={released} />;
+  if (!conversation.messages.length && !conversation.pending) return <StartHere target={conversation.target} hasVersion={hasVersion} />;
   return (
     <div className="space-y-5" role="log" aria-label="Conversation" aria-live="polite">
       {conversation.messages.map((message) => (
@@ -62,10 +62,11 @@ export function ChatPage() {
   const key = sessionId ?? NEW_CONVERSATION;
   const conversation = useConversation(key);
   const {target} = conversation;
-  const releases = useReleases();
-  const released = releases.data ? releases.data.length > 0 : undefined;
-  const options = targetOptions(releases.data ?? []);
-  if (released) options.splice(1, 0, {value: 'latest', label: 'Latest', detail: 'newest release'});
+  const versions = useVersions();
+  const hasVersion = versions.data ? versions.data.length > 0 : undefined;
+  const options = targetOptions(versions.data ?? []);
+  if (hasVersion) options.splice(1, 0, {value: 'latest', label: 'Latest', detail: 'newest version'});
+  const selectedVersion = target === 'latest' ? versions.data?.[0] : versions.data?.find(version => versionTarget(version.number) === target);
   const unavailable = !options.some(option => option.value === target);
   if (unavailable) options.push({value: target, label: targetLabel(target)});
   const {setTarget, setDraft, send, stop, dismissError, forget} = useChat();
@@ -116,7 +117,7 @@ export function ChatPage() {
           </Button>
           <h1 className="truncate text-sm font-medium">{title}</h1>
           <InfoTip label="chat answers" side="bottom">
-            <p>Draft can use enabled tools. Latest follows the newest release. Choose a numbered release to keep asking about the same snapshot.</p>
+            <p>Draft can use enabled tools. Latest follows the newest version. Choose a numbered version to keep asking about the same snapshot.</p>
           </InfoTip>
           <div className="ml-auto shrink-0">
             <Select aria-label="Answer from" options={options} value={target} onValueChange={value => setTarget(key, value)} disabled={conversation.pending || conversation.status !== 'ready'} className="h-8 w-36 text-xs" />
@@ -127,18 +128,22 @@ export function ChatPage() {
             </Button>
           </Tooltip>}
         </header>
+        <p className="shrink-0 border-b border-border bg-surface-alt px-4 py-1.5 text-xs text-muted wrap-anywhere">
+          <span className="font-medium text-fg">{selectedVersion ? versionLabel(selectedVersion) : targetLabel(target)}</span>
+          {target === 'latest' && ' · Follows future publishes'} · Changing the selection affects future replies only.
+        </p>
         <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto">
           <div className="mx-auto flex min-h-full w-full max-w-[720px] flex-col gap-5 px-4 py-5">
-            <ConversationBody conversation={conversation} released={released} onRetry={() => forget(key)} onOpenCitation={setOpenCitation} onInspect={inspect} inspectedId={inspected?.id} />
+            <ConversationBody conversation={conversation} hasVersion={hasVersion} onRetry={() => forget(key)} onOpenCitation={setOpenCitation} onInspect={inspect} inspectedId={inspected?.id} />
           </div>
         </div>
 
         <div className="shrink-0 px-4 pb-3 pt-2">
           <div className="mx-auto max-w-[720px] space-y-2">
-            {releases.error && (
-              <Alert tone="danger" action={<Button variant="outline" size="xs" onClick={releases.reload}>Try again</Button>}>Could not load releases.</Alert>
+            {versions.error && (
+              <Alert tone="danger" action={<Button variant="outline" size="xs" onClick={versions.reload}>Try again</Button>}>Could not load versions.</Alert>
             )}
-            {unavailable && releases.data && <Alert tone="warning">This target is unavailable. Choose another one to continue.</Alert>}
+            {unavailable && versions.data && <Alert tone="warning">This target is unavailable. Choose another one to continue.</Alert>}
             {conversation.sendError ? (
               <Alert
                 tone="danger"

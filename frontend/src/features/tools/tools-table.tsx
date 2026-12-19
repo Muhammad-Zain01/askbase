@@ -1,11 +1,13 @@
-import {BookOpen, Code, Globe, Plug, Server, Settings2, Trash2, type LucideIcon} from 'lucide-react';
+import {BookOpen, Code, Database, Globe, MoreHorizontal, Plug, Server, Settings2, Trash2, type LucideIcon} from 'lucide-react';
+import type {ReactNode} from 'react';
 import {Link} from 'react-router';
 import {Switch} from '@/ui/switch';
 import type {Connector, ToolCatalog} from '@/lib/api/tools';
 import {Badge} from '@/ui/badge';
 import {activeCapabilities, connectionStatus} from './web-tools';
 import {Button} from '@/ui/button';
-import {buttonVariants} from '@/ui/button-variants';
+import {Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger} from '@/ui/menu';
+import {connectorPath, KNOWLEDGE_PATH, WEB_SEARCH_PATH} from './tool-path';
 import {Table, TableBody, TableCell, TableFrame, TableHead, TableHeaderCell, TableRow} from '@/ui/table';
 
 function ToolName({icon: Icon, name, detail}: {icon: LucideIcon; name: string; detail: string}) {
@@ -20,12 +22,25 @@ function ToolName({icon: Icon, name, detail}: {icon: LucideIcon; name: string; d
   );
 }
 
-export function ToolsTable({catalog, onConfigure, onRemove, onToggle, onManage, busy}: {
+/** A row's menu. Configure opens the tool's own page; the other commands act at once. */
+function RowMenu({label, to, busy, children}: {label: string; to: string; busy: boolean; children?: ReactNode}) {
+  return (
+    <Menu>
+      <MenuTrigger asChild>
+        <Button variant="ghost" size="icon-sm" disabled={busy} aria-label={'Actions for ' + label}><MoreHorizontal aria-hidden /></Button>
+      </MenuTrigger>
+      <MenuContent align="end">
+        <MenuItem asChild><Link to={to}><Settings2 aria-hidden /> Configure</Link></MenuItem>
+        {children}
+      </MenuContent>
+    </Menu>
+  );
+}
+
+export function ToolsTable({catalog, onRemove, onToggle, busy}: {
   busy: boolean;
   onToggle: (name: string, enabled: boolean, connector?: Connector) => void;
-  onManage: (item: Connector) => void;
   catalog: ToolCatalog;
-  onConfigure: () => void;
   onRemove: () => void;
 }) {
   const active = activeCapabilities(catalog);
@@ -60,16 +75,13 @@ export function ToolsTable({catalog, onConfigure, onRemove, onToggle, onManage, 
         <TableBody>
           <TableRow>
             <TableCell>
-              <ToolName icon={BookOpen} name="Knowledge retrieval" detail="Searches the selected index. Visitors use the release their channel serves." />
+              <ToolName icon={BookOpen} name="Knowledge retrieval" detail="Searches the indexed passages. Visitors use the version their channel serves." />
             </TableCell>
             <TableCell data-label="Integration">Built-in</TableCell>
-            <TableCell data-label="Available in">{catalog.knowledge_enabled ? 'All chats' : 'Latest and releases'}</TableCell>
+            <TableCell data-label="Available in">{catalog.knowledge_enabled ? 'Draft chat and versions' : 'Versions only'}</TableCell>
             <TableCell data-label="Draft chat">{toggle('Knowledge retrieval', 'knowledge', catalog.knowledge_enabled)}</TableCell>
             <TableCell className="text-right">
-              <Link to="/channels#answers" className={buttonVariants({variant: 'ghost', size: 'sm'})}>
-                <Settings2 aria-hidden />
-                Configure
-              </Link>
+              <RowMenu label="Knowledge retrieval" to={KNOWLEDGE_PATH} busy={busy} />
             </TableCell>
           </TableRow>
           {active.length > 0 && (
@@ -85,18 +97,13 @@ export function ToolsTable({catalog, onConfigure, onRemove, onToggle, onManage, 
               </TableCell>
               <TableCell data-label="Available in">{catalog.web_enabled
                 ? (catalog.scraper ? 'Draft chat, single-page imports' : 'Draft chat')
-                : (catalog.scraper ? 'Single-page imports only' : 'Paused')}</TableCell>
+                : (catalog.scraper ? 'Single-page imports' : 'Draft paused')} · Selected versions</TableCell>
               <TableCell data-label="Draft chat">{toggle('Web search', 'web', catalog.web_enabled)}</TableCell>
               <TableCell className="text-right">
-                <div className="flex justify-end gap-1">
-                  <Button variant="ghost" size="sm" disabled={busy} aria-label="Configure web search" onClick={onConfigure}>
-                    <Settings2 aria-hidden />
-                    Configure
-                  </Button>
-                  <Button variant="ghost" size="icon-sm" disabled={busy} aria-label="Remove web search" onClick={onRemove}>
-                    <Trash2 aria-hidden />
-                  </Button>
-                </div>
+                <RowMenu label="Web search" to={WEB_SEARCH_PATH} busy={busy}>
+                  <MenuSeparator />
+                  <MenuItem tone="danger" onSelect={onRemove}><Trash2 aria-hidden /> Remove</MenuItem>
+                </RowMenu>
               </TableCell>
             </TableRow>
           )}
@@ -110,18 +117,18 @@ export function ToolsTable({catalog, onConfigure, onRemove, onToggle, onManage, 
             </TableRow>
           ))}
           {catalog.connectors.flatMap((item) => item.tools.map((op) => {
-            const label = item.kind === 'api' ? item.name : op.name;
-            const action = op.changed ? 'Review' : 'Manage';
+            const label = item.kind === 'api' ? item.name : op.label ?? op.name;
+            const accessibleName = item.name + ' ' + (op.label ?? op.name);
+            const unavailable = item.kind !== 'supabase' ? '' : !catalog.supabase_available ? 'Disabled on this installation'
+              : item.suspended || op.held ? 'Suspended everywhere' : op.stale ? 'Schema changed' : '';
             return (
               <TableRow key={op.model_name}>
-                <TableCell><ToolName icon={item.kind === 'api' ? Plug : Server} name={label} detail={op.description} /></TableCell>
-                <TableCell data-label="Integration" className="break-words">{item.kind === 'api' ? 'Custom API' : 'MCP · ' + item.name}</TableCell>
-                <TableCell data-label="Available in">Draft chat</TableCell>
-                <TableCell data-label="Draft chat">{toggle(item.name + ' ' + op.name, op.name, op.enabled, item, op.changed)}</TableCell>
+                <TableCell><ToolName icon={item.kind === 'api' ? Plug : item.kind === 'supabase' ? Database : Server} name={label} detail={op.description} /></TableCell>
+                <TableCell data-label="Integration" className="break-words">{item.kind === 'api' ? 'Custom API' : (item.kind === 'supabase' ? 'Supabase · ' : 'MCP · ') + item.name}</TableCell>
+                <TableCell data-label="Available in">Draft chat · Selected versions</TableCell>
+                <TableCell data-label="Draft chat">{unavailable ? <Badge tone="warning">{unavailable}</Badge> : toggle(accessibleName, op.name, op.enabled, item, op.changed)}</TableCell>
                 <TableCell className="text-right">
-                  <Button variant="ghost" size="sm" disabled={busy} aria-label={action + ' ' + item.name + ' ' + op.name} onClick={() => onManage(item)}>
-                    <Settings2 aria-hidden />{action}
-                  </Button>
+                  <RowMenu label={accessibleName} to={connectorPath(item, op.name)} busy={busy} />
                 </TableCell>
               </TableRow>
             );

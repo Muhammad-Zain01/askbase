@@ -20,7 +20,7 @@ describe('routeFor', () => {
 describe('sidebar groups', () => {
   it('separates everyday work from evaluation and organization management', () => {
     expect(GROUPS).toEqual(['Workspace', 'Evaluations', 'Organization']);
-    expect(pagesFor('Workspace', true).map(r => r.label)).toEqual(['Dashboard', 'Knowledge', 'Chat', 'Releases', 'Channels', 'Tools', 'Visitors', 'Jobs']);
+    expect(pagesFor('Workspace', true).map(r => r.label)).toEqual(['Dashboard', 'Knowledge', 'Chat', 'Versions', 'Channels', 'Tools', 'Conversations', 'Jobs']);
     expect(pagesFor('Evaluations', true).map(r => r.label)).toEqual(['Questions', 'Reports', 'Defaults']);
     expect(pagesFor('Organization', true).map(r => r.label)).toEqual(['Team', 'Settings']);
   });
@@ -31,7 +31,7 @@ describe('sidebar groups', () => {
     expect(visible).toHaveLength(allowed.length);
     expect(visible).toEqual(expect.arrayContaining(allowed));
     if (!admin) expect(visible.map(r => r.path)).toEqual([
-      '/dashboard', '/knowledge', '/chat', '/releases', '/visitors', '/jobs', '/evaluations/questions', '/evaluations/reports', '/team',
+      '/dashboard', '/knowledge', '/chat', '/versions', '/visitors', '/jobs', '/evaluations/questions', '/evaluations/reports', '/team',
     ]);
   });
 });

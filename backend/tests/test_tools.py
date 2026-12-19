@@ -4,6 +4,7 @@ from unittest.mock import Mock, patch
 from app.services.tool_service import SCRAPERS
 from support import PASSWORD, chat_frames, chat_result
 from test_assistant import AssistantCase
+from tests.version_names import named
 
 
 class ToolTests(AssistantCase):
@@ -112,7 +113,7 @@ class ToolTests(AssistantCase):
         assert self.client.post(path, json=chat).status_code == 429
         assert len(self.provider.requests) == attempts
         assert self.client.get(self.base + "/visitors").json()["total"] == 1
-        key, = limiter.redis.scan_iter(f"askbase:rate:visitor:{self.org_id}:*")
+        key, = limiter.redis.scan_iter(f"askbase:rate:visitor:{self.channel_id('web')}:*")
         assert 0 < limiter.redis.ttl(key) <= 60
         assert limiter.redis.expireat(key, 1)
         assert chat_result(self.client.post(path, json=chat))["status"] == "conversation"
@@ -252,7 +253,7 @@ class WebToolTests(AssistantCase):
             request.assert_called_with("test-scraper-only", url)
             self.go_live()
             self.provider.scripts.clear()
-            for target in ("latest", "r1"):
+            for target in ("latest", "v1"):
                 chat_result(self.client.post(self.base + "/chat", json={"question": question, "target": target}))
                 assert [t["function"]["name"] for t in self.provider.requests[-1][1]["tools"]] == [
                     "retrieve_knowledge"
@@ -278,14 +279,14 @@ class WebToolTests(AssistantCase):
             assert source.status_code == 202, source.text
             self.services.ingestion_jobs.execute(self.org_id, self.publish_ingestion.call_args.args[2])
             assert self.db.count(self.draft).count == 2
-            assert self.client.post(self.base + "/releases").status_code == 201
+            assert self.client.post(self.base + "/versions", json=named()).status_code == 201
             assert (
                 "Service marker"
                 in self.client.post(self.base + "/chat", json={"question": "Find it", "target": "latest"}).text
             )
             assert (
                 "Service marker"
-                not in self.client.post(self.base + "/chat", json={"question": "Find it", "target": "r1"}).text
+                not in self.client.post(self.base + "/chat", json={"question": "Find it", "target": "v1"}).text
             )
 
     def test_contextdev(self):

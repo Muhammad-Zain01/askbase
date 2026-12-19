@@ -6,7 +6,7 @@ export * from './settings';
 export * from './auth';
 export * from './members';
 export * from './organizations';
-export * from './releases';
+export * from './versions';
 export * from './assistant';
 export * from './channels';
 export * from './visitor';

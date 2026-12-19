@@ -14,6 +14,7 @@ from channel_fixture import inbound
 from support import AppTestCase, ProviderHandler, REDIS_URL
 from test_channels import DeliveryCase
 from app.repositories.channel_repository import UNKNOWN_OUTCOME
+from tests.version_names import named
 
 BROKER = os.environ.get("TEST_WORKER_REDIS_URL")
 
@@ -85,7 +86,7 @@ class WorkerTests(AppTestCase):
         jobs = [(org, self.upload(f"{n}.md", org_id=org, execute=False).json()["job_id"])
                 for n, org in enumerate([self.org_id, self.org_id, other])]
         original = ProviderHandler.do_POST
-        release, concurrent = Event(), Event()
+        version, concurrent = Event(), Event()
         lock = Lock()
         arrivals = []
 
@@ -95,7 +96,7 @@ class WorkerTests(AppTestCase):
                     arrivals.append(handler.path)
                     if len(arrivals) == 2:
                         concurrent.set()
-                release.wait(25)
+                version.wait(25)
             return original(handler)
 
         repository = self.services.ingestion_jobs.repository
@@ -122,7 +123,7 @@ run_worker(Settings(database_url=os.environ["DATABASE_URL"], data_dir=Path(sys.a
                 states = [repository.get(*job)["status"] for job in jobs]
                 self.assertEqual(sorted(states[:2]), ["queued", "running"])
                 self.assertEqual(states[2], "running")
-                release.set()
+                version.set()
                 deadline = monotonic() + 20
                 while monotonic() < deadline:
                     if all(repository.get(*job)["status"] == "completed" for job in jobs):
@@ -131,7 +132,7 @@ run_worker(Settings(database_url=os.environ["DATABASE_URL"], data_dir=Path(sys.a
                 self.assertEqual([repository.get(*job)["status"] for job in jobs], ["completed"] * 3)
                 self.assertEqual(len(arrivals), 3)
             finally:
-                release.set()
+                version.set()
                 worker.terminate()
                 try:
                     worker.wait(timeout=15)
@@ -232,7 +233,7 @@ run_worker(Settings(database_url=os.environ["DATABASE_URL"], data_dir=Path(sys.a
                     assert self.client.patch(path, json={
                         "provider": name, "api_key": name + "-fixture", "chat_model": NATIVE_MODELS[name],
                     }).status_code == 200
-                assert self.client.post(self.base + "/releases").json()["number"] == index
+                assert self.client.post(self.base + "/versions", json=named()).json()["number"] == index
                 runs = self.base + "/evaluations/runs"
                 queued = self.client.post(runs, json={"target": "latest", "document_id": document}).json()
                 run = runs + "/" + queued["run_id"]
@@ -249,13 +250,12 @@ run_worker(Settings(database_url=os.environ["DATABASE_URL"], data_dir=Path(sys.a
         from dataclasses import replace
         from multiprocessing import get_context
 
-        from app.repositories.vector_repository import Target
         from support import chat_result
         from workspace import running_worker
 
         self.upload()
         self.upload("second.md", b"Another policy.")
-        assert self.client.post(self.base + "/releases").status_code == 201
+        assert self.client.post(self.base + "/versions", json=named()).status_code == 201
         path = self.base + "/settings"
         self.publish_ingestion.reset_mock()
         assert self.client.patch(path, json={"provider": "openai", "api_key": "direct"}).status_code == 200
@@ -278,7 +278,7 @@ run_worker(Settings(database_url=os.environ["DATABASE_URL"], data_dir=Path(sys.a
         child.start()
         try:
             assert blocked.wait(30)
-            assert self.client.post(self.base + "/releases").status_code == 409
+            assert self.client.post(self.base + "/versions", json=named()).status_code == 409
             live()
             assert self.client.patch(path, json={"chunk_size": 550}).status_code == 200
             self.publish_ingestion.assert_called_once()
@@ -287,7 +287,7 @@ run_worker(Settings(database_url=os.environ["DATABASE_URL"], data_dir=Path(sys.a
             child.join(10)
         assert not child.is_alive()
         live()
-        assert self.client.post(self.base + "/releases").status_code == 409
+        assert self.client.post(self.base + "/versions", json=named()).status_code == 409
         with running_worker(config, provider, "E6-C"):
             deadline = monotonic() + 15
             while repo.get(self.org_id, job)["status"] != "completed":
@@ -297,9 +297,9 @@ run_worker(Settings(database_url=os.environ["DATABASE_URL"], data_dir=Path(sys.a
             assert not repo.queued_ids(self.org_id)
         assert self.provider.credentials.count("Bearer direct") == 3
         live()
-        passages = self.services.vectors.passages(self.org_id, Target.draft())
+        passages = self.services.vectors.passages(self.org_id, "draft")
         assert [p["chunk_size"] for p in passages] == [550, 550]
-        assert self.client.post(self.base + "/releases").json()["point_count"] == 2
+        assert self.client.post(self.base + "/versions", json=named()).json()["point_count"] == 2
 
 
 def interrupt_rebuild(config, provider, blocked):
@@ -344,7 +344,7 @@ class ProcessAdapter:
     def __init__(self, folder, begun=None, hold=False):
         self.folder, self.begun, self.hold = Path(folder), begun, hold
 
-    def send(self, credentials, thread_key, text):
+    def send(self, credentials, thread_key, text, reply=None):
         (self.folder / f"attempt-{os.getpid()}").touch()
         if self.begun is not None:
             self.begun.set()

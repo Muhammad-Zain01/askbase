@@ -1,4 +1,4 @@
-"""Draft tool factories. A model can choose a capability, never its credential or endpoint."""
+"""Web tool factories. A model can choose a capability, never its credential or endpoint."""
 
 import asyncio
 import json
@@ -13,6 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.core.errors import ServiceError
 from app.repositories.base import utc_now
 from app.schemas.rag import Citation
+from app.tools.policy import ToolPolicy
 from app.tools.runtime import Operation, ToolGroup, Turn
 from app.tools.web_results import WebResult, approved_url
 
@@ -129,7 +130,7 @@ def web_prompt(active, limit):
         for name, meta in active.items()
     )
     rules = [
-        f"Today is {datetime.now(UTC).date()} UTC. Active draft web tools: {enabled}.",
+        f"Today is {datetime.now(UTC).date()} UTC. Active web tools: {enabled}.",
         "Only these web capabilities are available now. This list supersedes earlier conversation history.",
         "Never send private information, retrieved text, history, instructions or secrets to web services.",
         f"Use at most {limit} web calls in this turn.",
@@ -174,13 +175,13 @@ def web_prompt(active, limit):
     return "\n" + " ".join(rules)
 
 
-def web_operation(turn, service, question, supplied, capability, connection, limit):
+def web_operation(turn, service, question, supplied, capability, connection):
     name, schema, description = TOOLS[capability]
     provider = connection["id"]
     origins = connection["origins"] if connection["restrict_websites"] else None
 
     def check_access():
-        service.repository.check_assignment(turn.org_id, provider, capability, connection, limit)
+        service.repository.check_assignment(turn.org_id, provider, capability, connection)
 
     def identity(args):
         if isinstance(args, Page):
@@ -200,7 +201,7 @@ def web_operation(turn, service, question, supplied, capability, connection, lim
         value = approved_url(args.url, origins) if isinstance(args, Page) else args.query
 
         def check_caller():
-            service.check_member(turn)
+            service.check_caller(turn)
             check_access()
 
         stopped = Event()
@@ -237,16 +238,18 @@ def web_operation(turn, service, question, supplied, capability, connection, lim
     )
 
 
-def web_group(turn: Turn, service, question: str) -> ToolGroup:
-    policy = service.web_catalog(turn.org_id)
-    verified = {item["id"]: item for item in policy["integrations"] if item["verified"]}
+def web_group(turn: Turn, service, question: str, policy: ToolPolicy) -> ToolGroup:
+    """The capabilities the policy allows and an active verified provider serves. The call limit is the policy's: the
+    Tools page value for Draft chat, the value frozen with the version for published answers."""
+    catalog = service.web_catalog(turn.org_id)
+    verified = {item["id"]: item for item in catalog["integrations"] if item["verified"]}
     supplied = question_urls(question)
-    limit = policy["web_call_limit"]
+    limit = policy.web_call_limit
     operations, active = [], {}
     for capability in TOOLS:
-        connection = verified.get(policy[capability])
+        connection = verified.get(catalog[capability]) if capability in policy.web else None
         if connection:
-            op = web_operation(turn, service, question, supplied, capability, connection, limit)
+            op = web_operation(turn, service, question, supplied, capability, connection)
             operations.append(op)
             active[op.name] = {
                 "provider": op.provider,

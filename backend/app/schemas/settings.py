@@ -31,7 +31,7 @@ class SettingsUpdate(BaseModel):
     @classmethod
     def valid_api_key(cls, value: SecretStr | None) -> SecretStr:
         if value is None:
-            raise ValueError("Keys used for answers, indexing or saved releases cannot be removed. Supply a replacement.")
+            raise ValueError("Keys used for answers, indexing or saved versions cannot be removed. Supply a replacement.")
         if not all(33 <= ord(char) <= 126 for char in value.get_secret_value()):
             raise ValueError("Enter a valid provider API key.")
         return value
@@ -167,7 +167,7 @@ INDEXING_FIELDS = {"embedding_profile", "chunk_size", "chunk_overlap"}
 
 
 class PipelineSettings(BaseModel):
-    """What shapes an answer: the settings a draft is using now, or the snapshot a release was published with."""
+    """What shapes an answer: the settings a draft is using now, or the snapshot a version was published with."""
     provider: ProviderId
     chat_model: str
     embedding_model: str

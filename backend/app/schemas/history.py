@@ -2,6 +2,9 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from app.schemas.channels import ChannelKind
+from app.schemas.rag import EvidenceKind
+
 AnswerStatus = Literal["pending", "answered", "conversation", "no_answer"]
 
 
@@ -11,6 +14,7 @@ class FeedbackInput(BaseModel):
 
 
 class ExchangeSource(BaseModel):
+    kind: EvidenceKind = "indexed"
     document_id: str | None
     filename: str
     source_title: str | None
@@ -26,8 +30,11 @@ class ExchangePassage(BaseModel):
 class ExchangeResponse(BaseModel):
     id: str
     conversation_id: str
-    channel: Literal["web", "api", "slack"]
-    release: int
+    channel_kind: ChannelKind
+    # The channel while it exists. None once it was removed: the conversation stays, shown by its kind.
+    channel_id: str | None
+    channel_name: str | None
+    version: int
     question: str
     answer: str
     status: AnswerStatus
@@ -43,8 +50,8 @@ class ExchangeResponse(BaseModel):
 class ExchangePage(BaseModel):
     items: list[ExchangeResponse]
     total: int
-    # Releases that have answered visitors, for the release filter.
-    releases: list[int]
+    # Versions that have answered visitors, for the version filter.
+    versions: list[int]
 
 
 ConversationStatus = Literal["live", "ended"]
@@ -54,7 +61,9 @@ class ConversationSummary(BaseModel):
     id: str
     title: str
     # Where the conversation began.
-    channel: Literal["web", "api", "slack"]
+    channel_kind: ChannelKind
+    channel_id: str | None
+    channel_name: str | None
     last_activity_at: str
     exchange_count: int
     helpful_count: int

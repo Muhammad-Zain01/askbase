@@ -5,7 +5,6 @@ from unittest.mock import patch
 from sqlalchemy import event
 
 from app.core.errors import ServiceError
-from app.repositories.vector_repository import Target
 from app.services.website_crawler import Response
 from support import AppTestCase
 
@@ -176,13 +175,13 @@ class WebsiteSourceTests(AppTestCase):
             {args.args[0] for args in fetch.call_args_list},
         )
         vectors = self.services.vectors
-        passage = vectors.passages(self.org_id, Target.draft(), single_page['id'])[0]
+        passage = vectors.passages(self.org_id, "draft", single_page['id'])[0]
         self.assertEqual((passage['source_id'], passage['source_url'], passage['source_title']), (single_id, ROOT, 'Support Home'))
 
         self.assertEqual(self.client.delete(f"{self.sources}/{single_id}/pages/{single_page['id']}").status_code, 204)
         self.assertEqual(self.client.get(f'{self.sources}/{single_id}{content_path}').status_code, 404)
         self.assertFalse(saved.exists())
-        self.assertEqual(vectors.passages(self.org_id, Target.draft(), single_page['id']), [])
+        self.assertEqual(vectors.passages(self.org_id, "draft", single_page['id']), [])
         self.assertEqual(self.client.get(f'{self.sources}/{single_id}').json()['pages'][0]['status'], 'excluded')
         self.assertEqual(self.client.delete(f'{self.sources}/{crawl_id}').status_code, 204)
         self.assertEqual(self.client.get(f'{self.base}/documents').json(), [])

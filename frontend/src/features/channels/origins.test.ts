@@ -9,7 +9,7 @@ describe('origins', () => {
   });
 
   it('refuses anything else', () => {
-    for (const value of ['example.com', '*', 'ftp://example.com', 'https://example.com/chat', 'https://example.com?a=1', 'https://user@example.com', 'javascript:alert(1)', 'https://*.example.org', 'https://one.org,https://two.org']) {
+    for (const value of ['example.com', '*', 'ftp://example.com', 'https://example.com/chat', 'https://example.com?a=1', 'https://user@example.com', 'javascript:alert(1)', 'https://*.example.org', 'https://one.org,https://two.org', 'https://one.org;child-src', 'https://site.example https://other.example']) {
       expect(normalizeOrigin(value), value).toBeNull();
     }
   });

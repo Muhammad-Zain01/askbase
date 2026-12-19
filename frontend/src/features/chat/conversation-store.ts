@@ -1,7 +1,7 @@
 // Every conversation open in this visit, keyed by session id, with NEW_CONVERSATION for one not yet saved.
 // Pure state, so it is tested without React. Each conversation keeps its own draft, answer in progress and error,
 // so switching sessions while an answer is on its way loses nothing.
-import {DRAFT, type Target} from '@/features/releases/target';
+import {DRAFT, type Target} from '@/features/versions/target';
 import type {ChatMessage} from './conversation';
 
 /** The key for the conversation that has no session yet; the backend creates one with its first question. */

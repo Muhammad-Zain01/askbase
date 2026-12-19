@@ -3,7 +3,7 @@ from __future__ import annotations
 from app.core.errors import ServiceError
 from app.core.visitor_presence import VisitorPresence
 from app.repositories.assistant_repository import AssistantRepository
-from app.repositories.vector_repository import Target, VectorRepository
+from app.repositories.vector_repository import VectorRepository
 from app.repositories.visitor_repository import VisitorRepository
 from app.schemas.evaluation import ManualCaseCreate
 from app.schemas.history import (
@@ -11,6 +11,7 @@ from app.schemas.history import (
     ExchangeResponse, PromoteInput,
 )
 from app.services.evaluation_service import EvaluationService
+from app.services.version_service import VersionService
 
 
 def conversation_status(*, present: bool, pending: bool) -> ConversationStatus:
@@ -22,24 +23,25 @@ class HistoryService:
     into a draft question and writes its reference answer."""
 
     def __init__(self, exchanges: VisitorRepository, assistants: AssistantRepository, evaluations: EvaluationService,
-                 presence: VisitorPresence, vectors: VectorRepository):
+                 presence: VisitorPresence, vectors: VectorRepository, versions: VersionService):
         self.exchanges = exchanges
         self.assistants = assistants
         self.evaluations = evaluations
         self.presence = presence
         self.vectors = vectors
+        self.versions = versions
 
     @staticmethod
     def response(item: dict) -> ExchangeResponse:
         return ExchangeResponse(**item, unanswered=item["status"] == "no_answer")
 
-    def list(self, org_id: str, *, status, feedback, release, limit: int, offset: int) -> ExchangePage:
+    def list(self, org_id: str, *, status, feedback, version, limit: int, offset: int) -> ExchangePage:
         # Old rows are removed here too, so a short retention applies even while no visitor is asking.
         self.exchanges.purge(org_id, self.assistants.get(org_id)["history_retention_days"])
-        items, total = self.exchanges.search(org_id, status=status, feedback=feedback, release=release,
+        items, total = self.exchanges.search(org_id, status=status, feedback=feedback, version=version,
                                            limit=limit, offset=offset)
         return ExchangePage(items=[self.response(item) for item in items], total=total,
-                            releases=self.exchanges.releases(org_id))
+                            versions=self.exchanges.versions(org_id))
 
     def get(self, org_id: str, exchange_id: str) -> ExchangeResponse:
         self.exchanges.purge(org_id, self.assistants.get(org_id)["history_retention_days"])
@@ -50,17 +52,22 @@ class HistoryService:
         if not 0 <= source_index < len(exchange.sources):
             raise ServiceError(404, "Source not found for this exchange.")
         source = exchange.sources[source_index]
-        text = self.vectors.passage_text(
-            org_id, Target.of_release(exchange.release), document_id=source.document_id, filename=source.filename,
-            page=source.page, chunk=source.chunk, source_url=source.source_url,
-        )
+        if source.kind != "indexed":
+            raise ServiceError(404, "This source has no indexed passage.")
+        # Retention can remove a version while its exchanges are still visible.
+        with self.vectors.version_lock(org_id).reader(blocking=True):
+            snapshot = self.versions.snapshot_of_version(org_id, exchange.version)
+            text = None if snapshot is None else self.vectors.passage_text(
+                org_id, snapshot, document_id=source.document_id, filename=source.filename,
+                page=source.page, chunk=source.chunk, source_url=source.source_url,
+            )
         if text is None:
-            raise ServiceError(404, "The original passage is no longer available from this exchange’s release.")
+            raise ServiceError(404, "The original passage is no longer available from this exchange’s version.")
         return ExchangePassage(text=text)
 
-    def conversations(self, org_id: str, *, limit: int, offset: int) -> ConversationPage:
+    def conversations(self, org_id: str, *, channel_id: str | None, feedback: str | None, limit: int, offset: int) -> ConversationPage:
         self.exchanges.purge(org_id, self.assistants.get(org_id)["history_retention_days"])
-        items, total = self.exchanges.conversations(org_id, limit=limit, offset=offset)
+        items, total = self.exchanges.conversations(org_id, channel_id=channel_id, unhelpful=feedback == "down", limit=limit, offset=offset)
         active = self.presence.active(org_id, [item["id"] for item in items])
         return ConversationPage(items=[
             ConversationSummary(**item, status=conversation_status(present=item["id"] in active,

@@ -35,7 +35,7 @@ class UsageAttempt(Base):
     model: Mapped[str | None] = mapped_column(Text)
     job_id: Mapped[UUID | None]
     run_id: Mapped[UUID | None]
-    release: Mapped[int | None]
+    version: Mapped[int | None]
     status: Mapped[str] = mapped_column(Text)
     quantities: Mapped[dict] = mapped_column(JSONB)
     basis: Mapped[str] = mapped_column(Text)

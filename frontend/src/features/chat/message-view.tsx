@@ -1,12 +1,13 @@
 import type {ReactNode} from 'react';
 import {Copy, Search} from 'lucide-react';
 import type {Citation} from '@/lib/api';
-import {targetLabel} from '@/features/releases/target';
+import {targetLabel} from '@/features/versions/target';
 import {Button} from '@/ui/button';
 import {Skeleton} from '@/ui/skeleton';
 import {toast} from '@/ui/toast';
 import {Tooltip} from '@/ui/tooltip';
 import {ToolActivity} from './tool-activity';
+import {ReviewCard} from './review-card';
 import {AnswerText} from './answer-text';
 import {hasIndexedPassages, type ChatMessage} from './conversation';
 import {AssistantHeader, AssistantMessage, PendingStatus, SourceChip, UserMessage} from './message-parts';
@@ -76,6 +77,7 @@ export function MessageView({message, onOpenCitation, actions, name, onInspect, 
     >
       <ToolActivity items={message.retrieval?.activity ?? message.activity} />
       <AnswerText content={message.content} citations={message.citations} onOpen={onOpenCitation} />
+      {message.review && <ReviewCard review={message.review} />}
       {message.citations.length ? <Sources citations={message.citations} onOpen={onOpenCitation} /> : null}
     </AssistantMessage>
   );

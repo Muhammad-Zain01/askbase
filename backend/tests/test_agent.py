@@ -1,10 +1,12 @@
 import json
 
 from app.core.errors import ServiceError
-from app.repositories.vector_repository import Target
+from app.core.target import Target
 from app.schemas.rag import ChatRequest
 from dispatch_fixture import expect_dispatch
 from support import AppTestCase, agent_message, call, chat_frames, chat_result, final
+from tool_adapters import day_tool
+from tests.version_names import named
 
 
 def test_model_script_replays_each_turn_independently():
@@ -27,6 +29,9 @@ def test_model_script_replays_each_turn_independently():
 
 
 class AgentTests(AppTestCase):
+    def owner(self):
+        return self.client.get("/api/v1/auth/me").json()["id"]
+
     def test_no_tools_allows_greetings_and_declines_unsupported_facts(self):
         self.client.patch(self.base + "/tools/switch", json={"name": "knowledge", "enabled": False})
         self.provider.scripts["Policy?"] = [final("Invented [1]", [1])]
@@ -40,27 +45,28 @@ class AgentTests(AppTestCase):
                 assert not result["citations"] and "Invented" not in result["answer"]
         assert [path for path, _ in self.provider.requests] == ["/api/v1/chat/completions"] * 2
 
-    def test_session_retains_latest_selection_and_resolved_release_per_answer(self):
+    def test_session_retains_latest_selection_and_resolved_version_per_answer(self):
         self.upload()
         session = None
-        for target in ("draft", "latest", "r1", "latest"):
+        for target in ("draft", "latest", "v1", "latest"):
             if target == "latest":
-                assert self.client.post(self.base + "/releases").status_code == 201
+                assert self.client.post(self.base + "/versions", json=named()).status_code == 201
             answer = chat_result(self.client.post(self.base + "/chat", json={
                 "target": target, "session_id": session, "question": "Hello",
             }))
             session = answer["session_id"]
         rows = self.client.get(f"{self.base}/sessions/{session}/messages").json()
         assert [(r["retrieval"]["requested_target"], r["retrieval"]["target"]) for r in rows[1::2]] == [
-            ("draft", "draft"), ("latest", "r1"), ("r1", "r1"), ("latest", "r2"),
+            ("draft", "draft"), ("latest", "v1"), ("v1", "v1"), ("latest", "v2"),
         ]
 
     def test_draft_switch_matrix_matches_prompt_capabilities_and_dispatch(self):
         self.upload()
+        self.enterContext(day_tool())
         query = "Show the policy and calculate the date interval."
         for knowledge, dates in ((False, False), (False, True), (True, False), (True, True)):
             with self.subTest(knowledge=knowledge, dates=dates):
-                for name, enabled in (("knowledge", knowledge), ("dates.difference", dates)):
+                for name, enabled in (("knowledge", knowledge), ("test.days", dates)):
                     change = self.client.patch(self.base + "/tools/switch", json={"name": name, "enabled": enabled})
                     self.assertEqual(change.status_code, 204)
                 expected = {}
@@ -69,19 +75,19 @@ class AgentTests(AppTestCase):
                     expected["retrieve_knowledge"] = 1
                     calls.extend(call("retrieve_knowledge", "policy", query="policy")["tool_calls"])
                 if dates:
-                    expected["date_difference"] = 1
-                    calls.extend(call("date_difference", "days", start="2024-02-28", end="2024-03-01")["tool_calls"])
+                    expected["day_count"] = 1
+                    calls.extend(call("day_count", "days", start="2024-02-28", end="2024-03-01")["tool_calls"])
                 self.provider.scripts[query] = [{"role": "assistant", "content": json.dumps({
                     "kind": "conversation", "intent": "capabilities", "answer": "Untrusted text", "citation_ids": [],
                 })}]
                 with expect_dispatch({}, "Capabilities"):
                     response = chat_result(self.client.post(self.base + "/chat", json={"question": query}))
                 answer = response["answer"]
-                assert ("Date difference" in answer) == dates and ("indexed knowledge" in answer) == knowledge
+                assert ("Day count" in answer) == dates and ("indexed knowledge" in answer) == knowledge
                 assert ("All tools are off" in answer) == (not calls) and "Untrusted text" not in answer
                 request = self.provider.requests[-1][1]
                 prompt = request["messages"][0]["content"]
-                assert ("date_difference" in prompt) == dates and ("retrieve_knowledge" in prompt) == knowledge
+                assert ("day_count" in prompt) == dates and ("retrieve_knowledge" in prompt) == knowledge
                 assert {tool["function"]["name"] for tool in request.get("tools", [])} == set(expected)
                 if calls:
                     ids = list(range(1, len(calls) + 1))
@@ -132,11 +138,11 @@ class AgentTests(AppTestCase):
             call("retrieve_knowledge", "second", query="expiry"),
             final("30 days. [1]", [1]),
         ]
-        rag = self.services.rag
+        rag, user = self.services.rag, self.owner()
         self.provider.requests.clear()
-        rag.chat(self.org_id, ChatRequest(question="Hi"), Target.draft())
+        rag.chat(self.org_id, ChatRequest(question="Hi"), Target.draft(), user_id=user)
         self.assertEqual(len(self.provider.requests), 1)
-        response = rag.chat(self.org_id, ChatRequest(question="Trial?"), Target.draft())
+        response = rag.chat(self.org_id, ChatRequest(question="Trial?"), Target.draft(), user_id=user)
         self.assertEqual([(p.id, p.search) for p in response.retrieval.passages], [(1, 1), (1, 2)])
         self.assertEqual(
             [b["input"] for path, b in self.provider.requests if path.endswith("embeddings")],
@@ -144,19 +150,19 @@ class AgentTests(AppTestCase):
         )
         self.assertEqual(len(response.citations), 1)
 
-    def test_repeated_query_stops_and_a_removed_release_aborts(self):
+    def test_repeated_query_stops_and_a_removed_version_aborts(self):
         self.upload()
-        rag = self.services.rag
+        rag, user = self.services.rag, self.owner()
         self.provider.scripts["Repeat"] = [call("retrieve_knowledge", str(i), query="policy") for i in range(2)] + [final("30 days. [1]", [1])]
-        response = rag.chat(self.org_id, ChatRequest(question="Repeat"), Target.draft())
+        response = rag.chat(self.org_id, ChatRequest(question="Repeat"), Target.draft(), user_id=user)
         self.assertEqual(response.status, "answered")
         self.assertEqual(len(response.retrieval.passages), 1)
-        rag.releases.publish(self.org_id)
-        rag.releases.publish(self.org_id)
-        rag.releases.delete(self.org_id, 1)
+        rag.versions.create(self.org_id, **named(), source=Target.draft())
+        rag.versions.create(self.org_id, **named(), source=Target.draft())
+        rag.versions.delete(self.org_id, 1)
         with self.assertRaises(ServiceError) as caught:
-            rag.chat(self.org_id, ChatRequest(question="How long?"), Target.of_release(1))
-        self.assertEqual(caught.exception.status_code, 404)
+            rag.chat(self.org_id, ChatRequest(question="How long?"), Target.of_version(1), user_id=user)
+        self.assertEqual((caught.exception.status_code, caught.exception.detail), (404, "Version not found."))
 
     def test_history_filters_old_activity_fields_and_respects_visibility(self):
         from unittest.mock import patch
@@ -176,12 +182,13 @@ class AgentTests(AppTestCase):
         from app.agent_events.wire import Events
 
         self.upload()
-        rag = self.services.rag
+        rag, user = self.services.rag, self.owner()
         for visible, public in ((True, False), (False, True), (True, True)):
             frames = []
             events = Events(frames.append, visible=visible, public=public)
             events.emit("run.started")
-            response = rag.chat(self.org_id, ChatRequest(question="private-query"), Target.draft(), events=events)
+            response = rag.chat(self.org_id, ChatRequest(question="private-query"), Target.draft(), events=events,
+                                user_id=user)
             events.finish("msg", response.answer, {"status": response.status})
             assert [e["sequence"] for e in frames] == list(range(1, len(frames) + 1))
             assert len(events.activity) == int(visible)

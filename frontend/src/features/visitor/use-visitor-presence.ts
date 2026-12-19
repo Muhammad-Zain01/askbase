@@ -1,5 +1,5 @@
 import {useCallback, useEffect, useRef, useState} from 'react';
-import {reportVisitorPresence} from '@/lib/api/visitor';
+import {reportVisitorPresence, type VisitorAddress} from '@/lib/api/visitor';
 
 const HEARTBEAT_MS = 20_000;
 
@@ -22,7 +22,7 @@ export function useEmbeddedChatOpen(embedded: boolean): boolean {
   return !embedded || opened;
 }
 
-export function useVisitorPresence(orgId: string, exchangeId: string | undefined, opened: boolean) {
+export function useVisitorPresence(channel: VisitorAddress, exchangeId: string | undefined, opened: boolean) {
   const latest = useRef({exchangeId, opened});
   const parked = useRef(false);
   const revision = useRef(0);
@@ -31,11 +31,11 @@ export function useVisitorPresence(orgId: string, exchangeId: string | undefined
     const id = latest.current.exchangeId;
     if (id) {
       revision.current = Math.max(revision.current + 1, Date.now() * 1000);
-      void reportVisitorPresence(orgId, id, present, revision.current).catch(() => {
+      void reportVisitorPresence(channel, id, present, revision.current).catch(() => {
         // Presence expires automatically if the tab cannot reach the server.
       });
     }
-  }, [orgId]);
+  }, [channel]);
 
   useEffect(() => {
     latest.current = {exchangeId, opened};

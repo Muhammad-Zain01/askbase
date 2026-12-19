@@ -9,8 +9,9 @@ system. Read [SPEC.md](docs/SPEC.md) for product requirements and follow the
 
 An organization is the tenant and owns all of its data. Each organization has one assistant
 (settings only). Ingestion writes to a draft Qdrant collection. Publishing copies the draft
-into an immutable release collection. Each channel serves the latest release or one it is pinned to. Evaluations can target the
-draft or any release. Visitor history can be promoted into evaluation questions.
+into an immutable knowledge snapshot and records a named version over it. Saving a version again makes another
+version over the same snapshot. Each channel serves the latest version or one it is pinned to. Evaluations can target the
+draft or any version. Visitor history can be promoted into evaluation questions.
 
 ## Layout
 
@@ -18,7 +19,7 @@ draft or any release. Visitor history can be promoted into evaluation questions.
   - `routers/`, `controllers/`, `services/`, `repositories/`, `models/`, `schemas/`
   - `services/rag_service.py` runs one LangGraph agent for chat and evaluation. Register tools in `tools/registry.py`. Bind scope on the server.
   - `agent_events/wire.py` maps authorized tool calls into AgentDock events. Keep raw results out of events.
-- `tools/runtime.py` defines `Operation`, `ToolGroup` and the per-turn evidence store. Register authenticated Draft groups in `tools/registry.py` under `DRAFT_GROUPS`. Keep provider logic in adapters. Supply only authorized operations, strict input schemas, stable IDs, explicit budgets, permission rechecks and normalized citations. See `backend/tests/test_tool_registry.py` for the test-only adapter. Never register it in the application.
+- `tools/runtime.py` defines `Operation`, `ToolGroup` and the per-turn evidence store. Register authenticated Draft groups in `tools/registry.py` under `DRAFT_GROUPS`; `tools/policy.py` defines the `ToolPolicy` that decides what a turn binds. Keep provider logic in adapters. Supply only authorized operations, strict input schemas, stable IDs, explicit budgets, permission rechecks and normalized citations. Test-only adapters live in `backend/tests/tool_adapters.py` (`TicketAdapter` for one organization, `day_tool` for journeys); patch them into `DRAFT_GROUPS` only in the tests that need them. `backend/tests/test_tool_registry.py` exercises the mechanism. Never register them in the application.
   - `workers/`: Celery worker
   - `migrations/`: Alembic
   - `tests/`: pytest
@@ -29,12 +30,14 @@ draft or any release. Visitor history can be promoted into evaluation questions.
 - Shared UI tokens live in `frontend/src/design/themes.ts` and `frontend/src/index.css`.
   Use `src/ui/` for controls, including `buttonVariants` for links styled as buttons.
   Use `Table stack` for dense tables that need to wrap on narrow screens. Sidebar groups
-  and page access are defined in `src/app/routes.ts`. The header contains the account menu.
+  and page access are defined in `src/app/routes.ts`. Keep the account menu below the scrolling links in both sidebar layouts.
   Follow the design rules below.
 - Dashboard is the signed-in home. Keep `HOME_PATH` and route tests aligned. Use one
   `useDashboard` request per organization and period. Aggregate in `DashboardRepository`,
-  read the release Web chat serves through `ChannelService`, and keep daily chart
-  values available by keyboard. Never count pending exchanges or sum daily distinct visitors.
+  read the version each enabled channel serves from one keys-free `ChannelService.serving` call, and keep daily chart
+  values available by keyboard, touch and mouse with `features/dashboard/daily-chart.tsx`.
+  Use the Usage details drawer for grouped breakdowns and keep the dashboard free of tables. Keep unavailable history distinct from zero and label partial days.
+  When there are attempts without any amounts, use the existing usage response to chart counts and keep missing spend explicit. Never count pending exchanges or sum daily distinct visitors.
 - Only owners and admins may request Dashboard usage. Bind a UsageRecorder scope at
   the authorized job, turn or probe. Count each actual SDK send once, including retries.
   Never charge callback aggregates. Preserve pending evidence across interrupted writes.
@@ -71,18 +74,18 @@ no glow, no illustration or decorative imagery, no emoji, no oversized hero type
 
 - **Tokens.** Colours, corners and fonts come from `themes.ts` only (through Tailwind names; no hex in components).
   Corners: `rounded-sm` 6px (small chips, kbd, focus targets on links), `rounded-md` 8px (controls, menu items),
-  `rounded-lg` 12px (cards, panels, menus, popovers, alerts), `rounded-xl` 16px (the main content panel, dialogs,
+  `rounded-lg` 12px (cards, panels, menus, popovers, alerts), `rounded-xl` 16px (the main content panel,
   the auth and setup cards, empty-state tiles). `rounded-full` is for badges, count pills, avatars, switches,
   progress bars, wizard steps and status dots. Never use arbitrary `rounded-[..]` (the checkbox's 5px is the one
   exception). Primary is `#4f46e5`; canvas `#f6f7f9`; borders `#e7e8ec`.
 - **Type.** `text-2xs` 12px (labels, badges, kbd), `text-xs` 13px (help, table headers, metadata), `text-sm` 14px
-  (body, tables, controls), `text-base` 15px (card and dialog titles), `text-lg` 17px, `text-xl` 22px (page titles,
+  (body, tables, controls), `text-base` 15px (card and drawer titles), `text-lg` 17px, `text-xl` 22px (page titles,
   `font-semibold tracking-tight`), `text-2xl` 28px. Use `tabular-nums` for figures and `font-mono` for ids, keys,
   paths and code. No arbitrary `text-[..]` sizes.
 - **Depth.** `.bevel` (primary and destructive keys: flat fill, faint top highlight, soft shadow, darker on hover),
   `.bevel-neutral` (neutral keys, selects, the organization switcher, the raised segment: white, hairline border,
   soft shadow, primary-tinted hover) and `.recessed` (text fields) in `index.css` are the only depth effects, plus
-  `shadow-xs` on cards and the content panel and `shadow-pop` on popovers, dialogs and sheets. Use them through
+  `shadow-xs` on cards and the content panel and `shadow-pop` on popovers and sheets. Use them through
   `src/ui/`; never copy their shadows into a page.
 - **Colour.** Inline links use the `text-link` utility (primary, soft underline that strengthens on hover). Selected rows use
   `bg-primary/5`, the active sidebar item and chat session use `bg-primary/8 text-primary`, active tabs and
@@ -95,7 +98,7 @@ no glow, no illustration or decorative imagery, no emoji, no oversized hero type
   for a partial select-all); never use a native `<input type="checkbox">` or `accent-*` styling.
 - **Layout.** The sidebar (15rem) sits on the canvas with the logo at the top; each page renders in the bordered
   `rounded-xl` panel beside it. Use `ScrollPage` and `PageHeader` for pages, with the same left edge everywhere: cap
-  settings-style content with `max-w-3xl` but never centre it. Cards have a 20px pad (`--pad`), a header bar with a
+  settings-style content with `max-w-3xl`. Centre the column on channel details, tool pages, Settings and Evaluation defaults. Keep text left-aligned. Cards have a 20px pad (`--pad`), a header bar with a
   rule below and an optional tinted footer. Do not nest cards.
 - **Drawers.** Use `ui/sheet.tsx` for modal tasks across the workspace. Open at the right edge with a fixed header,
   scrolling body and fixed footer for actions. Mobile navigation opens on the left. Use `SheetChoice` for setup
@@ -129,19 +132,27 @@ Docker app and API: `127.0.0.1:8000`. Development URLs: app `127.0.0.1:5173`, AP
    filters by it. Never read or write tenant data without an organization.
 2. **One Qdrant access layer.** Collection names are derived in one place. Do not
    build collection names or call Qdrant directly from services, routers or workers.
-3. **Releases are immutable.** Never modify a release collection after it is created. Change
-   the draft, then publish a new release. Release names are optional. Keep release numbers
-   permanent using `organizations.last_release_number`. Serialize deletion with publication
-   and protect releases a channel serves and queued or running evaluation targets.
-4. **Visitors query their channel's release only.** Public endpoints serve the release the
+3. **Versions are immutable.** A version is a required name (unique per organization), an optional
+   note, frozen settings and a knowledge snapshot. Only the name and note ever change
+   (`PATCH /versions/{number}`; `VersionRepository.describe` is the only update). Never modify a
+   snapshot collection (`org_<id>_s<N>`) after it is created: change the draft and publish. Publish
+   copies the draft into snapshot N for version N; Save as new version creates a version that reads
+   its source's snapshot with no Qdrant write and may override only instructions, chat model,
+   `top_k`, tools and web call limit, never the embedding profile or chunking. `VersionService.create` is the one way to make
+   a version and allocates the number from `organizations.last_version_number` under the publication
+   lock; numbers are permanent. Only `VersionRepository` maps a version number to its snapshot.
+   Deleting or pruning removes the row, then deletes the snapshot only when no remaining version reads
+   it, holding the version lock exclusively. Serialize deletion with publication, count retention in
+   versions. Publish also removes unreferenced snapshots under the same locks after an interrupted copy. Never delete or prune a version a channel serves or a queued or running evaluation
+   targets.
+4. **Visitors query their channel's version only.** Public endpoints serve the version the
    channel resolves to while it is enabled, and nothing else.
 5. **No legacy.** The app is not in production. Delete obsolete code instead of keeping
    compatibility paths, and rewrite migrations when needed.
-6. **No Gmail.** The Gmail integration is removed. Do not add or show it.
-7. **One assistant per organization.** Do not reintroduce multiple assistants, assistant
+6. **One assistant per organization.** Do not reintroduce multiple assistants, assistant
    versions or per-assistant knowledge copies.
-8. **One evaluation engine.** Do not add a second evaluation or "answer checks" system.
-9. **Secrets.** Response API keys are shown once and stored as digests. Session tokens are stored
+7. **One evaluation engine.** Do not add a second evaluation or "answer checks" system.
+8. **Secrets.** Response API keys are shown once and stored as digests. Session tokens are stored
    as digests and passwords as salted hashes. Model provider keys are encrypted per organization,
    provider and slot by `ProviderRepository`. Never log keys or tokens or commit `.env` or the installation
    encryption key.
@@ -163,7 +174,7 @@ Docker app and API: `127.0.0.1:8000`. Development URLs: app `127.0.0.1:5173`, AP
 
 ## Current status
 
-Use LangChain `create_agent` on LangGraph for all chat and evaluation turns. Draft chat uses one verified web provider at a time. Firecrawl and Context.dev each support search, news, reading, mapping, crawling and research. Register only assigned tools and let the agent choose by intent. Never add paid web reads to published chat or evaluations.
+Use LangChain `create_agent` on LangGraph for all chat and evaluation turns. Draft chat uses one verified web provider at a time. Firecrawl and Context.dev each support search, news, reading, mapping, crawling and research. Register only assigned tools and let the agent choose by intent. A published answer uses only its version's frozen tools, and an evaluation reads the knowledge only.
 
 Phase 7 (real login) is complete. Users sign in with an email and
 password (`AuthService`, cookie `askbase_session`, digest-only storage). `memberships` give a
@@ -172,8 +183,8 @@ role (`owner`, `admin`, `member`) per organization; routes depend on `OrgId` (an
 account and organization are created together through `SetupWizard`. The same wizard creates
 additional organizations. Team admins add accounts directly, and the founding owner is protected
 from removal or role changes. Sign-ins are rate limited and audited in `sign_in_events`.
-OpenRouter and OpenAI settings are organization scoped, and releases keep their provider and
-models. Freeze embedding profiles and credential slots for releases and jobs. Only
+OpenRouter and OpenAI settings are organization scoped, and versions keep their provider and
+models. Freeze embedding profiles and credential slots for versions and jobs. Only
 embedding profile and chunking changes rebuild Draft. Preserve independent generator
 and judge choices. Never replace an unavailable installation key. Assistant visibility controls public citations. The Questions page disables its actions
 and displays a loader while question generation is queued or running. Evaluation generation
@@ -182,28 +193,33 @@ carry reviewed relevance grades on evidence passages. New reports save Ragas ver
 score ranked retrieval against snapshotted grades. Earlier phases:
 
 Phase 6 (visitor history) is done. Every visitor answer is stored in `visitor_exchanges`
-(organization, release number, question, answer, status, sources, feedback), kept for the
+(organization, version number, question, answer, status, sources, feedback), kept for the
 assistant's `history_retention_days` and deleted by `VisitorRepository.purge`. Visitors and
-keys can rate an answer by its id; `no_answer` is the unanswered flag. The Visitors page lists
+keys can rate an answer by its id; `no_answer` is the unanswered flag. The Conversations page lists
 history and `HistoryService.promote` turns a question into a pending evaluation question after
 a person writes the reference answer. Visitors lists conversation summaries and individual messages. The saved
 transcript is addressed by conversation ID and shows visitor bubbles on the right and assistant bubbles on the left.
-Source buttons load passage text from the exchange's recorded release through `VectorRepository`.
-The message actions menu opens the evaluation question drawer for a completed exchange.
-Follow-ups pass only the previous exchange ID. Resolve at most four retained, completed ancestors within the organization and branch. Reject client-supplied visitor history. Insert promoted questions and link exchanges together in one transaction.
+Source buttons load passage text from the exchange's recorded version: `VersionService` maps it to its snapshot and `VectorRepository` reads that.
+Hold the version read lock through the passage lookup. Keep web and tool citations separate from indexed passages.
+The visible Use as a test action opens the evaluation question drawer for a completed exchange.
+Require an explicit source, expected result and human reference. Response status describes what the
+assistant returned. It makes no judgment about accuracy. Show copy and rating controls without hover.
+Suggest up to one question per indexed passage within the saved default. Preserve manual overrides for
+the same source and keep provider pricing available before generation.
+Follow-ups pass only the previous exchange ID. Resolve at most four retained, completed ancestors within the same organization, channel and branch. Only enabled Web chats and widgets can open presence leases. Reject client-supplied visitor history. Insert promoted questions and link exchanges together in one transaction.
 `VisitorUpdates` publishes per-organization Redis signals for the signed-in Visitors event stream.
 `VisitorPresence` tracks open widget and hosted chats using short-lived leases. Evaluations (Phase 5), the assistant, hosted page, widget,
-keys and rate limits (Phase 4), and drafts, releases and channel pins (Phase 3) are in place.
+keys and rate limits (Phase 4), and drafts, versions and channel pins (Phase 3) are in place.
 
 Workspace conversations keep target selection in the conversation store. Save requested and
-resolved targets in the answer trace. Latest follows the newest release while a release number stays fixed.
+resolved targets in the answer trace. Latest follows the newest version while a version number stays fixed.
 Keep activity free of raw arguments on the wire and in history. Offer the retrieval inspector
 only for answers with indexed passages. Keep tool citations independent of this control.
 
 Both original browser chat POSTs return AgentDock SSE. The original response API remains JSON.
 Use `openai_router.py` and `agent_events/openai_wire.py` for OpenAI-compatible text requests
 and SSE. Reuse the chat pool and existing target, member, key and visitor checks. Keep the
-`askbase` model alias bound to the channel's release. Direct Anthropic and Gemini chat use `services/native_chat.py`.
+`askbase` model alias bound to the channel's version. Direct Anthropic and Gemini chat use `services/native_chat.py`.
 Role support comes from `core/providers.py`. Keep signatures and raw parts inside the turn. Chat cancellation must not save partial turns.
 Use `core/errors.py` for safe error messages and recovery categories. Keep `ServiceError` text
 application-owned. Never interpolate provider messages, input values or exception names into responses.
@@ -211,47 +227,107 @@ Run the browser journeys in `backend/tests/workspace.py` and `frontend/e2e/works
 with the isolated services described in the guide.
 
 Settings uses `features/settings/settings-tabs.tsx` for keyboard navigation and URL fragments.
-Channels (`/channels`, `features/channels/`) lists Web chat, API and Slack from one `useChannels` request beside one
-`useAssistant` request; opening a channel drawer sends none. A `channels` row per organization and kind holds
-`enabled` and `config`; `assistants` keeps answer settings only. A channel serves only while enabled, and
-`VisitorService.open(org, kind)` is the one gate; `ChannelService.resolve_release` is the only code that turns a channel
-into a release number (`channels.release_pin`, null follows the latest release). Releases in use (served or targeted by
+Channels (`/channels`, `features/channels/`) lists every channel from one `useChannels` request beside one
+`useAssistant` request. `/channels` is a table (`ChannelsCard`: search, kind and status filters held in the address as
+`?q=&kind=&status=`, filtered on the loaded list, no extra request; `Table stack`; row menu with Configure, Change version
+and Remove; Add channel uses one right-side drawer for the picker and all five setup forms). `/channels/:channelId` is `ChannelPage`: common
+sections (status, version, name, instructions) and the kind's own (`features/channels/kinds/`), each a `ChannelSection`
+or `ChannelPanel` with its own save, error and unsaved edits, so saving one never resets another. Keep the newest saved row when responses arrive out of order.
+Last activity uses the latest retained completed exchange. Slack and Gmail rotate write-only secrets through
+`PUT /channels/{channel_id}/credentials` after testing, preserving the channel and mailbox cursor. It reads the channel from
+the organization's own `useChannels` list, so an unknown or another organization's id is "not found"; table links hand
+over their query string in router state so Back keeps the filters. Slack and Gmail marks are local SVGs in `src/ui/icons/`.
+Channels are rows with ids, as many of a kind (Web chat, Widget, API,
+Slack, Gmail) as the organization adds: a `channels` row holds a name that is unique in the organization, `instructions`,
+`enabled` and `config`; `assistants` keeps answer settings only. Everything addresses a channel by its id, never by its kind.
+A channel serves only while enabled, and `VisitorService.open(org, channel_id)` is the one gate;
+`ChannelService.resolve_version(org, channel_id)` is the only code that turns a channel into a version number
+(`channels.version_pin`, null follows the latest version). A channel's instructions are appended after the version's, on
+that channel only. Hosted public routes use `/api/v1/public/channels/{channel_id}/…` and `/a/{channel_id}`.
+Widget uses `/api/v1/public/widgets/{channel_id}/…` and `/a/{channel_id}?embed=1`. Enforce the kind on every route.
+Only widget frames accept the saved origins. Resolve legacy embed IDs only at the frame entry point.
+Keep Supabase migration grants scoped to the exact old review. Never use alias IDs to authorize a turn.
+Both use the same visitor UI and services. Keep new channels independent.
+
+The keyed response and OpenAI endpoints take the channel from the API key, which belongs to one API channel (`api_keys.channel_id`,
+cascade). A wrong-kind browser id looks like an off channel. History keeps `visitor_exchanges.channel_kind` and
+`channel_id` (set null when the channel is removed). The usage ledger records the kind only, never a channel name or id. Versions in use (served or targeted by
 a queued or running evaluation) are never deleted or pruned. Keep answer settings and channel settings saved
-separately and never reset one on saving the other. Reuse ReleaseDialog to publish the saved draft and let the
-server freeze the configuration. The drawer links use `/channels#answers`, `#web`, `#api` and `#slack`.
+separately and never reset one on saving the other. Preview saved knowledge, settings, chosen tools, enabled followers, disabled followers
+and pins before creating a version. Reuse VersionDialog to publish the saved draft (name required) and let the
+server freeze the configuration; the Versions table row menu opens drawers for Rename, Save as new version and Delete. Keep the embedding model and chunking read-only when saving. Answer settings has a separate drawer opened by `/channels#answers` (Tools links to it). Each existing channel has its own page.
 Push channels use one delivery pipeline: `ChannelService.receive` filters, rate limits and inserts a
-`channel_deliveries` row (unique per organization, kind and event id), and `ChannelDeliveryService` in the worker claims it
-with a conditional update, answers through `VisitorService.answer(channel=, sender=)` and sends through the adapter in
+`channel_deliveries` row (unique per organization, channel and event id; `channel_id` cascades on removal), and `ChannelDeliveryService` in the worker claims it
+with a conditional update that requires its channel to exist and be on, answers through `VisitorService.answer(org, channel_id, …, sender=)`, rechecks the channel before sending, and sends through the adapter in
 `channel_adapters()` (`app/composition.py`; register each push channel there, never anywhere else). Deliveries run on the
 `channels` queue under their own per-organization lock, never the `background` lock. Replies are at most once: recovery
 fails `sending` and stale `answering` rows and never resends. The allow list is `config.allowed_users`; test adapters
-live only under `backend/tests` and are never registered. Visitors shows a Channel column only.
+live only under `backend/tests` and are never registered. Conversations (path `/visitors`) filters threads by `channel_id` and not-helpful ratings.
 Slack (`channels/slack.py`, registered in `channel_adapters()`) only verifies, parses and calls Slack's Web API through
 `tools/outbound.py`; its base URL is a constructor argument that only tests change. `POST /api/v1/channels/{channel_id}/webhook`
 (`channel_webhook_router.py`, public) verifies the signature against the raw body before any parse or write, answers
-`url_verification` and queues events through `ChannelService.receive`. A `slack` row exists only while connected
-(`POST` and `DELETE /channels/slack`, `POST /channels/slack/test`; the list shows it as `setup` otherwise). Its token and
-signing secret are write-only and encrypted with `ProviderRepository.encrypt`; it cannot be on with an empty allow list.
+`url_verification` and queues events through `ChannelService.receive`. A Slack channel exists only once connected
+(`POST /channels/slack` with a name, `POST /channels/{channel_id}/test`). The list returns added rows only: `POST /channels` with
+`{kind: web|widget|api, name}` adds one and `DELETE /channels/{channel_id}` removes any (removing an `api` channel also deletes its keys).
+An organization can connect several Slack workspaces. Its token and
+signing secret are write-only and encrypted with `ProviderRepository.encrypt`. Its allow list is optional: empty answers everyone who can message the bot.
 `ChannelService.record` keeps `state.last_error` for the Needs attention status. Browser journey E3-E covers it with a local fake Slack.
+Gmail (`channels/gmail.py`, registered in `channel_adapters()`) uses the standard library only (`imaplib`, `smtplib`, `email`) against
+`imap.gmail.com:993` and `smtp.gmail.com:465`; hosts and ports are constructor arguments that only tests change. Adapters split into
+`WebhookAdapter` (Slack) and `MailboxAdapter` (`fetch(credentials, cursor)`); `ChannelAdapter` keeps `test` and `send(..., reply=)`.
+A Gmail channel exists only once connected (`POST /channels/gmail` with a name, `POST /channels/{channel_id}/test`; the address is in
+`config`, the app password encrypted with `ProviderRepository.encrypt`). An address is connected to one Gmail channel of an organization,
+checked under the organization's write lock. The worker's `poll_mailboxes` thread calls `ChannelService.check_mailbox(org, channel_id)` for each enabled
+Gmail channel about every 60 seconds under the `channels` lock without blocking. The cursor lives in `state.cursor` and is saved after each message;
+the Message-ID is the dedupe key and reply headers travel in `channel_deliveries.reply`. Mail is answered when the optional allow list is empty or matches, it is not
+automated, not from the bot, and Gmail's `Authentication-Results` shows DMARC or aligned DKIM pass. Tests use the fake IMAP/SMTP server in
+`backend/tests/gmail_fixture.py` and never reach Google. Browser journey E3-F covers it. E3-H exercises both push channels through the worker.
 
 Settings uses the shared tabs for Organization, Model provider, Indexing and Integrations.
 Preserve independent drafts and the `/settings#integrations` link from Tools.
 
-Settings → Integrations manages encrypted web service credentials and an optional Allowed websites switch per provider. Keep saved origins when switched off. Use one HTTPS origin per field and enforce enabled lists for tests, draft chat and single-page imports. Web chat and integration settings share `WebsiteInputs`. Web chat origins are independent and allow HTTP localhost with a port and an empty list. Keep test progress and results in `features/settings/connection-test.tsx`. Show safe errors only and clear page-specific feedback when the URL changes. Tools lists active tools. List Web search once in Add tool and in the active table. Show every supported provider with its status. Reuse `features/settings/connection-editor.tsx` for website restrictions, key entry and testing in both drawers. Require verification before activation. Keep provider preferences separate from active assignments and validate request limits with `schemas/web.py`. Generate the agent prompt and callable tools from the same per-turn settings. Use Activity settings for visibility. Removing a tool preserves its connection. Both require admin access. Keep the server responsible for visibility, never expose credentials or raw provider results, and keep source visibility independent.
+Settings → Integrations manages encrypted web service credentials and an optional Allowed websites switch per provider. Keep saved origins when switched off. Use one HTTPS origin per field and enforce enabled lists for tests, draft chat and single-page imports. Widget and integration settings share `WebsiteInputs`. Widget origins are independent and allow HTTP localhost with a port and an empty list. Keep test progress and results in `features/settings/connection-test.tsx`. Show safe errors only and clear page-specific feedback when the URL changes. Tools lists active tools. List Web search once in Add tool and in the active table. Show every supported provider with its status. Each tool has its own page: `/tools/knowledge-retrieval`, `/tools/web-search` (`?integration=` chooses the provider) and `/tools/custom-api/:id` or `/tools/mcp/:id`, found from the row menu's Configure (the only place Configure lives) and from Settings → Integrations. The pages read the organization's own tool catalog, so an unknown or other organization's id is not found, and unknown `/tools/*` addresses are not found too. Add tool uses `ToolDrawer`. Web search opens its page. MCP server and Custom API use `ConnectorForm` in the same drawer and then open their page with the preview. Reuse `features/settings/connection-editor.tsx` for website restrictions, key entry, testing and disconnecting inside the web search page. Require verification before activation. Keep provider preferences separate from active assignments and validate request limits with `schemas/web.py`. Generate the agent prompt and callable tools from the same per-turn settings. Use Activity settings for visibility. Removing a tool preserves its connection. Both require admin access. Keep the server responsible for visibility, never expose credentials or raw provider results, and keep source visibility independent.
 
-The Tools table controls Draft chat only. Owners and admins can switch knowledge, assigned web tools,
-registered Python operations and individual remote operations on or off. Loading a Python group for the
-catalog uses an empty question. Keep factories side-effect free and put network calls in handlers.
+The Tools table controls workspace Draft chat. Owners and admins can switch knowledge, assigned web tools,
+registered Python operations and individual remote operations on or off. A version freezes its own tools
+when it is made (`versions.tools`: `knowledge`, web capabilities, `web_call_limit` and reviewed remote
+operations with the definition reviewed then), validated by `VersionTools` in `schemas/web.py` and chosen
+through `ToolFreezer` (`services/version_tools.py`). They are never part of `PATCH /versions/{number}`;
+Save as new version restores reads in the drawer and requires a fresh choice for
+each write (E3-G). A chosen operation adopts its reviewed new definition when it changes. The new version can
+change the web call limit, and the Tools switches never change a version. Every
+turn gets one `ToolPolicy` from `ToolService.policy_for`: workspace Draft follows the live switches, any
+turn on a version (visitors, keys, channels, workspace chat on a version) uses its frozen tools, and
+evaluations bind retrieval only whatever the version froze (the report records `tools: knowledge_only`).
+`ToolRegistry` binds from that policy through one path; do not add `if published` branches. Web
+capabilities recheck the active provider at dispatch. A frozen operation is not bound once its connector or
+operation is gone, and is refused with no `tools/call` when the live definition differs from the frozen
+one. A published turn never edits Draft connector state. The frozen web limit and `MAX_CALLS` are the turn
+budget. Loading a Python group for the catalog uses an empty question. Keep factories side-effect free and put network calls in handlers.
 Use a stable, unique operation ID distinct from the reserved switch names `knowledge` and `web`.
-Keep new Python and remote tools off until reviewed. Preserve knowledge-only behavior outside Draft.
-Use `tools/remote.py` for the LangChain MCP sessions and filtered GET adapters, `tools/outbound.py`
-for bounded HTTPS, and `ConnectorRepository` for tenant-scoped state. Only shared read-only services
-are supported. Recheck access at dispatch and require new approval after an MCP definition changes.
+Keep new Python and remote tools off until reviewed. A version with no chosen tools answers from its knowledge only, and Python operations are never part of a version.
+Use `tools/remote.py` for the LangChain MCP sessions and Custom API calls, `tools/api_request.py` for the
+Custom API request template, `tools/outbound.py` for bounded HTTPS, and `ConnectorRepository` for tenant-scoped state.
+The Custom API form supplies a name-based description when guidance is blank. Keep response tags and
+uncommitted input under the same field validation in `features/tools/connection-input.ts`.
+Connections are shared by the whole organization. MCP tools stay read-only. A Custom API operation may read or write
+(GET, POST, PUT, PATCH, DELETE): its saved `request` is the only source of the method, URL, query, body and header
+names, and parameters fill it only as typed values (a path parameter is one percent-encoded segment). The model never
+supplies a URL or a free-form body. A write is never sent while connecting, follows no redirect and is never retried;
+a GET follows redirects only within its own host, rechecking the address. A write takes no boolean, and every other
+argument must be stated as a whole value in the current message (`stated` in `tools/remote.py`). Any 2xx answer to a
+write is a success. Once a write was sent, `Turn.write_sent` makes `RagService.run` answer a failed or unanswered turn
+with `CHANGE_UNCONFIRMED`; do not let a later check turn a sent write into a failure. A Custom API authenticates with
+secret headers only (`Authorization` included); MCP keeps its bearer token. Secret values are encrypted in
+`draft_connectors`, are write-only, and never enter a definition, version, event, log or response. Replace them with
+`PUT /tools/connectors/{id}/credentials`, which changes nothing else.
+Recheck access at dispatch and require new approval after a definition changes.
 Keep changed operation names in `draft_connectors.changed` until reviewed against the current revision.
-Never expose bearer tokens, unfiltered API data or raw MCP messages. Keep setup and review shared in
-`features/tools/connector-drawer.tsx` across Tools and Settings.
+Never expose bearer tokens, unfiltered API data or raw MCP messages. Keep connecting shared in
+`features/tools/tool-drawer.tsx` and `features/tools/connector-form.tsx` and operations and review in `features/tools/connector-sections.tsx`
+across Tools and Settings.
 
-Register web adapters in `services/tool_service.py` and implement them in `tools/scrapers.py`. Normalize provider evidence in `tools/web_results.py`. Context.dev natural-language news queries use date filters for freshness. Omit the company-only newest sort. Only the reader verifies the connection and serves authorized single-page ingestion. Other capability checks must leave activation unchanged. A failed probe must not revoke a working connection. Recheck the active provider per capability at execution time. Keep web calls within the per-turn budget, including parallel batches. Only saved draft web evidence from the same organization and session may authorize a follow-up read.
+Register web adapters in `services/tool_service.py` and implement them in `tools/scrapers.py`. Normalize provider evidence in `tools/web_results.py`. Context.dev natural-language news queries use date filters for freshness. Omit the company-only newest sort. Only the reader verifies the connection and serves authorized single-page ingestion. Other capability checks must leave activation unchanged. A failed probe must not revoke a working connection. Recheck the active provider per capability at execution time. Keep web calls within the per-turn budget, including parallel batches. Only saved draft web evidence from the same organization and session may authorize a follow-up read in Draft chat; a published answer may read only pages its own turn found.
 
 ## Reliability rules
 
@@ -262,6 +338,14 @@ Register web adapters in `services/tool_service.py` and implement them in `tools
   Only `get_services` reads lifespan state. FastAPI caches controllers per request.
   Override providers in tests with `app.dependency_overrides`.
 - Use `BackgroundJobs` for dispatch, recovery and claiming. Keep one recovery owner per data directory and serialize work by organization.
-- Use `RetrievalService` for indexed searches. Share the corpus read lock for draft snapshots. Hold the release lock as a reader only while checking and reading a release; deleting a release holds it exclusively. Do not hold a database transaction over a provider call.
+- Use `RetrievalService` for indexed searches. Share the corpus read lock for draft snapshots. Hold the version lock as a reader only while resolving a version to its snapshot and reading it; deleting a version holds it exclusively. Do not hold a database transaction over a provider call.
 - Rank against the first indexed query before text truncation, aggregate every saved result and snapshot the complete evaluation prompt hash and budgets. Reject incompatible retries.
 - Run the worker process test only with a separate disposable `TEST_WORKER_REDIS_URL`. Live paid provider checks require explicit opt-in and dedicated test credentials.
+
+## Supabase tools
+
+Offer existing projects first in `ToolDrawer`. Keep the Supabase Configure link scoped to a catalog operation through `connectorPath`. Keep preview samples separate from saved definitions. Mirror preview guidance in `supabase-validation.ts` while keeping `supabase_mapping.py` authoritative. Render decoded results in `SupabaseResult` with JSON collapsed.
+
+Keep `ASKBASE_SUPABASE_TOOLS` off by default pending customer Edge validation. `integrations/supabase` belongs to the customer project and is separate from Alembic. Never use a project master credential. Use `SupabaseService` for authorized probes, rotation, discovery and builder validation, `tools/supabase_mapping.py` for the shared definition and projections, and `tools/supabase_runtime.py` through the normal remote policy. Freeze the exact reviewed definition and require explicit reselection of writes. Approval does not grant general customer identity. Treat read output as visible to the whole conversation audience.
+
+`SupabaseActions` and `ActionRepository` own browser review, one conditional claim and read-only reconciliation. Keep raw arguments, secrets, credentials and approvals out of events, logs and the usage ledger. The worker expires proposals without sending them. Browser proof stays in the originating frame. No implicit writes, redirects, retries or permission expansion. Test `SB` with fixtures and `SBR` only on a dedicated, disposable cluster with the restricted roles and templates described in the guide.

@@ -40,12 +40,12 @@ describe('differences', () => {
     expect(rows).toEqual([{label: 'Answer model', current: 'a/new', baseline: 'a/old'}]);
   });
 
-  it('compares the draft with a release: same questions, and the target and its settings differ', () => {
+  it('compares the draft with a version: same questions, and the target and its settings differ', () => {
     const draft = run({}, {target: 'draft', rag: {instructions: 'Be thorough.', top_k: 8}});
-    const live = other({}, {target: 'r3', rag: {instructions: '', top_k: 5}});
+    const live = other({}, {target: 'v3', rag: {instructions: '', top_k: 5}});
     expect(canCompare(draft, live)).toBe(true);
     expect(differences(draft, live)).toEqual([
-      {label: 'Tested', current: 'Draft', baseline: 'Release 3'},
+      {label: 'Tested', current: 'Draft', baseline: 'Version 3'},
       {label: 'Instructions', current: 'Be thorough.', baseline: 'None'},
       {label: 'Passages retrieved (top-k)', current: '8', baseline: '5'},
     ]);

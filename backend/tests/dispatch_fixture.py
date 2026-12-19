@@ -21,12 +21,12 @@ class PausedCall:
         assert index == 0
         self.arrived.set()
         if not self.resume.wait(20):
-            raise TimeoutError("The test did not release the paused turn")
+            raise TimeoutError("The test did not version the paused turn")
         return date_call()
 
 
 def date_call() -> dict:
-    return call("date_difference", start="2024-02-28", end="2024-03-01")
+    return call("day_count", start="2024-02-28", end="2024-03-01")
 
 
 class PausedAnswer(PausedCall):
@@ -42,7 +42,7 @@ class PausedAnswer(PausedCall):
         assert index == 1
         self.arrived.set()
         if not self.resume.wait(25):
-            raise TimeoutError("The test did not release the paused answer")
+            raise TimeoutError("The test did not version the paused answer")
         return final("Interrupted [1]", [1])
 
 
@@ -103,15 +103,15 @@ def observe_dispatch(case: str, *, worker: bool = False):
         yield
         return
     if case == "E4-D":
-        expected = {"retrieve_knowledge": 2} if worker else {"retrieve_knowledge": 9, "date_difference": 1}
+        expected = {"retrieve_knowledge": 2} if worker else {"retrieve_knowledge": 9, "day_count": 1}
     elif case == "E4-C":
         expected = {} if worker else {"retrieve_knowledge": 4}
     elif case == "E4-B":
-        expected = {} if worker else {"date_difference": 2, "retrieve_knowledge": 4}
+        expected = {} if worker else {"day_count": 2, "retrieve_knowledge": 4}
     elif case == "E3-D":
         expected = {"retrieve_knowledge": 1 if worker else 5}
     else:
-        expected = {} if worker else {"date_difference": 1}
+        expected = {} if worker else {"day_count": 1}
     with expect_dispatch(expected, "Worker" if worker else "API"):
         yield
 
@@ -148,11 +148,11 @@ def check_offers(case: str, requests: list) -> None:
         for path, body in requests if path.endswith("/chat/completions")
     ]
     if case == "E4-A":
-        assert offered == [{"date_difference"}] * 2 + [set(), set()], offered
+        assert offered == [{"day_count"}] * 2 + [set(), set()], offered
     if case == "E3-B":
-        assert offered == [{"retrieve_knowledge", "date_difference"}] * 4, offered
+        assert offered == [{"retrieve_knowledge", "day_count"}] * 4, offered
     if case == "E3-D":
         mixed, *protected = offered
-        assert {"date_difference", "retrieve_knowledge", "search_web"} <= mixed
+        assert {"day_count", "retrieve_knowledge", "search_web"} <= mixed
         assert len(mixed) == 5 and all(any(name.startswith(prefix) for name in mixed) for prefix in ("mcp_", "api_"))
         assert protected == [{"retrieve_knowledge"}] * 12, protected

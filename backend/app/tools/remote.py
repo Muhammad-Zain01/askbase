@@ -1,9 +1,12 @@
-"""Translate a small reviewed subset of MCP and HTTPS GET operations to AskBase operations."""
+"""Translate a small reviewed subset of MCP tools and typed HTTPS requests to AskBase operations."""
 
+import asyncio
 import hashlib
 import json
 import math
 import re
+import unicodedata
+from urllib.parse import urljoin, urlsplit
 from contextlib import asynccontextmanager
 from typing import Literal
 
@@ -17,13 +20,15 @@ from app.core.errors import ServiceError
 from app.repositories.base import utc_now
 from app.schemas.connectors import ConnectorView, RemoteTool
 from app.schemas.rag import Citation
-from app.tools.outbound import outbound
+from app.schemas.supabase import browser_grants
+from app.tools import api_request
+from app.tools.outbound import Attempt, ResponseBudget, outbound
 from app.tools.runtime import Operation, ToolGroup
 
 TYPES = {"string": str, "integer": int, "number": float, "boolean": bool}
 
 
-def input_model(schema: dict) -> type[BaseModel]:
+def input_model(schema: dict, *, nullable_defaults=False) -> type[BaseModel]:
     """Accept flat scalar schemas only. Never silently drop unsupported validation rules."""
     if not isinstance(schema.get("required", []), list) or not isinstance(schema.get("properties", {}), dict):
         raise TypeError("Invalid parameter schema.")
@@ -67,7 +72,7 @@ def input_model(schema: dict) -> type[BaseModel]:
         if not isinstance(description, str):
             raise TypeError("Invalid parameter description.")
         fields[key] = (
-            kind,
+            kind | None if nullable_defaults and key not in required else kind,
             Field(... if key in required else None, description=description[:240] or None, **limits),
         )
     if not required <= fields.keys() or len(fields) > 12:
@@ -78,16 +83,31 @@ def input_model(schema: dict) -> type[BaseModel]:
 
 
 def api_definition(body):
+    """The one operation of a Custom API. Its `request` is everything that decides what is sent, and never a secret
+    value: the header names only. A new revision of any of it needs review again."""
     schema = {
         "type": "object",
-        "properties": {k: {"type": v} for k, v in body.parameters.items()},
+        "properties": {
+            key: {"type": kind, "minLength": 1} if kind == "string" and key in body.path else {"type": kind}
+            for key, kind in body.parameters.items()
+        },
         "required": list(body.parameters),
     }
     try:
-        input_model(schema).model_validate(body.sample)
+        model = input_model(schema)
+        if body.method == "GET":
+            model.model_validate(body.sample)
     except ValueError:
         raise ServiceError(422, "Use valid parameter names and sample values matching their types.") from None
-    return {"lookup": {"description": body.description, "parameters": schema, "fields": body.fields}}
+    request = {
+        "method": body.method,
+        "url": body.url,
+        "query": body.query,
+        "body": body.body,
+        "headers": sorted(body.headers, key=str.lower),
+    }
+    name = "lookup" if body.method == "GET" else "request"
+    return {name: {"description": body.description, "parameters": schema, "fields": body.fields, "request": request}}
 
 
 def mcp_definition(tool):
@@ -112,18 +132,19 @@ def mcp_definition(tool):
     }
 
 
-def protect_token(value, token):
-    # Compare the values before JSON escaping, including credentials containing quotes.
-    if not token:
+def protect_secrets(value, secrets):
+    """Refuse any value that contains a credential. Compared before JSON escaping, so quotes in a secret still match."""
+    secrets = [secret for secret in secrets if secret]
+    if not secrets:
         return
     if isinstance(value, dict):
         for key, item in value.items():
-            protect_token(key, token)
-            protect_token(item, token)
+            protect_secrets(key, secrets)
+            protect_secrets(item, secrets)
     elif isinstance(value, list):
         for item in value:
-            protect_token(item, token)
-    elif isinstance(value, str) and token in value:
+            protect_secrets(item, secrets)
+    elif isinstance(value, str) and any(secret in value for secret in secrets):
         raise ServiceError(502, "The service returned its own credential. Check the integration.")
 
 
@@ -138,12 +159,12 @@ async def discover(session, token):
                 raise ServiceError(422, "Use a smaller MCP catalog with unique names.")
             seen.add(tool.name)
             if definition := mcp_definition(tool):
-                definitions[tool.name] = definition
+                definitions[tool.name] = {**definition, "requires_token": bool(token)}
         cursor = page.nextCursor
         if not cursor:
             if len(definitions) > 20:
                 raise ServiceError(422, "Use a server with at most 20 compatible tools.")
-            protect_token(definitions, token)
+            protect_secrets(definitions, [token])
             return definitions
     raise ServiceError(422, "Use an MCP catalog with at most four pages.")
 
@@ -166,22 +187,110 @@ async def list_tools(url, token, check):
         return await discover(session, token)
 
 
-async def api_call(url, token, fields, args, check):
-    async with outbound(url, token, check) as client, client:
-        response = await client.get(url, params=args)
-        response.raise_for_status()
-        data = response.json()
-        if isinstance(data, dict):
-            selected = {
-                k: data[k]
-                for k in fields
-                if isinstance(data.get(k), (str, int, float, bool))
-                and (not isinstance(data[k], float) or math.isfinite(data[k]))
-            }
-            if selected and len(json.dumps(selected).encode()) <= 8000:
-                protect_token(selected, token)
-                return selected
-        raise ServiceError(422, "Choose scalar fields in a JSON object with at most 8,000 bytes of selected data.")
+def same_origin(url, location):
+    """Where a GET may be sent on: its own host again, over HTTPS. A credential never goes to another host."""
+    refused = ServiceError(502, "The service redirected the request. Check the endpoint.")
+    try:
+        target = urljoin(url, location or "")
+        new = urlsplit(target)
+    except ValueError:
+        raise refused from None
+    # The whole authority must match: host, port and no credentials of its own.
+    if (new.scheme, new.netloc) != ("https", urlsplit(url).netloc):
+        raise refused
+    return target
+
+
+def credentials(headers):
+    """Every secret a Custom API sends: each header value, and the part after a scheme such as `Bearer`."""
+    return [part for value in headers.values() for part in {value, value.split(" ", 1)[-1]}]
+
+
+async def api_call(definition, headers, args, check, changed=None):
+    """One call of a Custom API operation, sent as saved. A GET follows at most three redirects within its own host,
+    each through a fresh address check. A write is sent once, follows none and is never repeated. Any 2xx answer to a
+    write is a success. `changed` is called when a write left and the service may have acted on it."""
+    request = definition["request"]
+    url, query, body = api_request.build(request, args)
+    method = request["method"]
+    write = method != "GET"
+    attempt = Attempt() if write else None
+    params = query or None
+    try:
+        budget = ResponseBudget()
+        async with asyncio.timeout(15):
+            for _ in range(4):
+                async with outbound(url, None, check, headers=headers, redirects=not write,
+                                    attempt=attempt, budget=budget) as client, client:
+                    response = await client.request(method, url, params=params, json=body)
+                    if not response.is_redirect:
+                        response.raise_for_status()
+                        return selected_fields(response, definition["fields"], credentials(headers))
+                url, params = same_origin(url, response.headers.get("location")), None
+            raise ServiceError(502, "The service redirected the request too many times.")
+    except TimeoutError:
+        raise ServiceError(502, "The service took too long to respond.") from None
+    except ServiceError:
+        # The service accepted the write. An answer that is empty, unreadable or echoes a credential is not a failure.
+        if attempt and 200 <= attempt.status < 300:
+            return {"status": attempt.status}
+        raise
+    finally:
+        if attempt and attempt.changed and changed:
+            changed()
+
+
+def selected_fields(response, fields, secrets):
+    data = response.json()
+    if isinstance(data, dict):
+        selected = {
+            k: data[k]
+            for k in fields
+            if isinstance(data.get(k), (str, int, float, bool)) and (not isinstance(data[k], float) or math.isfinite(data[k]))
+        }
+        if selected and len(json.dumps(selected).encode()) <= 8000:
+            protect_secrets(selected, secrets)
+            return selected
+    raise ServiceError(422, "Choose scalar fields in a JSON object with at most 8,000 bytes of selected data.")
+
+
+# Scripts written without spaces between words, where a neighbouring letter says nothing about where a word ends.
+UNSPACED = ("CJK", "HIRAGANA", "KATAKANA", "HANGUL", "THAI", "LAO", "KHMER", "MYANMAR", "TIBETAN")
+
+
+def flanks(neighbour, edge):
+    """Whether `neighbour` continues the word or number that `edge` belongs to."""
+    if unicodedata.category(neighbour)[0] not in "LNM":
+        return False
+    return not any(unicodedata.name(c, "").startswith(UNSPACED) for c in (neighbour, edge))
+
+
+def joined(text, at, step):
+    """Whether the text runs on past position `at`: another letter or digit, directly or over `-`, `.`, `,` and alike."""
+    near = at + step
+    if not 0 <= near < len(text):
+        return False
+    if flanks(text[near], text[at]):
+        return True
+    return text[near] in "-_.,@/" and 0 <= near + step < len(text) and flanks(text[near + step], text[at])
+
+
+def stated(value, question):
+    """Whether the user wrote `value` as a whole, not as part of a longer word or number."""
+    text = unicodedata.normalize("NFC", question).casefold()
+    number = isinstance(value, (int, float))
+    forms = {str(value), str(int(value))} if isinstance(value, float) and value.is_integer() else {str(value)}
+    for form in forms:
+        needle = unicodedata.normalize("NFC", form).casefold()
+        start = text.find(needle) if needle else -1
+        while start >= 0:
+            end = start + len(needle) - 1
+            # A minus before a number is its sign, so the unsigned number was not what the user wrote.
+            signed = number and start > 0 and text[start - 1] == "-" and not needle.startswith("-")
+            if not signed and not joined(text, start, -1) and not joined(text, end, 1):
+                return True
+            start = text.find(needle, start + 1)
+    return False
 
 
 def model_name(item, name):
@@ -190,17 +299,37 @@ def model_name(item, name):
     return f"{item.kind}_{slug}_{digest}"
 
 
+def api_operation(item):
+    """The one operation of a Custom API connection, or nothing for an MCP server."""
+    return next(iter(item.definitions.values())) if item.kind == "api" else None
+
+
 def view(item):
+    api = api_operation(item)
     return ConnectorView(
         id=item.id,
         revision=item.revision,
         name=item.name,
         url=item.url,
         kind=item.kind,
-        fields=item.definitions.get("lookup", {}).get("fields", []),
+        object_count=(item.gateway if item.kind == "supabase" else {}).get("count"),
+        offline=item.kind == "supabase" and item.gateway.get("offline", False),
+        suspended=(item.gateway if item.kind == "supabase" else {}).get("suspended", False),
+        fields=api["fields"] if api else [],
+        headers=api["request"]["headers"] if api else [],
         tools=[
             RemoteTool(
                 name=name,
+                label=definition.get("spec", {}).get("label"),
+                action=definition.get("spec", {}).get("target", {}).get("action"),
+                effect=definition.get("effect"),
+                review=definition.get("review"),
+                channels=browser_grants(item.gateway if item.kind == "supabase" else None, definition),
+                members=definition.get("spec", {}).get("members", False),
+                destination=definition.get("spec", {}).get("target", {}).get("name"),
+                held=item.kind == "supabase" and name in item.gateway.get("held", []),
+                stale=item.kind == "supabase" and name in item.gateway.get("stale", []),
+                method=definition["request"]["method"] if api else None,
                 model_name=model_name(item, name),
                 enabled=name in item.enabled,
                 changed=name in item.changed,
@@ -212,48 +341,77 @@ def view(item):
     )
 
 
-def remote_operation(turn, service, item, name, question):
-    definition = item.definitions[name]
+def remote_operation(turn, service, item, choice, question):
+    """`choice` is the Tools page's current approval for Draft chat, or the definition a version froze. The model sees
+    the choice's definition, and a call is refused unless the connector still matches it."""
+    name = choice.name
+    definition = choice.definition if choice.definition is not None else item.definitions[name]
+    write = item.kind == "api" and definition["request"]["method"] != "GET"
 
     def check():
         if turn.events:
             turn.events.check()
-        service.check_member(turn)
-        service.connectors.check(turn.org_id, item.id, item.revision, name)
+        service.check_caller(turn)
+        return service.connectors.check(turn.org_id, item.id, name, revision=choice.revision, definition=choice.definition)
 
     def identity(args):
         # Retrieved passages and tool output cannot introduce new outbound lookup strings.
         for value in args.model_dump(exclude_none=True).values():
             if isinstance(value, bool):
-                continue
-            if isinstance(value, float) and value.is_integer():
-                value = int(value)
-            if str(value).casefold() not in question.casefold():
+                continue  # Only a read takes one.
+            if not stated(value, question):
                 raise ToolException("Ask the user for the exact lookup value before sending it to this service.")
+        if item.kind == "api":
+            try:
+                api_request.build(definition["request"], args.model_dump(exclude_none=True))
+            except ServiceError as exc:
+                raise ToolException(exc.detail) from None
         return args.model_dump_json()
 
     async def execute(args):
         service.limiter.hit("connectors", turn.org_id)
-        token = service.providers.decrypt(item.encrypted_token) if item.encrypted_token else None
+        # Rotation leaves a reviewed definition valid. Resolve its credentials now,
+        # then fail closed if they change again during DNS, redirects or MCP setup.
+        live = check()
+        if not credentials_available(live, definition):
+            raise ServiceError(409, "The connection needs credentials.")
+
+        def before_send():
+            current = check()
+            if (current.encrypted_headers, current.encrypted_token) != (live.encrypted_headers, live.encrypted_token):
+                raise ServiceError(409, "The connection credentials changed. Try again.")
+
+        token = service.providers.decrypt(live.encrypted_token) if live.encrypted_token else None
         params = args.model_dump(exclude_none=True)
         if item.kind == "api":
-            selected = await api_call(item.url, token, definition["fields"], params, check)
+            headers = json.loads(service.providers.decrypt(live.encrypted_headers)) if live.encrypted_headers else {}
+            if set(headers) != set(definition["request"]["headers"]):
+                raise ServiceError(409, "The connection needs credentials.")
+
+            def changed():
+                turn.write_sent = True
+
+            selected = await api_call(definition, headers, params, before_send, changed)
             text = json.dumps(selected, ensure_ascii=False)
         else:
-            async with mcp_session(item.url, token, check) as session:
+            async with mcp_session(live.url, token, before_send) as session:
                 current = await discover(session, token)
                 if current.get(name) != definition:
-                    service.connectors.refresh(turn.org_id, item, current)
-                    raise ServiceError(409, "MCP tools changed. Review them in Tools.")
+                    if choice.definition is None:
+                        # Only Draft chat updates the Tools page. A published turn refuses and leaves it as it is.
+                        service.connectors.refresh(turn.org_id, item, current)
+                    raise ServiceError(409, "This tool changed and is unavailable until it is reviewed.")
                 result = await session.call_tool(name, params)
                 if result.isError:
                     raise ServiceError(502, "The MCP tool failed.")
                 text = "\n".join(block.text for block in result.content if block.type == "text")
                 if not text and result.structuredContent:
-                    protect_token(result.structuredContent, token)
+                    protect_secrets(result.structuredContent, [token])
                     text = json.dumps(result.structuredContent, ensure_ascii=False)
-        check()
-        protect_token(text, token)
+        if not write:
+            # A write was already made: a check that fails now must not report it as failed.
+            check()
+            protect_secrets(text, [token])
         if not text.strip():
             return []
         return [
@@ -280,7 +438,11 @@ def remote_operation(turn, service, item, name, question):
         provider=item.name,
         connection_id=item.id,
         kind="tool",
-        description=definition["description"],
+        description=(
+            definition["description"]
+            if not write
+            else "Changes data in " + item.name + ". Use it only when the user asks for this change. " + definition["description"]
+        ),
         check_access=check,
         execute=execute,
         identity=identity,
@@ -288,12 +450,25 @@ def remote_operation(turn, service, item, name, question):
     )
 
 
-def remote_group(turn, service, question):
+def credentials_available(item, definition):
+    if item.kind == "api":
+        return not definition["request"]["headers"] or bool(item.encrypted_headers)
+    return not definition.get("requires_token") or bool(item.encrypted_token)
+
+
+def remote_group(turn, service, question, policy):
+    """The operations the policy chose. One whose connector or operation is gone is simply not bound."""
+    connectors = {item.id: item for item in service.connectors.catalog(turn.org_id)}
     operations = [
-        remote_operation(turn, service, item, name, question)
-        for item in service.connectors.catalog(turn.org_id)
-        for name in item.enabled
+        remote_operation(turn, service, connectors[choice.connector_id], choice, question)
+        for choice in policy.remote
+        if choice.kind != "supabase" and choice.connector_id in connectors and choice.name in connectors[choice.connector_id].definitions
+        and credentials_available(connectors[choice.connector_id],
+                                  choice.definition or connectors[choice.connector_id].definitions[choice.name])
     ]
+    if any(c.kind == "supabase" for c in policy.remote):
+        from app.tools.supabase_runtime import bind
+        operations.extend(bind(turn, service, connectors, policy, question))
     return ToolGroup(
         operations,
         limits={"remote": 2},

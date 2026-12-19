@@ -82,6 +82,7 @@ const RunConfigSchema = z.object({
     judge_provider: ProviderIdSchema,
     generators: z.array(z.object({provider: ProviderIdSchema, model: z.string()})),
     ranking: z.string().optional(),
+    tools: z.string().optional(),
     evidence_bytes: z.number().optional(),
     max_calls: z.number().optional(),
     judge_model: z.string(),
@@ -93,7 +94,7 @@ const RunConfigSchema = z.object({
     prompt_hash: z.string(),
     /** A hash of the approved questions, so runs can tell whether they asked the same ones. */
     dataset_fingerprint: z.string(),
-    /** What the run tested: `draft` or a release such as `r2`. */
+    /** What the run tested: `draft` or a version such as `v2`. */
     target: z.string(),
     /** What the tested target answered with, frozen when the run started. */
     rag: z.object({

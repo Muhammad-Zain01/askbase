@@ -1,7 +1,7 @@
 import json
 from unittest.mock import patch
 
-from app.repositories.vector_repository import Target
+from app.core.target import Target
 from app.services.tool_service import SCRAPERS
 from support import AppTestCase, call, chat_frames, chat_result, final
 from test_sources import fixture_fetch
@@ -97,7 +97,7 @@ class WebAgentTests(AppTestCase):
         self.client.post(other + "/chat", json={"question": "Hi"})
         assert len(self.provider.requests[-1][1]["tools"]) == 1
         rag = self.services.rag
-        settings = rag.releases.pipeline(self.org_id, Target.draft()).model_dump()
+        settings = rag.versions.pipeline(self.org_id, Target.draft()).model_dump()
         rag.evaluate(self.org_id, Target.draft(), "Hi", settings)
         assert len(self.provider.requests[-1][1]["tools"]) == 1
         self.news.assert_not_called()

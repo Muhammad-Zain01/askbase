@@ -67,7 +67,7 @@ port=${port:-8000}
 check_installation() {
   [[ -w data ]] || die "The current user needs write access to ./data. Run as the installation owner."
   local service value number used_ports=" "
-  for value in SESSION_DAYS LOGIN_RATE_LIMIT SIGN_IN_AUDIT_DAYS RELEASE_RETENTION VISITOR_RATE_LIMIT HISTORY_RETENTION_DAYS; do
+  for value in SESSION_DAYS LOGIN_RATE_LIMIT SIGN_IN_AUDIT_DAYS VERSION_RETENTION VISITOR_RATE_LIMIT HISTORY_RETENTION_DAYS; do
     number=$(setting "$value")
     [[ -z "$number" || "$number" =~ ^[1-9][0-9]*$ ]] || die "$value must be a positive integer in .env."
     if [[ "$value" == HISTORY_RETENTION_DAYS && -n "$number" && "$number" -gt 3650 ]]; then

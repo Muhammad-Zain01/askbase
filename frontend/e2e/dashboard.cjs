@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 module.exports = async function dashboard({page, origin, width, journey, password, press, visible, setup, checkLayout}) {
   const requests = [];
   const api = origin + '/api/v1';
-  const empty = 'No visitor activity in this period';
+  const empty = 'No exchanges in available history';
   const metric = (label, value) => visible(page.getByRole('group', {name: label, exact: true}), value);
   page.on('request', request => {
     const url = new URL(request.url());
@@ -17,8 +17,17 @@ module.exports = async function dashboard({page, origin, width, journey, passwor
     await press(page, 'Sign in');
   }
 
-  async function logout() {
+  async function account() {
+    if (width === 360) await press(page, 'Open navigation');
+    const trigger = page.getByRole('button', {name: 'Account menu'});
+    const box = await trigger.boundingBox();
+    assert.ok(box.y > page.viewportSize().height - 100);
+    assert.equal(await page.locator('header').getByRole('button', {name: 'Account menu'}).count(), 0);
     await press(page, 'Account menu');
+  }
+
+  async function logout() {
+    await account();
     await page.getByRole('menuitem', {name: 'Sign out'}).press('Enter');
     await page.waitForURL(origin + '/login');
   }
@@ -36,15 +45,12 @@ module.exports = async function dashboard({page, origin, width, journey, passwor
   }
 
   async function values(days) {
-    const summary = page.locator('summary', {hasText: 'Daily values'});
-    await summary.press('Enter');
-    assert.ok(await summary.evaluate(el => el.matches(':focus-visible')));
-    const table = page.getByRole('table', {name: 'Daily exchanges in UTC'});
-    await table.waitFor();
-    await checkLayout(page);
-    const rows = await table.locator('tbody tr').evaluateAll(items => items.map(row => [...row.cells].map(cell => cell.textContent)));
+    const chart = page.getByRole('group', {name: 'Exchanges by day'});
+    await chart.waitFor();
+    assert.equal(await page.locator('main summary, main table').count(), 0);
+    const rows = await chart.getByRole('button').evaluateAll(items => items.map(button => button.getAttribute('aria-label')));
     assert.equal(rows.length, days);
-    await summary.press('Enter');
+    await checkLayout(page);
     return rows;
   }
 
@@ -54,6 +60,10 @@ module.exports = async function dashboard({page, origin, width, journey, passwor
     const members = api + '/orgs/' + org.id + '/members';
     const former = await (await page.request.post(members, {data: {email: 'former@example.org', password}})).json();
     assert.equal((await page.request.delete(members + '/' + former.user_id)).status(), 204);
+    await account();
+    await page.getByRole('menuitem', {name: 'My account'}).press('Enter');
+    await page.waitForURL(origin + '/account');
+    await page.getByRole('dialog').waitFor({state: 'hidden'});
     await logout();
     await page.goto(origin);
     await login();
@@ -107,15 +117,15 @@ module.exports = async function dashboard({page, origin, width, journey, passwor
     await visible(page, empty);
     await metric('Feedback', 'Unrated');
     const rows = await values(7);
-    assert.equal(rows[0][1], 'unavailable');
-    assert.equal(rows.at(-1)[2], '0');
+    assert.match(rows[0], /Unavailable/);
+    assert.match(rows.at(-1), /Partial day, 0 exchanges, Answered 0/);
     await switchOrganization();
     await metric('Active conversations', '1000');
     await period(30);
     await metric('Active conversations', '1000');
     const long = await values(30);
-    assert.equal(long.filter(row => row[1] === 'unavailable').length, 28);
-    assert.equal(long.at(-1)[2], '1000');
+    assert.equal(long.filter(row => row.includes('Unavailable')).length, 28);
+    assert.match(long.at(-1), /Answered 1000/);
     assert.deepEqual(requests, ['7', '7', '7', '30']);
     return;
   }
@@ -126,20 +136,47 @@ module.exports = async function dashboard({page, origin, width, journey, passwor
   await metric('Feedback', '1 up · 1 down');
   const [org] = await (await page.request.get(api + '/orgs')).json();
   if (journey === 'E1-B') {
-    await metric('Web chat release', 'Release 1');
+    await metric('Channels on', '1');
+    await visible(page, 'Version 1 · Follows latest');
     await visible(page, 'Sharing on');
+    const chart = page.getByRole('group', {name: 'Exchanges by day'});
+    const selected = chart.getByRole('button', {pressed: true});
+    const outcomes = page.getByRole('group', {name: 'Reply status'});
+    assert.deepEqual(await outcomes.locator('dd').allTextContents(), ['1', '1', '1']);
+    assert.match(await selected.getAttribute('aria-label'), /Partial day, 2 exchanges, Answered 0, Conversational 1, Unanswered 1/);
+    await selected.press('ArrowLeft');
+    assert.match(await selected.getAttribute('aria-label'), /Dec 15, 2026 UTC, Full day, 1 exchange, Answered 1/);
+    assert.ok(await selected.evaluate(el => el.matches(':focus-visible')));
+    const zero = chart.getByRole('button').first();
+    if (width === 360) await zero.tap();
+    else {
+      await zero.hover();
+      await visible(chart, '0 exchanges');
+      await zero.click();
+    }
+    assert.match(await selected.getAttribute('aria-label'), /Full day, 0 exchanges/);
+    await selected.press('End');
+    await visible(chart, '2 exchanges');
     const rows = await values(7);
-    assert.deepEqual(rows.at(-2), ['2026-12-15', 'full', '1', '0', '0']);
-    assert.deepEqual(rows.at(-1), ['2026-12-16', 'partial', '0', '1', '1']);
+    assert.match(rows.at(-2), /Dec 15, 2026 UTC, Full day, 1 exchange, Answered 1, Conversational 0, Unanswered 0/);
+    assert.match(rows.at(-1), /Dec 16, 2026 UTC, Partial day, 2 exchanges, Answered 0, Conversational 1, Unanswered 1/);
     await period(30);
     await metric('Active conversations', '3');
     await visible(page, '4 completed exchanges');
-    assert.equal((await values(30)).filter(row => row[1] === 'unavailable').length, 15);
+    await selected.press('Home');
+    assert.match(await selected.getAttribute('aria-label'), /Unavailable, Outside retained history/);
+    assert.doesNotMatch(await selected.getAttribute('aria-label'), /0 exchanges|Answered 0/);
+    await visible(chart, 'Outside retained history');
+    await selected.press('End');
+    await checkLayout(page);
+    assert.equal((await values(30)).filter(row => row.includes('Unavailable')).length, 15);
     await period(7);
     await metric('Active conversations', '2');
     const visitor = await page.context().browser().newContext();
     try {
-      const vote = await visitor.request.post(api + '/public/assistants/' + org.id + '/answers/' + org.id + 'miss/feedback', {data: {value: 'up'}});
+      const channels = await (await page.request.get(api + '/orgs/' + org.id + '/channels')).json();
+      const web = channels.find(item => item.kind === 'web').id;
+      const vote = await visitor.request.post(api + '/public/channels/' + web + '/answers/' + org.id + 'miss/feedback', {data: {value: 'up'}});
       assert.equal(vote.status(), 204);
     } finally {
       await visitor.close();
@@ -161,10 +198,10 @@ module.exports = async function dashboard({page, origin, width, journey, passwor
   await page.getByRole('status', {name: 'Loading dashboard'}).waitFor();
   assert.equal(await page.getByText('3 completed exchanges').count(), 0);
   await switchOrganization();
-  await metric('Web chat release', 'No release');
+  await metric('Channels on', '0');
   await metric('Active conversations', '0');
   await finish();
-  await metric('Web chat release', 'No release');
+  await metric('Channels on', '0');
   assert.deepEqual(requests, ['7', '30', '7']);
   const outsider = await page.context().browser().newContext();
   try {

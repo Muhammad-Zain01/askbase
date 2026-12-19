@@ -121,12 +121,12 @@ Apply the checks for the paths touched by the change.
       endpoint. Scope every tenant query, join, subquery, cache key and job to its organization.
       Recheck permissions when tools execute.
 - [ ] **Storage.** Use `VectorRepository` for all Qdrant operations and `RetrievalService` for
-      indexed searches. Write only to the draft. Preserve release numbers, immutable snapshots,
-      channel pins and evaluation targets. Visitors query only the release their channel serves.
+      indexed searches. Write only to the draft. Preserve version numbers, immutable snapshots,
+      channel pins and evaluation targets. Visitors query only the version their channel serves.
 - [ ] **Chat and tools.** Keep one assistant per organization and one agent loop for chat and
       evaluation. Build the prompt and callable tools from the same permissions. Enforce budgets
-      before parallel dispatch. Restrict paid web calls to authorized draft chat and explicit imports
-      or connection tests. Cancellation must leave no partial turn.
+      before parallel dispatch. Allow paid web calls only for authorized Draft tools, web capabilities frozen
+      into the target version, explicit imports and connection tests. Cancellation must leave no partial turn.
 - [ ] **Security.** Keep keys, tokens, private content and raw provider responses out of logs,
       public errors and activity events. Use the established credential storage and URL validation paths.
 - [ ] **Frontend.** Under `frontend/src/`, keep API calls in `lib/api/`, feature behavior in
@@ -187,7 +187,7 @@ hundreds of database calls.
       conditional update or transaction. A separate existence check followed by an insert
       can race. Send the same mutation from two clients and verify the final stored state.
 - [ ] **Locks.** Use the existing organization-scoped [locks](../backend/app/core/process_lock.py).
-      Acquire publication → corpus → release, or ingestion mutation → corpus. Never
+      Acquire publication → corpus → version, or ingestion mutation → corpus. Never
       upgrade a shared lock or wait for a lock inside a database transaction. Keep transactions
       short and external calls outside them. Release resources on errors and cancellation.
 - [ ] **Workers.** Use `BackgroundJobs` for dispatch, atomic claims and recovery. Follow the
@@ -211,8 +211,8 @@ hundreds of database calls.
 - [ ] Run the smallest relevant tests first. Substitute the files for the behavior under review.
 
 ```bash
-backend/.venv/bin/python -m pytest -q backend/tests/test_releases.py
-npm --prefix frontend run test -- src/lib/api/releases.test.ts
+backend/.venv/bin/python -m pytest -q backend/tests/test_versions.py
+npm --prefix frontend run test -- src/lib/api/versions.test.ts
 ```
 
 ### Checks by change type
@@ -222,7 +222,7 @@ npm --prefix frontend run test -- src/lib/api/releases.test.ts
 | Tenant data or permissions | Use two organizations with distinct data. Prove authorized access succeeds and foreign reads, writes and retries fail without side effects. |
 | Schema or indexing | Test fresh creation and upgrade from a populated database. Verify preserved data, rebuild failure and retry. |
 | Publishing or retrieval | Use real Qdrant. Check visitor reads during publication, interrupted copies, pins, retention and correct source attribution. |
-| Chat, tools or evaluation | Verify tool choice, revocation, parallel limits, citations, cancellation and saved history. Check that evaluations and public chat cannot invoke paid tools. Verify report totals across page boundaries. |
+| Chat, tools or evaluation | Verify tool choice, revocation, parallel limits, citations, cancellation and saved history. Check that evaluations use retrieval only and public chat obeys the served version’s tool selection and budgets. Verify report totals across page boundaries. |
 | Jobs or locking | Set `TEST_WORKER_REDIS_URL` to a separate disposable broker. Exercise concurrent organizations, same-organization serialization, duplicate delivery, shutdown and restart with a real worker. |
 | UI or browser flows | Complete the changed journey in a browser at desktop and narrow widths. Check keyboard access, focus, errors, retry, reload and browser console output. |
 | Installer or deployment | Run shell syntax checks and `docker compose config -q`. Exercise setup and restart in an isolated checkout with its own Compose project, ports, data and volumes. Preserve existing installations and backups. |

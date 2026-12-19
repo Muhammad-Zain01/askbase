@@ -8,7 +8,7 @@ from app.core.providers import PROVIDERS, accepts_chat_model
 from app.core.errors import ServiceError, failure_kind, is_provider_outage, safe_error_message
 from app.models.evaluation import EvaluationCase as Case, EvaluationDataset as Dataset, EvaluationJob as Job, EvaluationRun as Run
 from app.repositories.base import utc_now
-from app.repositories.vector_repository import Target
+from app.core.target import Target
 from app.schemas.settings import PipelineSettings
 from app.schemas.evaluation import CaseInput
 from app.services.background_jobs import BackgroundJobs
@@ -21,10 +21,10 @@ NO_PASSAGES = "This document has no indexed passages. Add it again on the Knowle
 
 class EvaluationService(BackgroundJobs):
     """Evaluation lifecycle and progress shared by the API and Celery worker."""
-    def __init__(self, repository, documents, rag, adapter, releases, publish, usage: UsageRecorder):
+    def __init__(self, repository, documents, rag, adapter, versions, publish, usage: UsageRecorder):
         self.usage = usage
         self.documents, self.rag = documents, rag
-        self.adapter, self.releases = adapter, releases
+        self.adapter, self.versions = adapter, versions
         super().__init__(repository, publish, "evaluation")
 
     # --- Reading -----------------------------------------------------------------------------------------------
@@ -102,7 +102,7 @@ class EvaluationService(BackgroundJobs):
 
     def create_dataset(self, org_id, body):
         document = self.document(org_id, body.document_id)
-        pipeline = self.releases.pipeline(org_id, Target.draft())
+        pipeline = self.versions.pipeline(org_id, Target.draft())
         config = {**self.settings_values(org_id), **pipeline.embedding_settings()}
         config.update(body.model_dump(include={"question_count", "generator_provider", "generator_model"},
                                       exclude_none=True))
@@ -154,14 +154,14 @@ class EvaluationService(BackgroundJobs):
     def create_run(self, org_id, body):
         dataset = self.repository.get(Dataset, org_id, body.dataset_id) if body.dataset_id else None
         # Everything that shapes the scores is frozen into the run, so the report stays explainable later.
-        # A release must stay available until the queued run protects it from deletion.
+        # A version must stay available until the queued run protects it from deletion.
         requested = Target.parse(body.target)
         if requested.kind == "draft":
             self.document(org_id, dataset["document_id"] if dataset else body.document_id)
-            self.releases.require_current_draft(org_id)
-        with self.releases.settings.publication_lock(org_id) if requested.kind != "draft" else nullcontext():
-            target = self.releases.resolve(org_id, requested)
-            pipeline = self.releases.pipeline(org_id, target)
+            self.versions.require_current_draft(org_id)
+        with self.versions.settings.publication_lock(org_id) if requested.kind != "draft" else nullcontext():
+            target = self.versions.resolve(org_id, requested)
+            pipeline = self.versions.pipeline(org_id, target)
             grading = self.settings_values(org_id)
             config = {**grading, "target": str(target),
                       "rag": pipeline.model_dump(), **self.adapter.grading_info(),
@@ -175,11 +175,11 @@ class EvaluationService(BackgroundJobs):
         return result
 
     def retry(self, org_id, job_id):
-        with self.releases.settings.publication_lock(org_id):
+        with self.versions.settings.publication_lock(org_id):
             job = self.repository.get(Job, org_id, job_id)
             if job["kind"] != "generate" and job["status"] == "failed":
                 run = self.repository.get(Run, org_id, job["target_id"])
-                target = self.releases.resolve(org_id, Target.parse(run["config"]["target"]))
+                target = self.versions.resolve(org_id, Target.parse(run["config"]["target"]))
                 self.check_conditions(org_id, run["config"], target)
             self.repository.retry(org_id, job_id)
         self.dispatch(org_id, job_id)
@@ -202,10 +202,10 @@ class EvaluationService(BackgroundJobs):
                 run = self.repository.get(Run, org_id, job["target_id"])
                 knowledge = Target.parse(run["config"]["target"])
                 # Hold a shared snapshot across cases. Concurrent readers are safe.
-                # A release in use cannot be deleted, so only the draft needs one snapshot across the cases.
+                # A version in use cannot be deleted, so only the draft needs one snapshot across the cases.
                 with (self.rag.retrieval.snapshot(org_id, knowledge) if knowledge.kind == "draft" else nullcontext(),
                       self.usage.scope(org_id, "evaluation", job_id=job["id"], run_id=run["id"],
-                                       release=knowledge.release)):
+                                       version=knowledge.version)):
                     self._evaluate(job, run, knowledge)
             self.repository.update(Job, org_id, job["id"], status="completed", finished_at=utc_now())
         except Exception as exc:
@@ -265,7 +265,7 @@ class EvaluationService(BackgroundJobs):
         self.check_conditions(org_id, config, target)
         if target.kind == "draft":
             self.document(org_id, run["document_id"])
-            self.releases.require_current_draft(org_id, PipelineSettings.model_validate(config["rag"]))
+            self.versions.require_current_draft(org_id, PipelineSettings.model_validate(config["rag"]))
         corpus = self.rag.retrieval.passages(org_id, target, run["document_id"] if run["scope"] == "document" else None)
         document_passages = [p for p in corpus if p.get("document_id") == run["document_id"]]
         if not document_passages:

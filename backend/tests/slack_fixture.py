@@ -129,7 +129,7 @@ def simulated_slack(case: str):
 def check_slack(engine: Engine, fake: FakeSlack) -> None:
     """The journey tested a good token, then a revoked one, and never sent a reply."""
     assert [(path, token) for path, token, _ in fake.requests] == [
-        ("/api/auth.test", JOURNEY_TOKEN), ("/api/auth.test", "xoxb-journey-revoked")]
+        ("/api/auth.test", JOURNEY_TOKEN), ("/api/auth.test", JOURNEY_TOKEN), ("/api/auth.test", "xoxb-journey-revoked")]
     with engine.connect() as db:
         (enabled, config, secret, state), = db.execute(text(
             "select enabled, config, secret, state from channels where kind = 'slack'")).all()

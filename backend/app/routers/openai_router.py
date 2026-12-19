@@ -13,11 +13,12 @@ router = APIRouter(tags=["OpenAI compatible"])
 
 def for_key(controller: VisitorControllerDep, authorization: Annotated[str | None, Header()] = None):
     key = bearer_key(authorization)
-    return OpenAIController.visitor(controller, controller.organization_of_key(key), key, keyed=True)
+    org_id, channel_id = controller.channel_of_key(key)
+    return OpenAIController.visitor(controller, org_id, channel_id, key)
 
 
-def hosted(org_id: str, request: Request, controller: VisitorControllerDep):
-    return OpenAIController.visitor(controller, org_id, caller_of(request), keyed=False)
+def hosted(channel_id: str, request: Request, controller: VisitorControllerDep):
+    return OpenAIController.visitor(controller, controller.browser_org(channel_id, "web"), channel_id, caller_of(request), keyed=False)
 
 
 def workspace(access: MemberAccess, controller: ConversationControllerDep):
@@ -37,7 +38,7 @@ def register(prefix: str, provider) -> None:
 
 
 register("/v1", for_key)
-register("/api/v1/public/assistants/{org_id}/openai/v1", hosted)
+register("/api/v1/public/channels/{channel_id}/openai/v1", hosted)
 register(ORG_PREFIX + "/openai/v1", workspace)
 
 

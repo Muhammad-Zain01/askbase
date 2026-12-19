@@ -7,12 +7,12 @@ from dataclasses import dataclass, field
 from pydantic import BaseModel
 
 from app.agent_events.wire import Events
-from app.repositories.vector_repository import Target
+from app.core.target import Target
 from app.schemas.rag import Citation, EvidenceKind, RetrievalTrace, RetrievedPassage
 from app.schemas.settings import PipelineSettings
+from app.schemas.web import MAX_CALLS
 from app.services.retrieval_service import RetrievalService
 
-MAX_CALLS = 4
 # A byte ceiling conservatively bounds tokens without downloading a tokenizer on first use.
 MAX_EVIDENCE_BYTES = 8000
 
@@ -33,6 +33,8 @@ class Operation:
     provider: str | None = None
     budgets: tuple[str, ...] = ()
     label: str | None = None
+    complete_rows: bool = False
+    proposal: bool = False
 
 
 @dataclass
@@ -41,6 +43,10 @@ class ToolGroup:
     limits: dict[str, int] = field(default_factory=dict)
     instructions: str = ""
     context: list[dict[str, str]] = field(default_factory=list)
+
+
+class ReviewRequested(Exception):
+    """Stop the agent before the next model call."""
 
 
 class BudgetExceeded(Exception):
@@ -52,7 +58,7 @@ class Turn:
     org_id: str
     target: Target
     pipeline: PipelineSettings
-    release: int | None
+    version: int | None
     document_id: str | None
     retrieval: RetrievalService
     events: Events | None = None
@@ -60,7 +66,13 @@ class Turn:
     user_id: str | None = None
     # The usage channel of a visitor turn. It picks the server's formatting line for that channel's prompt.
     channel: str | None = None
+    # The channel a visitor turn came through. Every tool call checks that it still exists and is on.
+    channel_id: str | None = None
+    # The channel's own instructions, appended after the version's. They never replace them.
+    channel_instructions: str = ""
     evidence_limit: int = MAX_EVIDENCE_BYTES
+    # A request that changes data left this turn, so the turn may not end as a plain failure or "no answer".
+    write_sent: bool = False
     web_urls: dict[str, None] = field(default_factory=dict)
     ids: dict[tuple[str, str], int] = field(default_factory=dict)
     evidence: dict[tuple[str, str], Citation] = field(default_factory=dict)
@@ -96,7 +108,7 @@ class Turn:
             item = encode(passage.text)
             # Budget UTF-8 bytes for every rank, including long multilingual passages.
             limit = allowance // (len(hits) - rank + 1)
-            if not existing and len(item.encode()) + 2 > limit:
+            if not existing and not operation.complete_rows and len(item.encode()) + 2 > limit:
                 low, high = 0, len(passage.text)
                 while low < high:
                     mid = (low + high + 1) // 2

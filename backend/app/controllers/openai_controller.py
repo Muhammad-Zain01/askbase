@@ -29,28 +29,28 @@ class OpenAIController:
     public: bool
 
     @classmethod
-    def visitor(cls, controller: VisitorController, org_id: str, caller: str, *, keyed: bool):
-        assistant, _ = controller.service.open(org_id, "api" if keyed else "web")
+    def visitor(cls, controller: VisitorController, org_id: str, channel_id: str, caller: str, *, keyed: bool = True):
+        assistant, _, _ = controller.service.open(org_id, channel_id)
 
         def prepare(body: RequestBody, identifier: str, previous: str | None) -> Turn:
             if body.model != "askbase":
                 raise ServiceError(400, "Select the askbase model.")
             if previous:
-                controller.service.history.require_parent(org_id, previous, assistant["history_retention_days"])
+                controller.service.history.require_parent(org_id, channel_id, previous, assistant["history_retention_days"])
             if keyed:
                 controller.limiter.hit("key", digest_of(caller))
             else:
-                controller.limiter.hit(f"visitor:{org_id}", caller)
+                controller.limiter.hit(f"visitor:{channel_id}", caller)
             question = VisitorQuestion(question=body.question, previous_exchange_id=previous)
-            return lambda events: controller.service.answer(org_id, question, events, response_id=identifier, keyed=keyed)
+            return lambda events: controller.service.answer(org_id, channel_id, question, events, response_id=identifier)
 
         return cls(controller.pool, prepare, True)
 
     @classmethod
     def workspace(cls, controller: ConversationController, org_id: str, user_id: str):
         def prepare(body: RequestBody, identifier: str, previous: str | None) -> Turn:
-            if not re.fullmatch(r"draft|latest|r[1-9][0-9]{0,8}", body.model):
-                raise ServiceError(400, "Choose draft, latest or a release such as r1.")
+            if not re.fullmatch(r"draft|latest|v[1-9][0-9]{0,8}", body.model):
+                raise ServiceError(400, "Choose draft, latest or a version such as v1.")
             return controller.service.prepare(org_id, user_id, ChatRequest(question=body.question, target=body.model),
                                               previous_id=str(UUID(previous)) if previous else None,
                                               reply_id=str(UUID(identifier)))

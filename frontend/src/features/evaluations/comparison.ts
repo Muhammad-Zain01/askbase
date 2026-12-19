@@ -1,7 +1,7 @@
 // When two reports can be compared, and what changed between them.
 import type {EvalResult, EvalRun} from '@/lib/api/evaluations';
 import {metricState} from './metrics';
-import {targetLabel} from '@/features/releases/target';
+import {targetLabel} from '@/features/versions/target';
 import {describeIndex} from './report';
 
 /** Settings that decide how answers are graded. If they differ, a score difference may just be a different judge. */
@@ -49,7 +49,7 @@ export interface Difference {
 const shorten = (value: string) => (value.length > 80 ? `${value.slice(0, 80)}…` : value) || 'None';
 
 /**
- * What differs between two comparable runs: what was tested (the draft against a release, or two releases), the
+ * What differs between two comparable runs: what was tested (the draft against a version, or two versions), the
  * answering model and instructions, and the retrieval settings. Compatible runs share their questions and grading by
  * definition.
  */

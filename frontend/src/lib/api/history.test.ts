@@ -2,7 +2,7 @@ import {afterEach, describe, expect, it, vi} from 'vitest';
 import {getExchangePassage, getVisitorConversation, listExchanges, listVisitorConversations, promoteExchange} from './history';
 
 const row = {
-  id: 'x1', conversation_id: 'c 1', channel: 'slack', release: 2, question: 'How long?', answer: '30 days. [1]', status: 'answered', unanswered: false,
+  id: 'x1', conversation_id: 'c 1', channel_kind: 'slack', channel_id: 's1', channel_name: 'Support', version: 2, question: 'How long?', answer: '30 days. [1]', status: 'answered', unanswered: false,
   sources: [{document_id: 'd1', filename: 'policy.md', source_title: null, source_url: null, page: null, chunk: 1}],
   feedback: 'down', promoted_case_id: null, created_at: 't',
 };
@@ -13,18 +13,18 @@ afterEach(() => {
 });
 
 describe('visitor history', () => {
-  it('lists exchanges in camelCase with the releases to filter by', async () => {
-    const fetch = respond(200, {items: [row], total: 1, releases: [2, 1]});
-    const page = await listExchanges('org-1', {status: '', feedback: '', release: null, limit: 50});
+  it('lists exchanges in camelCase with the versions to filter by', async () => {
+    const fetch = respond(200, {items: [row], total: 1, versions: [2, 1]});
+    const page = await listExchanges('org-1', {status: '', feedback: '', version: null, limit: 50});
     expect(fetch.mock.calls[0]![0]).toBe('/api/v1/orgs/org-1/visitors?limit=50');
-    expect(page.releases).toEqual([2, 1]);
-    expect(page.items[0]).toMatchObject({id: 'x1', channel: 'slack', release: 2, feedback: 'down', promotedCaseId: null, createdAt: 't', unanswered: false});
+    expect(page.versions).toEqual([2, 1]);
+    expect(page.items[0]).toMatchObject({id: 'x1', channelKind: 'slack', channelId: 's1', channelName: 'Support', version: 2, feedback: 'down', promotedCaseId: null, createdAt: 't', unanswered: false});
   });
 
   it('sends only the filters that are set', async () => {
-    const fetch = respond(200, {items: [], total: 0, releases: []});
-    await listExchanges('org-1', {status: 'no_answer', feedback: 'down', release: 3, limit: 100});
-    expect(fetch.mock.calls[0]![0]).toBe('/api/v1/orgs/org-1/visitors?limit=100&status=no_answer&feedback=down&release=3');
+    const fetch = respond(200, {items: [], total: 0, versions: []});
+    await listExchanges('org-1', {status: 'no_answer', feedback: 'down', version: 3, limit: 100});
+    expect(fetch.mock.calls[0]![0]).toBe('/api/v1/orgs/org-1/visitors?limit=100&status=no_answer&feedback=down&version=3');
   });
 
   it('opens a conversation by its stable id and keeps exchange feedback', async () => {
@@ -43,12 +43,18 @@ describe('visitor history', () => {
 
   it('loads paged conversation summaries', async () => {
     const fetch = respond(200, {total: 51, items: [{
-      id: 'c1', title: 'How long?', channel: 'api', status: 'ended', last_activity_at: 'now',
+      id: 'c1', title: 'How long?', channel_kind: 'api', channel_id: null, channel_name: null, status: 'ended', last_activity_at: 'now',
       exchange_count: 2, helpful_count: 1, unhelpful_count: 1,
     }]});
     const page = await listVisitorConversations('org-1', 50, 50);
     expect(fetch.mock.calls[0]![0]).toBe('/api/v1/orgs/org-1/visitors/conversations?limit=50&offset=50');
-    expect(page.items[0]).toMatchObject({channel: 'api', exchangeCount: 2, helpfulCount: 1, unhelpfulCount: 1, status: 'ended'});
+    expect(page.items[0]).toMatchObject({channelKind: 'api', channelId: null, channelName: null, exchangeCount: 2, helpfulCount: 1, unhelpfulCount: 1, status: 'ended'});
+  });
+
+  it('filters conversations by channel and unhelpful ratings', async () => {
+    const fetch = respond(200, {total: 0, items: []});
+    await listVisitorConversations('org-1', 50, 0, {channelId: 's 1', unhelpful: true});
+    expect(fetch.mock.calls[0]![0]).toBe('/api/v1/orgs/org-1/visitors/conversations?limit=50&offset=0&channel_id=s+1&feedback=down');
   });
 
   it('promotes with the words a person wrote', async () => {

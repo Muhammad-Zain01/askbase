@@ -1,4 +1,4 @@
-from sqlalchemy import JSON, Boolean, ForeignKey, Integer, Text, false
+from sqlalchemy import JSON, Boolean, ForeignKey, Index, Integer, Text, false
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
@@ -55,7 +55,27 @@ class DraftConnector(Base):
     name: Mapped[str] = mapped_column(Text)
     url: Mapped[str] = mapped_column(Text)
     encrypted_token: Mapped[str | None] = mapped_column(Text)
+    # A JSON object of header name to value, encrypted. The names alone are part of the definition.
+    encrypted_headers: Mapped[str | None] = mapped_column(Text)
     revision: Mapped[str] = mapped_column(Text)
     definitions: Mapped[dict] = mapped_column(JSON)
     enabled: Mapped[list] = mapped_column(JSON)
+    gateway: Mapped[dict | None] = mapped_column(JSON)
+    metadata_page: Mapped[dict | None] = mapped_column(JSON, deferred=True)
     changed: Mapped[list[str]] = mapped_column(JSON, server_default="[]")
+
+
+class SupabaseAction(Base):
+    __tablename__ = "supabase_actions"
+    __table_args__ = (Index("ix_sb_expiry", "org_id", "expires"), Index("ix_sb_branch", "org_id", "branch", "status"))
+    org_id: Mapped[str] = mapped_column(Text, ForeignKey("organizations.id"), primary_key=True)
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    branch: Mapped[str] = mapped_column(Text)
+    message: Mapped[str] = mapped_column(Text)
+    proof: Mapped[str] = mapped_column(Text)
+    approval: Mapped[str | None] = mapped_column(Text)
+    encrypted: Mapped[str | None] = mapped_column(Text)
+    context: Mapped[dict] = mapped_column(JSON)
+    status: Mapped[str] = mapped_column(Text)
+    expires: Mapped[int] = mapped_column(Integer)
+    receipt: Mapped[str | None] = mapped_column(Text)

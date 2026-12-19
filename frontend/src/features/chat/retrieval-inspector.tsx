@@ -11,9 +11,10 @@ export function RetrievalPassages({retrieval, citations}: {retrieval: RetrievalT
   const cited = new Set(citations.map((passage) => passage.id));
   return (
     <div className="space-y-3">
+      <p className="text-xs text-muted">Retrieval finds passages related to the question. Higher similarity means a closer search match. Check the text to verify the reply.</p>
       <dl className="flex divide-x divide-border rounded-md border border-border text-xs">
         <div className="flex-1 px-2.5 py-1.5">
-          <dt className="text-muted">Retrieval latency</dt>
+          <dt className="text-muted">Search time</dt>
           <dd className="font-medium tabular-nums">{latency.toLocaleString()} ms</dd>
         </div>
         <div className="flex-1 px-2.5 py-1.5">

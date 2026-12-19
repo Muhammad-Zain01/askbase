@@ -7,6 +7,7 @@ from app.application import create_app
 from app.core.security import digest_of, hash_password, verify_password
 from app.dependencies import SESSION_COOKIE
 from tests.support import OWNER_EMAIL, PASSWORD, AppTestCase, org_setup
+from tests.version_names import named
 
 
 class AuthCase(AppTestCase):
@@ -158,17 +159,18 @@ class RoleTests(AuthCase):
 
     def test_members_use_the_workspace_but_cannot_change_it(self):
         self.assertEqual(self.member.get(f"{self.base}/documents").status_code, 200)
-        self.assertEqual(self.member.get(f"{self.base}/releases").status_code, 200)
+        self.assertEqual(self.member.get(f"{self.base}/versions").status_code, 200)
         self.assertEqual(self.member.get(f"{self.base}/members").status_code, 200)
         forbidden = [
             self.member.patch(f"{self.base}/settings", json={}),
-            self.member.post(f"{self.base}/releases"),
-            self.member.delete(f"{self.base}/releases/1"),
+            self.member.post(f"{self.base}/versions", json=named()),
+            self.member.delete(f"{self.base}/versions/1"),
+            self.member.patch(f"{self.base}/versions/1", json={"name": "Mine"}),
             self.member.get(f"{self.base}/assistant"),
             self.member.patch(f"{self.base}/assistant", json={"top_k": 3}),
-            self.member.post(f"{self.base}/channels/api/keys", json={"name": "Site"}),
+            self.member.post(f"{self.base}/channels/{self.channel_id('api')}/keys", json={"name": "Site"}),
             self.member.get(f"{self.base}/channels"),
-            self.member.patch(f"{self.base}/channels/web", json={"enabled": False}),
+            self.member.patch(f"{self.base}/channels/{self.channel_id('web')}", json={"enabled": False}),
             self.member.patch(f"{self.base}/evaluations/settings", json={}),
             self.member.patch(self.base, json={"name": "Mine now"}),
             self.member.post(f"{self.base}/members", json={"email": "x@example.com", "password": PASSWORD}),
@@ -176,7 +178,7 @@ class RoleTests(AuthCase):
         self.assertEqual([r.status_code for r in forbidden], [403] * len(forbidden))
 
     def test_admins_manage_the_assistant_and_people_but_not_owners(self):
-        self.assertEqual(self.admin.post(f"{self.base}/channels/api/keys", json={"name": "Site"}).status_code, 201)
+        self.assertEqual(self.admin.post(f"{self.base}/channels/{self.channel_id('api')}/keys", json={"name": "Site"}).status_code, 201)
         self.assertEqual(self.admin.patch(self.base, json={"name": "Acme Inc"}).status_code, 200)
         self.assertEqual(self.admin.post(f"{self.base}/members", json={"email": "x@example.com", "password": PASSWORD}).status_code, 201)
         owner_id = self.client.get("/api/v1/auth/me").json()["id"]
@@ -217,7 +219,7 @@ class MembershipIsolationTests(AuthCase):
         outsider.post("/api/v1/auth/login", json={"email": "sam@example.com", "password": PASSWORD})
         self.assertEqual([o["name"] for o in self.client.get("/api/v1/orgs").json()], ["Acme"])
         base = self.base_of(theirs["id"])
-        for method, path in (("get", ""), ("get", "/documents"), ("get", "/releases"), ("get", "/assistant"), ("get", "/channels"),
+        for method, path in (("get", ""), ("get", "/documents"), ("get", "/versions"), ("get", "/assistant"), ("get", "/channels"),
                              ("get", "/members"), ("get", "/visitors"), ("get", "/evaluations/settings")):
             self.assertEqual(getattr(self.client, method)(base + path).status_code, 404, path)
         self.assertEqual(self.client.post(f"{base}/members", json={"email": "x@example.com", "password": PASSWORD}).status_code, 404)
@@ -247,4 +249,4 @@ class OriginTests(AuthCase):
         self.assertEqual(client.post("/api/v1/orgs", json=org_setup("X"), headers=evil).status_code, 403)
         self.assertEqual(client.post("/api/v1/orgs", json=org_setup("X"), headers={"Origin": "https://askbase.example.com"}).status_code, 201)
         # Visitors write from any website by design.
-        self.assertNotEqual(client.post("/api/v1/public/assistants/x/chat", json={"question": "Hi"}, headers=evil).status_code, 403)
+        self.assertNotEqual(client.post("/api/v1/public/channels/x/chat", json={"question": "Hi"}, headers=evil).status_code, 403)

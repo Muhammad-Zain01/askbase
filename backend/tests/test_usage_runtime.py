@@ -120,7 +120,7 @@ class UsageRuntimeTests(AppTestCase):
         self.addCleanup(delattr, self.provider, "structured")
         adapter = self.services.evaluations.adapter
         config = self.client.get(self.base + "/evaluations/settings").json()
-        config.update(**self.services.evaluations.releases.settings.draft_pipeline(self.org_id).embedding_settings(),
+        config.update(**self.services.evaluations.versions.settings.draft_pipeline(self.org_id).embedding_settings(),
                       metrics=["context_precision"], retries=0)
         passage = {"text": "Returns are accepted within 30 days.", "chunk": 1, "page": None}
         usage = {}

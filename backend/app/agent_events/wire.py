@@ -39,6 +39,10 @@ def frame(event):
 
 class Events:
     def __init__(self, send, *, visible: bool, public: bool):
+        self.browser = False
+        self.approval_proof = None
+        self.proposal = None
+        self.review_id = None
         self.send = send
         self.visible = visible
         self.public = public

@@ -1,5 +1,5 @@
 """Slack's Events API and Web API. This module only speaks Slack's protocol: verifying a request, turning an event into
-an `Inbound`, and calling `auth.test` and `chat.postMessage`. Who may ask and which release answers are decided elsewhere."""
+an `Inbound`, and calling `auth.test` and `chat.postMessage`. Who may ask and which version answers are decided elsewhere."""
 import asyncio
 import hashlib
 import hmac
@@ -111,7 +111,7 @@ class SlackAdapter:
         team, bot = data.get("team"), data.get("user")
         return {"team": team if isinstance(team, str) else "", "bot": bot if isinstance(bot, str) else ""}
 
-    def send(self, credentials: dict, thread_key: str, text: str) -> None:
+    def send(self, credentials: dict, thread_key: str, text: str, reply: dict | None = None) -> None:
         channel, _, thread = thread_key.partition(":")
         self.call("chat.postMessage", credentials, {
             "channel": channel, **({"thread_ts": thread} if thread else {}), "text": text, "unfurl_links": False,

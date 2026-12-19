@@ -1,8 +1,8 @@
 """What a push channel provides. An adapter only speaks the provider's protocol: business rules (who may ask,
-limits, deduplication, which release answers) live in the services."""
+limits, deduplication, which version answers) live in the services."""
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Protocol, runtime_checkable
 
 
 @dataclass(frozen=True, slots=True)
@@ -17,6 +17,10 @@ class Inbound:
     text: str
     # True for messages written by a bot, including this assistant.
     bot: bool = False
+    # What the reply needs besides the thread key (email: recipient, subject and message ids). Stored with the delivery.
+    reply: dict | None = None
+    # A mailbox channel's position once this message is handled, so a check that stops midway resumes after it.
+    cursor: dict | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -28,12 +32,30 @@ class Webhook:
 
 
 class ChannelAdapter(Protocol):
-    def receive(self, credentials: dict, headers: Mapping[str, str], body: bytes) -> Webhook:
-        """Verifies the request against the raw body, then parses it. Raises `ServiceError` 401 when the signature
-        fails, before anything is read from the body, and 400 when a verified body is malformed."""
+    """What every push channel does: check its credentials, and send a reply."""
 
     def test(self, credentials: dict) -> dict[str, str]:
         """Asks the provider who the credentials belong to. Raises `ServiceError` with application-owned text."""
 
-    def send(self, credentials: dict, thread_key: str, text: str) -> None:
-        """Posts the reply. Raises `ServiceError` with application-owned text when the provider refuses it."""
+    def send(self, credentials: dict, thread_key: str, text: str, reply: dict | None = None) -> None:
+        """Posts the reply. `reply` is what `Inbound.reply` carried, for a channel that needs it. Raises `ServiceError`
+        with application-owned text when the provider refuses it."""
+
+
+@runtime_checkable
+class WebhookAdapter(ChannelAdapter, Protocol):
+    """A channel whose provider calls AskBase, at the channel's own URL."""
+
+    def receive(self, credentials: dict, headers: Mapping[str, str], body: bytes) -> Webhook:
+        """Verifies the request against the raw body, then parses it. Raises `ServiceError` 401 when the signature
+        fails, before anything is read from the body, and 400 when a verified body is malformed."""
+
+
+@runtime_checkable
+class MailboxAdapter(ChannelAdapter, Protocol):
+    """A channel AskBase checks for new messages, so it needs no public address."""
+
+    def fetch(self, credentials: dict, cursor: dict | None) -> tuple[list[Inbound], dict]:
+        """The messages that arrived after `cursor`, oldest first, and the cursor to continue from. Without a cursor,
+        or when the mailbox was rebuilt, it returns nothing and a cursor at its current end, so older mail is never
+        answered. Raises `ServiceError` with application-owned text and leaves the mailbox unchanged."""

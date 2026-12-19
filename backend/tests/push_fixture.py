@@ -1,0 +1,59 @@
+"""Local provider endpoints shared by the journey server and its spawned Celery worker."""
+import os
+from contextlib import contextmanager
+from functools import partial
+from unittest.mock import patch
+
+from sqlalchemy import text
+
+from app.channels.slack import SlackAdapter
+from app.workers.worker import poll_mailboxes
+from gmail_fixture import ANN, JOURNEY_ADDRESS, simulated_gmail, worker_adapters
+from slack_fixture import FakeSlack, JOURNEY_TOKEN
+
+
+@contextmanager
+def push_servers():
+    with simulated_gmail("E3-F") as gmail, FakeSlack() as slack:
+        slack.valid = {JOURNEY_TOKEN}
+        adapter = gmail.adapter()
+        fetch = adapter.fetch
+
+        def arrive_after_connect(credentials, cursor):
+            batch = fetch(credentials, cursor)
+            if cursor is None:
+                gmail.deliver(to=JOURNEY_ADDRESS)
+            return batch
+
+        with (patch.object(adapter, "fetch", arrive_after_connect),
+              patch.dict(os.environ, ASKBASE_TEST_SLACK=slack.url),
+              patch("app.composition.channel_adapters", lambda: {
+                  "slack": SlackAdapter(api_url=slack.url), "gmail": adapter})):
+            yield slack, gmail
+
+
+@contextmanager
+def push_worker():
+    url = os.environ["ASKBASE_TEST_SLACK"]
+    mail = worker_adapters()
+    assert url.startswith("http://127.0.0.1:") and mail
+    with (patch("app.composition.channel_adapters", lambda: {**mail(), "slack": SlackAdapter(api_url=url)}),
+          patch("app.tools.outbound.public_addresses", return_value=["127.0.0.1"]),
+          patch("app.workers.worker.poll_mailboxes", partial(poll_mailboxes, seconds=0.3))):
+        yield
+
+
+def check_push(engine, slack, gmail):
+    post, = slack.posts()
+    assert post["channel"] == "D0001" and "30 days" in post["text"]
+    sent, = gmail.sent
+    assert sent["to"] == [ANN] and sent["user"] == JOURNEY_ADDRESS and not gmail.mutations()
+    assert "30 days" in sent["message"].get_content() and sent["message"]["In-Reply-To"] == "<m1@example.com>"
+    with engine.connect() as db:
+        org = db.execute(text("select id from organizations where name = 'Workspace A'")).scalar_one()
+        rows = db.execute(text("""
+            select e.channel_kind, e.version, d.status from channel_deliveries d
+            join visitor_exchanges e on e.org_id=d.org_id and e.id=d.exchange_id and e.channel_id=d.channel_id
+            where d.org_id=:org order by e.channel_kind
+        """), {"org": org}).all()
+        assert rows == [("gmail", 1, "sent"), ("slack", 1, "sent")]

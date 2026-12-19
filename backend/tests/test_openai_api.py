@@ -8,6 +8,7 @@ from openai import APIStatusError, AuthenticationError, BadRequestError, OpenAI,
 from native_fixture import NATIVE_MODELS
 from test_assistant import AssistantCase
 from workspace import serving
+from tests.version_names import named
 
 QUESTION = "How long are returns accepted?"
 MESSAGES = [{"role": "user", "content": QUESTION}]
@@ -32,7 +33,7 @@ class CompatibleTests(AssistantCase):
             "provider": provider, "api_key": provider + "-fixture",
             "chat_model": "openai/gpt-5-mini" if direct else NATIVE_MODELS[provider]})
         assert response.status_code == 200
-        assert self.client.post(self.base + "/releases").status_code == 201
+        assert self.client.post(self.base + "/versions", json=named()).status_code == 201
 
     def test_sdk_all_providers(self):
         assert [item.id for item in self.sdk.models.list()] == ["askbase"]
@@ -95,8 +96,16 @@ class CompatibleTests(AssistantCase):
             self.sdk.responses.create(model="askbase", input="Hello")
         assert foreign.responses.create(model="askbase", input="Hello").status == "completed"
 
+    def test_a_key_cannot_continue_a_hosted_web_thread(self):
+        hosted = self.connect(self.public_url() + "/openai/v1", "unused")
+        parent = hosted.responses.create(model="askbase", input="Hello")
+        count = len(self.provider.requests)
+        with pytest.raises(BadRequestError):
+            self.sdk.responses.create(model="askbase", input="More", previous_response_id=parent.id)
+        assert len(self.provider.requests) == count
+
     def test_workspace_and_hosted_use_their_existing_permissions(self):
-        hosted = self.connect("/api/v1/public/assistants/" + self.org_id + "/openai/v1", "unused")
+        hosted = self.connect(self.public_url() + "/openai/v1", "unused")
         self.exercise(hosted)
         workspace = self.connect(self.base + "/openai/v1", "unused")
         with pytest.raises(AuthenticationError):
@@ -104,7 +113,7 @@ class CompatibleTests(AssistantCase):
         from app.dependencies import SESSION_COOKIE
         workspace._client.cookies.set(SESSION_COOKIE, self.client.cookies.get(SESSION_COOKIE))
         self.exercise(workspace, "draft")
-        for target in ("latest", "r1"):
+        for target in ("latest", "v1"):
             assert "30 days" in workspace.responses.create(model=target, input=QUESTION).output_text
         assert len(self.client.get(self.base + "/sessions").json()) == 4
         self.share(False)
@@ -137,7 +146,7 @@ class CompatibleTests(AssistantCase):
 
     def test_each_provider_hosted_draft_and_published_with_bound_tools(self):
         from app.dependencies import SESSION_COOKIE
-        hosted = self.connect("/api/v1/public/assistants/" + self.org_id + "/openai/v1", "unused")
+        hosted = self.connect(self.public_url() + "/openai/v1", "unused")
         workspace = self.connect(self.base + "/openai/v1", "unused")
         workspace._client.cookies.set(SESSION_COOKIE, self.client.cookies.get(SESSION_COOKIE))
         for provider in ("openai", "anthropic", "gemini"):
@@ -169,6 +178,6 @@ class CompatibleTests(AssistantCase):
         key = self.create_key()
         client = self.connect("/v1", key["key"])
         client.responses.create(model="askbase", input="Hello")
-        assert self.client.delete(self.base + "/channels/api/keys/" + key["id"]).status_code == 204
+        assert self.client.delete(f"{self.channel_url('api')}/keys/" + key["id"]).status_code == 204
         with pytest.raises(AuthenticationError):
             client.chat.completions.create(model="askbase", messages=MESSAGES)

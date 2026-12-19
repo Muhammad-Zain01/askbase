@@ -1,5 +1,6 @@
 import asyncio
 import hashlib
+import logging
 import re
 from time import perf_counter
 from typing import Literal
@@ -14,7 +15,7 @@ from openai import APIStatusError
 from pydantic import ValidationError
 
 from app.core.errors import TIMEOUT, TURN_SECONDS, ServiceError
-from app.repositories.vector_repository import Target
+from app.core.target import Target
 from app.services.retrieval_service import RetrievalService
 from app.schemas.rag import ChatRequest, ChatResponse, Citation, ModelAnswer
 from app.schemas.settings import PipelineSettings
@@ -23,9 +24,12 @@ from app.tools.prompts import ANSWER_PROMPT, CHANNEL_FORMATTING, KNOWLEDGE_INSTR
 from app.services.model_service import ModelService
 from app.services.tool_service import ToolService
 from app.tools.registry import ToolRegistry
-from app.tools.runtime import MAX_CALLS, MAX_EVIDENCE_BYTES, BudgetExceeded, Turn
+from app.tools.runtime import MAX_CALLS, MAX_EVIDENCE_BYTES, BudgetExceeded, ReviewRequested, Turn
+
+logger = logging.getLogger(__name__)
 
 NO_ANSWER = "I couldn't find enough information in the available sources to answer."
+CHANGE_UNCONFIRMED = "The change may already have been made. Check the service before you try again."
 
 
 class RagService:
@@ -34,28 +38,47 @@ class RagService:
         self.tools = tools
         self.models = models
         self.retrieval = retrieval
-        self.releases = retrieval.releases
+        self.versions = retrieval.versions
 
     @staticmethod
     def system_prompt(registry):
         prompt = ANSWER_PROMPT.format(knowledge=KNOWLEDGE_INSTRUCTION if "retrieve_knowledge" in registry.operations else "")
         if registry.turn.pipeline.instructions:
             prompt += "\n\nInstructions from the owner of this assistant:\n" + registry.turn.pipeline.instructions
+        if registry.turn.channel_instructions:
+            prompt += "\n\nInstructions for this channel, in addition to the above:\n" + registry.turn.channel_instructions
         if line := CHANNEL_FORMATTING.get(registry.turn.channel):
             prompt += "\n\n" + line
         return prompt + registry.prompt()
 
     def evaluation_conditions(self, org_id, target, pipeline):
-        turn = Turn(org_id, target, pipeline, target.release, None, self.retrieval, evaluation=True)
+        turn = Turn(org_id, target, pipeline, target.version, None, self.retrieval, evaluation=True)
         prompt = self.system_prompt(ToolRegistry(turn, self.tools, ""))
         return {
             "prompt_hash": hashlib.sha256(prompt.encode()).hexdigest(),
             "ranking": "first_knowledge_query",
+            # Whatever tools a version froze, an evaluation reads its indexed knowledge and nothing else.
+            "tools": "knowledge_only",
             "evidence_bytes": MAX_EVIDENCE_BYTES,
             "max_calls": MAX_CALLS,
         }
 
     async def run(self, request: ChatRequest, turn: Turn):
+        """One turn. Once a write has been sent, whatever goes wrong afterwards is reported as a possible change: the
+        user must not read a failure or "no answer" and ask for the same change again."""
+        unconfirmed = ChatResponse(answer=CHANGE_UNCONFIRMED, status="conversation")
+        try:
+            response, usage = await self.answer_turn(request, turn)
+        except Exception as error:
+            if not turn.write_sent:
+                raise
+            logger.warning("A turn failed after a change was sent (%s)", type(error).__name__)
+            return unconfirmed, None
+        if turn.write_sent and response.status != "answered":
+            return unconfirmed, usage
+        return response, usage
+
+    async def answer_turn(self, request: ChatRequest, turn: Turn):
         if turn.events:
             turn.events.attach()
         registry = ToolRegistry(turn, self.tools, request.question)
@@ -80,6 +103,8 @@ class RagService:
             if not replies:
                 raise ServiceError(502, "The model returned an invalid tool call.")
             output = ModelAnswer.model_validate_json(replies[-1].text)
+        except ReviewRequested:
+            return ChatResponse(answer="Review the proposed change below. Nothing has been sent.", status="conversation"), None
         except (BudgetExceeded, ModelCallLimitExceededError):
             return ChatResponse(answer=NO_ANSWER, status="no_answer"), None
         except TimeoutError as exc:
@@ -110,17 +135,19 @@ class RagService:
         target: Target,
         *,
         events=None,
-        channel: Literal["hosted", "response_api", "slack"] | None = None,
+        channel: Literal["hosted", "widget", "response_api", "slack", "gmail"] | None = None,
+        channel_id: str | None = None,
+        instructions: str = "",
         previous_urls=(),
         user_id=None,
     ) -> ChatResponse:
-        pipeline = self.releases.pipeline(org_id, target)
-        turn = Turn(org_id, target, pipeline, target.release, None, self.retrieval, events, user_id=user_id,
-                    channel=channel)
+        pipeline = self.versions.pipeline(org_id, target)
+        turn = Turn(org_id, target, pipeline, target.version, None, self.retrieval, events, user_id=user_id,
+                    channel=channel, channel_id=channel_id, channel_instructions=instructions)
         turn.web_urls.update(dict.fromkeys(previous_urls))
         if channel is None:
-            channel = "draft" if target.kind == "draft" else "release"
-        with self.usage.scope(org_id, channel, release=target.release):
+            channel = "draft" if target.kind == "draft" else "version"
+        with self.usage.scope(org_id, channel, version=target.version):
             response, usage = asyncio.run(self.run(request, turn))
             if events is not None:
                 events.usage = usage
@@ -160,7 +187,7 @@ class RagService:
         started = perf_counter()
         pipeline = PipelineSettings.model_validate(settings)
         turn = Turn(
-            org_id, target, pipeline, target.release, document_id, self.retrieval, evaluation=True
+            org_id, target, pipeline, target.version, document_id, self.retrieval, evaluation=True
         )
         with self.usage.within(org_id, "evaluation"):
             response, usage = asyncio.run(self.run(ChatRequest(question=question), turn))

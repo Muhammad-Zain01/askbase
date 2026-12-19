@@ -9,7 +9,7 @@ from app.core.errors import ServiceError
 from app.core.process_lock import ProcessLock
 from app.core.providers import PROVIDERS, CredentialSlot, ProviderId
 from app.models.evaluation import EvaluationSettings
-from app.models.release import Release
+from app.models.version import Version
 from app.models.organization import Organization, ProviderCredential
 from app.repositories.base import OrgRepository
 
@@ -66,14 +66,14 @@ class ProviderRepository(OrgRepository):
                 pair = (defaults[role + "_provider"], "primary")
                 if pair in usage:
                     usage[pair].add(role)
-            snapshot = Release.settings
+            snapshot = Version.settings
             for answer, embedding, slot in session.execute(select(
                     snapshot["provider"].as_string(), snapshot["embedding_profile"]["provider"].as_string(),
-                    snapshot["embedding_slot"].as_string()).where(Release.org_id == org_id).distinct()):
+                    snapshot["embedding_slot"].as_string()).where(Version.org_id == org_id).distinct()):
                 if (answer, "primary") in usage:
-                    usage[answer, "primary"].add("release answers")
+                    usage[answer, "primary"].add("version answers")
                 if (embedding, slot) in usage:
-                    usage[embedding, slot].add("release embeddings")
+                    usage[embedding, slot].add("version embeddings")
         return [dict(provider=provider, slot=slot, roles=sorted(roles))
                 for (provider, slot), roles in usage.items()]
 

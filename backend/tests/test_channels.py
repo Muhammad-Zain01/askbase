@@ -8,7 +8,7 @@ from sqlalchemy import event
 
 from app.core.errors import TURN_SECONDS, ServiceError
 from app.repositories.channel_repository import INTERRUPTED, UNKNOWN_OUTCOME, DeliveryRepository
-from app.repositories.vector_repository import Target
+from app.core.target import Target
 from app.services.rag_service import RagService
 from app.tools.prompts import CHANNEL_FORMATTING
 from app.tools.registry import ToolRegistry
@@ -17,6 +17,7 @@ from channel_fixture import FakeAdapter, add_channel, inbound
 from postgres import migrate_to
 from support import chat_result
 from test_assistant import UNAVAILABLE, AssistantCase
+from tests.version_names import named
 
 
 class ChannelSettingsTests(AssistantCase):
@@ -25,42 +26,52 @@ class ChannelSettingsTests(AssistantCase):
         self.assertEqual(response.status_code, 200, response.text)
         return {item["kind"]: item for item in response.json()}
 
-    def test_a_channel_cannot_be_turned_on_before_a_release_exists(self):
+    def test_a_channel_cannot_be_turned_on_before_a_snapshot_exists(self):
         response = self.client.patch(self.channel_url("web"), json={"enabled": True})
         self.assertEqual((response.status_code, response.json()["detail"]),
-                         (409, "Publish a release before turning a channel on."))
+                         (409, "Publish a version before turning a channel on."))
         self.assertFalse(self.channels()["web"]["enabled"])
         self.upload()
-        self.client.post(f"{self.base}/releases")
+        self.client.post(f"{self.base}/versions", json=named())
         body = self.client.patch(self.channel_url("web"), json={"enabled": True}).json()
         self.assertEqual((body["enabled"], body["status"]), (True, "connected"))
         self.assertEqual(self.client.patch(self.channel_url("web"), json={"enabled": False}).json()["status"], "off")
 
     def test_origins_are_normalized_deduplicated_and_kept_when_the_channel_toggles(self):
-        response = self.client.patch(self.channel_url("web"), json={"config": {"allowed_origins": [
+        self.client.post(f"{self.base}/channels", json={"kind": "widget", "name": "Shop"}).raise_for_status()
+        response = self.client.patch(self.channel_url("widget"), json={"config": {"allowed_origins": [
             "https://Example.com/", "https://example.com", "http://localhost:3000", " https://shop.example.com:8443 "]}})
         self.assertEqual(response.status_code, 200, response.text)
         origins = ["https://example.com", "http://localhost:3000", "https://shop.example.com:8443"]
-        self.assertEqual(response.json()["config"], {"allowed_origins": origins})
+        self.assertEqual(response.json()["config"], {"allowed_origins": origins, "welcome": "", "autofocus": True})
         self.go_live()
-        self.share(False)
-        self.assertEqual(self.channels()["web"]["config"], {"allowed_origins": origins})
+        for enabled in (True, False):
+            self.client.patch(self.channel_url("widget"), json={"enabled": enabled}).raise_for_status()
+        self.assertEqual(self.channels()["widget"]["config"]["allowed_origins"], origins)
 
     def test_bad_settings_are_refused_and_change_nothing(self):
+        self.client.post(f"{self.base}/channels", json={"kind": "widget", "name": "Shop"}).raise_for_status()
         too_many = [f"https://site{n}.example.com" for n in range(21)]
+        add_channel(self.database, self.services.settings.providers, self.org_id)
+        slack = self.channels()["slack"]["config"]
         for kind, change in [
-            ("web", {"config": {"allowed_origins": ["*"]}}), ("web", {"config": {"allowed_origins": ["example.com"]}}),
-            ("web", {"config": {"allowed_origins": ["ftp://example.com"]}}),
-            ("web", {"config": {"allowed_origins": ["https://example.com/chat"]}}),
-            ("web", {"config": {"allowed_origins": ["https://user@example.com"]}}),
-            ("web", {"config": {"allowed_origins": ["https://example.com:99999"]}}),
-            ("web", {"config": {"allowed_origins": too_many}}), ("web", {"config": {"other": 1}}),
+            ("widget", {"config": {"allowed_origins": ["*"]}}), ("widget", {"config": {"allowed_origins": ["example.com"]}}),
+            ("widget", {"config": {"allowed_origins": ["ftp://example.com"]}}),
+            ("widget", {"config": {"allowed_origins": ["https://example.com/chat"]}}),
+            ("widget", {"config": {"allowed_origins": ["https://user@example.com"]}}),
+            ("widget", {"config": {"allowed_origins": ["https://example.com:99999"]}}),
+            ("widget", {"config": {"allowed_origins": too_many}}), ("web", {"config": {"other": 1}}),
+            ("widget", {"config": {"allowed_origins": ["https://example.org https://other.example"]}}),
+            ("widget", {"config": {"autofocus": "yes"}}), ("widget", {"config": {"welcome": "a" * 161}}),
+            ("widget", {"config": {"title": "Hosted"}}), ("web", {"config": {"allowed_origins": []}}),
             ("api", {"config": {"allowed_origins": []}}), ("web", {"enabled": None}), ("web", {"config": None}),
-            ("web", {"unknown": 1}), ("slack", {"config": {"allowed_users": ["u1"]}}), ("nothing", {"enabled": False}),
+            ("web", {"unknown": 1}), ("slack", {"config": {"allowed_users": ["u1"]}}),
         ]:
             with self.subTest(kind=kind, change=change):
                 self.assertEqual(self.client.patch(self.channel_url(kind), json=change).status_code, 422)
-        self.assertEqual(self.channels()["web"]["config"], {"allowed_origins": []})
+        self.assertEqual((self.channels()["web"]["config"], self.channels()["slack"]["config"]),
+                         ({"title": ""}, slack))
+        self.assertEqual(self.client.patch(f"{self.base}/channels/nothing", json={"enabled": False}).status_code, 404)
 
     def test_keys_belong_to_the_api_row_only(self):
         created = self.create_key("Server")
@@ -76,9 +87,9 @@ class ChannelSettingsTests(AssistantCase):
         self.share(True)
         mine = self.create_key("Acme key")
         theirs = self.create_key("Globex key", org_id=other)
-        self.client.patch(self.channel_url("web", other), json={"config": {"allowed_origins": ["https://globex.example"]}})
+        self.client.patch(self.channel_url("web", other), json={"config": {"title": "Globex"}}).raise_for_status()
         self.share(False, other)
-        self.assertEqual(self.channels()["web"]["config"], {"allowed_origins": []})
+        self.assertEqual(self.channels()["web"]["config"], {"title": ""})
         self.assertTrue(self.channels()["web"]["enabled"])
         self.assertFalse(self.channels(other)["web"]["enabled"])
         self.assertEqual([key["id"] for key in self.channels()["api"]["keys"]], [mine["id"]])
@@ -108,11 +119,62 @@ class ChannelSettingsTests(AssistantCase):
                                           headers={"Authorization": f"Bearer {key}"}).status_code, 404)
         self.assertEqual(self.client.get("/v1/models", headers={"Authorization": f"Bearer {key}"}).status_code, 404)
 
-    def test_without_a_release_every_channel_answers_not_available(self):
+    def test_a_removed_channel_closes_its_door_and_can_be_added_back_with_defaults(self):
+        self.go_live()
+        key = self.create_key()["key"]
+        self.client.patch(self.channel_url("web"), json={"config": {"title": "First"}}).raise_for_status()
+        for kind in ("web", "api"):
+            self.assertEqual(self.client.delete(self.channel_url(kind)).status_code, 204, kind)
+            self.assertEqual(self.client.delete(self.channel_url(kind)).status_code, 404, kind)
+        self.assertEqual(self.channels(), {})
+        with self.database() as db:
+            keys = db.execute("select count(*) from api_keys where org_id = %s", (self.org_id,)).fetchone()[0]
+        self.assertEqual(keys, 0, "the API channel's keys go with it")
+        self.assertEqual(self.respond(key).status_code, 401)
+        self.assertEqual(self.client.get(self.public()).status_code, 404)
+        self.assertEqual(self.client.post(f"{self.channel_url('api')}/keys", json={"name": "x"}).status_code, 404)
+        self.assertEqual(self.client.get(f"{self.base}/dashboard?days=7").json()["serving"], [])
+        for kind, name in (("web", "Web chat"), ("api", "API")):
+            added = self.client.post(f"{self.base}/channels", json={"kind": kind, "name": name})
+            self.assertEqual((added.status_code, added.json()["enabled"], added.json()["status"]), (201, False, "off"))
+            self.assertEqual(self.client.post(f"{self.base}/channels", json={"kind": kind, "name": name}).status_code, 409,
+                             "a name is used once in an organization")
+        self.assertEqual(self.channels()["web"]["config"], {"title": ""})
+        self.assertEqual(self.channels()["api"]["keys"], [])
+        self.assertEqual(self.respond(key).status_code, 401, "a removed key never comes back")
+
+    def test_slack_cannot_be_added_without_credentials_and_unknown_kinds_are_refused(self):
+        self.assertEqual(self.client.post(self.channel_url("slack")).status_code, 422)
+        for kind in ("email", "slack", "gmail"):
+            added = self.client.post(f"{self.base}/channels", json={"kind": kind, "name": "Mail"})
+            self.assertEqual(added.status_code, 422, "only Web chat, Widget and API are added without credentials")
+        self.assertEqual(self.client.delete(self.channel_url("email")).status_code, 404)
+        self.assertEqual(self.client.delete(self.channel_url("slack")).status_code, 404)
+        self.assertEqual(list(self.channels()), ["web", "api"])
+
+    def test_removing_a_channel_in_one_organization_leaves_the_other_untouched(self):
+        other = self.create_org("Globex")
+        self.go_live()
+        self.go_live(other)
+        theirs = self.create_key("Globex key", org_id=other)
+        self.assertEqual(self.client.delete(self.channel_url("api")).status_code, 204)
+        self.assertEqual(self.client.delete(self.channel_url("web")).status_code, 204)
+        self.assertEqual(list(self.channels()), [])
+        self.assertEqual(list(self.channels(other)), ["web", "api"])
+        self.assertEqual([k["id"] for k in self.channels(other)["api"]["keys"]], [theirs["id"]])
+        self.assertEqual(self.respond(theirs["key"]).status_code, 200)
+        self.assertEqual(self.client.get(self.public(other)).status_code, 200)
+        url = self.channel_url("web", other)
+        self.client.cookies.clear()
+        self.assertEqual(self.client.delete(url).status_code, 401)
+        self.assertEqual(self.client.patch(url, json={"enabled": False}).status_code, 401)
+        self.assertEqual(self.client.post(f"{self.base_of(other)}/channels", json={"kind": "web", "name": "Two"}).status_code, 401)
+
+    def test_without_a_version_every_channel_answers_not_available(self):
         self.go_live()
         key = self.create_key()["key"]
         with self.database() as db:
-            db.execute("delete from releases where org_id = %s", (self.org_id,))
+            db.execute("delete from versions where org_id = %s", (self.org_id,))
         for response in (self.client.get(self.public()), self.client.post(f"{self.public()}/chat", json={"question": "x"}),
                          self.respond(key)):
             self.assertEqual((response.status_code, response.json()["detail"]), (404, UNAVAILABLE))
@@ -128,7 +190,12 @@ class ChannelMigrationTests(AssistantCase):
         self.go_live()
         key = self.create_key()["key"]
         origins = ["https://example.com", "http://localhost:3000"]
-        self.client.patch(self.channel_url("web"), json={"config": {"allowed_origins": origins}})
+        with self.database() as db:
+            db.execute("""INSERT INTO channels (org_id,id,kind,name,enabled,config,state,updated_at,legacy_embed_id)
+                          SELECT org_id,md5(id),'widget','Web chat · Widget',enabled,
+                            '{"allowed_origins":[],"welcome":"","autofocus":true}','{}',updated_at,id
+                          FROM channels WHERE kind='web'""")
+        self.client.patch(self.channel_url("widget"), json={"config": {"allowed_origins": origins}}).raise_for_status()
         before = self.rows()
         migrate_to(self.engine, "pg_0005", downgrade=True)
         with self.database() as db:
@@ -138,9 +205,11 @@ class ChannelMigrationTests(AssistantCase):
         migrate_to(self.engine, "head")
         after = self.rows()
         self.assertEqual([row[1:] for row in after if row[0] == self.org_id],
-                         [("api", True, {}), ("web", True, {"allowed_origins": origins})])
+                         [("api", True, {}), ("web", True, {"title": ""}),
+                          ("widget", True, {"allowed_origins": origins, "welcome": "", "autofocus": True})])
         self.assertEqual([row[1:] for row in after if row[0] == other],
-                         [("api", False, {}), ("web", False, {"allowed_origins": []})])
+                         [("api", False, {}), ("web", False, {"title": ""}),
+                          ("widget", False, {"allowed_origins": [], "welcome": "", "autofocus": True})])
         self.assertEqual(after, before)
         self.assertEqual(self.client.get(self.public()).status_code, 200)
         self.assertEqual(chat_result(self.client.post(f"{self.public()}/chat", json={"question": "How long?"}))["status"], "answered")
@@ -155,33 +224,85 @@ def test_populated_database_upgrades_to_channels_and_downgrades_back():
         migrate_to(engine, "pg_0005")
         with engine.begin() as db:
             db.exec_driver_sql("""
-                INSERT INTO organizations (id,name,created_at,updated_at,last_release_number)
+                INSERT INTO organizations (id,name,created_at,updated_at,last_version_number)
                   VALUES ('a','Alpha','t','t',1), ('b','Beta','t','t',0);
                 INSERT INTO assistants (org_id,instructions,chat_model,top_k,published,show_sources,allowed_origins,
                   history_retention_days,updated_at) VALUES
                   ('a','Hi',NULL,5,true,true,'["https://example.com","http://localhost:3000"]',30,'u1'),
                   ('b','',NULL,5,false,true,'[]',90,'u2');
-                INSERT INTO api_keys (id,name,prefix,digest,created_at,org_id) VALUES ('k','Key','ab_1','d','t','a')
+                INSERT INTO api_keys (id,name,prefix,digest,created_at,org_id) VALUES ('k','Key','ab_1','d','t','a'),
+                  ('k2','Key','ab_2','d2','t','b');
+                INSERT INTO visitor_exchanges (id,conversation_id,version,question,answer,status,sources,created_at,org_id)
+                  VALUES ('x1','x1',1,'q1','a1','answered','[]','t','a'), ('x2','x1',1,'q2','a2','no_answer','[]','t','a'),
+                         ('y1','y1',1,'q3','a3','answered','[]','t','b')
             """)
-        migrate_to(engine, "head")
-        with engine.connect() as db:
-            rows = db.exec_driver_sql("SELECT org_id,kind,enabled,config,secret,state FROM channels ORDER BY 1,2").all()
+        migrate_to(engine, "pg_0008")
+        with engine.begin() as db:
+            rows = db.exec_driver_sql(
+                "SELECT org_id,kind,name,instructions,enabled,version_pin,config,secret,state FROM channels ORDER BY 1,2").all()
             assert rows == [
-                ("a", "api", True, {}, None, {}),
-                ("a", "web", True, {"allowed_origins": ["https://example.com", "http://localhost:3000"]}, None, {}),
-                ("b", "api", False, {}, None, {}),
-                ("b", "web", False, {"allowed_origins": []}, None, {})]
+                ("a", "api", "API", "", True, None, {}, None, {}),
+                ("a", "web", "Web chat", "", True, None, {"allowed_origins": ["https://example.com", "http://localhost:3000"]},
+                 None, {}),
+                ("b", "api", "API", "", False, None, {}, None, {}),
+                ("b", "web", "Web chat", "", False, None, {"allowed_origins": []}, None, {})]
             assert len({r[0] for r in db.exec_driver_sql("SELECT id FROM channels").all()}) == 4
             columns = {r[0] for r in db.exec_driver_sql(
                 "SELECT column_name FROM information_schema.columns WHERE table_name='assistants' AND table_schema=current_schema()")}
             assert {"published", "allowed_origins"}.isdisjoint(columns) and "instructions" in columns
-            assert db.exec_driver_sql("SELECT count(*) FROM api_keys").scalar() == 1
-        with engine.begin() as db:  # Only the API channel is on: the old single switch was on.
-            db.exec_driver_sql("UPDATE channels SET enabled=false WHERE kind='web'")
+            assert db.exec_driver_sql("""
+                SELECT k.id, c.org_id, c.kind FROM api_keys k JOIN channels c ON c.id = k.channel_id ORDER BY 1
+            """).all() == [("k", "a", "api"), ("k2", "b", "api")]
+            assert db.exec_driver_sql("""
+                SELECT e.id, e.channel_kind, c.org_id, c.kind, e.sender FROM visitor_exchanges e
+                JOIN channels c ON c.id = e.channel_id ORDER BY 1
+            """).all() == [("x1", "web", "a", "web", None), ("x2", "web", "a", "web", None), ("y1", "web", "b", "web", None)]
+            web = db.exec_driver_sql("SELECT id FROM channels WHERE org_id = 'a' AND kind = 'web'").scalar()
+            api = db.exec_driver_sql("SELECT id FROM channels WHERE org_id = 'a' AND kind = 'api'").scalar()
+            beta = db.exec_driver_sql("SELECT id FROM channels WHERE org_id = 'b' AND kind = 'web'").scalar()
+            db.exec_driver_sql("""
+                INSERT INTO channel_deliveries (id,channel_id,external_id,thread_key,sender,question,exchange_id,status,
+                                                created_at,updated_at,org_id)
+                  VALUES ('d1',%s,'E1','T1','U1',NULL,'x1','sent','t','t','a'),
+                         ('d2',%s,'E1','T1','U1','q','y1','queued','t','t','b')
+            """ % (f"'{web}'", f"'{beta}'"))
+            db.exec_driver_sql(f"""
+                INSERT INTO channel_deliveries (id,channel_id,external_id,thread_key,sender,status,created_at,updated_at,org_id)
+                  VALUES ('d3','{web}','E1','T1','U1','queued','t','t','a') ON CONFLICT DO NOTHING
+            """)
+            assert db.exec_driver_sql("SELECT count(*) FROM channel_deliveries").scalar() == 2, \
+                "unique per organization, channel and event id"
+            db.exec_driver_sql(f"""
+                INSERT INTO channel_deliveries (id,channel_id,external_id,thread_key,sender,status,created_at,updated_at,org_id)
+                  VALUES ('d4','{api}','E1','T1','U1','queued','t','t','a')
+            """)
+            assert db.exec_driver_sql("SELECT count(*) FROM channel_deliveries").scalar() == 3, "another channel, same event id"
+            db.exec_driver_sql("DELETE FROM visitor_exchanges WHERE id = 'x1'")
+            assert db.exec_driver_sql("SELECT exchange_id FROM channel_deliveries WHERE id = 'd1'").scalar() is None
+            db.exec_driver_sql(f"DELETE FROM channels WHERE id = '{api}'")
+            assert db.exec_driver_sql("SELECT count(*) FROM api_keys WHERE org_id = 'a'").scalar() == 0, "keys go with the channel"
+            assert db.exec_driver_sql("SELECT id FROM channel_deliveries WHERE org_id = 'a' ORDER BY 1").all() == [("d1",)]
+            db.exec_driver_sql(f"DELETE FROM channels WHERE id = '{web}'")
+            assert db.exec_driver_sql("SELECT id, channel_kind, channel_id FROM visitor_exchanges WHERE id = 'x2'").all() == [
+                ("x2", "web", None)], "a removed channel's conversations keep their kind"
+            assert db.exec_driver_sql("SELECT count(*) FROM channel_deliveries WHERE org_id = 'a'").scalar() == 0
+        with engine.begin() as db:  # The old single switch was on when any of its two doors was.
+            db.exec_driver_sql("UPDATE channels SET enabled=false WHERE org_id = 'b'")
         migrate_to(engine, "pg_0005", downgrade=True)
         with engine.connect() as db:
+            assert db.exec_driver_sql("SELECT to_regclass('channel_deliveries')").scalar() is None
+            assert db.exec_driver_sql("SELECT to_regclass('channels')").scalar() is None
             assert db.exec_driver_sql("SELECT org_id,published,allowed_origins FROM assistants ORDER BY 1").all() == [
-                ("a", True, ["https://example.com", "http://localhost:3000"]), ("b", False, [])]
+                ("a", False, []), ("b", False, [])]
+            columns = {r[0] for r in db.exec_driver_sql(
+                "SELECT column_name FROM information_schema.columns WHERE table_name='visitor_exchanges' "
+                "AND table_schema=current_schema()")}
+            assert {"channel_kind", "channel_id", "sender"}.isdisjoint(columns)
+            assert db.exec_driver_sql("SELECT count(*) FROM visitor_exchanges").scalar() == 2
+        migrate_to(engine, "head")
+        with engine.connect() as db:
+            assert {row[0] for row in db.exec_driver_sql("SELECT channel_kind FROM visitor_exchanges")} == {"web"}
+            assert db.exec_driver_sql("SELECT count(*) FROM channels").scalar() == 6
 
 
 class DeliveryCase(AssistantCase):
@@ -193,19 +314,25 @@ class DeliveryCase(AssistantCase):
         self.deliveries = self.services.channel_deliveries
         self.enterContext(patch.dict(self.deliveries.adapters, {"slack": self.fake}))
         self.go_live()
+        self.slacks = {}
         self.add_slack()
 
     def add_slack(self, org_id=None, **options):
-        add_channel(self.database, self.services.settings.providers, org_id or self.org_id, **options)
+        """Adds a test-only Slack row and returns its id. The first one of an organization is the default target."""
+        org_id = org_id or self.org_id
+        channel_id = add_channel(self.database, self.services.settings.providers, org_id, **options)
+        self.slacks.setdefault(org_id, channel_id)
+        return channel_id
 
-    def receive(self, message=None, org_id=None):
-        return self.services.channels.receive(org_id or self.org_id, "slack", message or inbound())
+    def receive(self, message=None, org_id=None, channel_id=None):
+        org_id = org_id or self.org_id
+        return self.services.channels.receive(org_id, channel_id or self.slacks[org_id], message or inbound())
 
     def run_delivery(self, delivery_id, org_id=None):
         self.deliveries.execute(org_id or self.org_id, delivery_id)
 
-    def deliver(self, message=None, org_id=None):
-        delivery_id = self.receive(message, org_id)
+    def deliver(self, message=None, org_id=None, channel_id=None):
+        delivery_id = self.receive(message, org_id, channel_id)
         self.assertIsNotNone(delivery_id)
         self.run_delivery(delivery_id, org_id)
         return delivery_id
@@ -228,10 +355,10 @@ class DeliveryCase(AssistantCase):
 
 
 class DeliveryTests(DeliveryCase):
-    def test_an_allow_listed_message_is_answered_once_from_the_channels_release(self):
-        self.query("update channels set release_pin = 1 where org_id = %s and kind = 'slack'", self.org_id)
+    def test_an_allow_listed_message_is_answered_once_from_the_channels_version(self):
+        self.query("update channels set version_pin = 1 where org_id = %s and kind = 'slack'", self.org_id)
         self.upload("second.md", b"Refunds take 5 days.")
-        self.assertEqual(self.client.post(f"{self.base}/releases").json()["number"], 2)
+        self.assertEqual(self.client.post(f"{self.base}/versions", json=named()).json()["number"], 2)
         delivery_id = self.receive()
         self.publish_delivery.assert_called_once()
         self.assertEqual(self.publish_delivery.call_args.args[1:], (self.org_id, delivery_id))
@@ -244,15 +371,18 @@ class DeliveryTests(DeliveryCase):
         (credentials, thread, text), = self.fake.sent
         self.assertEqual((credentials, thread), ({}, "T1"))
         self.assertIn("30 days", text)
-        exchange = self.query("select id, channel, sender, release, question from visitor_exchanges where org_id = %s", self.org_id)
-        self.assertEqual(exchange, [(exchange_id, "slack", "U1", 1, "How long?")], "pinned to release 1, not the latest")
+        exchange = self.query("select id, channel_kind, channel_id, sender, version, question from visitor_exchanges "
+                              "where org_id = %s", self.org_id)
+        self.assertEqual(exchange, [(exchange_id, "slack", self.slacks[self.org_id], "U1", 1, "How long?")],
+                         "pinned to version 1, not the latest")
         self.assertEqual(len(self.model_calls()), 1)
 
         page = self.client.get(f"{self.base}/visitors").json()
-        self.assertEqual([(item["channel"], item["release"]) for item in page["items"]], [("slack", 1)])
+        self.assertEqual([(item["channel_kind"], item["channel_name"], item["version"]) for item in page["items"]],
+                         [("slack", "Slack", 1)])
         self.assertNotIn("U1", str(page))
         conversations = self.client.get(f"{self.base}/visitors/conversations").json()
-        self.assertEqual([item["channel"] for item in conversations["items"]], ["slack"])
+        self.assertEqual([item["channel_kind"] for item in conversations["items"]], ["slack"])
         self.assertEqual(self.services.usage.repository.engine.dialect.name, "postgresql")
         channels = {row[0] for row in self.query("select distinct channel from usage_attempts where org_id = %s", self.org_id)}
         self.assertIn("slack", channels)
@@ -321,29 +451,33 @@ class DeliveryTests(DeliveryCase):
         self.assertEqual(self.count("channel_deliveries"), 1)
         self.assertEqual((self.publish_delivery.call_count, self.model_calls()), (1, []))
 
-    def test_a_disabled_channel_an_empty_allow_list_or_no_row_ignores_messages(self):
+    def test_a_disabled_channel_or_no_row_ignores_messages(self):
         self.query("update channels set enabled = false where org_id = %s and kind = 'slack'", self.org_id)
         self.assertIsNone(self.receive())
-        self.query("update channels set enabled = true, config = '{\"allowed_users\": []}' where kind = 'slack'")
-        self.assertIsNone(self.receive())
-        self.assertIsNone(self.services.channels.receive(self.org_id, "web", inbound()))
-        self.assertIsNone(self.services.channels.receive("unknown", "slack", inbound()))
+        self.assertIsNone(self.services.channels.receive(self.org_id, self.channel_id("web"), inbound()),
+                          "a kind with no adapter queues nothing")
+        self.assertIsNone(self.services.channels.receive(self.org_id, "unknown", inbound()))
+        self.assertIsNone(self.services.channels.receive("unknown", self.slacks[self.org_id], inbound()),
+                          "another organization's id is never a channel of this one")
         self.assertEqual((self.count("channel_deliveries"), self.model_calls()), (0, []))
 
-    def test_a_channel_with_no_release_ignores_messages(self):
-        self.query("delete from releases where org_id = %s", self.org_id)
+    def test_a_channel_with_no_version_ignores_messages(self):
+        self.query("delete from versions where org_id = %s", self.org_id)
         self.assertIsNone(self.receive())
         self.assertEqual((self.count("channel_deliveries"), self.model_calls()), (0, []))
 
-    def test_a_channel_turned_off_or_without_a_release_before_the_answer_fails_safely(self):
-        for change in ("update channels set enabled = false where org_id = %s and kind = 'slack'",
-                       "delete from releases where org_id = %s"):
+    def test_a_channel_turned_off_or_without_a_version_before_the_answer_fails_safely(self):
+        for change, reason in (
+            ("update channels set enabled = false where org_id = %s and kind = 'slack'", "This channel is not available."),
+            ("delete from versions where org_id = %s", UNAVAILABLE),
+        ):
             with self.subTest(change=change):
                 delivery_id = self.receive(inbound(change[:12]))
+                self.assertIsNotNone(delivery_id)
                 self.query(change, self.org_id)
                 self.run_delivery(delivery_id)
-                self.assertEqual(self.delivery(delivery_id), ("failed", UNAVAILABLE, None, None))
                 self.query("update channels set enabled = true where kind = 'slack'")
+                self.assertEqual(self.delivery(delivery_id), ("failed", reason, None, None))
         self.assertEqual((self.model_calls(), self.fake.attempts, self.count("visitor_exchanges")), ([], 0, 0))
 
     def test_a_crash_after_sending_begins_fails_the_row_and_never_resends(self):
@@ -402,6 +536,7 @@ class DeliveryTests(DeliveryCase):
 
     def test_credentials_are_decrypted_only_to_send_and_never_returned(self):
         self.query("delete from channels where kind = 'slack'")
+        self.slacks.clear()
         self.add_slack(secret={"token": "xoxb-private-sentinel"})
         self.deliver()
         self.assertEqual(self.fake.sent[0][0], {"token": "xoxb-private-sentinel"})
@@ -430,7 +565,7 @@ class DeliveryTests(DeliveryCase):
         self.assertNotIn(line, system())
         self.client.post(f"{self.base}/chat", json={"question": "How long?", "target": "draft"})
         self.assertNotIn(line, system())
-        evaluation = Turn(self.org_id, Target.draft(), self.services.releases.pipeline(self.org_id, Target.draft()), None,
+        evaluation = Turn(self.org_id, Target.draft(), self.services.versions.pipeline(self.org_id, Target.draft()), None,
                           None, self.services.rag.retrieval, evaluation=True)
         self.assertNotIn(line, RagService.system_prompt(ToolRegistry(evaluation, self.services.tools, "")))
 
@@ -472,54 +607,11 @@ class DeliveryTests(DeliveryCase):
         one = measure()
         with self.database() as db:
             db.execute("""
-                insert into visitor_exchanges (org_id, id, conversation_id, release, question, answer, status, sources,
-                                               channel, sender, created_at)
+                insert into visitor_exchanges (org_id, id, conversation_id, version, question, answer, status, sources,
+                                               channel_kind, sender, created_at)
                 select %s, 'x' || n, 'c' || n, 1, 'q', 'a', 'answered', '[]'::json,
                        (array['web', 'api', 'slack'])[1 + n %% 3], 'U1', now()::text from generate_series(1, 60) n
             """, (self.org_id,))
         self.assertEqual(measure(), one)
         page = self.client.get(f"{self.base}/visitors?limit=50").json()
-        self.assertEqual({item["channel"] for item in page["items"]}, {"web", "api", "slack"})
-
-
-def test_populated_database_upgrades_to_deliveries_and_downgrades_back():
-    from postgres import test_schema as isolated_schema
-
-    with isolated_schema(initialize=False) as engine:
-        migrate_to(engine, "pg_0007")
-        with engine.begin() as db:
-            db.exec_driver_sql("""
-                INSERT INTO organizations (id,name,created_at,updated_at,last_release_number)
-                  VALUES ('a','Alpha','t','t',1), ('b','Beta','t','t',0);
-                INSERT INTO visitor_exchanges (id,conversation_id,release,question,answer,status,sources,created_at,org_id)
-                  VALUES ('x1','x1',1,'q1','a1','answered','[]','t','a'), ('x2','x1',1,'q2','a2','no_answer','[]','t','a'),
-                         ('y1','y1',1,'q3','a3','answered','[]','t','b')
-            """)
-        migrate_to(engine, "head")
-        with engine.begin() as db:
-            assert db.exec_driver_sql("SELECT id, channel, sender FROM visitor_exchanges ORDER BY 1").all() == [
-                ("x1", "web", None), ("x2", "web", None), ("y1", "web", None)]
-            db.exec_driver_sql("""
-                INSERT INTO channel_deliveries (id,channel_kind,external_id,thread_key,sender,question,exchange_id,status,
-                                                created_at,updated_at,org_id)
-                  VALUES ('d1','slack','E1','T1','U1',NULL,'x1','sent','t','t','a'),
-                         ('d2','slack','E1','T1','U1','q','y1','queued','t','t','b')
-            """)
-            db.exec_driver_sql("""
-                INSERT INTO channel_deliveries (id,channel_kind,external_id,thread_key,sender,status,created_at,updated_at,org_id)
-                  VALUES ('d3','slack','E1','T1','U1','queued','t','t','a') ON CONFLICT DO NOTHING
-            """)
-            assert db.exec_driver_sql("SELECT count(*) FROM channel_deliveries").scalar() == 2, "unique per org and event id"
-            db.exec_driver_sql("DELETE FROM visitor_exchanges WHERE id = 'x1'")
-            assert db.exec_driver_sql("SELECT exchange_id FROM channel_deliveries WHERE id = 'd1'").scalar() is None
-        migrate_to(engine, "pg_0007", downgrade=True)
-        with engine.connect() as db:
-            assert db.exec_driver_sql("SELECT to_regclass('channel_deliveries')").scalar() is None
-            columns = {r[0] for r in db.exec_driver_sql(
-                "SELECT column_name FROM information_schema.columns WHERE table_name='visitor_exchanges' "
-                "AND table_schema=current_schema()")}
-            assert {"channel", "sender"}.isdisjoint(columns)
-            assert db.exec_driver_sql("SELECT count(*) FROM visitor_exchanges").scalar() == 2
-        migrate_to(engine, "head")
-        with engine.connect() as db:
-            assert {row[0] for row in db.exec_driver_sql("SELECT channel FROM visitor_exchanges")} == {"web"}
+        self.assertEqual({item["channel_kind"] for item in page["items"]}, {"web", "api", "slack"})

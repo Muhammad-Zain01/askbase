@@ -4,6 +4,7 @@ from unittest.mock import patch
 
 from app.core.errors import ServiceError
 from test_assistant import POLICY, AssistantCase
+from tests.version_names import named
 
 
 class HistoryCase(AssistantCase):
@@ -29,13 +30,13 @@ class HistoryCase(AssistantCase):
 
 
 class RecordingTests(HistoryCase):
-    def test_every_visitor_answer_is_kept_with_its_release_and_sources(self):
+    def test_every_visitor_answer_is_kept_with_its_version_and_sources(self):
         self.go_live()
         answer = self.ask()
         page = self.history()
-        self.assertEqual((page["total"], page["releases"]), (1, [1]))
+        self.assertEqual((page["total"], page["versions"]), (1, [1]))
         item = page["items"][0]
-        self.assertEqual((item["id"], item["question"], item["answer"], item["release"], item["status"]),
+        self.assertEqual((item["id"], item["question"], item["answer"], item["version"], item["status"]),
                          (answer["id"], "How long?", "30 days. [1]", 1, "answered"))
         self.assertEqual([(s["filename"], s["page"], s["chunk"]) for s in item["sources"]], [("policy.md", None, 1)])
         self.assertNotIn("text", item["sources"][0])
@@ -48,7 +49,7 @@ class RecordingTests(HistoryCase):
         observed = []
 
         def inspect_history(org_id, request, target, **options):
-            items, total = visitor.history.search(org_id, status=None, feedback=None, release=None, limit=10, offset=0)
+            items, total = visitor.history.search(org_id, status=None, feedback=None, version=None, limit=10, offset=0)
             observed.append((items[0]["id"], items[0]["status"], items[0]["answer"], total))
             return generate(org_id, request, target, **options)
 
@@ -90,18 +91,18 @@ class RecordingTests(HistoryCase):
         self.assertEqual(self.history()["total"], 3)
         self.assertEqual(self.client.get(self.history_url, params={"status": "bogus"}).status_code, 422)
 
-    def test_newest_first_with_paging_and_a_release_filter(self):
+    def test_newest_first_with_paging_and_a_version_filter(self):
         self.go_live()
         for n in range(3):
             self.ask(f"How long {n}?")
         self.upload("exchanges.md", b"Exchanges are accepted within seven days.")
-        self.client.post(f"{self.base}/releases")
+        self.client.post(f"{self.base}/versions", json=named())
         self.ask("How long 3?")
         page = self.history(limit=2)
-        self.assertEqual(([i["question"] for i in page["items"]], page["total"], page["releases"]),
+        self.assertEqual(([i["question"] for i in page["items"]], page["total"], page["versions"]),
                          (["How long 3?", "How long 2?"], 4, [2, 1]))
         self.assertEqual([i["question"] for i in self.history(limit=2, offset=2)["items"]], ["How long 1?", "How long 0?"])
-        self.assertEqual([i["release"] for i in self.history(release=1)["items"]], [1, 1, 1])
+        self.assertEqual([i["version"] for i in self.history(version=1)["items"]], [1, 1, 1])
         self.assertEqual(self.client.get(self.history_url, params={"limit": 101}).status_code, 422)
 
     def test_a_refused_question_leaves_nothing_behind(self):
@@ -126,8 +127,8 @@ class ConversationTests(HistoryCase):
         first = self.ask("First?")["id"]
         other = self.ask("Separate chat?")["id"]
         second = self.ask("Second?", previous_exchange_id=first)["id"]
-        self.upload("more.md", b"More information for the new release.")
-        self.client.post(f"{self.base}/releases").raise_for_status()
+        self.upload("more.md", b"More information for the new version.")
+        self.client.post(f"{self.base}/versions", json=named()).raise_for_status()
         third = self.ask("Third?", previous_exchange_id=second)["id"]
         self.assertEqual(self.transcript(first), [first, second, third])
         self.assertEqual(self.transcript(other), [other])
@@ -178,6 +179,23 @@ class ConversationTests(HistoryCase):
         self.assertEqual(self.set_presence(follow_up, True, 1).status_code, 204)
         self.assertEqual(self.client.get(f"{self.history_url}/conversations/{ended}").json()["status"], "live")
 
+    def test_conversations_filter_by_channel_and_not_helpful_ratings(self):
+        self.go_live()
+        rated = self.ask("Rated down?")["id"]
+        self.ask("Unrated?")
+        self.client.post(f"{self.public()}/answers/{rated}/feedback", json={"value": "down"}).raise_for_status()
+        url = f"{self.history_url}/conversations"
+
+        down = self.client.get(url, params={"feedback": "down"}).json()
+        self.assertEqual((down["total"], [item["id"] for item in down["items"]]), (1, [rated]))
+        web, api = self.channel_id("web"), self.channel_id("api")
+        self.assertEqual(self.client.get(url, params={"channel_id": web}).json()["total"], 2)
+        self.assertEqual(self.client.get(url, params={"channel_id": api}).json()["total"], 0)
+        self.assertEqual(self.client.get(url, params={"channel_id": api, "feedback": "down"}).json()["items"], [])
+        self.assertEqual(self.client.get(url, params={"channel_id": "nobody"}).json()["total"], 0)
+        self.assertEqual(self.client.get(url, params={"channel_id": ""}).status_code, 422)
+        self.assertEqual(self.client.get(url, params={"feedback": "up"}).status_code, 422)
+
     def test_closing_ends_a_recent_conversation_and_ignores_an_old_heartbeat(self):
         self.go_live()
         exchange = self.ask()["id"]
@@ -207,21 +225,21 @@ class SourcePassageTests(HistoryCase):
     def source_url(self, exchange, index=0, org_id=None):
         return f"{self.base_of(org_id or self.org_id)}/visitors/{exchange}/sources/{index}"
 
-    def test_source_text_is_read_from_the_exchange_release_after_the_latest_release_changes(self):
+    def test_source_text_is_read_from_the_exchange_version_after_the_latest_version_changes(self):
         self.go_live()
         exchange = self.ask()["id"]
         old_document = self.history()["items"][0]["sources"][0]["document_id"]
         self.client.delete(f"{self.base}/documents/{old_document}").raise_for_status()
         self.upload("policy.md", b"Returns now close after ten days.").raise_for_status()
-        self.client.post(f"{self.base}/releases").raise_for_status()
+        self.client.post(f"{self.base}/versions", json=named()).raise_for_status()
 
         self.assertEqual(self.client.get(self.source_url(exchange)).json(), {"text": POLICY.decode()})
         newer = self.ask()["id"]
         self.assertEqual(self.client.get(self.source_url(newer)).json(), {"text": "Returns now close after ten days."})
 
-        releases = self.services.releases
-        with patch.object(releases, "retention", 1):
-            releases.prune(self.org_id)
+        versions = self.services.versions
+        with patch.object(versions, "retention", 1):
+            versions.prune(self.org_id)
         response = self.client.get(self.source_url(exchange))
         self.assertEqual(response.status_code, 404)
         self.assertIn("original passage is no longer available", response.json()["detail"])

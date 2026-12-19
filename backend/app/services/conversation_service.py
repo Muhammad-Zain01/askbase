@@ -6,7 +6,7 @@ from app.core.errors import ServiceError
 from app.core.process_lock import ProcessLock
 
 from app.repositories.conversation_repository import ConversationRepository
-from app.repositories.vector_repository import Target
+from app.core.target import Target
 from app.schemas.rag import ChatMessage, ChatRequest, ChatResponse
 from app.services.rag_service import RagService
 
@@ -59,7 +59,7 @@ class ConversationService:
         if request.session_id:
             self.repository.get(org_id, request.session_id)
         target = Target.parse(request.target)
-        resolved = self.rag.releases.resolve(org_id, target)
+        resolved = self.rag.versions.resolve(org_id, target)
         return lambda events: self.chat(org_id, user_id, request, target, resolved, events, previous_id, reply_id)
 
     def chat(self, org_id, user_id, request, target, resolved, events, previous_id=None, reply_id=None) -> ChatResponse:
@@ -98,4 +98,5 @@ class ConversationService:
             message_id = self.repository.save_turn(org_id, session_id, request.question, response.answer,
                                       [citation.model_dump() for citation in response.citations],
                                       response.retrieval.model_dump(), new_session=not existing, reply_id=reply_id)
+            self.rag.tools.actions.activate(org_id, events, message_id)
             return response.model_copy(update={"session_id": session_id, "message_id": message_id})

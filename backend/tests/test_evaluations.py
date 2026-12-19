@@ -12,6 +12,7 @@ from app.core.providers import PROVIDERS
 from app.core.errors import ServiceError
 from app.models.evaluation import EvaluationCase as Case, EvaluationDataset as Dataset, EvaluationJob as Job, EvaluationResult as Result, EvaluationRun as Run
 from support import AppTestCase
+from tests.version_names import named
 
 
 class EvaluationHarness(AppTestCase):
@@ -188,49 +189,49 @@ class EvaluationTests(EvaluationHarness):
         config=self.client.get(f'{self.base}/evaluations/runs/{run["run_id"]}').json()['config']
         self.assertEqual(config['target'],'draft')
 
-    def test_queued_release_is_protected_until_the_run_finishes(self):
+    def test_queued_version_is_protected_until_the_run_finishes(self):
         dataset_id = self.generate()["dataset_id"]
         self.approve(dataset_id)
-        url = f"{self.base}/releases"
-        self.client.post(url)
-        result = self.client.post(f"{self.base}/evaluations/runs", json={"dataset_id": dataset_id, "target": "r1"})
+        url = f"{self.base}/versions"
+        self.assertEqual(self.client.post(url, json=named()).status_code, 201)
+        result = self.client.post(f"{self.base}/evaluations/runs", json={"dataset_id": dataset_id, "target": "v1"})
         self.assertEqual(result.status_code, 202)
-        self.services.releases.retention = 1
-        self.client.post(url)
+        self.services.versions.retention = 1
+        self.assertEqual(self.client.post(url, json=named()).status_code, 201)
         self.assertEqual(self.client.delete(f"{url}/1").status_code, 409)
         with patch.object(self.service.adapter, "score", return_value={}):
             self.service.process(self.claim())
         self.assertEqual(self.client.delete(f"{url}/1").status_code, 204)
         report = self.client.get(f"{self.base}/evaluations/runs/{result.json()['run_id']}")
-        self.assertEqual(report.json()["config"]["target"], "r1")
+        self.assertEqual(report.json()["config"]["target"], "v1")
 
-    def test_a_release_a_queued_run_targets_cannot_be_deleted_or_pruned_until_it_finishes(self):
+    def test_a_version_a_queued_run_targets_cannot_be_deleted_or_pruned_until_it_finishes(self):
         dataset_id=self.generate()['dataset_id']; self.approve(dataset_id)
         for _ in range(2):
-            self.assertEqual(self.client.post(f'{self.base}/releases').status_code,201)
-        run=self.client.post(f'{self.base}/evaluations/runs',json={'dataset_id':dataset_id,'target':'r1'})
+            self.assertEqual(self.client.post(f'{self.base}/versions', json=named()).status_code,201)
+        run=self.client.post(f'{self.base}/evaluations/runs',json={'dataset_id':dataset_id,'target':'v1'})
         self.assertEqual(run.status_code,202,run.text)
-        self.assertTrue(next(r for r in self.client.get(f'{self.base}/releases').json() if r['number']==1)['in_use'])
-        refused=self.client.delete(f'{self.base}/releases/1')
-        self.assertEqual((refused.status_code,refused.json()['detail']),(409,'Wait for the evaluation using this release to finish.'))
-        self.services.releases.retention=1
-        self.services.releases.prune(self.org_id)
-        self.assertEqual([r['number'] for r in self.client.get(f'{self.base}/releases').json()],[2,1])
+        self.assertTrue(next(r for r in self.client.get(f'{self.base}/versions').json() if r['number']==1)['in_use'])
+        refused=self.client.delete(f'{self.base}/versions/1')
+        self.assertEqual((refused.status_code,refused.json()['detail']),(409,'Wait for the evaluation using this version to finish.'))
+        self.services.versions.retention=1
+        self.services.versions.prune(self.org_id)
+        self.assertEqual([r['number'] for r in self.client.get(f'{self.base}/versions').json()],[2,1])
         with patch.object(self.service.adapter,'score',return_value={}):
             self.service.process(self.claim())
-        self.assertEqual(self.client.delete(f'{self.base}/releases/1').status_code,204)
+        self.assertEqual(self.client.delete(f'{self.base}/versions/1').status_code,204)
 
-    def test_a_run_can_test_a_release_that_the_draft_has_moved_past(self):
+    def test_a_run_can_test_a_version_that_the_draft_has_moved_past(self):
         dataset_id=self.generate()['dataset_id']; self.approve(dataset_id)
-        self.assertEqual(self.client.post(f'{self.base}/releases').status_code,201)
+        self.assertEqual(self.client.post(f'{self.base}/versions', json=named()).status_code,201)
         self.upload('exchanges.md',b'Exchanges are accepted within seven days.')
         self.client.patch(f'{self.base}/settings',json={'chat_model':'test/newer'})
         response=self.client.post(f'{self.base}/evaluations/runs',json={'dataset_id':dataset_id,'target':'latest'})
         self.assertEqual(response.status_code,202,response.text)
         run_id=response.json()['run_id']
-        # The report names the release live was at that moment and the settings that release was published with.
+        # The report names the version live was at that moment and the settings that version was published with.
         config=self.client.get(f'{self.base}/evaluations/runs/{run_id}').json()['config']
-        self.assertEqual((config['target'],config['rag']['chat_model']),('r1',PROVIDERS["openrouter"].default_model))
+        self.assertEqual((config['target'],config['rag']['chat_model']),('v1',PROVIDERS["openrouter"].default_model))
         with patch.object(self.service.adapter,'score',return_value={}):
             self.service.process(self.claim())
         data=self.client.get(f'{self.base}/evaluations/runs/{run_id}/results').json()[0]['data']
@@ -245,13 +246,13 @@ class EvaluationTests(EvaluationHarness):
     def test_draft_and_live_runs_ask_the_same_questions_and_record_what_each_answered_with(self):
         dataset_id=self.generate()['dataset_id']; self.approve(dataset_id)
         self.client.patch(f'{self.base}/assistant',json={'instructions':'Be brief.','top_k':2})
-        self.client.post(f'{self.base}/releases')
+        self.client.post(f'{self.base}/versions', json=named())
         self.client.patch(f'{self.base}/assistant',json={'instructions':'Be thorough.','top_k':4})
         configs={}
         for target in ('draft','latest'):
             run=self.client.post(f'{self.base}/evaluations/runs',json={'dataset_id':dataset_id,'target':target}).json()
             configs[target]=self.client.get(f'{self.base}/evaluations/runs/{run["run_id"]}').json()['config']
-        self.assertEqual((configs['draft']['target'],configs['latest']['target']),('draft','r1'))
+        self.assertEqual((configs['draft']['target'],configs['latest']['target']),('draft','v1'))
         self.assertEqual(configs['draft']['dataset_fingerprint'],configs['latest']['dataset_fingerprint'])
         self.assertEqual([(configs[t]['rag']['instructions'],configs[t]['rag']['top_k']) for t in ('draft','latest')],
                          [('Be thorough.',4),('Be brief.',2)])
@@ -275,10 +276,10 @@ class EvaluationTests(EvaluationHarness):
         assert len(self.repo.results(self.org_id, ids["run_id"])) == 101
         assert len(self.client.get(url + "/" + ids["run_id"] + "/results?offset=100").json()) == 1
 
-    def test_release_evaluation_survives_draft_deletion(self):
+    def test_version_evaluation_survives_draft_deletion(self):
         dataset = self.generate()["dataset_id"]
         self.approve(dataset)
-        self.client.post(self.base + "/releases")
+        self.client.post(self.base + "/versions", json=named())
         assert self.client.delete(self.base + "/documents/" + self.doc["id"]).status_code == 204
         url = self.base + "/evaluations/runs"
         run = self.client.post(url, json={"dataset_id": dataset, "target": "latest"}).json()
@@ -286,13 +287,13 @@ class EvaluationTests(EvaluationHarness):
             self.service.process(self.claim())
         assert self.client.get(url + "/" + run["run_id"]).json()["status"] == "completed"
 
-    def test_a_release_run_does_not_hold_the_draft(self):
+    def test_a_version_run_does_not_hold_the_draft(self):
         dataset_id=self.generate()['dataset_id']; self.approve(dataset_id)
-        self.client.post(f'{self.base}/releases')
-        self.client.post(f'{self.base}/evaluations/runs',json={'dataset_id':dataset_id,'target':'r1'})
+        self.client.post(f'{self.base}/versions', json=named())
+        self.client.post(f'{self.base}/evaluations/runs',json={'dataset_id':dataset_id,'target':'v1'})
         acquired=[]
         def score(*args,**kwargs):
-            # Uploads and deletes are refused while the draft is held; a release run leaves the draft free.
+            # Uploads and deletes are refused while the draft is held; a version run leaves the draft free.
             lock=self.service.rag.retrieval.vectors.corpus_lock(self.org_id)
             acquired.append(lock.acquire(blocking=False))
             if acquired[-1]: lock.release()
@@ -305,8 +306,8 @@ class EvaluationTests(EvaluationHarness):
         dataset_id=self.generate()['dataset_id']; self.approve(dataset_id)
         url=f'{self.base}/evaluations/runs'
         self.assertEqual(self.client.post(url,json={'dataset_id':dataset_id,'target':'latest'}).status_code,409)
-        self.client.post(f'{self.base}/releases')
-        self.assertEqual(self.client.post(url,json={'dataset_id':dataset_id,'target':'r4'}).status_code,404)
+        self.client.post(f'{self.base}/versions', json=named())
+        self.assertEqual(self.client.post(url,json={'dataset_id':dataset_id,'target':'v4'}).status_code,404)
         self.assertEqual(self.client.post(url,json={'dataset_id':dataset_id,'target':'soon'}).status_code,422)
 
     def test_document_scope_excludes_other_documents(self):
@@ -347,10 +348,10 @@ class EvaluationTests(EvaluationHarness):
         self.assertEqual(self.repo.get(Job, self.org_id, job['id'])['attempts'],2)
 
     def test_upload_is_queued_while_evaluation_holds_corpus(self):
-        acquired, release=Event(), Event()
+        acquired, proceed=Event(), Event()
         def hold():
             with self.service.rag.retrieval.vectors.corpus_lock(self.org_id):
-                acquired.set();release.wait(5)
+                acquired.set();proceed.wait(5)
         thread=Thread(target=hold);thread.start();acquired.wait(5)
         try:
             response = self.upload('new.txt', execute=False)
@@ -358,7 +359,7 @@ class EvaluationTests(EvaluationHarness):
             job = self.services.ingestion_jobs.repository.get(self.org_id, response.json()['job_id'])
             self.assertEqual(job['status'], 'queued')
         finally:
-            release.set();thread.join()
+            proceed.set();thread.join()
 
     def test_run_freezes_model_and_instructions(self):
         ids=self.generate();self.approve(ids['dataset_id'])
@@ -479,7 +480,7 @@ class EvaluationReviewTests(EvaluationHarness):
         self.assertEqual([v['comparison'] for v in scores['factual_correctness']['verdicts']],
                          ['answer_to_reference', 'reference_to_answer'])
 
-    """Bugs found while reviewing the first evaluation release. Each test failed before its fix."""
+    """Bugs found while reviewing the first evaluation work. Each test failed before its fix."""
 
     def add_case(self, dataset_id, question, **changes):
         body = dict(question=question, reference_answer='An answer.', evidence=[], kind='greeting', review_status='pending')
@@ -606,7 +607,7 @@ class EvaluationReviewTests(EvaluationHarness):
             def generate_with_chunks(self, *args, **kwargs):
                 raise RuntimeError('private model reply')
 
-        config = {**self.client.get(f'{self.base}/evaluations/settings').json(), **self.service.releases.settings.draft_pipeline(self.org_id).embedding_settings()}
+        config = {**self.client.get(f'{self.base}/evaluations/settings').json(), **self.service.versions.settings.draft_pipeline(self.org_id).embedding_settings()}
         with patch('ragas.testset.TestsetGenerator', BrokenGenerator):
             with self.assertRaises(ServiceError) as caught:
                 self.service.adapter.generate(self.org_id, [{'text': 'T', 'chunk': 1}], config)

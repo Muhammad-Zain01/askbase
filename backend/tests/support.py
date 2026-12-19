@@ -42,7 +42,7 @@ def agent_message(messages, scripts):
         return scripts[question][len(results)]
     if question == "How many days from 2026-01-01 to 2026-01-08?":
         if not results:
-            return call("date_difference", start="2026-01-01", end="2026-01-08")
+            return call("day_count", start="2026-01-01", end="2026-01-08")
         evidence = json.loads(results[-1]["content"])
         for passage in evidence:
             if passage["text"] == "2026-01-08 minus 2026-01-01 is 7 calendar days.":
@@ -213,11 +213,23 @@ class AppTestCase(unittest.TestCase):
         self.assertEqual(response.status_code, 201, response.text)
         self.org_id = self.client.get("/api/v1/orgs").json()[0]["id"]
 
+    def channel_id(self, kind, org_id=None):
+        """The id of the organization's first channel of this kind, or None while it has none."""
+        listed = self.client.get(f"{self.base_of(org_id or self.org_id)}/channels")
+        found = [item["id"] for item in listed.json() if item["kind"] == kind] if listed.status_code == 200 else []
+        return found[0] if found else None
+
     def channel_url(self, kind, org_id=None):
-        return f"/api/v1/orgs/{org_id or self.org_id}/channels/{kind}"
+        """The address of the organization's first channel of this kind. While it has none, the address a Slack or
+        Gmail channel is connected at, which no other request accepts."""
+        return f"{self.base_of(org_id or self.org_id)}/channels/{self.channel_id(kind, org_id) or kind}"
+
+    def public_url(self, org_id=None):
+        """The public address of the organization's first Web chat."""
+        return f"/api/v1/public/channels/{self.channel_id('web', org_id)}"
 
     def share(self, enabled=True, org_id=None):
-        """Turn the hosted page, widget and response endpoint on or off together."""
+        """Turn the hosted page and response endpoint on or off together."""
         for kind in ("web", "api"):
             response = self.client.patch(self.channel_url(kind, org_id), json={"enabled": enabled})
             self.assertEqual(response.status_code, 200, response.text)

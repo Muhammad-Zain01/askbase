@@ -1,0 +1,111 @@
+import * as Tooltip from '@radix-ui/react-tooltip';
+import {renderToStaticMarkup} from 'react-dom/server';
+import {MemoryRouter, Route, Routes} from 'react-router';
+import {beforeEach, expect, it, vi} from 'vitest';
+import {ToolNotFound, ToolPage} from '@/features/tools/tool-page';
+import type {Connector, Integration, ToolCatalog} from '@/lib/api/tools';
+import {ConnectorPage} from './connector-page';
+import {KnowledgeRetrievalPage} from './knowledge-retrieval-page';
+import {WebSearchPage} from './web-search-page';
+
+const resource = vi.fn();
+
+vi.mock('@/features/organizations/organization-context', () => ({useOrgId: () => 'demo'}));
+vi.mock('@/lib/use-resource', () => ({useResource: () => resource()}));
+
+const connector = (id: string, kind: Connector['kind'], name: string): Connector => ({
+  id, kind, name, url: 'https://orders.example.org/x', revision: 'r1', fields: ['status'], headers: kind === 'api' ? ['X-Api-Key'] : [],
+  tools: [{name: 'lookup', method: kind === 'api' ? 'GET' : null, description: 'Read the order', model_name: name + '_lookup', enabled: false, changed: id === 'changed', parameters: {}}],
+});
+const firecrawl = {
+  id: 'firecrawl', name: 'Firecrawl', connected: true, verified: true, restrict_websites: false, origins: [], tested_at: null,
+  max_calls: 4, saved_capabilities: [],
+  limits: {search_results: 5, news_results: 5, map_links: 10, crawl_pages: 3, crawl_depth: 1, research_sources: 5, firecrawl_credits: 50},
+  maxima: {search_results: 5, news_results: 5, map_links: 10, crawl_pages: 3, crawl_depth: 2, research_sources: 5, firecrawl_credits: 50},
+} as Integration;
+const catalog: ToolCatalog = {
+  knowledge_enabled: true, web_enabled: true, python_tools: [], integrations: [firecrawl], workspace_activity: true, visitor_activity: false,
+  connectors: [connector('api1', 'api', 'Orders'), connector('mcp1', 'mcp', 'Support'), connector('changed', 'mcp', 'Drift')],
+  scraper: null, search_web: null, search_news: null, map_site: null, crawl_site: null, research_web: null, web_call_limit: 3,
+};
+
+beforeEach(() => resource.mockReset().mockReturnValue({data: catalog, error: undefined, loading: false, refreshing: false, reload: vi.fn()}));
+
+function render(path: string, state?: unknown) {
+  return renderToStaticMarkup(
+    <MemoryRouter initialEntries={[{pathname: path.split('?')[0], search: path.split('?')[1] ? '?' + path.split('?')[1] : '', state}]}>
+      <Tooltip.Provider>
+        <Routes>
+          <Route path="/tools/knowledge-retrieval" element={<KnowledgeRetrievalPage />} />
+          <Route path="/tools/web-search" element={<WebSearchPage />} />
+          <Route path="/tools/custom-api/:id" element={<ConnectorPage kind="api" />} />
+          <Route path="/tools/mcp/:id" element={<ConnectorPage kind="mcp" />} />
+          <Route path="/tools/*" element={<ToolPage>{() => <ToolNotFound />}</ToolPage>} />
+        </Routes>
+      </Tooltip.Provider>
+    </MemoryRouter>,
+  );
+}
+
+const regions = (html: string) => [...html.matchAll(/<section aria-label="([^"]+)"/g)].map((match) => match[1]);
+
+it('opens a Custom API and an MCP server at their own addresses, with the same sections', () => {
+  const api = render('/tools/custom-api/api1');
+  expect(regions(api)).toEqual(['Operations', 'Credentials', 'Connection']);
+  expect(api).toContain('type="password"');
+  expect(api).toContain('Replace credentials');
+  expect(api).toContain('Orders');
+  expect(api).toContain('Allowed response fields include status');
+  expect(api).not.toContain('Refresh tools');
+  expect(api).toContain('>GET<');
+  expect(api).toContain('Secret headers: X-Api-Key. Their values are never shown.');
+  const mcp = render('/tools/mcp/mcp1');
+  expect(regions(mcp)).toEqual(['Operations', 'Credentials', 'Connection']);
+  expect(mcp).toContain('New bearer token');
+  expect(mcp).toContain('Refresh tools');
+});
+
+it('shows the review step only for an operation whose definition changed', () => {
+  const html = render('/tools/mcp/changed');
+  expect(html).toContain('Definition changed');
+  expect(html).toContain('Approve and enable lookup');
+  expect(render('/tools/mcp/mcp1')).not.toContain('Approve and enable');
+});
+
+it.each([
+  '/tools/custom-api/mcp1', '/tools/mcp/api1', '/tools/custom-api/other-organization-id', '/tools/mcp/', '/tools/nothing', '/tools/custom-api/api1/extra',
+])('shows not found for %s', (path) => {
+  const html = render(path);
+  expect(html).toContain('Tool not found');
+  expect(regions(html)).toEqual([]);
+});
+
+it('shows the connection preview only when the connection was just made', () => {
+  expect(render('/tools/custom-api/api1')).not.toContain('Filtered preview');
+  const html = render('/tools/custom-api/api1', {preview: {status: 'Open'}});
+  expect(regions(html)).toEqual(['Filtered preview', 'Operations', 'Credentials', 'Connection']);
+  expect(html).toContain('&quot;status&quot;: &quot;Open&quot;');
+  expect(render('/tools/custom-api/api1', {preview: 'not an object'})).not.toContain('Filtered preview');
+});
+
+it('builds the web search page from the provider connection and the capabilities', () => {
+  const html = render('/tools/web-search?integration=firecrawl');
+  expect(regions(html)).toContain('Web search');
+  expect(html).toContain('Add web search');
+  expect(html).toContain('Capabilities');
+});
+
+it('explains knowledge retrieval and links to the answer settings', () => {
+  const html = render('/tools/knowledge-retrieval');
+  expect(regions(html)).toEqual(['Draft chat', 'Published answers']);
+  expect(html).toContain('/channels#answers');
+});
+
+it('says so while loading and when the catalog cannot be read', () => {
+  resource.mockReturnValue({data: undefined, error: undefined, loading: true, refreshing: false, reload: vi.fn()});
+  expect(render('/tools/web-search')).toContain('Loading tool');
+  resource.mockReturnValue({data: undefined, error: 'Offline', loading: false, refreshing: false, reload: vi.fn()});
+  const html = render('/tools/web-search');
+  expect(html).toContain('Could not load this tool');
+  expect(html).toContain('Try again');
+});

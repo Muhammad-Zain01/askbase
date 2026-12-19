@@ -5,7 +5,7 @@ from dataclasses import replace
 from sqlalchemy import Engine, text
 
 from app.core.errors import ServiceError
-from app.repositories.vector_repository import Target, VectorRepository
+from app.repositories.vector_repository import VectorRepository
 from app.services.website_crawler import Response
 from test_sources import ROOT, fixture_fetch
 
@@ -54,8 +54,8 @@ def check_knowledge(engine: Engine, vectors: VectorRepository, case: str) -> Non
             assert website_job.details["urls"] == [ROOT + "billing"]
         assert sorted(rows("select status, attempts from ingestion_jobs")) == attempts
         assert rows("select status, chunk_count from documents") == [("ready", 1)] * count
-        assert rows("select number, point_count from releases") == ([(1, 4)] if case == "E2-C" else [])
-    draft = vectors.passages(org, Target.draft())
+        assert rows("select number, point_count from versions") == ([(1, 4)] if case == "E2-C" else [])
+    draft = vectors.passages(org, "draft")
     assert len(draft) == count
     if case == "E2-C":
-        assert vectors.passages(org, Target.of_release(1)) == [p for p in draft if p["filename"] != "disabled.md"]
+        assert vectors.passages(org, 1) == [p for p in draft if p["filename"] != "disabled.md"]

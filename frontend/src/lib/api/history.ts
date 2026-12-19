@@ -2,6 +2,7 @@ import {z} from 'zod';
 import {json, orgBase, request} from './http';
 
 const SourceSchema = z.object({
+  kind: z.enum(['indexed', 'web', 'tool']).optional(),
   document_id: z.string().nullable(),
   filename: z.string(),
   source_title: z.string().nullable(),
@@ -10,16 +11,19 @@ const SourceSchema = z.object({
   chunk: z.number().int(),
 });
 
-/** Where a visitor's question came in. Matches `channels` kinds on the backend. */
-const ChannelSchema = z.enum(['web', 'api', 'slack']);
+/** The kind of door a visitor's question came through. Matches `channels` kinds on the backend and outlives the channel. */
+const ChannelSchema = z.enum(['web', 'widget', 'api', 'slack', 'gmail']);
 export type VisitorChannel = z.infer<typeof ChannelSchema>;
 
 const ExchangeSchema = z
   .object({
     id: z.string(),
     conversation_id: z.string(),
-    channel: ChannelSchema,
-    release: z.number().int().positive(),
+    channel_kind: ChannelSchema,
+    // Null once the channel is removed; the kind stays.
+    channel_id: z.string().nullable(),
+    channel_name: z.string().nullable(),
+    version: z.number().int().positive(),
     question: z.string(),
     answer: z.string(),
     status: z.enum(['pending', 'answered', 'conversation', 'no_answer']),
@@ -32,9 +36,11 @@ const ExchangeSchema = z
   .transform((row) => ({
     id: row.id,
     conversationId: row.conversation_id,
-    channel: row.channel,
-    /** The release that answered. */
-    release: row.release,
+    channelKind: row.channel_kind,
+    channelId: row.channel_id,
+    channelName: row.channel_name,
+    /** The version that answered. */
+    version: row.version,
     question: row.question,
     answer: row.answer,
     status: row.status,
@@ -47,7 +53,7 @@ const ExchangeSchema = z
     createdAt: row.created_at,
   }));
 
-const PageSchema = z.object({items: z.array(ExchangeSchema), total: z.number().int(), releases: z.array(z.number().int())});
+const PageSchema = z.object({items: z.array(ExchangeSchema), total: z.number().int(), versions: z.array(z.number().int())});
 
 export type Exchange = z.output<typeof ExchangeSchema>;
 export type ExchangePage = z.output<typeof PageSchema>;
@@ -56,8 +62,8 @@ export type ExchangeSource = z.infer<typeof SourceSchema>;
 export interface ExchangeFilters {
   status: '' | 'no_answer';
   feedback: '' | 'down';
-  /** A release number, or null for every release. */
-  release: number | null;
+  /** A version number, or null for every version. */
+  version: number | null;
   limit: number;
   offset?: number;
 }
@@ -77,7 +83,7 @@ export function listExchanges(orgId: string, filters: ExchangeFilters, signal?: 
   if (filters.offset) query.set('offset', String(filters.offset));
   if (filters.status) query.set('status', filters.status);
   if (filters.feedback) query.set('feedback', filters.feedback);
-  if (filters.release !== null) query.set('release', String(filters.release));
+  if (filters.version !== null) query.set('version', String(filters.version));
   return request(`${base(orgId)}?${query}`, {}, PageSchema, signal);
 }
 
@@ -86,22 +92,31 @@ const ConversationSchema = z.object({status: ConversationStatusSchema, exchanges
 const ConversationSummarySchema = z.object({
   id: z.string(),
   title: z.string(),
-  channel: ChannelSchema,
+  channel_kind: ChannelSchema,
+  channel_id: z.string().nullable(),
+  channel_name: z.string().nullable(),
   last_activity_at: z.string(),
   exchange_count: z.number().int(),
   helpful_count: z.number().int(),
   unhelpful_count: z.number().int(),
   status: ConversationStatusSchema,
 }).transform((row) => ({
-  id: row.id, title: row.title, channel: row.channel, lastActivityAt: row.last_activity_at, status: row.status,
+  id: row.id, title: row.title, channelKind: row.channel_kind, channelId: row.channel_id, channelName: row.channel_name, lastActivityAt: row.last_activity_at, status: row.status,
   exchangeCount: row.exchange_count, helpfulCount: row.helpful_count, unhelpfulCount: row.unhelpful_count,
 }));
 const ConversationPageSchema = z.object({items: z.array(ConversationSummarySchema), total: z.number().int()});
 
 export type VisitorConversationStatus = z.infer<typeof ConversationStatusSchema>;
 
-export const listVisitorConversations = (orgId: string, limit: number, offset: number, signal?: AbortSignal) =>
-  request(`${base(orgId)}/conversations?limit=${limit}&offset=${offset}`, {}, ConversationPageSchema, signal);
+/** `channelId` is one channel's id: conversations of a removed channel are listed unfiltered only. */
+export interface ConversationFilters {channelId?: string; unhelpful?: boolean}
+
+export const listVisitorConversations = (orgId: string, limit: number, offset: number, filters: ConversationFilters = {}, signal?: AbortSignal) => {
+  const query = new URLSearchParams({limit: String(limit), offset: String(offset)});
+  if (filters.channelId) query.set('channel_id', filters.channelId);
+  if (filters.unhelpful) query.set('feedback', 'down');
+  return request(`${base(orgId)}/conversations?${query}`, {}, ConversationPageSchema, signal);
+};
 
 export const getVisitorConversation = (orgId: string, id: string, signal?: AbortSignal) =>
   request(`${base(orgId)}/conversations/${encodeURIComponent(id)}`, {}, ConversationSchema, signal);

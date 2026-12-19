@@ -19,7 +19,7 @@ from app.repositories.auth_repository import MemberRepository
 from app.repositories.evaluation_repository import EvaluationRepository
 from app.repositories.ingestion_job_repository import IngestionJobRepository
 from app.repositories.organization_repository import OrganizationRepository
-from app.repositories.release_repository import ReleaseRepository
+from app.repositories.version_repository import VersionRepository
 from tests.postgres import migrate, migrate_to, test_schema as isolated_schema
 
 
@@ -87,7 +87,7 @@ def race(operation):
         return list(pool.map(run, [0, 1]))
 
 
-def test_first_owner_job_claims_and_release_numbers_are_serialized():
+def test_first_owner_job_claims_and_version_numbers_are_serialized():
     with isolated_schema() as engine:
         organizations = OrganizationRepository(engine)
         results = race(lambda i: organizations.bootstrap(
@@ -108,13 +108,13 @@ def test_first_owner_job_claims_and_release_numbers_are_serialized():
             session.add(job)
         assert race(lambda _: evaluations.claim(org, job_id)).count(None) == 1
 
-        releases = ReleaseRepository(engine)
-        assert race(lambda _: releases.add(org, 1, {}, 1, None)).count(409) == 1
+        versions = VersionRepository(engine)
+        assert race(lambda _: versions.add(org, 1, 1, {}, {}, 1, "First", None)).count(409) == 1
         migrate(engine)
         with Session(engine) as session:
             owner, = session.scalars(select(User.id)).all()
-            assert session.get(Organization, org).last_release_number == 1
-        assert releases.next_number(org) == 2
+            assert session.get(Organization, org).last_version_number == 1
+        assert versions.next_number(org) == 2
 
         other = organizations.create("Second", owner, dict(provider="openai", embedding_model="openai/text-embedding-3-small",
                                      chunk_size=500, chunk_overlap=10), dict(instructions="", top_k=5,
@@ -176,44 +176,75 @@ def test_connector_review_upgrade_keeps_assignments_and_tenant_keys():
                         assert saved["changed"] == []
 
 
-def test_release_pins_upgrade_follows_latest_and_renames_the_live_target():
+def test_version_pins_upgrade_follows_latest_and_renames_the_live_target():
     from app.repositories.channel_repository import ApiKeyRepository, ChannelRepository
     from app.services.channel_service import ChannelService
 
     with isolated_schema(initialize=False) as engine:
         migrate_to(engine, "pg_0005")
         settings = ('{"provider":"openrouter","chat_model":"c","embedding_model":"e"}')
+        tools = '{"knowledge": true, "web": [], "web_call_limit": 3, "operations": []}'
         with engine.begin() as db:
             db.exec_driver_sql("""
-                INSERT INTO organizations (id,name,created_at,updated_at,last_release_number)
+                INSERT INTO organizations (id,name,created_at,updated_at,last_version_number)
                   VALUES ('a','Alpha','t','t',5), ('b','Beta','t','t',2);
                 INSERT INTO assistants (org_id,instructions,chat_model,top_k,published,show_sources,allowed_origins,
                   history_retention_days,updated_at) VALUES ('a','',NULL,5,true,true,'[]',30,'u'),
                   ('b','',NULL,5,true,true,'[]',30,'u');
                 INSERT INTO chat_sessions (id,title,created_at,updated_at,org_id) VALUES ('s','t','t','t','a');
             """ + "".join(
-                f"INSERT INTO releases (id,name,number,settings,point_count,created_at,org_id) "
-                f"VALUES ('{org}{n}',NULL,{n},'{settings}',1,'t','{org}');"
+                f"INSERT INTO versions (id,name,number,snapshot,settings,tools,point_count,created_at,org_id) "
+                f"VALUES ('{org}{n}','{org}{n}',{n},{n},'{settings}','{tools}',1,'t','{org}');"
                 for org, count in (("a", 5), ("b", 2)) for n in range(1, count + 1)
             ) + """
                 INSERT INTO messages (id,session_id,position,role,content,citations,retrieval,created_at,org_id) VALUES
-                  ('m1','s',1,'assistant','x','[]','{"requested_target":"live","target":"r4"}','t','a'),
-                  ('m2','s',2,'assistant','x','[]','{"requested_target":"r2","target":"r2"}','t','a'),
+                  ('m1','s',1,'assistant','x','[]','{"requested_target":"live","target":"v4"}','t','a'),
+                  ('m2','s',2,'assistant','x','[]','{"requested_target":"v2","target":"v2"}','t','a'),
                   ('m3','s',3,'assistant','x','[]','{"requested_target":"draft","target":"draft"}','t','a'),
                   ('m4','s',4,'user','x','[]',NULL,'t','a')
             """)
         migrate(engine)
-        service = ChannelService(ChannelRepository(engine), ApiKeyRepository(engine), ReleaseRepository(engine), None, None, None,
+        ids = {}
+        with engine.connect() as db:
+            for org, kind, channel_id in db.exec_driver_sql("SELECT org_id, kind, id FROM channels").all():
+                ids[org, kind] = channel_id
+        service = ChannelService(ChannelRepository(engine), ApiKeyRepository(engine), VersionRepository(engine), None, None, None,
                                  None, None, {}, "")
         with engine.connect() as db:
-            assert db.exec_driver_sql("SELECT count(*) FROM channels WHERE release_pin IS NULL").scalar() == 4
+            assert db.exec_driver_sql("SELECT count(*) FROM channels WHERE version_pin IS NULL").scalar() == 6
             traces = dict(db.exec_driver_sql("SELECT id, retrieval FROM messages WHERE retrieval IS NOT NULL").all())
-        assert traces["m1"] == {"requested_target": "latest", "target": "r4"}
-        assert traces["m2"] == {"requested_target": "r2", "target": "r2"}
+        assert traces["m1"] == {"requested_target": "latest", "target": "v4"}
+        assert traces["m2"] == {"requested_target": "v2", "target": "v2"}
         assert traces["m3"] == {"requested_target": "draft", "target": "draft"}
-        assert [service.resolve_release("a", kind) for kind in ("web", "api")] == [5, 5]
-        assert [service.resolve_release("b", kind) for kind in ("web", "api")] == [2, 2]
-        migrate_to(engine, "pg_0006", downgrade=True)
+        assert [service.resolve_version("a", ids["a", kind]) for kind in ("web", "widget", "api")] == [5, 5, 5]
+        assert [service.resolve_version("b", ids["b", kind]) for kind in ("web", "widget", "api")] == [2, 2, 2]
+        migrate_to(engine, "pg_0005", downgrade=True)
         with engine.connect() as db:
             assert db.exec_driver_sql("SELECT retrieval FROM messages WHERE id='m1'").scalar()["requested_target"] == "live"
         migrate(engine)
+
+
+def test_supabase_upgrade_and_rollback_preserve_existing_connectors():
+    with isolated_schema(initialize=False) as engine:
+        migrate_to(engine, "pg_0006")
+        with engine.begin() as db:
+            db.exec_driver_sql("""
+                insert into organizations (id,name,created_at,updated_at) values ('one','One','t','t');
+                insert into draft_connectors (org_id,id,kind,name,url,revision,definitions,enabled,encrypted_token)
+                values ('one','old','mcp','Old','https://example.invalid','rev','{}','[]','cipher')
+            """)
+        for revision in ["head", "pg_0006", "head"]:
+            migrate_to(engine, revision, downgrade=revision == "pg_0006")
+            with engine.connect() as db:
+                assert db.exec_driver_sql("""
+                    select revision, definitions, encrypted_token from draft_connectors where org_id='one' and id='old'
+                """).one() == ("rev", {}, "cipher")
+        with engine.begin() as db:
+            db.exec_driver_sql("""
+                insert into draft_connectors (org_id,id,kind,name,url,revision,definitions,enabled,gateway)
+                values ('one','new','supabase','New','https://example.invalid','rev','{}','[]','{}')
+            """)
+        with pytest.raises(RuntimeError, match="definitions remain"):
+            migrate_to(engine, "pg_0006", downgrade=True)
+        with engine.connect() as db:
+            assert db.exec_driver_sql("select version_num from alembic_version").scalar() == "pg_0009"

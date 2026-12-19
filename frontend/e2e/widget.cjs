@@ -1,0 +1,65 @@
+const assert = require('node:assert/strict');
+const channelUrl = require('./channel-url.cjs');
+const drawer = require('./drawer.cjs');
+
+exports.createWidget = async ({page, origin, press, checkLayout}) => {
+  await page.goto(origin + '/channels');
+  await press(page, 'Add channel');
+  const panel = page.getByRole('dialog');
+  await drawer(page);
+  await press(panel, /^Widget/);
+  const field = panel.getByLabel('Name', {exact: true});
+  assert.equal(await field.inputValue(), 'Widget');
+  await field.fill('Shop chat');
+  await press(panel, 'Add channel');
+  await page.getByRole('heading', {level: 1, name: 'Shop chat'}).waitFor();
+  assert.ok(await page.getByRole('switch', {name: 'Shop chat on'}).isDisabled());
+  assert.equal(await page.getByLabel('Hosted link').count(), 0);
+  assert.match(await page.getByLabel('Embed code', {exact: true}).inputValue(), /askbase-widget\.js/);
+  await checkLayout(page);
+};
+
+exports.configureWidget = async ({page, origin, org, allowed, checkLayout, press}) => {
+  const admin = async kind => origin + '/channels/' + (await channelUrl(page.request, org, kind)).split('/').at(-1);
+  const save = async title => {
+    const section = page.getByRole('region', {name: title, exact: true});
+    await press(section, 'Save changes');
+    await section.getByText('Saved', {exact: true}).waitFor();
+  };
+  await page.goto(await admin('web'));
+  await page.getByLabel('Public title', {exact: true}).fill('Returns desk');
+  assert.equal(await page.getByLabel('Embed code').count(), 0);
+  await save('Page title');
+  await page.goto(await admin('widget'));
+  const site = page.getByRole('textbox', {name: 'Website 1'});
+  await site.fill('https://example.org/path');
+  assert.equal(await site.getAttribute('aria-invalid'), 'true');
+  assert.ok(await page.getByRole('region', {name: 'Allowed websites'}).getByRole('button', {name: 'Save changes'}).isDisabled());
+  await site.fill(allowed);
+  const welcome = page.getByLabel('Welcome message', {exact: true});
+  await welcome.fill('Need help with a return?');
+  const focus = page.getByRole('switch', {name: /Focus the question/});
+  await focus.press('Space');
+  await save('Allowed websites');
+  assert.equal(await welcome.inputValue(), 'Need help with a return?');
+  await save('When the widget opens');
+  await page.reload();
+  await site.waitFor();
+  assert.equal(await site.inputValue(), allowed);
+  assert.equal(await focus.getAttribute('aria-checked'), 'false');
+  await press(page, 'Change version');
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('combobox').and(page.locator(':enabled')).press('Enter');
+  await page.getByRole('option', {name: /Version 1/}).press('Enter');
+  await press(dialog, 'Change version');
+  await page.getByText('Pinned · Version 1').waitFor();
+  const toggle = page.getByRole('switch', {name: 'Shop chat on'});
+  await toggle.press('Space');
+  await page.getByRole('switch', {name: 'Shop chat on', checked: true}).waitFor();
+  await checkLayout(page);
+  const rows = await (await page.request.get(org + '/channels')).json();
+  const hosted = rows.find(c => c.kind === 'web');
+  assert.equal(hosted.version_pin, null);
+  assert.equal(hosted.enabled, true);
+  assert.equal(hosted.config.title, 'Returns desk');
+};

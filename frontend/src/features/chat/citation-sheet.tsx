@@ -13,6 +13,12 @@ export function CitationSheet({citation, onClose}: {citation: Citation | null; o
             {citation.score === null ? <span>Read {citation.fetched_at && new Date(citation.fetched_at).toLocaleString()}{citation.truncated ? ' · Excerpt' : ''}</span>
               : <><span>Similarity</span><MonoBadge className="text-fg">{citation.score.toFixed(2)}</MonoBadge></>}
           </div>
+          {citation.kind !== 'tool' && citation.kind !== 'web' && (
+            <p className="mb-3 text-xs text-muted">
+              Source {citation.id} matches the reference in the reply. Chunk {citation.chunk} is the numbered passage in this document.
+              {citation.score !== null && ' Similarity measures how closely this passage matches the search. It cannot tell you whether the answer is correct.'}
+            </p>
+          )}
           {citation.source_url?.match(/^https?:\/\//i) ? (
             <a href={citation.source_url} target="_blank" rel="noreferrer" className="mb-3 block break-all text-xs text-link">{citation.source_url}</a>
           ) : null}

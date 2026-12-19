@@ -31,7 +31,7 @@ class ChatPool:
         self.executor.shutdown(wait=True, cancel_futures=True)
 
 
-def stream_turn(execute, *, public: bool, visible: bool, pool: ChatPool):
+def stream_turn(execute, *, public: bool, visible: bool, pool: ChatPool, proof=None):
     async def stream():
         loop = asyncio.get_running_loop()
         # Event production is bounded by the turn budget, including parallel batches.
@@ -39,6 +39,9 @@ def stream_turn(execute, *, public: bool, visible: bool, pool: ChatPool):
         events = Events(
             lambda event: loop.call_soon_threadsafe(queue.put_nowait, event), visible=visible, public=public
         )
+
+        events.browser = True
+        events.approval_proof = proof
 
         def produce():
             events.emit("run.started")
@@ -50,6 +53,8 @@ def stream_turn(execute, *, public: bool, visible: bool, pool: ChatPool):
                         data["retrieval"].pop("activity", None)
                     data.pop("activity", None)
                 message_id = data.get("message_id") or data["id"]
+                if events.review_id:
+                    data["review_id"] = events.review_id
                 events.finish(message_id, data.pop("answer"), data)
             except asyncio.CancelledError:
                 events.emit("run.cancelled", reason="Stopped")

@@ -1,0 +1,46 @@
+const assert = require('node:assert/strict');
+const {createHmac} = require('node:crypto');
+
+// The journey runner points both adapters at local fixtures, in the API and in the worker.
+module.exports = async function pushDelivery({page, org, origin, visible, checkLayout, upload}) {
+  await upload(page);
+  await visible(page, 'Ready');
+  assert.equal((await page.request.post(org + '/versions', {data: {name: 'Returns'}})).status(), 201);
+  const connect = async (kind, data) => {
+    const response = await page.request.post(org + '/channels/' + kind, {data});
+    assert.equal(response.status(), 201);
+    const {id} = await response.json();
+    assert.equal((await page.request.patch(org + '/channels/' + id, {data: {enabled: true}})).status(), 200);
+    return id;
+  };
+  const secret = 'local-signature';
+  const slack = await connect('slack', {name: 'Team', bot_token: 'xoxb-journey-token', signing_secret: secret});
+  const gmail = await connect('gmail', {name: 'Inbox', address: 'journey.bot@gmail.com', app_password: 'journeypasswordxx'});
+  const question = 'How long are returns accepted?';
+  const data = JSON.stringify({type: 'event_callback', event_id: 'Ev0001', event: {
+    type: 'message', user: 'U01ALLOWED', channel_type: 'im', channel: 'D0001', ts: '1700000000.000100', text: question,
+  }});
+  const timestamp = String(Math.floor(Date.now() / 1000));
+  const signature = createHmac('sha256', secret).update('v0:' + timestamp + ':' + data).digest('hex');
+  for (let i = 0; i < 2; i++) {
+    const response = await page.request.post(origin + '/api/v1/channels/' + slack + '/webhook', {data, headers: {
+      'X-Slack-Request-Timestamp': timestamp, 'X-Slack-Signature': 'v0=' + signature, 'Content-Type': 'application/json',
+    }});
+    assert.equal(response.status(), 200);
+  }
+  await page.goto(origin + '/visitors');
+  const selector = page.getByRole('combobox', {name: 'Channel'});
+  const rows = page.getByRole('link', {name: question, exact: true});
+  await rows.nth(1).waitFor();
+  for (const [id, name] of [[slack, 'Team'], [gmail, 'Inbox']]) {
+    const response = page.waitForResponse(r => r.url().includes('/visitors/conversations?') && r.url().includes(id));
+    await selector.press('Enter');
+    await page.getByRole('option', {name: new RegExp('^' + name)}).click();
+    assert.equal((await (await response).json()).total, 1);
+    await rows.nth(1).waitFor({state: 'detached'});
+    await rows.first().waitFor();
+    await checkLayout(page);
+  }
+  await rows.first().press('Enter');
+  await page.getByText(/30 days/).first().waitFor();
+};

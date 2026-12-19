@@ -9,10 +9,9 @@ from pydantic import (
 )
 
 from app.schemas.channels import normalize_origin
-from app.schemas.web import WebLimits
+from app.schemas.web import MAX_CALLS, WebLimits
 from app.models.tools import WEB_FIELDS
 from app.services.website_crawler import normalize_url
-from app.tools.runtime import MAX_CALLS
 
 
 class Policy(BaseModel):

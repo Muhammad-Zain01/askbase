@@ -18,10 +18,10 @@ from app.db.database import application_engine
 from app.repositories.conversation_repository import ConversationRepository
 from app.repositories.document_repository import DocumentRepository
 from app.repositories.settings_repository import SettingsRepository
-from app.repositories.vector_repository import Target
 from app.schemas.rag import ChatRequest
 from support import AppTestCase
 from app.services.rag_service import NO_ANSWER
+from tests.version_names import named
 
 
 class PipelineTests(AppTestCase):
@@ -72,15 +72,15 @@ class PipelineTests(AppTestCase):
         other = self.base_of(self.create_org("Other"))
         self.upload()
         vectors = self.services.vectors
-        self.assertEqual(self.client.post(self.base + "/releases").status_code, 201)
-        live = vectors.passages(self.org_id, Target.of_release(1))
+        self.assertEqual(self.client.post(self.base + "/versions", json=named()).status_code, 201)
+        live = vectors.passages(self.org_id, 1)
         self.assertEqual(len(live), 1)
 
         def snapshot():
             docs = self.client.get(self.base + "/documents").json()
             files = [self.stored_file(doc).read_bytes() for doc in docs]
             jobs = self.client.get(self.base + "/jobs").json()
-            return docs, files, jobs, vectors.passages(self.org_id, Target.draft())
+            return docs, files, jobs, vectors.passages(self.org_id, "draft")
 
         for enabled in (False, True):
             with self.subTest(enabled=enabled):
@@ -88,7 +88,7 @@ class PipelineTests(AppTestCase):
                 change = self.client.patch(self.base + "/tools/switch", json={"name": "knowledge", "enabled": enabled})
                 self.assertEqual(change.status_code, 204)
                 self.assertEqual(snapshot(), before)
-                self.assertEqual(vectors.passages(self.org_id, Target.of_release(1)), live)
+                self.assertEqual(vectors.passages(self.org_id, 1), live)
                 self.assertTrue(self.client.get(other + "/tools").json()["knowledge_enabled"])
                 if not enabled:
                     self.upload("new.md", b"Second document.")
@@ -378,13 +378,13 @@ def test_chat_pool_rejects_overload_and_recovers():
     from app.agent_events.stream import ChatPool
 
     pool = ChatPool(1)
-    release = Event()
+    version = Event()
     try:
-        first = pool.submit(lambda: release.wait(5))
+        first = pool.submit(lambda: version.wait(5))
         assert pool.submit(lambda: None) is None
-        release.set()
+        version.set()
         assert first.result(timeout=3)
         assert pool.submit(lambda: 42).result(timeout=3) == 42
     finally:
-        release.set()
+        version.set()
         pool.close()

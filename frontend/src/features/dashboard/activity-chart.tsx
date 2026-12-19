@@ -1,81 +1,59 @@
 import type {Dashboard} from '@/lib/api/dashboard';
 import {Card, CardContent, CardHeader} from '@/ui/card';
-import {Table, TableBody, TableCell, TableHead, TableHeaderCell, TableRow} from '@/ui/table';
+import {activityDay, series} from './activity-days';
+import {DailyChart} from './daily-chart';
 
-const series = [
-  {key: 'answered', label: 'Answered', color: 'bg-success'},
-  {key: 'conversation', label: 'Conversational', color: 'bg-muted'},
-  {key: 'no_answer', label: 'Unanswered', color: 'bg-warning'},
-] as const;
+const timestamp = new Intl.DateTimeFormat('en', {month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'UTC'});
 
-type Bucket = Dashboard['daily'][number];
-const dateLabel = new Intl.DateTimeFormat('en', {month: 'short', day: 'numeric', timeZone: 'UTC'});
-const timestamp = new Intl.DateTimeFormat('en', {dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC'});
-
-function total(row: Bucket) {
-  return row.coverage === 'unavailable' ? null : row.answered + row.conversation + row.no_answer;
-}
-
-function Bars({rows}: {rows: Bucket[]}) {
-  const peak = Math.max(1, ...rows.map(row => total(row) ?? 0));
-  const first = rows[0];
-  const last = rows.at(-1);
+export function ReplySummary({data}: {data: Dashboard}) {
+  const totals = series.map(item => ({
+    ...item, count: data.daily.reduce((n, day) => day.coverage === 'unavailable' ? n : n + day[item.key], 0),
+  }));
   return (
-    <div aria-hidden className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-2 gap-y-1 text-2xs text-muted tabular-nums">
-      <div className="flex flex-col justify-between text-right"><span>{peak}</span><span>0</span></div>
-      <div className="flex h-36 gap-px border-y border-border sm:gap-1">
-        {rows.map(row => (
-          <div key={row.day} className="flex min-w-0 flex-1 flex-col-reverse items-center">
-            {row.coverage === 'unavailable' ? <div className="h-full w-full bg-surface-alt" /> :
-              series.map(({key, color}) => <div key={key} className={`w-full max-w-10 ${color}`} style={{height: `${100 * row[key] / peak}%`}} />)}
+    <Card role="group" aria-label="Reply status" className="@container flex min-w-0 flex-col">
+      <CardHeader title="Reply status"
+        info="Counts completed exchanges in the available history. Answered means a reply was given, regardless of accuracy. Conversational includes greetings." />
+      <CardContent className="flex flex-1 flex-col items-center justify-evenly gap-5 @md:flex-row">
+        <div className="relative grid size-36 shrink-0 place-items-center">
+          <svg aria-hidden viewBox="0 0 100 100" className="absolute inset-0 size-full -rotate-90 fill-none" strokeWidth="10">
+            <circle cx="50" cy="50" r="44" className="stroke-border" />
+            {data.completed > 0 && totals.map(({key, count, stroke}, index) => {
+              const start = totals.slice(0, index).reduce((sum, item) => sum + item.count, 0);
+              return count > 0 && (
+                <circle key={key} cx="50" cy="50" r="44" pathLength={data.completed} className={stroke}
+                  strokeDasharray={`${count} ${data.completed - count}`} strokeDashoffset={-start} />
+              );
+            })}
+          </svg>
+          <div className="text-center">
+            <div className="text-xl font-semibold tabular-nums">{data.completed}</div>
+            <div className="text-xs text-muted">{data.completed === 1 ? 'Exchange' : 'Exchanges'}</div>
           </div>
-        ))}
-      </div>
-      {rows.length === 7 && (
-        <div className="col-start-2 hidden grid-cols-7 gap-1 text-center sm:grid">
-          {rows.map(row => <span key={row.day}>{dateLabel.format(new Date(row.day))}</span>)}
         </div>
-      )}
-      <div className={`col-start-2 flex justify-between ${rows.length === 7 ? 'sm:hidden' : ''}`}>
-        {first && <span>{dateLabel.format(new Date(first.day))}</span>}
-        <span>Day (UTC)</span>
-        {last && <span>{dateLabel.format(new Date(last.day))}</span>}
-      </div>
-    </div>
+        <dl className="w-full space-y-2 text-sm @md:max-w-72">
+          {totals.map(item => (
+            <div key={item.key} className="flex items-center justify-between">
+              <dt className="flex items-center gap-2 text-muted">
+                <span className={`size-2 rounded-sm ${item.color}`} />{item.label}
+              </dt>
+              <dd className="font-medium tabular-nums">{item.count}</dd>
+            </div>
+          ))}
+        </dl>
+      </CardContent>
+    </Card>
   );
 }
 
 export function ActivityChart({data}: {data: Dashboard}) {
   return (
-    <Card>
-      <CardHeader title="Daily exchanges" description={`Retained activity from ${timestamp.format(new Date(data.effective_from))} to ${timestamp.format(new Date(data.computed_at))} UTC.`} />
-      <CardContent className="space-y-4">
-        <div className="flex flex-wrap gap-x-4 gap-y-2 text-xs">
-          {series.map(item => <span key={item.key} className="inline-flex items-center gap-1.5"><span className={`size-2 rounded-sm ${item.color}`} />{item.label}</span>)}
-          <span className="inline-flex items-center gap-1.5"><span className="size-2 rounded-sm border border-border bg-surface-alt" />Unavailable</span>
-        </div>
-        <Bars rows={data.daily} />
-        <p className="text-xs text-muted">Today is partial. Shaded days fall outside the available history. Each conversation counts once across the period.</p>
+    <Card className="flex min-w-0 flex-col">
+      <CardHeader title="Daily exchanges"
+        info="Each bar counts completed exchanges. Select a date for the breakdown. A dash marks a day outside available history."
+        description={`History available ${timestamp.formatRange(new Date(data.effective_from), new Date(data.computed_at))} UTC`} />
+      <CardContent className="flex flex-1 flex-col justify-center">
+        <DailyChart label="Exchanges by day" rows={data.daily.map(activityDay)} />
       </CardContent>
-      <details className="border-t border-border">
-        <summary className="focus-ring cursor-pointer px-(--pad) py-3 text-sm font-medium">Daily values</summary>
-        <Table stack aria-label="Daily exchanges in UTC">
-          <TableHead><TableRow>
-            <TableHeaderCell>Date (UTC)</TableHeaderCell>
-            <TableHeaderCell>Coverage</TableHeaderCell>
-            {series.map(item => <TableHeaderCell key={item.key}>{item.label}</TableHeaderCell>)}
-          </TableRow></TableHead>
-          <TableBody>
-            {data.daily.map(row => (
-              <TableRow key={row.day}>
-                <TableCell data-label="Date (UTC)">{row.day}</TableCell>
-                <TableCell data-label="Coverage" className="capitalize">{row.coverage}</TableCell>
-                {series.map(({key, label}) => <TableCell key={key} data-label={label}>{row[key] ?? '—'}</TableCell>)}
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </details>
     </Card>
   );
 }

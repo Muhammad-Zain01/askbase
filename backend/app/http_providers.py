@@ -14,7 +14,7 @@ from app.controllers.jobs_controller import JobsController
 from app.controllers.member_controller import MemberController
 from app.controllers.organization_controller import OrganizationController
 from app.controllers.rag_controller import RagController
-from app.controllers.release_controller import ReleaseController
+from app.controllers.version_controller import VersionController
 from app.controllers.session_controller import SessionController
 from app.controllers.settings_controller import SettingsController
 from app.controllers.source_controller import SourceController
@@ -89,8 +89,8 @@ async def get_rag_controller(api: Api) -> RagController:
     return RagController(api.shared.ingestion, api.shared.ingestion_jobs, api.config)
 
 
-async def get_release_controller(api: Api) -> ReleaseController:
-    return ReleaseController(api.shared.releases)
+async def get_version_controller(api: Api) -> VersionController:
+    return VersionController(api.shared.versions)
 
 
 async def get_session_controller(api: Api) -> SessionController:
@@ -123,7 +123,7 @@ JobsControllerDep = Annotated[JobsController, Depends(get_jobs_controller)]
 MemberControllerDep = Annotated[MemberController, Depends(get_member_controller)]
 OrganizationControllerDep = Annotated[OrganizationController, Depends(get_organization_controller)]
 RagControllerDep = Annotated[RagController, Depends(get_rag_controller)]
-ReleaseControllerDep = Annotated[ReleaseController, Depends(get_release_controller)]
+VersionControllerDep = Annotated[VersionController, Depends(get_version_controller)]
 SessionControllerDep = Annotated[SessionController, Depends(get_session_controller)]
 SettingsControllerDep = Annotated[SettingsController, Depends(get_settings_controller)]
 SourceControllerDep = Annotated[SourceController, Depends(get_source_controller)]

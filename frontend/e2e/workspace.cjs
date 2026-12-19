@@ -1,4 +1,6 @@
 const assert = require('node:assert/strict');
+const channelUrl = require('./channel-url.cjs');
+const checkDrawer = require('./drawer.cjs');
 const {chromium} = require('playwright');
 const [origin, journey, size, model] = process.argv.slice(2);
 const width = Number(size);
@@ -25,7 +27,7 @@ async function setup(page, entry = '') {
   await press(page, 'Set up AskBase');
   assert.equal((await registration).status(), 201);
   await page.waitForURL(origin + (entry || '/dashboard'));
-  await visible(page, entry ? 'No sources yet' : 'No visitor activity in this period');
+  await visible(page, entry ? 'No sources yet' : 'No exchanges in available history');
 }
 
 async function upload(page) {
@@ -41,6 +43,10 @@ async function upload(page) {
 
 async function evaluate(page) {
   await visible(page, 'Ready');
+  await press(page, 'Actions for policy.md');
+  await page.getByRole('menuitem', {name: 'Delete document'}).press('Enter');
+  await checkDrawer(page);
+  await press(page.getByRole('dialog'), 'Cancel');
   await page.goto(origin + '/tools');
   const toggle = page.getByRole('switch', {name: 'Knowledge retrieval in draft chat'});
   for (const enabled of [false, true]) {
@@ -56,24 +62,31 @@ async function evaluate(page) {
   await page.getByText(/30 days/).first().waitFor();
   await page.reload();
   await page.getByText(/30 days/).first().waitFor();
+  if (width === 360) await press(page, 'Conversations');
+  await page.getByRole('button', {name: /^Delete “/}).press('Enter');
+  const confirmation = page.getByRole('dialog', {name: 'Delete this conversation?'});
+  await checkDrawer(page, confirmation);
+  await press(confirmation, 'Cancel');
+  await confirmation.waitFor({state: 'hidden'});
+  if (width === 360) await press(page.getByRole('dialog'), 'Close');
   const [tenant] = await (await page.request.get(origin + '/api/v1/orgs')).json();
   const org = origin + '/api/v1/orgs/' + tenant.id;
   for (const number of [1, 2]) {
-    const release = await page.request.post(org + '/releases');
-    assert.equal(release.status(), 201);
-    assert.equal((await release.json()).number, number);
+    const version = await page.request.post(org + '/versions', {data: {name: 'Version ' + number}});
+    assert.equal(version.status(), 201);
+    assert.equal((await version.json()).number, number);
   }
-  for (const kind of ['web', 'api']) assert.equal((await page.request.patch(org + '/channels/' + kind, {data: {enabled: true}})).status(), 200);
+  for (const kind of ['web', 'api']) assert.equal((await page.request.patch(await channelUrl(page.request, org, kind), {data: {enabled: true}})).status(), 200);
   const visitor = await page.context().browser().newContext();
   try {
-    const url = origin + '/api/v1/public/assistants/' + tenant.id;
+    const url = origin + '/api/v1/public/channels/' + (await channelUrl(page.request, org, 'web')).split('/').at(-1);
     const reply = await visitor.request.post(url + '/chat', {data: {question: 'How long are returns accepted?'}});
     assert.equal(reply.status(), 200);
     const frames = (await reply.text()).split('\n').filter(line => line.startsWith('data: ')).map(line => JSON.parse(line.slice(6)));
     assert.equal(frames.at(-1).type, 'run.completed');
     const [answer, meta] = frames.at(-1).content;
     assert.match(answer.text, /30 days/);
-    assert.equal(meta.data.release, 2);
+    assert.equal(meta.data.version, 2);
     const rating = await visitor.request.post(url + '/answers/' + meta.data.id + '/feedback', {data: {value: 'up'}});
     assert.equal(rating.status(), 204);
   } finally {
@@ -81,15 +94,15 @@ async function evaluate(page) {
   }
   // Open the drawer while its documents are still loading.
   const documents = url => url.href.split('?')[0] === org + '/documents';
-  const releaseList = Promise.withResolvers();
+  const versionList = Promise.withResolvers();
   await page.route(documents, async route => {
-    await releaseList.promise;
+    await versionList.promise;
     await route.continue();
   });
   await page.goto(origin + '/evaluations/questions');
   await press(page, 'Add question');
   await page.getByRole('dialog', {name: 'Add a question'}).waitFor();
-  releaseList.resolve();
+  versionList.resolve();
   await page.unroute(documents);
   const editor = page.getByRole('region', {name: 'New question'});
   await editor.getByRole('combobox').press('Enter');
@@ -98,7 +111,28 @@ async function evaluate(page) {
   await press(editor, 'Save and approve');
   await editor.waitFor({state: 'hidden'});
   await visible(page, 'Hello');
+  const dialog = page.getByRole('dialog');
+  await press(page, 'Hello');
+  const question = page.getByRole('dialog', {name: 'Question', exact: true});
+  await press(question, 'Delete question');
+  const remove = page.getByRole('dialog', {name: 'Delete this question?'});
+  await checkDrawer(page, remove);
+  await press(remove, 'Cancel');
+  await press(question, 'Close');
+  await press(page, 'Generate questions');
+  await checkDrawer(page);
+  await press(dialog, 'Next');
+  const count = dialog.getByLabel(/Number of questions/);
+  assert.equal(await count.inputValue(), '1');
+  await dialog.getByRole('link', {name: /pricing/}).waitFor();
+  await count.fill('3');
+  await press(dialog, 'Back');
+  await press(dialog, 'Next');
+  assert.equal(await count.inputValue(), '3');
+  await press(dialog, 'Back');
+  await press(dialog, 'Cancel');
   await press(page, 'Run evaluation');
+  await checkDrawer(page);
   const queued = page.waitForResponse(r => r.url().endsWith('/evaluations/runs') && r.status() === 202);
   await press(page.getByRole('dialog'), 'Run evaluation');
   await queued;
@@ -110,6 +144,28 @@ async function evaluate(page) {
   await visible(page, 'Completed');
   await page.reload();
   await visible(page, 'Completed');
+  await page.getByRole('button', {name: /^Actions for the report/}).press('Enter');
+  await page.getByRole('menuitem', {name: 'Delete report'}).press('Enter');
+  await checkDrawer(page);
+  await press(dialog, 'Cancel');
+  await page.goto(origin + '/visitors?view=messages');
+  await page.getByRole('link', {name: 'How long are returns accepted?', exact: true}).click();
+  await press(page, 'Use as a test');
+  const source = dialog.getByRole('combobox', {name: 'Document', exact: true});
+  const expected = dialog.getByRole('combobox', {name: 'Expected result'});
+  const submit = dialog.getByRole('button', {name: 'Add to evaluation questions'});
+  assert.match(await source.innerText(), /Choose a document/);
+  assert.ok(await expected.isDisabled());
+  await source.press('Enter');
+  await page.getByRole('option', {name: 'policy.md'}).press('Enter');
+  assert.match(await expected.innerText(), /Choose what should happen/);
+  await dialog.getByLabel('Question', {exact: true}).fill('Does a gift qualify?');
+  await expected.press('Enter');
+  await page.getByRole('option', {name: 'The documents do not answer it'}).press('Enter');
+  assert.ok(await submit.isDisabled());
+  await dialog.getByLabel('Reference answer').fill('Explain that the policy does not cover gifts.');
+  await submit.press('Enter');
+  await visible(page, 'Test added');
 }
 
 
@@ -281,15 +337,15 @@ async function streamRecovery(page, failures, requests) {
   await visible(page, 'Ready');
   const [tenant] = await (await page.request.get(origin + '/api/v1/orgs')).json();
   const org = origin + '/api/v1/orgs/' + tenant.id;
-  assert.equal((await page.request.post(org + '/releases')).status(), 201);
-  for (const kind of ['web', 'api']) assert.equal((await page.request.patch(org + '/channels/' + kind, {data: {enabled: true}})).status(), 200);
+  assert.equal((await page.request.post(org + '/versions', {data: {name: 'Version 1'}})).status(), 201);
+  for (const kind of ['web', 'api']) assert.equal((await page.request.patch(await channelUrl(page.request, org, kind), {data: {enabled: true}})).status(), 200);
   await page.goto(origin + '/chat');
   assert.match(await send(page, 'Reject this request'), /provider rejected the API key/);
   assert.deepEqual(await (await page.request.get(org + '/sessions')).json(), []);
   const invalid = await page.request.post(org + '/chat', {data: {question: ''}});
   assert.equal(invalid.status(), 422);
   assert.deepEqual((await invalid.json()).detail[0].loc, ['body', 'question']);
-  const key = await (await page.request.post(org + '/channels/api/keys', {data: {name: 'fixture'}})).json();
+  const key = await (await page.request.post((await channelUrl(page.request, org, 'api')) + '/keys', {data: {name: 'fixture'}})).json();
   const rejected = await page.request.post(origin + '/api/v1/responses', {
     headers: {Authorization: 'Bearer ' + key.key}, data: {question: 'Reject this request'},
   });
@@ -298,7 +354,7 @@ async function streamRecovery(page, failures, requests) {
   const visitor = await page.context().browser().newPage({viewport: page.viewportSize()});
   try {
     await observe(visitor, failures, requests);
-    await visitor.goto(origin + '/a/' + tenant.id);
+    await visitor.goto(origin + '/a/' + (await channelUrl(page.request, org, 'web')).split('/').at(-1));
     assert.equal(await send(visitor, 'Reject this request'), 'The assistant could not answer. Try again.');
     assert.equal((await (await page.request.get(org + '/visitors')).json()).total, 0);
     await send(visitor, 'How long are returns accepted?');
@@ -343,12 +399,14 @@ async function observe(page, failures, requests) {
 
 async function main() {
   const browser = await chromium.launch();
-  const page = await browser.newPage({viewport: {width, height: width === 360 ? 800 : 900}});
+  const page = await browser.newPage({viewport: {width, height: width === 360 ? 800 : 900}, hasTouch: width === 360 && ['E1-B', 'E2-C', 'E4-D', 'SB', 'SBR'].includes(journey)});
   const failures = [];
   const requests = {};
   await observe(page, failures, requests);
   try {
-    if (journey === 'E7-setup') {
+    if (journey === 'SB' || journey === 'SBR') {
+      await require('./supabase.cjs')({page, origin, setup, press, upload, checkLayout, width, observe, failures, requests});
+    } else if (journey === 'E7-setup') {
       await require('./providers.cjs')({page, origin, press, setup, checkLayout});
     } else if (journey === 'E6-B') {
       await require('./roles.cjs')({page, origin, press, setup, checkLayout, failures});

@@ -14,8 +14,8 @@ class HistoryController:
     def source_passage(self, org_id, exchange_id, source_index):
         return self.service.source_passage(org_id, exchange_id, source_index)
 
-    def conversations(self, org_id, *, limit, offset):
-        return self.service.conversations(org_id, limit=limit, offset=offset)
+    def conversations(self, org_id, *, channel_id, feedback, limit, offset):
+        return self.service.conversations(org_id, channel_id=channel_id, feedback=feedback, limit=limit, offset=offset)
 
     def conversation(self, org_id, conversation_id):
         return self.service.conversation(org_id, conversation_id)
