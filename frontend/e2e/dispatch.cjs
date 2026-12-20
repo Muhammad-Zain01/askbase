@@ -12,7 +12,7 @@ async function chat(client, org, question, target = 'draft') {
   const response = await client.request.post(org + '/chat', {data: {question, target}});
   assert.equal(response.status(), 200);
   const events = (await response.text()).split('\n').filter(line => line.startsWith('data: ')).map(line => JSON.parse(line.slice(6)));
-  assert.doesNotMatch(JSON.stringify(events), /fixture-web|fixture-mcp|jsonrpc|serverInfo/);
+  assert.doesNotMatch(JSON.stringify(events), /fixture-web/);
   return events.at(-1);
 }
 
@@ -68,11 +68,12 @@ async function enableDraftTools(page, org) {
   assert.equal((await page.request.patch(tools, {data: {search_web: 'firecrawl'}})).status(), 204);
   assert.equal((await page.request.patch(tools + '/switch', {data: {name: 'test.days', enabled: true}})).status(), 204);
   for (const details of [
-    {kind: 'mcp', name: 'Orders'},
-    {kind: 'api', name: 'Delivery', description: 'Delivery status', fields: ['state'], sample: {}, parameters: {}},
+    {name: 'Orders', description: 'Order status'},
+    {name: 'Delivery', description: 'Delivery status'},
   ]) {
     const result = await page.request.post(tools + '/connectors', {data: {
-      ...details, shared: true, url: 'https://example.org/' + details.kind,
+      ...details, kind: 'api', fields: ['state'], sample: {}, parameters: {}, shared: true,
+      url: 'https://example.org/' + details.name.toLowerCase(),
     }});
     assert.equal(result.status(), 201);
     const {connector} = await result.json();

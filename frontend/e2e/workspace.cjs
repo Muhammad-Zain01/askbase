@@ -399,14 +399,12 @@ async function observe(page, failures, requests) {
 
 async function main() {
   const browser = await chromium.launch();
-  const page = await browser.newPage({viewport: {width, height: width === 360 ? 800 : 900}, hasTouch: width === 360 && ['E1-B', 'E2-C', 'E4-D', 'SB', 'SBR'].includes(journey)});
+  const page = await browser.newPage({viewport: {width, height: width === 360 ? 800 : 900}, hasTouch: width === 360 && ['E1-B', 'E2-C', 'E4-D'].includes(journey)});
   const failures = [];
   const requests = {};
   await observe(page, failures, requests);
   try {
-    if (journey === 'SB' || journey === 'SBR') {
-      await require('./supabase.cjs')({page, origin, setup, press, upload, checkLayout, width, observe, failures, requests});
-    } else if (journey === 'E7-setup') {
+    if (journey === 'E7-setup') {
       await require('./providers.cjs')({page, origin, press, setup, checkLayout});
     } else if (journey === 'E6-B') {
       await require('./roles.cjs')({page, origin, press, setup, checkLayout, failures});

@@ -17,8 +17,8 @@ Channel = Literal[
 Operation = Literal[
     "answer", "embed_query", "embed_document", "embed_generation", "generate", "review", "judge",
     "scraper", "search_web", "search_news", "map_site", "crawl_site", "research_web", "poll", "cancel",
-    "supabase_check", "supabase_read", "supabase_write",
-    "mcp_discover", "mcp_call", "api_get", "api_write", "fetch", "python", "extract", "vector_search", "vector_write",
+
+    "api_get", "api_write", "fetch", "python", "extract", "vector_search", "vector_write",
 ]
 MAX_COUNT = 2**63 - 1
 Count = Annotated[int, Field(strict=True, ge=0, le=MAX_COUNT)]
@@ -67,7 +67,7 @@ def model_usage(usage: object, *, texts: int | None = None) -> Quantities:
     )
 
 
-Provider = Literal["openrouter", "openai", "anthropic", "gemini", "contextdev", "firecrawl", "mcp", "api", "supabase", "website", "local", "qdrant"]
+Provider = Literal["openrouter", "openai", "anthropic", "gemini", "contextdev", "firecrawl", "api", "website", "local", "qdrant"]
 Outcome = Literal["completed", "failed", "rejected", "uncertain", "cancelled"]
 PUBLIC_MODELS = frozenset(EMBEDDING_MODELS).union(*(provider.chat_models for provider in PROVIDERS.values()))
 

@@ -1,5 +1,5 @@
 import {afterEach, expect, it, vi} from 'vitest';
-import {addConnector, approveChangedTool, connect, disconnect, getTools, refreshConnector, removeConnector, switchTool, testConnection, updateTools} from './tools';
+import {addConnector, approveChangedTool, connect, disconnect, getTools, removeConnector, saveInstructions, switchTool, testConnection, updateTools} from './tools';
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -32,25 +32,23 @@ it('keeps only public connection fields in the settings state', async () => {
   expect((await getTools('example')).integrations).toEqual([row]);
 });
 
-it('scopes discovery, activation, review and removal and discards secrets in responses', async () => {
+it('scopes activation, review and removal and discards secrets in responses', async () => {
   const item = {
-    name: 'Support', id: 'abc', revision: 'rev', kind: 'mcp', url: 'https://example.org/mcp', fields: [], headers: [],
-    tools: [{name: 'lookup', method: null, model_name: 'mcp_lookup', description: 'Get status', parameters: {}, enabled: false, changed: false}],
+    name: 'Support', id: 'abc', revision: 'rev', kind: 'api', url: 'https://example.org/x', fields: [], headers: [],
+    tools: [{name: 'lookup', method: 'GET', model_name: 'api_lookup', description: 'Get status', parameters: {}, enabled: false, changed: false}],
   };
   const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(null, {status: 204}));
   fetch.mockResolvedValueOnce(Response.json({connector: {...item, token: 'secret'}, preview: null}, {status: 201}));
-  const {connector} = await addConnector('org', {kind: 'mcp', name: item.name, url: item.url, shared: true, token: 'secret'});
+  const {connector} = await addConnector('org', {kind: 'api', name: item.name, url: item.url, shared: true, method: 'GET', description: 'Get status', fields: ['status'], parameters: {}, query: [], body: [], sample: {}, headers: {}});
   expect(connector).toEqual(item);
   await switchTool('org', 'lookup', true, connector);
   await approveChangedTool('org', connector, 'lookup');
-  await refreshConnector('org', item.id);
   await removeConnector('org', item.id);
   await switchTool('org', 'test.days', false);
   const path = '/api/v1/orgs/org/tools';
   expect(fetch.mock.calls.slice(1).map(([url, opts]) => [url, opts?.method, opts?.body && JSON.parse(String(opts.body))])).toEqual([
     [path + '/connectors/abc', 'PATCH', {name: 'lookup', revision: 'rev', enabled: true}],
     [path + '/connectors/abc', 'PATCH', {name: 'lookup', revision: 'rev', enabled: true, reviewed: true}],
-    [path + '/connectors/abc/refresh', 'POST', undefined],
     [path + '/connectors/abc', 'DELETE', undefined],
     [path + '/switch', 'PATCH', {name: 'test.days', enabled: false}],
   ]);
@@ -63,4 +61,17 @@ it('requires a confirmed connection test without replaying an ambiguous result',
   expect(request).toHaveBeenCalledOnce();
   await expect(testConnection('org', 'firecrawl', 'https://example.org/new')).resolves.toBeUndefined();
   expect(request).toHaveBeenCalledTimes(2);
+});
+
+it('saves one instruction without changing the definition or access', async () => {
+  const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(null, {status: 204}));
+  await saveInstructions('org', 'knowledge', 'Find policy details.');
+  await saveInstructions('org', 'web.scraper', '');
+  await saveInstructions('org', 'lookup', 'Ask for an ID.', {id: 'one', revision: 'r1'});
+  const path = '/api/v1/orgs/org/tools';
+  expect(fetch.mock.calls.map(([url, opts]) => [url, opts?.method, JSON.parse(String(opts?.body))])).toEqual([
+    [path + '/instructions', 'PUT', {name: 'knowledge', text: 'Find policy details.'}],
+    [path + '/instructions', 'PUT', {name: 'web.scraper', text: ''}],
+    [path + '/connectors/one/instructions', 'PUT', {name: 'lookup', revision: 'r1', text: 'Ask for an ID.'}],
+  ]);
 });

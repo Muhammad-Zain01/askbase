@@ -7,7 +7,6 @@ import {Skeleton} from '@/ui/skeleton';
 import {toast} from '@/ui/toast';
 import {Tooltip} from '@/ui/tooltip';
 import {ToolActivity} from './tool-activity';
-import {ReviewCard} from './review-card';
 import {AnswerText} from './answer-text';
 import {hasIndexedPassages, type ChatMessage} from './conversation';
 import {AssistantHeader, AssistantMessage, PendingStatus, SourceChip, UserMessage} from './message-parts';
@@ -77,7 +76,6 @@ export function MessageView({message, onOpenCitation, actions, name, onInspect, 
     >
       <ToolActivity items={message.retrieval?.activity ?? message.activity} />
       <AnswerText content={message.content} citations={message.citations} onOpen={onOpenCitation} />
-      {message.review && <ReviewCard review={message.review} />}
       {message.citations.length ? <Sources citations={message.citations} onOpen={onOpenCitation} /> : null}
     </AssistantMessage>
   );

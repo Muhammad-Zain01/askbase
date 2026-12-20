@@ -1,5 +1,6 @@
 # Only send application build inputs to Docker.
 *
+!VERSION
 !backend/
 backend/*
 !backend/Dockerfile
@@ -8,6 +9,8 @@ backend/*
 !backend/main.py
 !backend/alembic.ini
 !backend/migrations/
+!integrations/
+integrations/*
 !frontend/
 frontend/*
 !frontend/package*.json

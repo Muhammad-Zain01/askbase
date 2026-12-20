@@ -98,5 +98,4 @@ class ConversationService:
             message_id = self.repository.save_turn(org_id, session_id, request.question, response.answer,
                                       [citation.model_dump() for citation in response.citations],
                                       response.retrieval.model_dump(), new_session=not existing, reply_id=reply_id)
-            self.rag.tools.actions.activate(org_id, events, message_id)
             return response.model_copy(update={"session_id": session_id, "message_id": message_id})

@@ -147,8 +147,8 @@ Docker app and API: `127.0.0.1:8000`. Development URLs: app `127.0.0.1:5173`, AP
    targets.
 4. **Visitors query their channel's version only.** Public endpoints serve the version the
    channel resolves to while it is enabled, and nothing else.
-5. **No legacy.** The app is not in production. Delete obsolete code instead of keeping
-   compatibility paths, and rewrite migrations when needed.
+5. **Release compatibility.** Delete obsolete code for unsupported pre-release schemas.
+   Never rewrite a migration from a versioned release. Add and test a new revision.
 6. **One assistant per organization.** Do not reintroduce multiple assistants, assistant
    versions or per-assistant knowledge copies.
 7. **One evaluation engine.** Do not add a second evaluation or "answer checks" system.
@@ -158,6 +158,11 @@ Docker app and API: `127.0.0.1:8000`. Development URLs: app `127.0.0.1:5173`, AP
    encryption key.
 
 ## Working method
+
+- Target `dev` for development. Never push directly to `main`. Only a release PR from this repository's
+  `dev` may merge into `main`. Follow [Release workflow](docs/PROCESS.md#release-workflow) for the
+  version bump, notes, checks and publication. Every merge to `main` starts a public release.
+  A request for implementation alone does not authorize a push, merge, tag or release.
 
 - Keep all [implementation plans](docs/PROCESS.md#planning) local to `docs/plans/`.
   Create the directory when needed. Never stage plans or link to them from tracked files.
@@ -249,7 +254,6 @@ Only widget frames accept the saved origins. Resolve legacy embed IDs only for t
 Keep channel appearance in validated config. Share ChatSurface between live chats and the read-only preview.
 The credential-free launcher route exposes only color, icon, shape and side presets. Match askbase-widget.js
 with CHAT_COLORS and ChatIcon. Never start chat, presence or model calls in the appearance preview.
-Keep Supabase migration grants scoped to the exact old review. Never use alias IDs to authorize a turn.
 Both use the same visitor UI and services. Keep new channels independent.
 
 The keyed response and OpenAI endpoints take the channel from the API key, which belongs to one API channel (`api_keys.channel_id`,
@@ -269,7 +273,8 @@ live only under `backend/tests` and are never registered. Conversations (path `/
 Slack (`channels/slack.py`, registered in `channel_adapters()`) only verifies, parses and calls Slack's Web API through
 `tools/outbound.py`; its base URL is a constructor argument that only tests change. `POST /api/v1/channels/{channel_id}/webhook`
 (`channel_webhook_router.py`, public) verifies the signature against the raw body before any parse or write, answers
-`url_verification` and queues events through `ChannelService.receive`. A Slack channel exists only once connected
+`url_verification` and queues events through `ChannelService.receive`. The Add channel drawer connects Slack in three steps (app manifest, keys, then the new channel's event URL); the manifest and
+event instructions live in `features/channels/kinds/slack-setup.tsx`, shared with the channel page. A Slack channel exists only once connected
 (`POST /channels/slack` with a name, `POST /channels/{channel_id}/test`). The list returns added rows only: `POST /channels` with
 `{kind: web|widget|api, name}` adds one and `DELETE /channels/{channel_id}` removes any (removing an `api` channel also deletes its keys).
 An organization can connect several Slack workspaces. Its token and
@@ -289,7 +294,12 @@ automated, not from the bot, and Gmail's `Authentication-Results` shows DMARC or
 Settings uses the shared tabs for Organization, Model provider, Indexing and Integrations.
 Preserve independent drafts and the `/settings#integrations` link from Tools.
 
-Settings → Integrations manages encrypted web service credentials and an optional Allowed websites switch per provider. Keep saved origins when switched off. Use one HTTPS origin per field and enforce enabled lists for tests, draft chat and single-page imports. Widget and integration settings share `WebsiteInputs`. Widget origins are independent and allow HTTP localhost with a port and an empty list. Keep test progress and results in `features/settings/connection-test.tsx`. Show safe errors only and clear page-specific feedback when the URL changes. Tools lists active tools. List Web search once in Add tool and in the active table. Show every supported provider with its status. Each tool has its own page: `/tools/knowledge-retrieval`, `/tools/web-search` (`?integration=` chooses the provider) and `/tools/custom-api/:id` or `/tools/mcp/:id`, found from the row menu's Configure (the only place Configure lives) and from Settings → Integrations. The pages read the organization's own tool catalog, so an unknown or other organization's id is not found, and unknown `/tools/*` addresses are not found too. Add tool uses `ToolDrawer`. Web search opens its page. MCP server and Custom API use `ConnectorForm` in the same drawer and then open their page with the preview. Reuse `features/settings/connection-editor.tsx` for website restrictions, key entry, testing and disconnecting inside the web search page. Require verification before activation. Keep provider preferences separate from active assignments and validate request limits with `schemas/web.py`. Generate the agent prompt and callable tools from the same per-turn settings. Use Activity settings for visibility. Removing a tool preserves its connection. Both require admin access. Keep the server responsible for visibility, never expose credentials or raw provider results, and keep source visibility independent.
+Settings → Integrations manages encrypted web service credentials and an optional Allowed websites switch per provider. Keep saved origins when switched off. Use one HTTPS origin per field and enforce enabled lists for tests, draft chat and single-page imports. Widget and integration settings share `WebsiteInputs`. Widget origins are independent and allow HTTP localhost with a port and an empty list. Keep test progress and results in `features/settings/connection-test.tsx`. Show safe errors only and clear page-specific feedback when the URL changes. Tools lists active tools. List Web search once in Add tool and in the active table. Show every supported provider with its status. Each tool has its own page: `/tools/knowledge-retrieval`, `/tools/web-search` (`?integration=` chooses the provider) and `/tools/custom-api/:id`, found from the row menu's Configure (the only place Configure lives) and from Settings → Integrations. The pages read the organization's own tool catalog, so an unknown or other organization's id is not found, and unknown `/tools/*` addresses are not found too. Add tool uses `ToolDrawer`. Web search opens its page. Custom API uses `ConnectorForm` in the same drawer and then opens its page with the preview. Reuse `features/settings/connection-editor.tsx` for website restrictions, key entry, testing and disconnecting inside the web search page. Require verification before activation. Keep provider preferences separate from active assignments and validate request limits with `schemas/web.py`. Generate the agent prompt and callable tools from the same per-turn settings. Use Activity settings for visibility. Removing a tool preserves its connection. Both require admin access. Keep the server responsible for visibility, never expose credentials or raw provider results, and keep source visibility independent.
+
+Keep editable model instructions separate from reviewed definitions, switches and credentials. Bind guidance only
+to authorized tool descriptions in `ToolRegistry.bind`. Use the stable capability key across web providers and the
+connector plus operation name for remote tools. Freeze selected guidance via `ToolFreezer`, keep source guidance
+for unchanged tools on Save as new version, and leave evaluation retrieval on its standard description.
 
 The Tools table controls workspace Draft chat. Owners and admins can switch knowledge, assigned web tools,
 registered Python operations and individual remote operations on or off. A version freezes its own tools
@@ -309,11 +319,11 @@ one. A published turn never edits Draft connector state. The frozen web limit an
 budget. Loading a Python group for the catalog uses an empty question. Keep factories side-effect free and put network calls in handlers.
 Use a stable, unique operation ID distinct from the reserved switch names `knowledge` and `web`.
 Keep new Python and remote tools off until reviewed. A version with no chosen tools answers from its knowledge only, and Python operations are never part of a version.
-Use `tools/remote.py` for the LangChain MCP sessions and Custom API calls, `tools/api_request.py` for the
+Use `tools/remote.py` for Custom API calls, `tools/api_request.py` for the
 Custom API request template, `tools/outbound.py` for bounded HTTPS, and `ConnectorRepository` for tenant-scoped state.
 The Custom API form supplies a name-based description when guidance is blank. Keep response tags and
 uncommitted input under the same field validation in `features/tools/connection-input.ts`.
-Connections are shared by the whole organization. MCP tools stay read-only. A Custom API operation may read or write
+Connections are shared by the whole organization. A Custom API operation may read or write
 (GET, POST, PUT, PATCH, DELETE): its saved `request` is the only source of the method, URL, query, body and header
 names, and parameters fill it only as typed values (a path parameter is one percent-encoded segment). The model never
 supplies a URL or a free-form body. A write is never sent while connecting, follows no redirect and is never retried;
@@ -321,12 +331,12 @@ a GET follows redirects only within its own host, rechecking the address. A writ
 argument must be stated as a whole value in the current message (`stated` in `tools/remote.py`). Any 2xx answer to a
 write is a success. Once a write was sent, `Turn.write_sent` makes `RagService.run` answer a failed or unanswered turn
 with `CHANGE_UNCONFIRMED`; do not let a later check turn a sent write into a failure. A Custom API authenticates with
-secret headers only (`Authorization` included); MCP keeps its bearer token. Secret values are encrypted in
+secret headers only (`Authorization` included). Secret values are encrypted in
 `draft_connectors`, are write-only, and never enter a definition, version, event, log or response. Replace them with
 `PUT /tools/connectors/{id}/credentials`, which changes nothing else.
 Recheck access at dispatch and require new approval after a definition changes.
 Keep changed operation names in `draft_connectors.changed` until reviewed against the current revision.
-Never expose bearer tokens, unfiltered API data or raw MCP messages. Keep connecting shared in
+Never expose unfiltered API data. Keep connecting shared in
 `features/tools/tool-drawer.tsx` and `features/tools/connector-form.tsx` and operations and review in `features/tools/connector-sections.tsx`
 across Tools and Settings.
 
@@ -344,11 +354,3 @@ Register web adapters in `services/tool_service.py` and implement them in `tools
 - Use `RetrievalService` for indexed searches. Share the corpus read lock for draft snapshots. Hold the version lock as a reader only while resolving a version to its snapshot and reading it; deleting a version holds it exclusively. Do not hold a database transaction over a provider call.
 - Rank against the first indexed query before text truncation, aggregate every saved result and snapshot the complete evaluation prompt hash and budgets. Reject incompatible retries.
 - Run the worker process test only with a separate disposable `TEST_WORKER_REDIS_URL`. Live paid provider checks require explicit opt-in and dedicated test credentials.
-
-## Supabase tools
-
-Offer existing projects first in `ToolDrawer`. Keep the Supabase Configure link scoped to a catalog operation through `connectorPath`. Keep preview samples separate from saved definitions. Mirror preview guidance in `supabase-validation.ts` while keeping `supabase_mapping.py` authoritative. Render decoded results in `SupabaseResult` with JSON collapsed.
-
-Keep `ASKBASE_SUPABASE_TOOLS` off by default pending customer Edge validation. `integrations/supabase` belongs to the customer project and is separate from Alembic. Never use a project master credential. Use `SupabaseService` for authorized probes, rotation, discovery and builder validation, `tools/supabase_mapping.py` for the shared definition and projections, and `tools/supabase_runtime.py` through the normal remote policy. Freeze the exact reviewed definition and require explicit reselection of writes. Approval does not grant general customer identity. Treat read output as visible to the whole conversation audience.
-
-`SupabaseActions` and `ActionRepository` own browser review, one conditional claim and read-only reconciliation. Keep raw arguments, secrets, credentials and approvals out of events, logs and the usage ledger. The worker expires proposals without sending them. Browser proof stays in the originating frame. No implicit writes, redirects, retries or permission expansion. Test `SB` with fixtures and `SBR` only on a dedicated, disposable cluster with the restricted roles and templates described in the guide.

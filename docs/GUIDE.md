@@ -40,6 +40,9 @@ ssh -N -L 8000:127.0.0.1:8000 USER@SERVER
 
 Run these commands from the checkout as the installation owner.
 
+Check the release notes and database compatibility before updating. The older release-based
+database layout cannot be upgraded in place. See [Upgrading from combined Web chat](#upgrading-from-combined-web-chat).
+
 | Command | Action |
 | --- | --- |
 | `./setup.sh status` | Show container status and health |
@@ -62,6 +65,22 @@ Keep an encrypted copy off the server. Do not commit or share the archive.
 Before restoring, stop all services. Restore the matching
 `.env` and `data/` together with the archived `postgres/`, `redis/` and `qdrant/` contents in their respective
 empty Compose volumes using the same PostgreSQL major version. Do not mix versions of the database, encryption key or vector index.
+
+### Software releases
+
+The initial packaged version is for new installations. Each stable GitHub Release lists
+the tested Linux AMD64 image, for example `ghcr.io/muhammad-zain01/askbase:0.1.0`,
+and its exact digest. Use the published digest for reproducible pulls once the package
+is public. The image contains the frontend, API, worker code, migrations and
+`/app/VERSION`. It still needs PostgreSQL, Redis, Qdrant, persistent storage and the
+separate migration and worker commands in Compose.
+
+Publishing leaves your running installation alone. The existing `./setup.sh update`
+follows the checkout's configured upstream and builds from source. Use a clean tracking
+branch for this command. To test an exact release on a new installation, check out its
+Git tag and run `./setup.sh` there. A detached tag has no upstream for automatic updates.
+Do not track `dev` on a customer server. For release maintainers, see the
+[release workflow](PROCESS.md#release-workflow).
 
 ## Features
 
@@ -150,14 +169,14 @@ Back up the database before upgrading and update the API, worker and built front
 
 Changes now apply to just the selected channel. To stop both surfaces, turn both off. Removing the hosted page leaves old embed codes working. Removing the widget stops its old and new codes. Older conversations remain under Web chat because their original surface was never recorded. New messages are attributed to the channel that served them.
 
-Existing reviewed Supabase permissions follow the split only for the same tool review. Check both audiences before editing and publishing a replacement. New reviews support up to 50 channel IDs. If you previously selected more than 25 combined channels, review the expanded list before saving. For rollback, restore the matching pre-upgrade backup and application together. The migration refuses to merge independent configurations, widget history or public grants.
+New reviews support up to 50 channel IDs. If you previously selected more than 25 combined channels, review the expanded list before saving. For rollback, restore the matching pre-upgrade backup and application together. The migration refuses to merge independent configurations, widget history or public grants.
 
 ### Connect Slack
 
-1. In Slack, create an app (api.slack.com/apps) and add the bot token scopes `app_mentions:read`, `im:history` and `chat:write`. Under App Home, allow people to send direct messages to the app. Install the app to your workspace.
+1. Open **Channels → Add channel → Slack**. The first step has an app manifest: at api.slack.com/apps choose **Create New App → From a manifest**, paste it, create the app and install it to your workspace. It adds the bot scopes `app_mentions:read`, `im:history` and `chat:write` and allows direct messages.
 2. Set `ASKBASE_PUBLIC_URL` in `.env` to the HTTPS address of your installation and restart AskBase, so Slack can reach it. Without it the channel's page shows no event URL.
-3. Open **Channels → Add channel → Slack**. Give the connection a name, then paste the **Bot User OAuth Token** (starts with `xoxb-`) and the **Signing secret** (Basic Information), and optionally list the Slack member ids the assistant may answer, separated by commas. Leave the list empty to answer everyone who can message the bot. A member id is under the person's profile, **More → Copy member ID**. Choose **Connect Slack**. The token and secret are stored encrypted and cannot be shown again. To rotate them, open **Credentials** on the channel and save both new values for the same Slack app. AskBase checks the token before saving and verifies the signing secret on the next event.
-4. Copy the **Event URL**. In your Slack app, open **Event Subscriptions**, turn them on, paste it as the Request URL (it shows Verified) and subscribe to the bot events `app_mention` and `message.im`. Save.
+3. Choose **Next** in the drawer. Give the connection a name, then paste the **Bot User OAuth Token** (starts with `xoxb-`) and the **Signing secret** (Basic Information), and optionally list the Slack member ids the assistant may answer, separated by commas. Leave the list empty to answer everyone who can message the bot. A member id is under the person's profile, **More → Copy member ID**. Choose **Connect Slack**. The token and secret are stored encrypted and cannot be shown again. To rotate them, open **Credentials** on the channel and save both new values for the same Slack app. AskBase checks the token before saving and verifies the signing secret on the next event.
+4. The last step shows the **Event URL** (it is also on the channel’s page). In your Slack app, open **Event Subscriptions**, turn them on, paste it as the Request URL (it shows Verified) and subscribe to the bot events `app_mention` and `message.im`. Save.
 5. On the new channel's page, choose **Test connection** to see the bot's name and workspace. Then turn Slack on from the Channels list. It needs a version.
 
 When the list has members, everyone else is ignored without a reply. A mention is answered in its thread; a direct message continues one conversation. Slack uses the version it serves, like the other channels. **Needs attention** means the last test or reply failed (for example a revoked token). Check the credentials and test again. **Remove channel** (on its page or in the row's menu) deletes the connection and its credentials but keeps the answers already shown in Conversations.
@@ -179,25 +198,25 @@ AskBase checks the mailbox about every minute from the worker, so no public URL 
 Owners and admins manage **Draft chat** switches on **Tools**. Each switch applies to the current
 organization and takes effect on the next message. Pausing Web search keeps the configured single-page
 import reader. These switches affect Draft chat only. A published version answers with the tools frozen when it
-was published or saved (knowledge by default; web capabilities and reviewed Custom API or MCP operations only
+was published or saved (knowledge by default; web capabilities and reviewed Custom API operations only
 if you checked them in the drawer), and evaluations always read indexed knowledge. **Save as new version**
 restores the source version’s reads. Check each write again if the new version should be allowed to change data. Python operations registered
 in code appear here, and new ones start off.
 
-#### MCP servers and custom APIs
+#### Custom APIs
 
-Choose **Tools → Add tool** and pick **MCP server** or **Custom API** in the drawer. **Back** clears the form and returns to the tool list.
-You can also open the form directly from **Settings → Integrations** with **Connect MCP server** or **Connect custom API**. Use only trusted services that grant the
+To guide the model, choose **Configure** in a tool’s row menu and open **Model instructions** for the operation.
+Describe when to use it and which inputs to supply in up to 400 characters. For example, “For returns, search by
+product name and purchase region.” The model receives this text alongside the tool description. Keep private data
+and credentials out. Clear the field and save to restore the default. Try the result in Draft chat, then publish the
+Draft with the tool selected. Copies of existing versions retain instructions for unchanged tools.
+
+Choose **Tools → Add tool** and pick **Custom API** in the drawer. **Back** clears the form and returns to the tool list.
+You can also open the form directly from **Settings → Integrations** with **Connect custom API**. Use only trusted services that grant the
 same access to everyone in this organization. If the service requires a token or key, issue a dedicated one with
 no more rights than the tool needs. Personal credentials and services with per-user permissions are unsupported.
 The service receives the arguments. The model provider may receive the resulting evidence.
 
-- For **MCP server**, enter a unique name and a public Streamable HTTP endpoint such as
-  `https://tools.example.org/mcp`. Choose **Discover and save**. The server's own page opens: review each description and input schema
-  and enable the operations you need in **Tools**. Only explicitly read-only tools with supported scalar
-  inputs appear. **Refresh tools** on that page updates the list. Changed tools switch off.
-  In **Tools**, open the row menu and choose **Configure**, inspect the new description and input schema and select
-  **Approve and enable** only if you trust this revision.
 - For **Custom API**, choose a method and enter an endpoint such as `https://orders.example.org/orders/{number}`.
   **When to use this tool** is optional. If you leave it blank, the assistant uses the connection name.
   Open **Parameters** to add inputs. A parameter named in the URL fills that path segment. Others go
@@ -213,7 +232,7 @@ The service receives the arguments. The model provider may receive the resulting
 - Use a public HTTPS address on the standard port without query strings, credentials or fragments. A GET may be
   redirected only within the same host.
   Put exact values in the current message; part of a longer word or number is not accepted. A turn can make two
-  remote calls in total. To rotate a key or token, open the connection's page and use **Replace credentials**;
+  remote calls in total. To rotate a key, open the connection's page and use **Replace credentials**;
   versions keep working.
   Use **Disconnect** on the connection's page to remove it and its tools. Reconnect to change an endpoint or its parameters.
 
@@ -248,7 +267,7 @@ To keep a page, choose **Knowledge → Add source → Web pages** and opt into t
 | LangGraph retrieval and generation | [`RagService`](../backend/app/services/rag_service.py) |
 | Per-turn authorization, prompts and limits | [Tool registry](../backend/app/tools/registry.py) |
 | Tool definitions and shared evidence | [Tool runtime](../backend/app/tools/runtime.py) |
-| MCP sessions and custom APIs | [Remote tools](../backend/app/tools/remote.py), [API request template](../backend/app/tools/api_request.py) and [HTTPS transport](../backend/app/tools/outbound.py) |
+| Custom APIs | [Remote tools](../backend/app/tools/remote.py), [API request template](../backend/app/tools/api_request.py) and [HTTPS transport](../backend/app/tools/outbound.py) |
 | AgentDock event contract | [Event mapper](../backend/app/agent_events/wire.py) |
 | Celery job execution | [`backend/app/workers`](../backend/app/workers) |
 | PostgreSQL schema and Alembic migrations | [SQLAlchemy models](../backend/app/models) and [Alembic migrations](../backend/migrations) |
@@ -294,7 +313,7 @@ OpenAI services. Existing browser chat and `/api/v1/responses` retain their own 
 - A provider’s primary key can serve answers, question generation, grading and embeddings. Review its listed uses before replacing it, including versions. Select **Separate embedding key** to rotate that key independently. Test checks authentication only. A chat change does not reindex. Resolve any incompatible override under **Channels → Answer settings** first.
 - Choose the question writer and judge in evaluation defaults. A judge change affects report comparability. Writer and judge use saved primary keys. The writer receives source material and the judge receives questions, evidence and answers.
 - Before upgrading, stop writes, drain running jobs and back up the application, database, volumes and data directory together. Upgrade the API and worker together. To revert after splitting keys, restore the entire matching backup and previous application version. Never replace a missing encryption key.
-- AskBase is not in production and rewrites its database migrations in place. A database created by an earlier checkout cannot be upgraded: back up anything you need, then start with an empty database and empty Qdrant collections.
+- Early development checkouts reused migration IDs. Keep incompatible installations and their backups separate. Start with a fresh database and empty Qdrant collections for the first packaged installation. Versioned releases preserve prior migrations.
 - The embedding provider receives document passages and search queries. Chat requests can include retrieved passages and recent conversation history.
 - Website ingestion uses public server-rendered pages and respects `robots.txt`. Scanned pages or sites that require client-side JavaScript may yield little searchable text.
 
@@ -407,30 +426,3 @@ temporary files, the worker broker and a local model fixture. Remove the disposa
 services after the run, including any remaining rate counters and broker metadata.
 
 See [SPEC.md](SPEC.md) for product requirements and [PROCESS.md](PROCESS.md) for the pre-commit and pre-push checklists.
-
-## Supabase tools in a test installation
-
-Read the [operator bundle](../integrations/supabase/README.md) for the grants, project configuration, setup, templates, recovery and limitations. Hosted Edge verification is outstanding. Keep `ASKBASE_SUPABASE_TOOLS` unset until testing in an approved environment. Use the public origin of this installation for browser review. Enabling the flag does not install a function, create roles or publish a tool.
-
-Tools → Add tool → Supabase lists existing connections first. Pick one to create another tool without entering credentials again. For a new project, choose Connect another project or start at Settings → Integrations → Connect Supabase. The Supabase administrator installs the restricted gateway once and exposes existing objects or applies selected templates. The AskBase owner or admin tests and saves the dedicated binding.
-
-Choose an approved object and action, then map inputs, filters and outputs. Count and anonymous Select require a filter. Review each Web chat and Widget audience separately. Update needs a required Equals filter on a unique key. Use disposable samples for Test read or Preview changes. Reads query the approved data. Write previews check the request without changing records. Expand Technical details for JSON. Samples are never saved. Choose Save as disabled, then review and approve. The tool row’s Configure command opens that specific tool. Manage in Integrations opens the connection. Confirm the audience before publishing. Switch off in Draft for development changes or suspend everywhere for incidents. Never put private records or credentials in descriptions, mappings, samples or projected results. For unknown outcomes check the receipt or reconcile the business record. Do not resubmit.
-
-### Isolated development checks
-
-Use the disposable services and environment variables from the browser procedure above. `backend/tests/test_supabase.py` uses HTTP fixtures. `SB` uses a scripted model and gateway. `SBR` also exercises the actual JavaScript handler and customer SQL through a test-only Psycopg transport. It covers five staff tools, three Web chat tools, confirmed complaints, bookings, an update, cancellation and independent database verification. Neither mode proves the hosted function, Deno, postgres.js or provider TLS.
-
-For SQL checks use a **new, dedicated local PostgreSQL cluster** and its empty `postgres` database. Roles are cluster-wide. Obtain authorization before creating them. Set `TEST_DATABASE_URL` and libpq variables to this same disposable database. Never point at an existing installation. From the repository root, with existing dependencies, provision once and run in order.
-
-```sh
-psql -X -v ON_ERROR_STOP=1 "$TEST_DATABASE_URL" \
-  -f integrations/supabase/install.sql -f integrations/supabase/complaints.sql \
-  -f integrations/supabase/appointments.sql -f integrations/supabase/leads.sql
-psql -X -v ON_ERROR_STOP=1 "$TEST_DATABASE_URL" -c "create role gateway_empty nologin; grant usage on schema askbase to gateway_empty; insert into askbase.slots(code, starts_at) values ('ABC', now()+interval '1 day')"
-export ASKBASE_GATEWAY_TEST=isolated
-node backend/tests/supabase_gateway.mjs
-backend/.venv/bin/python backend/tests/supabase_race.py
-(cd backend && PYTHONPATH=. .venv/bin/python tests/workspace.py SBR 1440)
-```
-
-The gateway test assumes fresh template tables. Use separate worker Redis databases for browser runs and check widths 360, 767, 768 and 1440. Use a temporary frontend production build and point `ASKBASE_TEST_FRONTEND` at that directory. For `SB` unset `ASKBASE_GATEWAY_TEST`. Remove only the test services, cluster, build and data you created.

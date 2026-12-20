@@ -25,7 +25,7 @@ const firecrawl = {
 } as Integration;
 const catalog: ToolCatalog = {
   knowledge_enabled: true, web_enabled: true, python_tools: [], integrations: [firecrawl], workspace_activity: true, visitor_activity: false,
-  connectors: [connector('api1', 'api', 'Orders'), connector('mcp1', 'mcp', 'Support'), connector('changed', 'mcp', 'Drift')],
+  connectors: [connector('api1', 'api', 'Orders'), connector('api2', 'api', 'Support'), connector('changed', 'api', 'Drift')],
   scraper: null, search_web: null, search_news: null, map_site: null, crawl_site: null, research_web: null, web_call_limit: 3,
 };
 
@@ -39,7 +39,6 @@ function render(path: string, state?: unknown) {
           <Route path="/tools/knowledge-retrieval" element={<KnowledgeRetrievalPage />} />
           <Route path="/tools/web-search" element={<WebSearchPage />} />
           <Route path="/tools/custom-api/:id" element={<ConnectorPage kind="api" />} />
-          <Route path="/tools/mcp/:id" element={<ConnectorPage kind="mcp" />} />
           <Route path="/tools/*" element={<ToolPage>{() => <ToolNotFound />}</ToolPage>} />
         </Routes>
       </Tooltip.Provider>
@@ -49,7 +48,7 @@ function render(path: string, state?: unknown) {
 
 const regions = (html: string) => [...html.matchAll(/<section aria-label="([^"]+)"/g)].map((match) => match[1]);
 
-it('opens a Custom API and an MCP server at their own addresses, with the same sections', () => {
+it('opens a Custom API at its own address', () => {
   const api = render('/tools/custom-api/api1');
   expect(regions(api)).toEqual(['Operations', 'Credentials', 'Connection']);
   expect(api).toContain('type="password"');
@@ -59,21 +58,17 @@ it('opens a Custom API and an MCP server at their own addresses, with the same s
   expect(api).not.toContain('Refresh tools');
   expect(api).toContain('>GET<');
   expect(api).toContain('Secret headers: X-Api-Key. Their values are never shown.');
-  const mcp = render('/tools/mcp/mcp1');
-  expect(regions(mcp)).toEqual(['Operations', 'Credentials', 'Connection']);
-  expect(mcp).toContain('New bearer token');
-  expect(mcp).toContain('Refresh tools');
 });
 
 it('shows the review step only for an operation whose definition changed', () => {
-  const html = render('/tools/mcp/changed');
+  const html = render('/tools/custom-api/changed');
   expect(html).toContain('Definition changed');
   expect(html).toContain('Approve and enable lookup');
-  expect(render('/tools/mcp/mcp1')).not.toContain('Approve and enable');
+  expect(render('/tools/custom-api/api2')).not.toContain('Approve and enable');
 });
 
 it.each([
-  '/tools/custom-api/mcp1', '/tools/mcp/api1', '/tools/custom-api/other-organization-id', '/tools/mcp/', '/tools/nothing', '/tools/custom-api/api1/extra',
+  '/tools/custom-api/other-organization-id', '/tools/nothing', '/tools/custom-api/api1/extra',
 ])('shows not found for %s', (path) => {
   const html = render(path);
   expect(html).toContain('Tool not found');
@@ -108,4 +103,14 @@ it('says so while loading and when the catalog cannot be read', () => {
   const html = render('/tools/web-search');
   expect(html).toContain('Could not load this tool');
   expect(html).toContain('Try again');
+});
+
+it('offers model instructions for knowledge, every web capability and each connector operation', () => {
+  expect(render('/tools/knowledge-retrieval')).toContain('Model instructions for Knowledge retrieval');
+  const web = render('/tools/web-search');
+  expect(web.match(/Model instructions for /g)).toHaveLength(6);
+  expect(web).toContain('Model instructions for Page reading');
+  for (const path of ['/tools/custom-api/api1', '/tools/custom-api/api2']) {
+    expect(render(path)).toContain('Model instructions for lookup');
+  }
 });

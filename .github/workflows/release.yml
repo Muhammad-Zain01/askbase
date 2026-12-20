@@ -1,0 +1,147 @@
+name: AskBase CI and release
+
+"on":
+  push:
+    branches: [dev, main]
+  pull_request:
+    branches: [dev, main]
+    types: [opened, synchronize, reopened, edited, ready_for_review]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  policy:
+    name: Branch and version policy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Require a versioned dev PR for main
+        if: github.base_ref == 'main' || github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 deploy/release.py
+
+  checks:
+    name: Release gate
+    needs: policy
+    # A failed prerequisite must be a failed required check, never a skipped success.
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: disposable-ci
+        ports: ['127.0.0.1:15432:5432']
+        options: --health-cmd "pg_isready -U postgres" --health-interval 3s --health-timeout 5s --health-retries 20
+      redis:
+        image: redis:8.2.2-alpine
+        ports: ['127.0.0.1:16379:6379']
+      broker:
+        image: redis:8.2.2-alpine
+        ports: ['127.0.0.1:16380:6379']
+      qdrant:
+        image: qdrant/qdrant:v1.20.2
+        env:
+          QDRANT__TELEMETRY_DISABLED: 'true'
+        ports: ['127.0.0.1:16333:6333']
+    env:
+      TEST_DATABASE_URL: postgresql://postgres:disposable-ci@127.0.0.1:15432/postgres
+      TEST_QDRANT_URL: http://127.0.0.1:16333
+      TEST_REDIS_URL: redis://127.0.0.1:16379/15
+      TEST_WORKER_REDIS_URL: redis://127.0.0.1:16380/2
+      RAGAS_DO_NOT_TRACK: 'true'
+      ASKBASE_TEST_FRONTEND: ${{ github.workspace }}/frontend/dist
+    steps:
+      - name: Check prerequisite
+        if: needs.policy.result != 'success'
+        run: exit 1
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Check installer and release controls
+        run: |
+          for file in setup.sh run.sh deploy/*.sh; do bash -n "$file"; done
+          cp .env.example .env
+          docker compose -p askbasecheck config --quiet
+          unlink .env
+          python -m pip install -r backend/requirements.txt pytest==9.2.0 PyYAML==6.0.4
+          python -B -m unittest discover -s deploy
+      - name: Frontend
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run typecheck
+          npm run lint
+          npm test
+          npm run build
+      - name: Backend, migrations, Qdrant and worker
+        run: |
+          curl -fsS --retry 12 --retry-connrefused "$TEST_QDRANT_URL/readyz"
+          python -m pytest -rs backend/tests
+      - name: Upgrade the previous main schema
+        if: github.base_ref == 'main' || github.ref == 'refs/heads/main'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          git cat-file -e "$BASE_SHA^{commit}"
+          if git cat-file -e "$BASE_SHA:VERSION" 2>/dev/null; then
+            mkdir "$RUNNER_TEMP/previous"
+            git archive "$BASE_SHA" backend | tar -x -C "$RUNNER_TEMP/previous"
+            PYTHONPATH=backend python deploy/ci-upgrade.py "$RUNNER_TEMP/previous/backend"
+          else
+            echo "First versioned installation. Pre-release databases are unsupported."
+          fi
+      - name: Desktop and mobile Chromium journeys with local providers
+        run: |
+          npm install --prefix "$RUNNER_TEMP/browser" --no-save playwright@1.60.0
+          "$RUNNER_TEMP/browser/node_modules/.bin/playwright" install --with-deps chromium
+          export NODE_PATH="$RUNNER_TEMP/browser/node_modules"
+          deploy/ci-browser.sh
+      - name: Build and smoke-test the image before merge
+        if: github.ref != 'refs/heads/main'
+        run: deploy/ci-image.sh
+
+  publish:
+    name: Publish stable release
+    needs: checks
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'Muhammad-Zain01/askbase'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    concurrency:
+      group: askbase-stable
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      packages: write
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Build and smoke-test the exact merged image
+        run: deploy/ci-image.sh
+      - name: Publish the tested image and GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DOCKER_CONFIG: ${{ runner.temp }}/release-docker
+        run: python3 deploy/publish.py

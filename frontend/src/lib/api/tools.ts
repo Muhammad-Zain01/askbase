@@ -27,22 +27,22 @@ const IntegrationSchema = z.object({
   restrict_websites: z.boolean(),
   tested_at: z.string().nullable(),
 });
-/** New secrets for an existing connection: a gateway or MCP token, or a Custom API's secret headers. Write only. */
-export type CredentialsInput = {token: string} | {headers: Record<string, string>};
+/** New secrets for an existing connection: a Custom API's secret headers. Write only. */
+export type CredentialsInput = {headers: Record<string, string>};
 
 export const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] as const;
 export type Method = (typeof METHODS)[number];
 
 const ConnectorSchema = z.object({
   id: z.string(), name: z.string(), revision: z.string(), url: z.string(),
-  kind: z.enum(['api', 'mcp', 'supabase']), object_count: z.number().nullable().optional(), offline: z.boolean().optional(), suspended: z.boolean().optional(), fields: z.array(z.string()),
+  kind: z.enum(['api']), fields: z.array(z.string()),
   /** The names of a Custom API's secret headers. Their values are never returned. */
   headers: z.array(z.string()),
   tools: z.array(z.object({
-    label: z.string().nullish(), effect: z.enum(['read', 'write']).nullish(), action: z.string().nullish(),
     channels: z.array(z.string()).optional(), members: z.boolean().optional(),
     held: z.boolean().optional(), destination: z.string().nullish(),
     review: z.string().nullish(), stale: z.boolean().optional(),
+    instructions: z.string().max(400).optional(),
     name: z.string(), method: z.enum(METHODS).nullable(), description: z.string(), model_name: z.string(), enabled: z.boolean(), changed: z.boolean(),
     parameters: z.record(z.string(), z.unknown()),
   })),
@@ -54,15 +54,14 @@ const ResultSchema = z.object({
 export type Connector = z.infer<typeof ConnectorSchema>;
 export type ParameterType = 'integer' | 'number' | 'string' | 'boolean';
 export type ConnectorInput = {name: string; url: string; shared: boolean} & (
-  | {kind: 'supabase'; binding: string; token: string}
-  | {kind: 'mcp'; token?: string}
   | {kind: 'api'; method: Method; description: string; fields: string[]; parameters: Record<string, ParameterType>;
       /** Where each parameter goes. One named in the URL as `{name}` is in the path and in neither list. */
       query: string[]; body: string[]; sample: Record<string, string | number | boolean>; headers: Record<string, string>}
 );
 
 const Catalog = z.object({
-  supabase_available: z.boolean().optional(),
+  descriptions: z.record(z.string(), z.string()).optional(),
+  instructions: z.record(z.string(), z.string().max(400)).optional(),
   knowledge_enabled: z.boolean(),
   web_enabled: z.boolean(),
   python_tools: z.array(z.object({name: z.string(), label: z.string(), description: z.string(), enabled: z.boolean()})),
@@ -80,7 +79,7 @@ const Catalog = z.object({
 });
 export type Integration = z.infer<typeof IntegrationSchema>;
 export type ToolCatalog = z.infer<typeof Catalog>;
-export type Policy = Omit<ToolCatalog, 'integrations' | 'connectors' | 'python_tools' | 'knowledge_enabled' | 'web_enabled'> & {limits: WebLimits};
+export type Policy = Omit<ToolCatalog, 'descriptions' | 'instructions' | 'integrations' | 'connectors' | 'python_tools' | 'knowledge_enabled' | 'web_enabled'> & {limits: WebLimits};
 const path = (org: string, provider: string) => `${orgBase(org)}/settings/integrations/${encodeURIComponent(provider)}`;
 
 export const getTools = (org: string, signal?: AbortSignal) => request(`${orgBase(org)}/tools`, {}, Catalog, signal);
@@ -93,12 +92,13 @@ export const testConnection = (org: string, provider: string, value: string, cap
   requestNoContent(path(org, provider) + '/test', json('POST', {capability, [usesQuery(capability) ? 'query' : 'url']: value}));
 
 export const connectors = (org: string) => orgBase(org) + '/tools/connectors';
-export const probeSupabase = (org: string, body: ConnectorInput) =>
-  request(connectors(org) + '/test', json('POST', body), z.object({count: z.number()}));
+export function saveInstructions(org: string, name: string, text: string, connector?: Pick<Connector, 'id' | 'revision'>) {
+  const base = connector ? connectors(org) + '/' + encodeURIComponent(connector.id) : orgBase(org) + '/tools';
+  return requestNoContent(base + '/instructions', json('PUT', {name, text, revision: connector?.revision}));
+}
+
 export const addConnector = (org: string, body: ConnectorInput) =>
   request(connectors(org), json('POST', body), ResultSchema);
-export const refreshConnector = (org: string, id: string) =>
-  requestNoContent(connectors(org) + '/' + encodeURIComponent(id) + '/refresh', {method: 'POST'});
 export const replaceCredentials = (org: string, id: string, body: CredentialsInput) =>
   requestNoContent(connectors(org) + '/' + encodeURIComponent(id) + '/credentials', json('PUT', body));
 export const removeConnector = (org: string, id: string) =>

@@ -143,6 +143,7 @@ def test_draft_tools_upgrade_preserves_existing_web_policy():
         migrate(engine)
         policy = ToolRepository(engine).policy("a")
         assert policy["draft_switches"] == {} and policy["search_news"] == "contextdev"
+        assert policy["instructions"] == {}
 
 
 def test_connector_review_upgrade_keeps_assignments_and_tenant_keys():
@@ -171,7 +172,7 @@ def test_connector_review_upgrade_keeps_assignments_and_tenant_keys():
                     saved = db.exec_driver_sql(
                         "select * from draft_connectors where org_id=%s and id='same'", (org,)
                     ).mappings().one()
-                    assert saved["revision"] == org * 32 and saved["enabled"] == ["lookup"]
+                    assert saved["revision"] == org * 32 and saved["enabled"] == [saved.get("legacy", {"lookup": "lookup"})["lookup"]]
                     if target == "head":
                         assert saved["changed"] == []
 
@@ -247,4 +248,34 @@ def test_supabase_upgrade_and_rollback_preserve_existing_connectors():
         with pytest.raises(RuntimeError, match="definitions remain"):
             migrate_to(engine, "pg_0006", downgrade=True)
         with engine.connect() as db:
-            assert db.exec_driver_sql("select version_num from alembic_version").scalar() == "pg_0009"
+            assert db.exec_driver_sql("select version_num from alembic_version").scalar() == "pg_0011"
+
+
+def test_remote_upgrade_separates_identity_without_rewriting_pins():
+    with isolated_schema(initialize=False) as engine:
+        migrate_to(engine, "pg_0010")
+        with engine.begin() as db:
+            db.exec_driver_sql("""
+                insert into organizations (id,name,created_at,updated_at) values ('a','A','t','t'),('b','B','t','t');
+                insert into draft_connectors (org_id,id,kind,name,url,revision,definitions,enabled,instructions)
+                select id,'same','mcp','Server','https://example.invalid','old',
+                       '{"find":{"digest":"a"},"Find":{"digest":"b"}}','["find"]','{"Find":"Caps"}' from organizations;
+                insert into versions (id,name,number,snapshot,settings,tools,point_count,created_at,org_id)
+                values ('v','v',1,1,'{}','{"operations":[{"connector_id":"same","name":"find","definition":{"digest":"a"}}]}',1,'t','a')
+            """)
+            before = db.exec_driver_sql("select tools::text from versions where org_id='a'").scalar()
+        migrate(engine)
+        with engine.connect() as db:
+            assert before == db.exec_driver_sql("select tools::text from versions where org_id='a'").scalar()
+            ids = set()
+            for org in ('a', 'b'):
+                inventory, definitions, enabled, instructions, legacy = db.exec_driver_sql(
+                    "select inventory, definitions, enabled, instructions, legacy from draft_connectors where org_id=%s",
+                    (org,)).one()
+                assert inventory == {"find": {"digest": "a"}, "Find": {"digest": "b"}}
+                assert enabled == [legacy["find"]] and instructions == {legacy["Find"]: "Caps"}
+                for name, identifier in legacy.items():
+                    assert identifier not in ids and definitions[identifier]["source"] == name
+                    assert definitions[identifier]["upstream"] == inventory[name]
+                    ids.add(identifier)
+            assert len(ids) == 4

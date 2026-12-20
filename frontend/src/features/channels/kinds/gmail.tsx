@@ -5,6 +5,7 @@ import {Field, Input} from '@/ui/input';
 import {PasswordInput} from '@/ui/password-input';
 import {ChannelPanel, ChannelSection} from '../channel-section';
 import {useSectionSave} from '../use-section-save';
+import {Instructions, OutsideLink, Term} from '../setup-steps';
 import {parseSenders} from '../senders';
 import {sameUsers} from '../slack-users';
 import {ChannelCredentials} from './channel-credentials';
@@ -71,7 +72,12 @@ export function GmailConnectionFields({value, error, onChange}: {
   const {address, password, people} = value;
   return (
     <>
-      <p className="text-xs text-muted">Use a separate Gmail account with 2-Step Verification. Create an app password under Security → App passwords. AskBase checks for new mail about once a minute and replies in the same thread. It skips mail already in the inbox.</p>
+      <Instructions items={[
+        {title: 'Use a separate Gmail account', body: <p>AskBase replies to mail in this inbox, so do not use your personal one.</p>},
+        {title: 'Turn on 2-Step Verification', body: <p>Sign in as that account and open <OutsideLink href="https://myaccount.google.com/security">Google Account → Security</OutsideLink>.</p>},
+        {title: 'Create an app password', body: <p>Open <OutsideLink href="https://myaccount.google.com/apppasswords">App passwords</OutsideLink>, name it <Term>AskBase</Term> and copy the 16 letters Google shows.</p>},
+        {title: 'Connect it below', body: <p>AskBase checks for new mail about once a minute and replies in the same thread. It skips mail already in the inbox.</p>},
+      ]} />
       <Field label="Gmail address" info="The account the assistant reads and answers from. An address can be connected once.">
         {(props) => <Input {...props} type="email" value={address} autoComplete="off" placeholder="assistant@gmail.com" onChange={(event) => onChange({address: event.target.value})} />}
       </Field>

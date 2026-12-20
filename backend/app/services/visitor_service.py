@@ -90,7 +90,6 @@ class VisitorService:
             raise
         finally:
             self.updates.publish(org_id)
-        self.rag.tools.actions.activate(org_id, events, exchange_id)
         self.history.purge(org_id, assistant["history_retention_days"])
         show_sources = assistant["show_sources"]
         answer = response.answer

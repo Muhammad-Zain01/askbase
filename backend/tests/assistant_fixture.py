@@ -8,7 +8,6 @@ import httpx
 from sqlalchemy import Engine, text
 
 from app.services.tool_service import SCRAPERS
-from test_connectors import mcp_response
 
 
 @contextmanager
@@ -26,13 +25,9 @@ def simulated_tools(case: str):
             assert json.loads(request.content) == {"title": "Delivery"}
             counts["writes"] += 1
             return httpx.Response(201, json={"status": "Added", "hidden": "excluded-field"})
-        if request.method == "GET":
-            counts["preview"] += 1
-            return httpx.Response(200, json={"state": "Open"})
-        method = json.loads(request.content)["method"]
-        counts[method] += 1
-        description = "Original lookup" if counts["tools/list"] <= 1 else "Changed lookup"
-        return mcp_response(request, description)
+        assert request.method == "GET"
+        counts["preview"] += 1
+        return httpx.Response(200, json={"state": "Open"})
 
     def reader(key, value, origins, *, before_request):
         before_request()
@@ -56,9 +51,9 @@ def simulated_tools(case: str):
         assert counts == {"writes": 1}
         return
     if case == "E3-C":
-        assert counts == {"reader": 1, "search_web": 1, "initialize": 2, "notifications/initialized": 2, "tools/list": 2}
+        assert counts == {"reader": 1, "search_web": 1, "preview": 1}
     else:
-        assert counts == {"reader": 1, "preview": 1, "initialize": 1, "notifications/initialized": 1, "tools/list": 1}
+        assert counts == {"reader": 1, "preview": 2}
 
 
 def check_assistant(engine: Engine, case: str, requests: list) -> None:

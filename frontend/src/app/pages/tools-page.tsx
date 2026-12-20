@@ -122,7 +122,7 @@ export function ToolsPage() {
                   </form>
                 </SheetContent>
               </Sheet>
-              <ToolDrawer available={data.supabase_available} projects={data.connectors} added={activeCapabilities(data).length > 0}>
+              <ToolDrawer added={activeCapabilities(data).length > 0}>
                 <Button disabled={blocked}>
                   <Plus aria-hidden />
                   Add tool
@@ -147,7 +147,7 @@ export function ToolsPage() {
       )}
       {loading && <Skeleton role="status" aria-label="Loading tools" className="h-28 rounded-lg" />}
       {!panel && failure && <Alert tone="danger">{failure}</Alert>}
-      {data && <ToolsTable catalog={data} busy={blocked} onToggle={(...args) => void toggle(...args)} onRemove={() => show('remove')} />}
+      {data && <ToolsTable reload={reload} catalog={data} busy={blocked} onToggle={(...args) => void toggle(...args)} onRemove={() => show('remove')} />}
       {data && panel === 'remove' && (
         <ConfirmSheet
           title="Remove web search?"

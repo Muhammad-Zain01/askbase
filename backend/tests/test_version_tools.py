@@ -14,7 +14,6 @@ from app.services.rag_service import CHANGE_UNCONFIRMED
 from app.services.tool_service import SCRAPERS
 from api_fixture import KEY, TOKEN, FakeApi
 from support import call, chat_frames, chat_result, final
-from test_connectors import mcp_response
 from test_version_snapshots import SnapshotCase
 from version_names import DEFAULT_TOOLS
 
@@ -29,7 +28,6 @@ class ToolVersionCase(SnapshotCase):
         super().setUp()
         self.tools_url = self.base + "/tools"
         self.sent = []
-        self.description = "Read the current order status."
         self.enterContext(patch("app.tools.outbound.public_addresses", return_value=["93.184.216.34"]))
         self.enterContext(patch("app.tools.outbound.httpx.AsyncHTTPTransport",
                                 side_effect=lambda **_: httpx.MockTransport(self.respond)))
@@ -38,7 +36,7 @@ class ToolVersionCase(SnapshotCase):
         self.sent.append(request)
         if request.method == "GET":
             return httpx.Response(200, json={"status": "Open"})
-        return mcp_response(request, self.description)
+        return httpx.Response(201, json={"status": "Added"})
 
     def web_tools(self, org_id=None, limit=None, **assignments):
         base = self.base_of(org_id or self.org_id)
@@ -54,8 +52,10 @@ class ToolVersionCase(SnapshotCase):
     def connector(self, name="Orders", org_id=None):
         base = self.base_of(org_id or self.org_id)
         made = self.client.post(base + "/tools/connectors", json={
-            "kind": "mcp", "name": name, "url": f"https://{name.lower()}.example.org/mcp",
-            "token": "test-credential", "shared": True})
+            "kind": "api", "name": name, "url": f"https://{name.lower()}.example.org/orders", "shared": True,
+            "description": "Read the current order status.", "parameters": {"number": "integer"},
+            "query": ["number"], "sample": {"number": 1}, "fields": ["status"],
+            "headers": {"X-Api-Key": "test-credential"}})
         assert made.status_code == 201, made.text
         item = made.json()["connector"]
         assert self.client.patch(f"{base}/tools/connectors/{item['id']}", json={
@@ -110,6 +110,10 @@ class FrozenWriteTests(ToolVersionCase):
         item = made.json()["connector"]
         self.assertEqual(self.client.patch(f"{self.tools_url}/connectors/{item['id']}", json={
             "name": "request", "revision": item["revision"], "enabled": True}).status_code, 204)
+        edit = dict(name="request", revision=item["revision"], text="Use for delivery notes.")
+        endpoint = self.tools_url + "/connectors/" + item["id"] + "/instructions"
+        assert self.client.put(endpoint, json={**edit, "text": KEY}).status_code == 502
+        assert self.client.put(endpoint, json=edit).status_code == 204
         self.make("Writes", {"knowledge": True, "web": [], "operations": [{"connector_id": item["id"], "name": "request"}]})
         frozen = self.stored(1)["operations"][0]["definition"]
         self.assertEqual(frozen["request"]["headers"], ["Authorization", "X-Api-Key"])
@@ -120,6 +124,9 @@ class FrozenWriteTests(ToolVersionCase):
         self.provider.scripts[self.question] = [call(name, number=42, title="Gate code 1234"), final("Added [1]", [1])]
         answered = self.web(question=self.question)
         self.assertEqual(chat_result(answered)["citations"][0]["text"], '{"status": "Added"}')
+        declaration = next(t["function"] for t in self.provider.requests[-1][1]["tools"] if t["function"]["name"] == name)
+        assert "Use for delivery notes." in declaration["description"]
+        assert "only when the user asks" in declaration["description"]
         self.assertEqual(self.api.methods, ["POST"])
         from app.core.target import Target
         rag = self.services.rag
@@ -194,10 +201,43 @@ class CallerTests(ToolVersionCase):
 
 
 class FrozenToolsTests(ToolVersionCase):
+    def test_instructions_freeze_independently_of_review_and_draft(self):
+        self.upload()
+        self.web_tools()
+        item = self.connector()
+        remote = f"/tools/connectors/{item['id']}/instructions"
+        body = dict(name="lookup", revision=item["revision"], text="Use order numbers.")
+        other = self.base_of(self.create_org("Separate"))
+        assert self.client.put(other + remote, json=body).status_code == 404
+        assert self.client.put(self.base + remote, json={**body, "revision": "0"*32}).status_code == 409
+        assert self.client.put(self.base + remote, json=body).status_code == 204
+        for name in ("knowledge", "web.search_news", "web.scraper"):
+            assert self.client.put(self.tools_url + "/instructions", json=dict(name=name, text="Choose " + name)).status_code == 204
+        choice = dict(web=["search_news"], operations=[dict(name="lookup", connector_id=item["id"])])
+        self.make("First", choice)
+        first = self.stored(1)
+        assert "web.scraper" not in str(first)
+        assert self.client.put(self.base + remote, json={**body, "text": "Use new orders."}).status_code == 204
+        assert self.client.put(self.tools_url + "/instructions", json=dict(name="knowledge", text="New draft.")).status_code == 204
+        assert self.client.put(self.tools_url + "/instructions", json=dict(name="web.search_news", text="New search.")).status_code == 204
+        self.make("Copy", choice, from_version=1)
+        assert self.stored(2) == first == self.stored(1)
+        self.share(True)
+        self.web(question="Hi")
+        descriptions = {t["function"]["name"]: t["function"]["description"] for t in self.provider.requests[-1][1]["tools"]}
+        assert "Use order numbers." in descriptions[item["tools"][0]["model_name"]]
+        assert "Choose knowledge" in descriptions["retrieve_knowledge"]
+        assert "Choose web.search_news" in descriptions["search_news"]
+        self.make("Next", choice)
+        assert "Use new orders." in str(self.stored(3))
+        self.make("Default")
+        assert self.stored(4)["instructions"] == {"knowledge": "New draft."}
+
     def test_default_tools_are_knowledge_only_and_published_answers_do_not_change(self):
         self.upload()
         self.web_tools()
         self.connector()
+        self.sent.clear()
         version = self.make("Plain")
         self.assertEqual(version["tools"], {"knowledge": True, "web": [], "web_call_limit": 3, "operations": []})
         self.assertEqual(self.stored(1), DEFAULT_TOOLS)
@@ -207,7 +247,7 @@ class FrozenToolsTests(ToolVersionCase):
         self.assertEqual(answer["status"], "answered")
         self.assertEqual(self.offered(), {"retrieve_knowledge"}, "web and Custom API tools are on in Tools, not in the version")
         self.assertEqual(self.sends(), 0)
-        self.assertFalse([r for r in self.sent if b"tools/call" in r.content])
+        self.assertFalse(self.sent)
 
     def test_the_web_limit_is_frozen_and_the_ledger_counts_exactly_the_sends(self):
         self.upload()
@@ -249,13 +289,13 @@ class FrozenToolsTests(ToolVersionCase):
         self.assertEqual([c["kind"] for c in result["citations"]], ["web"])
         self.assertFalse([p for p, _ in self.provider.requests[indexed:] if p.endswith("embeddings")])
 
-    def test_a_missing_required_mcp_credential_excludes_the_frozen_operation(self):
+    def test_a_missing_required_credential_excludes_the_frozen_operation(self):
         self.upload()
         item = self.connector()
         self.make("Orders", {"knowledge": True, "web": [], "operations": [{"connector_id": item["id"], "name": "lookup"}]})
         self.share(True)
         with self.database() as db:
-            db.execute("update draft_connectors set encrypted_token = null where org_id = %s and id = %s",
+            db.execute("update draft_connectors set encrypted_headers = null where org_id = %s and id = %s",
                        (self.org_id, item["id"]))
         self.provider.scripts["How long?"] = [call("retrieve_knowledge", query="returns"), final("30 days [1]", [1])]
         self.sent.clear()
@@ -276,7 +316,7 @@ class FrozenToolsTests(ToolVersionCase):
         self.assertEqual(self.offered(), {"retrieve_knowledge"})
         self.assertEqual(self.stored(1)["operations"][0]["connector_id"], item["id"], "the version keeps what it froze")
 
-    def test_a_changed_mcp_definition_is_refused_and_no_call_is_sent(self):
+    def test_a_changed_definition_is_refused_and_no_call_is_sent(self):
         self.upload()
         item = self.connector()
         self.make("Orders", {"knowledge": True, "web": [], "operations": [{"connector_id": item["id"], "name": "lookup"}]})
@@ -284,13 +324,15 @@ class FrozenToolsTests(ToolVersionCase):
         name = item["tools"][0]["model_name"]
         question = f"{name} 12"
         self.provider.scripts[question] = [call(name, number=12), final("Open [1]", [1])]
-        self.assertEqual(chat_result(self.web(question=question))["citations"][0]["text"], "Open")
-        calls = lambda: len([r for r in self.sent if b"tools/call" in r.content])
-        self.assertEqual(calls(), 1)
-        self.description = "A different operation"
+        self.assertEqual(chat_result(self.web(question=question))["citations"][0]["text"], '{"status": "Open"}')
+        calls = lambda: len(self.sent)
+        before = calls()
+        with self.database() as db:
+            db.execute("""update draft_connectors set definitions = jsonb_set(definitions::jsonb, '{lookup,description}', '"A different operation"')
+                          where org_id = %s and id = %s""", (self.org_id, item["id"]))
         refused = self.web(question=question)
         self.assertEqual(chat_frames(refused)[-1]["type"], "run.failed")
-        self.assertEqual(calls(), 1, "no tools/call is sent for a definition that is not the frozen one")
+        self.assertEqual(calls(), before, "nothing is sent for a definition that is not the frozen one")
         self.assertNotIn("test-credential", refused.text)
         live = self.client.get(self.tools_url).json()["connectors"][0]
         self.assertFalse(live["tools"][0]["changed"], "a published turn leaves the Tools page as it is")
@@ -303,12 +345,13 @@ class FrozenToolsTests(ToolVersionCase):
                                  "operations": [{"connector_id": item["id"], "name": "lookup"}]})
         rag = self.services.rag
         from app.core.target import Target
+        self.sent.clear()
         settings = rag.versions.pipeline(self.org_id, Target.of_version(1)).model_dump()
         with self.search() as send:
             rag.evaluate(self.org_id, Target.of_version(1), "How long?", settings)
         self.assertEqual(self.offered(), {"retrieve_knowledge"})
         send.assert_not_called()
-        self.assertFalse([r for r in self.sent if b"tools/call" in r.content])
+        self.assertFalse(self.sent)
         self.assertEqual(rag.evaluation_conditions(self.org_id, Target.of_version(1), rag.versions.pipeline(
             self.org_id, Target.of_version(1)))["tools"], "knowledge_only")
 
@@ -387,11 +430,15 @@ from app.schemas.web import MAX_CALLS, VersionTools
 from app.tools.policy import KNOWLEDGE_ONLY, ToolPolicy
 from app.tools.runtime import Operation
 
-OPERATION = {"connector_id": "a" * 32, "connector_name": "Orders", "kind": "mcp", "name": "lookup",
+OPERATION = {"connector_id": "a" * 32, "connector_name": "Orders", "kind": "api", "name": "lookup",
              "definition": {"description": "Read", "parameters": {"type": "object"}}}
 
 
 @pytest.mark.parametrize("bad", [
+    {"instructions": {"python.test": "Unpublished"}},
+    {"instructions": {"web.scraper": "Inactive"}},
+    {"knowledge": False, "instructions": {"knowledge": "Inactive"}},
+    {"instructions": {"knowledge": "x" * 401}},
     {"web": ["nope"]}, {"web": ["search_web", "search_web"]}, {"web_call_limit": 0}, {"web_call_limit": MAX_CALLS + 1},
     {"web_call_limit": "3"}, {"knowledge": "yes"}, {"extra": 1}, {"operations": [{**OPERATION, "kind": "write"}]},
     {"operations": [OPERATION, OPERATION]}, {"operations": [{**OPERATION, "connector_id": "short"}]},
@@ -405,7 +452,7 @@ def test_frozen_tools_are_validated_like_the_tools_page(bad):
 def test_a_frozen_policy_allows_exactly_what_the_version_chose():
     policy = ToolPolicy.frozen(VersionTools(web=["search_news"], web_call_limit=2, operations=[OPERATION]).model_dump())
     assert (policy.knowledge, policy.web_call_limit, policy.live) == (True, 2, False)
-    assert [choice.operation_id for choice in policy.remote] == [f"mcp.{'a' * 32}.lookup"]
+    assert [choice.operation_id for choice in policy.remote] == [f"api.{'a' * 32}.lookup"]
 
     def operation(kind, operation_id):
         return Operation(operation_id=operation_id, name="x", schema=BaseModel, label="x", provider="p", connection_id="c",
@@ -414,8 +461,8 @@ def test_a_frozen_policy_allows_exactly_what_the_version_chose():
     assert policy.allows(operation("indexed", "knowledge"))
     assert policy.allows(operation("web", "web.contextdev.search_news"))
     assert not policy.allows(operation("web", "web.contextdev.search_web"))
-    assert policy.allows(operation("tool", f"mcp.{'a' * 32}.lookup"))
-    assert not policy.allows(operation("tool", f"mcp.{'a' * 32}.write"))
+    assert policy.allows(operation("tool", f"api.{'a' * 32}.lookup"))
+    assert not policy.allows(operation("tool", f"api.{'a' * 32}.write"))
     assert not policy.allows(operation("tool", "test.days")), "a version has no Python operations"
     assert not KNOWLEDGE_ONLY.allows(operation("web", "web.contextdev.search_news"))
 
@@ -466,7 +513,7 @@ def freezer(live_definition, *, enabled=True, changed=False, gone=False):
 
     from app.services.version_tools import ToolFreezer
 
-    item = SimpleNamespace(id=OPERATION["connector_id"], name="Orders", kind="mcp",
+    item = SimpleNamespace(id=OPERATION["connector_id"], name="Orders", kind="api", instructions={},
                            definitions={} if gone else {"lookup": live_definition},
                            enabled=["lookup"] if enabled else [], changed=["lookup"] if changed else [])
     tools, connectors = MagicMock(), MagicMock()

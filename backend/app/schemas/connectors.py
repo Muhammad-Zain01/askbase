@@ -1,5 +1,7 @@
 from typing import Annotated, Literal
 
+from urllib.parse import urlsplit
+
 from pydantic import (
     AfterValidator,
     BaseModel,
@@ -23,6 +25,23 @@ HeaderName = Annotated[str, Field(pattern=r"^[A-Za-z][A-Za-z0-9-]{0,39}$")]
 
 class StrictInput(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
+
+
+class ToolInstructions(StrictInput):
+    # The longest key is a 128-character Python operation ID prefixed by "python.".
+    name: str = Field(min_length=1, max_length=135)
+    text: str = Field(max_length=400)
+
+    @field_validator("text")
+    @classmethod
+    def clean(cls, text):
+        if any(ord(c) < 32 and c not in "\t\r\n" for c in text):
+            raise ValueError("Use plain text for tool instructions.")
+        return text.strip()
+
+
+class RemoteInstructions(ToolInstructions):
+    revision: str = Field(pattern="^[a-f0-9]{32}$")
 
 
 class DraftSwitch(StrictInput):
@@ -66,9 +85,8 @@ SecretHeaders = Annotated[
 
 
 class CredentialsInput(StrictInput):
-    """New secrets for a connection that stays as it is: an MCP server's bearer token, or a Custom API's headers."""
+    """New secret headers for a connection that stays as it is."""
 
-    token: Token = None
     headers: SecretHeaders = Field(default_factory=dict)
 
 
@@ -89,29 +107,15 @@ class ConnectionInput(StrictInput):
     def endpoint(cls, value):
         if not value.startswith("https://") or "?" in value or "#" in value:
             raise ValueError("Enter a public HTTPS endpoint without query parameters or fragments.")
+        host = (urlsplit(value).hostname or "").lower().rstrip(".")
+        if any(host == d or host.endswith("." + d) for d in ("supabase.com", "supabase.co", "supabase.net")):
+            raise ValueError("Supabase projects cannot be connected this way yet.")
         return cls.fixed(value)
 
     @staticmethod
     def fixed(value: str) -> str:
         return normalize_url(value)
 
-
-class SupabaseInput(ConnectionInput):
-    kind: Literal["supabase"]
-    binding: str = Field(pattern=r"^[a-zA-Z0-9_-]{3,64}$")
-    token: SecretStr = Field(min_length=68, max_length=68)
-
-    @staticmethod
-    def fixed(value):
-        import re
-        if not re.fullmatch(r"https://[a-z0-9]{20}\.supabase\.co/?", value):
-            raise ValueError("Use the hosted Supabase project origin.")
-        return value.rstrip("/")
-
-
-class McpInput(ConnectionInput):
-    kind: Literal["mcp"]
-    token: Token = None
 
 
 class ApiInput(ConnectionInput):
@@ -162,17 +166,9 @@ class ApiInput(ConnectionInput):
 
 
 class RemoteTool(BaseModel):
-    label: str | None = None
-    effect: Literal["read", "write"] | None = None
-    action: str | None = None
-    review: str | None = None
-    stale: bool = False
-    held: bool = False
-    destination: str | None = None
-    channels: list[str] = Field(default_factory=list)
-    members: bool = False
     name: str
     method: Method | None
+    instructions: str = ""
     model_name: str
     description: str
     parameters: dict
@@ -185,10 +181,7 @@ class ConnectorView(BaseModel):
     revision: str
     name: str
     url: str
-    kind: Literal["api", "mcp", "supabase"]
-    object_count: int | None = None
-    offline: bool = False
-    suspended: bool = False
+    kind: Literal["api"]
     fields: list[str]
     headers: list[str]
     tools: list[RemoteTool]

@@ -19,11 +19,11 @@ class VisitorController:
     def about(self, org_id, channel_id):
         return self.service.about(org_id, channel_id)
 
-    def answer(self, org_id, channel_id, body, caller, proof=None):
+    def answer(self, org_id, channel_id, body, caller):
         self.service.open(org_id, channel_id)  # A channel that is off answers 404 and costs nothing.
         self.limiter.hit(f"visitor:{channel_id}", caller)
         return stream_turn(lambda events: self.service.answer(org_id, channel_id, body, events), public=True,
-                           pool=self.pool, proof=proof, visible=self.service.rag.tools.activity_visible(org_id, public=True))
+                           pool=self.pool, visible=self.service.rag.tools.activity_visible(org_id, public=True))
 
     def set_presence(self, org_id, channel_id, exchange_id, body):
         self.service.set_presence(org_id, channel_id, exchange_id, body)

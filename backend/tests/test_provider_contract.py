@@ -41,12 +41,17 @@ class ProviderContractTests(AssistantCase):
 
     def test_native_draft_version_usage_and_pin(self):
         self.go_live()
+        self.client.put(self.base + "/tools/instructions", json={
+            "name": "knowledge", "text": "Find return policies."}).raise_for_status()
         self.publish_ingestion.reset_mock()
         key = self.create_key()["key"]
         for name in NATIVE_MODELS:
             self.switch(name)
             reply = chat_result(self.client.post(self.base + "/chat", json={"question": "How long?"}))
             assert reply["citations"] and "30 days" in reply["answer"]
+            tool = self.provider.native_requests[-1][1]["tools"][0]
+            declaration = tool if name == "anthropic" else tool["functionDeclarations"][0]
+            assert "Find return policies." in declaration["description"]
             assert self.client.post(self.base + "/versions", json=named()).status_code == 201
             assert self.respond(key).json()["citations"]
             with self.database() as db:

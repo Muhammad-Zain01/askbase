@@ -28,7 +28,6 @@ class SaveOverrides(BaseModel):
 
 
 class OperationChoice(BaseModel):
-    review: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
     model_config = ConfigDict(extra="forbid")
     connector_id: str = Field(pattern=r"^[a-f0-9]{32}$")
     name: str = Field(min_length=1, max_length=128)
@@ -99,14 +98,11 @@ class VersionUpdate(BaseModel):
 
 
 class VersionOperation(BaseModel):
-    review: str | None = Field(None, exclude_if=lambda v: v is None)
-    label: str | None = Field(None, exclude_if=lambda v: v is None)
-    effect: str | None = Field(None, exclude_if=lambda v: v is None)
     connector_id: str
     connector_name: str
     kind: str
     name: str
-    # The HTTP method of a Custom API operation. An MCP tool has none.
+    # The HTTP method of a Custom API operation.
     method: str | None
 
 
@@ -122,12 +118,8 @@ class VersionToolsView(BaseModel):
     def of(cls, tools: dict) -> "VersionToolsView":
         frozen = VersionTools.model_validate(tools)
         return cls(knowledge=frozen.knowledge, web=list(frozen.web), web_call_limit=frozen.web_call_limit,
-                   operations=[VersionOperation(**item.model_dump(exclude={"definition"}),
-                                                review=item.definition.get("review") if item.kind == "supabase" else None,
-                                                label=item.definition["spec"]["label"] if item.kind == "supabase" else None,
-                                                effect=item.definition.get("effect") if item.kind == "supabase" else None,
-                                                method=(item.definition["spec"]["target"]["action"].upper()
-                                                        if item.kind == "supabase" else item.definition.get("request", {}).get("method")))
+                   operations=[VersionOperation(**item.model_dump(exclude={"definition", "instructions"}),
+                                                method=item.definition.get("request", {}).get("method"))
                                for item in frozen.operations])
 
 

@@ -58,8 +58,6 @@ from app.services.retrieval_service import RetrievalService
 from app.services.settings_service import SettingsService
 from app.services.source_service import SourceService
 from app.services.tool_service import ToolService
-from app.services.supabase_service import SupabaseService
-from app.services.supabase_actions import SupabaseActions
 from app.services.usage_pricing import PriceBook
 from app.services.usage_service import UsageRecorder
 from app.services.visitor_service import VisitorService
@@ -145,8 +143,6 @@ def shared_services(config: Settings) -> Generator[Services, None, None]:
         members = MemberService(member_records)
         retrieval = RetrievalService(models, versions, vectors)
         tools = ToolService(providers, tool_records, members, web_limit, connector_records, retrieval, usage, channel_records)
-        tools.supabase = SupabaseService(tools, config.supabase_tools)
-        tools.actions = SupabaseActions(tools)
         rag = RagService(models, retrieval, tools, usage)
         ingestion = IngestionService(DocumentService(config), models, vectors, records, config, settings)
         sources = SourceService(SourceRepository(engine), ingestion, tools)

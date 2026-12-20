@@ -1,4 +1,4 @@
-"""Translate a small reviewed subset of MCP tools and typed HTTPS requests to AskBase operations."""
+"""Translate typed HTTPS requests to AskBase operations."""
 
 import asyncio
 import hashlib
@@ -7,80 +7,19 @@ import math
 import re
 import unicodedata
 from urllib.parse import urljoin, urlsplit
-from contextlib import asynccontextmanager
-from typing import Literal
+from app.tools.remote_schema import input_model
 
 from langchain_core.tools import ToolException
-from langchain_mcp_adapters.sessions import create_session
-from mcp import types
-from mcp.shared.exceptions import McpError
-from pydantic import BaseModel, ConfigDict, Field, create_model
+
+
 
 from app.core.errors import ServiceError
 from app.repositories.base import utc_now
 from app.schemas.connectors import ConnectorView, RemoteTool
 from app.schemas.rag import Citation
-from app.schemas.supabase import browser_grants
 from app.tools import api_request
 from app.tools.outbound import Attempt, ResponseBudget, outbound
 from app.tools.runtime import Operation, ToolGroup
-
-TYPES = {"string": str, "integer": int, "number": float, "boolean": bool}
-
-
-def input_model(schema: dict, *, nullable_defaults=False) -> type[BaseModel]:
-    """Accept flat scalar schemas only. Never silently drop unsupported validation rules."""
-    if not isinstance(schema.get("required", []), list) or not isinstance(schema.get("properties", {}), dict):
-        raise TypeError("Invalid parameter schema.")
-    required = set(schema.get("required", []))
-    fields = {}
-    for key, prop in schema.get("properties", {}).items():
-        if not re.fullmatch(r"[a-zA-Z][a-zA-Z0-9_]{0,39}", key) or key.startswith("model_"):
-            raise ValueError("Unsupported parameter name.")
-        if not isinstance(prop, dict) or hasattr(BaseModel, key):
-            raise ValueError("Unsupported parameter.")
-        kind = TYPES[prop["type"]]
-        limits = {}
-        if kind is str:
-            limits = {"min_length": prop.get("minLength", 0), "max_length": min(500, prop.get("maxLength", 500))}
-            if (
-                not all(type(n) is int and n >= 0 for n in limits.values())
-                or limits["min_length"] > limits["max_length"]
-            ):
-                raise ValueError("Invalid text limits.")
-            if "enum" in prop:
-                choices = prop["enum"]
-                if (
-                    not isinstance(choices, list)
-                    or not 1 <= len(choices) <= 32
-                    or not all(isinstance(c, str) for c in choices)
-                ):
-                    raise ValueError("Unsupported choices.")
-                kind = Literal[tuple(choices)]
-            allowed = {"minLength", "maxLength", "enum"}
-        elif kind in (int, float):
-            bounds = {"minimum": "ge", "maximum": "le", "exclusiveMinimum": "gt", "exclusiveMaximum": "lt"}
-            limits = {field: prop[k] for k, field in bounds.items() if k in prop}
-            if not all(type(n) in (int, float) and math.isfinite(n) for n in limits.values()):
-                raise ValueError("Invalid number limits.")
-            allowed = bounds.keys()
-        else:
-            allowed = set()
-        if prop.keys() - {"type", "default", "title", "description"} - allowed:
-            raise ValueError("Unsupported parameter rule.")
-        description = prop.get("description", "")
-        if not isinstance(description, str):
-            raise TypeError("Invalid parameter description.")
-        fields[key] = (
-            kind | None if nullable_defaults and key not in required else kind,
-            Field(... if key in required else None, description=description[:240] or None, **limits),
-        )
-    if not required <= fields.keys() or len(fields) > 12:
-        raise ValueError("Unsupported parameters.")
-    return create_model(
-        "RemoteInput", __config__=ConfigDict(extra="forbid", strict=True, allow_inf_nan=False), **fields
-    )
-
 
 def api_definition(body):
     """The one operation of a Custom API. Its `request` is everything that decides what is sent, and never a secret
@@ -110,28 +49,6 @@ def api_definition(body):
     return {name: {"description": body.description, "parameters": schema, "fields": body.fields, "request": request}}
 
 
-def mcp_definition(tool):
-    hints = tool.annotations
-    if not hints or hints.readOnlyHint is not True or hints.destructiveHint is True:
-        return None
-    if not re.fullmatch(r"[a-zA-Z0-9_.-]{1,64}", tool.name):
-        return None
-    schema = tool.inputSchema
-    if schema.get("type") != "object" or len(json.dumps(schema)) > 4096:
-        return None
-    if schema.keys() - {"type", "properties", "required", "title", "description", "additionalProperties"}:
-        return None
-    try:
-        input_model(schema)
-    except (ValueError, TypeError, KeyError, AttributeError, OverflowError):
-        return None
-    return {
-        "parameters": schema,
-        "description": (tool.description or tool.name).strip()[:400] or tool.name,
-        "digest": hashlib.sha256(json.dumps(tool.model_dump(mode="json"), sort_keys=True).encode()).hexdigest(),
-    }
-
-
 def protect_secrets(value, secrets):
     """Refuse any value that contains a credential. Compared before JSON escaping, so quotes in a secret still match."""
     secrets = [secret for secret in secrets if secret]
@@ -146,45 +63,6 @@ def protect_secrets(value, secrets):
             protect_secrets(item, secrets)
     elif isinstance(value, str) and any(secret in value for secret in secrets):
         raise ServiceError(502, "The service returned its own credential. Check the integration.")
-
-
-async def discover(session, token):
-    definitions = {}
-    seen = set()
-    cursor = None
-    for _ in range(4):
-        page = await session.list_tools(params=types.PaginatedRequestParams(cursor=cursor))
-        for tool in page.tools:
-            if tool.name in seen or len(seen) >= 64:
-                raise ServiceError(422, "Use a smaller MCP catalog with unique names.")
-            seen.add(tool.name)
-            if definition := mcp_definition(tool):
-                definitions[tool.name] = {**definition, "requires_token": bool(token)}
-        cursor = page.nextCursor
-        if not cursor:
-            if len(definitions) > 20:
-                raise ServiceError(422, "Use a server with at most 20 compatible tools.")
-            protect_secrets(definitions, [token])
-            return definitions
-    raise ServiceError(422, "Use an MCP catalog with at most four pages.")
-
-
-@asynccontextmanager
-async def mcp_session(url, token, check):
-    async with outbound(url, token, check, mcp=True) as client:
-        try:
-            async with create_session(
-                {"transport": "streamable_http", "url": url, "httpx_client_factory": lambda **kwargs: client}
-            ) as session:
-                await session.initialize()
-                yield session
-        except McpError:
-            raise ServiceError(502, "The MCP server rejected the request.") from None
-
-
-async def list_tools(url, token, check):
-    async with mcp_session(url, token, check) as session:
-        return await discover(session, token)
 
 
 def same_origin(url, location):
@@ -299,37 +177,21 @@ def model_name(item, name):
     return f"{item.kind}_{slug}_{digest}"
 
 
-def api_operation(item):
-    """The one operation of a Custom API connection, or nothing for an MCP server."""
-    return next(iter(item.definitions.values())) if item.kind == "api" else None
-
-
 def view(item):
-    api = api_operation(item)
+    api = next(iter(item.definitions.values()))
     return ConnectorView(
         id=item.id,
         revision=item.revision,
         name=item.name,
         url=item.url,
         kind=item.kind,
-        object_count=(item.gateway if item.kind == "supabase" else {}).get("count"),
-        offline=item.kind == "supabase" and item.gateway.get("offline", False),
-        suspended=(item.gateway if item.kind == "supabase" else {}).get("suspended", False),
-        fields=api["fields"] if api else [],
-        headers=api["request"]["headers"] if api else [],
+        fields=api["fields"],
+        headers=api["request"]["headers"],
         tools=[
             RemoteTool(
                 name=name,
-                label=definition.get("spec", {}).get("label"),
-                action=definition.get("spec", {}).get("target", {}).get("action"),
-                effect=definition.get("effect"),
-                review=definition.get("review"),
-                channels=browser_grants(item.gateway if item.kind == "supabase" else None, definition),
-                members=definition.get("spec", {}).get("members", False),
-                destination=definition.get("spec", {}).get("target", {}).get("name"),
-                held=item.kind == "supabase" and name in item.gateway.get("held", []),
-                stale=item.kind == "supabase" and name in item.gateway.get("stale", []),
-                method=definition["request"]["method"] if api else None,
+                method=definition["request"]["method"],
+                instructions=item.instructions.get(name, ""),
                 model_name=model_name(item, name),
                 enabled=name in item.enabled,
                 changed=name in item.changed,
@@ -346,7 +208,7 @@ def remote_operation(turn, service, item, choice, question):
     the choice's definition, and a call is refused unless the connector still matches it."""
     name = choice.name
     definition = choice.definition if choice.definition is not None else item.definitions[name]
-    write = item.kind == "api" and definition["request"]["method"] != "GET"
+    write = definition["request"]["method"] != "GET"
 
     def check():
         if turn.events:
@@ -361,57 +223,38 @@ def remote_operation(turn, service, item, choice, question):
                 continue  # Only a read takes one.
             if not stated(value, question):
                 raise ToolException("Ask the user for the exact lookup value before sending it to this service.")
-        if item.kind == "api":
-            try:
-                api_request.build(definition["request"], args.model_dump(exclude_none=True))
-            except ServiceError as exc:
-                raise ToolException(exc.detail) from None
+        try:
+            api_request.build(definition["request"], args.model_dump(exclude_none=True))
+        except ServiceError as exc:
+            raise ToolException(exc.detail) from None
         return args.model_dump_json()
 
     async def execute(args):
         service.limiter.hit("connectors", turn.org_id)
         # Rotation leaves a reviewed definition valid. Resolve its credentials now,
-        # then fail closed if they change again during DNS, redirects or MCP setup.
+        # then fail closed if they change again during DNS or redirects.
         live = check()
         if not credentials_available(live, definition):
             raise ServiceError(409, "The connection needs credentials.")
 
         def before_send():
             current = check()
-            if (current.encrypted_headers, current.encrypted_token) != (live.encrypted_headers, live.encrypted_token):
+            if current.encrypted_headers != live.encrypted_headers:
                 raise ServiceError(409, "The connection credentials changed. Try again.")
 
-        token = service.providers.decrypt(live.encrypted_token) if live.encrypted_token else None
         params = args.model_dump(exclude_none=True)
-        if item.kind == "api":
-            headers = json.loads(service.providers.decrypt(live.encrypted_headers)) if live.encrypted_headers else {}
-            if set(headers) != set(definition["request"]["headers"]):
-                raise ServiceError(409, "The connection needs credentials.")
+        headers = json.loads(service.providers.decrypt(live.encrypted_headers)) if live.encrypted_headers else {}
+        if set(headers) != set(definition["request"]["headers"]):
+            raise ServiceError(409, "The connection needs credentials.")
 
-            def changed():
-                turn.write_sent = True
+        def changed():
+            turn.write_sent = True
 
-            selected = await api_call(definition, headers, params, before_send, changed)
-            text = json.dumps(selected, ensure_ascii=False)
-        else:
-            async with mcp_session(live.url, token, before_send) as session:
-                current = await discover(session, token)
-                if current.get(name) != definition:
-                    if choice.definition is None:
-                        # Only Draft chat updates the Tools page. A published turn refuses and leaves it as it is.
-                        service.connectors.refresh(turn.org_id, item, current)
-                    raise ServiceError(409, "This tool changed and is unavailable until it is reviewed.")
-                result = await session.call_tool(name, params)
-                if result.isError:
-                    raise ServiceError(502, "The MCP tool failed.")
-                text = "\n".join(block.text for block in result.content if block.type == "text")
-                if not text and result.structuredContent:
-                    protect_secrets(result.structuredContent, [token])
-                    text = json.dumps(result.structuredContent, ensure_ascii=False)
+        selected = await api_call(definition, headers, params, before_send, changed)
+        text = json.dumps(selected, ensure_ascii=False)
         if not write:
             # A write was already made: a check that fails now must not report it as failed.
             check()
-            protect_secrets(text, [token])
         if not text.strip():
             return []
         return [
@@ -451,9 +294,7 @@ def remote_operation(turn, service, item, choice, question):
 
 
 def credentials_available(item, definition):
-    if item.kind == "api":
-        return not definition["request"]["headers"] or bool(item.encrypted_headers)
-    return not definition.get("requires_token") or bool(item.encrypted_token)
+    return not definition["request"]["headers"] or bool(item.encrypted_headers)
 
 
 def remote_group(turn, service, question, policy):
@@ -462,13 +303,10 @@ def remote_group(turn, service, question, policy):
     operations = [
         remote_operation(turn, service, connectors[choice.connector_id], choice, question)
         for choice in policy.remote
-        if choice.kind != "supabase" and choice.connector_id in connectors and choice.name in connectors[choice.connector_id].definitions
+        if choice.connector_id in connectors and choice.name in connectors[choice.connector_id].definitions
         and credentials_available(connectors[choice.connector_id],
                                   choice.definition or connectors[choice.connector_id].definitions[choice.name])
     ]
-    if any(c.kind == "supabase" for c in policy.remote):
-        from app.tools.supabase_runtime import bind
-        operations.extend(bind(turn, service, connectors, policy, question))
     return ToolGroup(
         operations,
         limits={"remote": 2},

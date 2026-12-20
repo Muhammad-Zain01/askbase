@@ -1,4 +1,3 @@
-import {reviewFor} from '@/lib/api/review';
 import {useEffect, useCallback, useMemo, useReducer, useRef, type ReactNode} from 'react';
 import type {Target} from '@/features/versions/target';
 import {useSessions} from '@/features/sessions/sessions-context';
@@ -46,7 +45,7 @@ export function ChatProvider({children}: {children: ReactNode}) {
       try {
         const result = await askQuestion(orgId, question, key === NEW_CONVERSATION ? null : key, target, controller.signal,
           (activity) => dispatch({type: 'progress', key, activity}));
-        const answer: ChatMessage = {review: reviewFor(result), id: result.messageId, role: 'assistant', content: result.answer, citations: result.citations, retrieval: result.retrieval};
+        const answer: ChatMessage = {id: result.messageId, role: 'assistant', content: result.answer, citations: result.citations, retrieval: result.retrieval};
         dispatch({type: 'send-succeeded', key, sessionId: result.sessionId, answer});
         // The session is new, or has moved to the top of the list.
         refreshSessions();

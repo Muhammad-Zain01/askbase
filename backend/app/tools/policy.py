@@ -3,7 +3,7 @@
 The workspace Draft follows the Tools page switches, which stay authoritative and are rechecked at dispatch. A turn
 on a version uses that version's frozen tools. Everything else, evaluations included, reads the knowledge only.
 """
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from app.schemas.web import VersionTools
 from app.tools.runtime import Operation
@@ -18,6 +18,7 @@ class RemoteChoice:
     kind: str
     name: str
     revision: str | None = None
+    instructions: str = ""
     definition: dict | None = None
 
     @property
@@ -27,6 +28,7 @@ class RemoteChoice:
 
 @dataclass(frozen=True)
 class ToolPolicy:
+    instructions: dict[str, str] = field(default_factory=dict)
     knowledge: bool = True
     # The web capabilities the turn may use, when an active verified provider serves them.
     web: frozenset[str] = frozenset()
@@ -42,10 +44,24 @@ class ToolPolicy:
         """A version's tools. They were validated when the version was made and never change afterwards."""
         tools = VersionTools.model_validate(tools)
         return cls(
+            instructions=tools.instructions,
             knowledge=tools.knowledge, web=frozenset(tools.web), web_call_limit=tools.web_call_limit,
-            remote=tuple(RemoteChoice(item.connector_id, item.kind, item.name, definition=item.definition)
+            remote=tuple(RemoteChoice(item.connector_id, item.kind, item.name, definition=item.definition,
+                                      instructions=item.instructions or "")
                          for item in tools.operations),
         )
+
+    def guidance(self, operation: Operation) -> str:
+        if operation.kind == "indexed":
+            key = "knowledge"
+        elif operation.kind == "web":
+            key = "web." + operation.operation_id.rsplit(".", 1)[-1]
+        else:
+            for choice in self.remote:
+                if choice.operation_id == operation.operation_id:
+                    return choice.instructions
+            key = "python." + operation.operation_id
+        return self.instructions.get(key, "")
 
     def allows(self, operation: Operation) -> bool:
         if operation.kind == "indexed":

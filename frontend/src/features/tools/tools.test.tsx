@@ -40,8 +40,7 @@ it('offers a single Web search tool before configuration', () => {
   const html = renderToStaticMarkup(<ToolChoices added={false} onSelect={() => {}} />);
   expect(html).toContain('Web search');
   expect(html).toContain('Custom API');
-  expect(html).toContain('MCP server');
-  expect(html.match(/<button/g)).toHaveLength(3);
+  expect(html.match(/<button/g)).toHaveLength(2);
   expect(html).not.toContain('combobox');
   expect(html).not.toContain('role="switch"');
 });
@@ -49,7 +48,7 @@ it('offers a single Web search tool before configuration', () => {
 it('groups active capabilities in one row and makes reader-only access explicit', () => {
   const list = (data: ToolCatalog) => renderToStaticMarkup(
     <MemoryRouter>
-      <ToolsTable catalog={data} busy={false} onToggle={() => {}} onRemove={() => {}} />
+      <ToolsTable reload={() => {}} catalog={data} busy={false} onToggle={() => {}} onRemove={() => {}} />
     </MemoryRouter>,
   );
   expect(list(catalog)).toContain('Knowledge retrieval');
@@ -126,7 +125,7 @@ it('only shows the credit cap for Firecrawl and shows limits for selected action
 
 it('shows independent draft switches for built-in, Python and remote tools with identical names', () => {
   const connector = {
-    id: 'one', kind: 'mcp' as const, name: 'Support', url: 'https://support.example.org/mcp', revision: 'r1', fields: [], headers: [],
+    id: 'one', kind: 'api' as const, name: 'Support', url: 'https://support.example.org/x', revision: 'r1', fields: [], headers: [],
     tools: [{name: 'lookup', method: null, description: 'Read status', model_name: 'support_lookup', enabled: false, changed: true, parameters: {}}],
   };
   const data = {...catalog, knowledge_enabled: false, web_enabled: false, search_web: firecrawl.id,
@@ -135,7 +134,7 @@ it('shows independent draft switches for built-in, Python and remote tools with 
   };
   const html = renderToStaticMarkup(
     <MemoryRouter>
-      <ToolsTable catalog={data} busy={false} onToggle={() => {}} onRemove={() => {}} />
+      <ToolsTable reload={() => {}} catalog={data} busy={false} onToggle={() => {}} onRemove={() => {}} />
     </MemoryRouter>,
   );
   expect(html.match(/role="switch"/g)).toHaveLength(5);
@@ -143,6 +142,7 @@ it('shows independent draft switches for built-in, Python and remote tools with 
   expect(html).toContain('Support lookup in draft chat');
   expect(html).toContain('Sales lookup in draft chat');
   expect(html).toContain('Day count in draft chat');
+  expect(html).toContain('Model instructions for Day count');
   expect(html).toContain('Versions only');
   expect(html).toContain('Definition changed');
   expect(html).toContain('Verified');

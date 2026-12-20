@@ -11,3 +11,6 @@
 .DS_Store
 .playwright-mcp/
 .claude/
+
+# Python release checks
+/deploy/__pycache__/
