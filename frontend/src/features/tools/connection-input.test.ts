@@ -10,11 +10,6 @@ const base = {name: ' Orders ', url: 'https://orders.example.org/x', token: ' ',
 const api = {...base, description: 'Look up', fields: 'status, eta'};
 const rows = (changes: Partial<ApiRows> = {}): ApiRows => ({method: 'GET', parameters: [], headers: [], ...changes});
 
-it('trims an MCP server and sends no empty token', () => {
-  expect(connectionInput('mcp', form(base), rows())).toEqual({name: 'Orders', url: 'https://orders.example.org/x', token: undefined, shared: true, kind: 'mcp'});
-  expect(connectionInput('api', form({...api, token: 'ignored'}), rows())).not.toHaveProperty('token');
-});
-
 it('types the parameters and samples of a read, and sends them as a query', () => {
   const input = connectionInput('api', form({...api, key1: 'number', sample1: '12', key2: 'rush', sample2: 'true'}),
     rows({parameters: [{id: 1, type: 'integer', place: 'body'}, {id: 2, type: 'boolean', place: 'query'}]}));

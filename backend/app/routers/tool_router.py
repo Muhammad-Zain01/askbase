@@ -1,6 +1,4 @@
-from typing import Annotated
-
-from fastapi import APIRouter, Body, Query
+from fastapi import APIRouter
 
 
 from app.dependencies import ORG_PREFIX, AdminAccess, AdminOrgId
@@ -10,11 +8,9 @@ from app.schemas.connectors import (
     ConnectionResult,
     CredentialsInput,
     DraftSwitch,
-    McpInput,
     RemoteInstructions,
     RemoteSwitch,
     ToolInstructions,
-    Hold,
 )
 from app.schemas.tools import Connection, ConnectionCheck, Policy
 
@@ -41,21 +37,11 @@ def switch(access: AdminAccess, body: DraftSwitch, tools: ToolsDep):
     tools.switch(access.org_id, access.user["id"], body)
 
 
-@router.post("/tools/connectors/test")
-def probe(access: AdminAccess, body: McpInput, tools: ToolsDep):
-    return tools.probe_mcp(access.org_id, access.user["id"], body)
-
-
 @router.post("/tools/connectors", status_code=201, response_model=ConnectionResult)
 def connect_remote(
-    access: AdminAccess, tools: ToolsDep, body: Annotated[McpInput | ApiInput, Body(discriminator="kind")]
+    access: AdminAccess, tools: ToolsDep, body: ApiInput
 ):
     return tools.connect_remote(access.org_id, access.user["id"], body)
-
-
-@router.post("/tools/connectors/{identifier}/refresh", status_code=204)
-def refresh_remote(access: AdminAccess, identifier: str, tools: ToolsDep):
-    tools.refresh_remote(access.org_id, access.user["id"], identifier)
 
 
 @router.put("/tools/connectors/{identifier}/credentials", status_code=204)
@@ -91,6 +77,3 @@ def disconnect(org_id: AdminOrgId, name: str, tools: ToolsDep):
 @router.post("/settings/integrations/{name}/test", status_code=204)
 def test_connection(org_id: AdminOrgId, name: str, body: ConnectionCheck, tools: ToolsDep):
     tools.test(org_id, name, body.url or body.query, body.capability)
-@router.put("/tools/connectors/{identifier}/access", status_code=204)
-def hold_connection(org_id: AdminOrgId, identifier: str, body: Hold, tools: ToolsDep):
-    tools.connectors.restrict(org_id, identifier, body.revision, body.suspended)

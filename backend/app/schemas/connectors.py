@@ -1,5 +1,7 @@
 from typing import Annotated, Literal
 
+from urllib.parse import urlsplit
+
 from pydantic import (
     AfterValidator,
     BaseModel,
@@ -12,7 +14,7 @@ from pydantic import (
 )
 
 from app.services.website_crawler import normalize_url
-from app.tools import api_request, remote_scope
+from app.tools import api_request
 
 Parameter = Annotated[str, Field(pattern=r"^[a-zA-Z][a-zA-Z0-9_]{0,39}$")]
 Scalar = str | int | float | bool
@@ -83,9 +85,8 @@ SecretHeaders = Annotated[
 
 
 class CredentialsInput(StrictInput):
-    """New secrets for a connection that stays as it is: an MCP server's bearer token, or a Custom API's headers."""
+    """New secret headers for a connection that stays as it is."""
 
-    token: Token = None
     headers: SecretHeaders = Field(default_factory=dict)
 
 
@@ -106,24 +107,15 @@ class ConnectionInput(StrictInput):
     def endpoint(cls, value):
         if not value.startswith("https://") or "?" in value or "#" in value:
             raise ValueError("Enter a public HTTPS endpoint without query parameters or fragments.")
-        return normalize_url(remote_scope.endpoint(value))
+        host = (urlsplit(value).hostname or "").lower().rstrip(".")
+        if any(host == d or host.endswith("." + d) for d in ("supabase.com", "supabase.co", "supabase.net")):
+            raise ValueError("Supabase projects cannot be connected this way yet.")
+        return cls.fixed(value)
 
+    @staticmethod
+    def fixed(value: str) -> str:
+        return normalize_url(value)
 
-
-class McpInput(ConnectionInput):
-    headers: SecretHeaders = Field(default_factory=dict)
-    preview: str | None = Field(None, pattern="^[a-f0-9]{32}$")
-
-    @model_validator(mode="after")
-    def auth_mode(self):
-        remote_scope.approved_headers(self.headers)
-        if self.headers and self.token:
-            raise ValueError("Choose a token or headers.")
-        return self
-
-
-    kind: Literal["mcp"]
-    token: Token = None
 
 
 class ApiInput(ConnectionInput):
@@ -174,9 +166,6 @@ class ApiInput(ConnectionInput):
 
 
 class RemoteTool(BaseModel):
-    label: str | None = None
-    effect: Literal["read", "write"] | None = None
-    review: str | None = None
     name: str
     method: Method | None
     instructions: str = ""
@@ -187,26 +176,12 @@ class RemoteTool(BaseModel):
     changed: bool
 
 
-class SourceView(BaseModel):
-    name: str
-    effect: Literal["read", "write", "destructive", "unsupported", "unknown"]
-    reason: str
-    digest: str
-    parameters: dict
-    description: str
-    fields: list[str]
-    request: dict | None = None
-
-
 class ConnectorView(BaseModel):
-    sources: list[SourceView] = Field(default_factory=list)
-    inventory_id: str | None = None
     id: str
     revision: str
     name: str
     url: str
-    kind: Literal["api", "mcp"]
-    suspended: bool = False
+    kind: Literal["api"]
     fields: list[str]
     headers: list[str]
     tools: list[RemoteTool]
@@ -215,8 +190,3 @@ class ConnectorView(BaseModel):
 class ConnectionResult(BaseModel):
     connector: ConnectorView
     preview: dict[str, Scalar] | None
-
-
-class Hold(StrictInput):
-    revision: str = Field(pattern=r"^[a-f0-9]{32}$")
-    suspended: bool

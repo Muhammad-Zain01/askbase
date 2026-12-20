@@ -11,7 +11,7 @@ import {Card, CardHeader} from '@/ui/card';
 
 /**
  * The organization's connections. Each row opens the tool page where that connection is set up, tested and switched
- * on; connecting a new MCP server or Custom API opens its page when it is saved.
+ * on; connecting a new Custom API opens its page when it is saved.
  */
 export function Integrations() {
   const org = useOrgId();
@@ -51,7 +51,7 @@ export function Integrations() {
         {data?.connectors.map((connector) => (
           <div key={connector.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
             <span className="break-all text-sm font-medium">{connector.name}</span>
-            <span className="text-xs text-muted">{connector.kind === 'mcp' ? 'MCP server' : 'Custom API'}</span>
+            <span className="text-xs text-muted">Custom API</span>
             <Badge dot tone="neutral">{connector.tools.filter((t) => t.enabled).length} of {connector.tools.length} on</Badge>
             <Link className={buttonVariants({variant: 'outline', size: 'sm', className: 'ml-auto'})}
               to={connectorPath(connector)} aria-label={'Manage ' + connector.name}>Manage</Link>

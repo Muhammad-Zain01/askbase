@@ -5,7 +5,7 @@ from time import time
 from sqlalchemy import delete, select
 
 from app.core.errors import ServiceError
-from app.models.tools import ConnectorPreview, DraftConnector, with_instruction
+from app.models.tools import DraftConnector, with_instruction
 from app.repositories.base import OrgRepository
 
 
@@ -80,49 +80,11 @@ class ConnectorRepository(OrgRepository):
                 enabled.discard(change.name)
             item.enabled = sorted(enabled)
 
-    def expire_previews(self, org):
-        with self.write(org) as db:
-            db.execute(delete(ConnectorPreview).where(ConnectorPreview.org_id == org, ConnectorPreview.expires <= time()))
-
-    def preview(self, org, user, encrypted):
-        identifier = uuid4().hex
-        with self.write(org) as db:
-            db.execute(delete(ConnectorPreview).where(ConnectorPreview.org_id == org,
-                                                      ConnectorPreview.expires <= time()))
-            db.add(ConnectorPreview(org_id=org, actor=user, id=identifier, encrypted=encrypted, expires=int(time()) + 300))
-        return identifier
-
-    def consume(self, org, user, identifier):
-        with self.write(org) as db:
-            value = db.scalar(delete(ConnectorPreview).where(
-                ConnectorPreview.org_id == org, ConnectorPreview.actor == user,
-                ConnectorPreview.id == identifier, ConnectorPreview.expires > time()
-            ).returning(ConnectorPreview.encrypted))
-            if not value:
-                raise ServiceError(409, "Test this connection again.")
-            return value
-
-    def refresh(self, org, previous, inventory, *, rotation=None):
-        with self.write(org) as db:
-            item = self._get(db, org, previous.id, previous.revision)
-            if rotation is not None:
-                item.encrypted_token, item.encrypted_headers = rotation
-                item.generation = uuid4().hex
-            if rotation is not None or inventory != item.inventory:
-                stale = {key for key, tool in item.definitions.items()
-                         if rotation is not None or inventory.get(tool["source"]) != tool["upstream"]}
-                item.changed = sorted(stale | set(item.changed))
-                item.enabled = [key for key in item.enabled if key not in stale]
-                item.instructions = {k: v for k, v in item.instructions.items() if k not in stale}
-                item.inventory = inventory
-                item.revision = uuid4().hex
+    def replace_credentials(self, org_id, identifier, encrypted_headers):
+        """Only the secrets: the id, definition, revision, switches and review state stay, and so do the versions."""
+        with self.write(org_id) as db:
+            self._get(db, org_id, identifier).encrypted_headers = encrypted_headers
 
     def remove(self, org_id, identifier):
         with self.write(org_id) as db:
             db.delete(self._get(db, org_id, identifier))
-
-    def restrict(self, org, identifier, revision, suspended):
-        with self.write(org) as db:
-            item = self._get(db, org, identifier, revision)
-            item.suspended = suspended
-            item.revision = uuid4().hex

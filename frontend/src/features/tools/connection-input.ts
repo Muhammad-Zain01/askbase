@@ -17,7 +17,6 @@ export function connectionInput(kind: Connector['kind'], form: FormData, {method
   const read = (key: string) => String(form.get(key) ?? '').trim();
   const base = {name: read('name'), url: read('url'), shared: form.has('shared')};
   const headers = secretHeaders(form, headerRows);
-  if (kind === 'mcp') return {...base, kind, token: read('token') || undefined, ...(headerRows.length && {headers})};
   const parameters: Record<string, ParameterType> = {};
   const sample: Record<string, number | boolean | string> = {};
   const query: string[] = [];

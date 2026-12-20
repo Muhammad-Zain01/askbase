@@ -34,7 +34,7 @@ export function PublishSummary({assistant, channels, source, values, options}: {
   const tools = [
     ...(values.tools.knowledge ? ['Knowledge'] : []),
     ...options.web.filter(item => values.tools.web.includes(item.id)).map(item => item.name),
-    ...options.operations.filter(item => values.tools.operations.includes(item.key)).map(item => `${item.connectorName} · ${item.method} ${item.label ?? item.name}`),
+    ...options.operations.filter(item => values.tools.operations.includes(item.key)).map(item => `${item.connectorName} · ${item.method} ${item.name}`),
   ];
   return (
     <section aria-label="Publication summary" className="space-y-2 rounded-lg border border-border bg-surface-alt p-4 text-xs text-muted wrap-anywhere">
@@ -46,11 +46,6 @@ export function PublishSummary({assistant, channels, source, values, options}: {
       {instructions ? <details><summary className="cursor-pointer font-medium text-fg">Review instructions</summary>
         <p className="mt-1 whitespace-pre-wrap">{instructions}</p></details> : <p>No additional instructions</p>}
       <p>Selected tools · {tools.join(', ') || 'None'}</p>
-      {options.operations.filter(o => o.audience && values.tools.operations.includes(o.key)).map(o => {
-        const web = channels.filter(c => o.audience?.channels.includes(c.id)).map(c => c.name);
-        return <p key={o.key}>{o.label} · {o.audience?.members ? 'Workspace members' : 'Administrators'}
-          {web.length > 0 && ' · Eligible Web chats and widgets when serving this version: ' + web.join(', ')}</p>;
-      })}
       <ChannelImpact channels={channels} />
     </section>
   );

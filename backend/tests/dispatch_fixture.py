@@ -154,5 +154,5 @@ def check_offers(case: str, requests: list) -> None:
     if case == "E3-D":
         mixed, *protected = offered
         assert {"day_count", "retrieve_knowledge", "search_web"} <= mixed
-        assert len(mixed) == 5 and all(any(name.startswith(prefix) for name in mixed) for prefix in ("mcp_", "api_"))
+        assert len(mixed) == 5 and sum(name.startswith("api_") for name in mixed) == 2
         assert protected == [{"retrieve_knowledge"}] * 12, protected

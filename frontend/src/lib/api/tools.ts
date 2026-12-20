@@ -27,27 +27,18 @@ const IntegrationSchema = z.object({
   restrict_websites: z.boolean(),
   tested_at: z.string().nullable(),
 });
-/** New secrets for an existing connection: a gateway or MCP token, or a Custom API's secret headers. Write only. */
-export type CredentialsInput = {token: string} | {headers: Record<string, string>};
+/** New secrets for an existing connection: a Custom API's secret headers. Write only. */
+export type CredentialsInput = {headers: Record<string, string>};
 
 export const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] as const;
 export type Method = (typeof METHODS)[number];
 
-const SourceSchema = z.object({
-  name: z.string(), description: z.string(), parameters: z.record(z.string(), z.unknown()),
-  digest: z.string(), reason: z.string(), fields: z.array(z.string()),
-  effect: z.enum(['read', 'write', 'unknown', 'destructive', 'unsupported']),
-  request: z.record(z.string(), z.unknown()).nullish(),
-});
-export type RemoteSource = z.infer<typeof SourceSchema>;
 const ConnectorSchema = z.object({
-  sources: z.array(SourceSchema).optional(), inventory_id: z.string().nullish(),
   id: z.string(), name: z.string(), revision: z.string(), url: z.string(),
-  kind: z.enum(['api', 'mcp']), suspended: z.boolean().optional(), fields: z.array(z.string()),
+  kind: z.enum(['api']), fields: z.array(z.string()),
   /** The names of a Custom API's secret headers. Their values are never returned. */
   headers: z.array(z.string()),
   tools: z.array(z.object({
-    label: z.string().nullish(), effect: z.enum(['read', 'write']).nullish(), action: z.string().nullish(),
     channels: z.array(z.string()).optional(), members: z.boolean().optional(),
     held: z.boolean().optional(), destination: z.string().nullish(),
     review: z.string().nullish(), stale: z.boolean().optional(),
@@ -63,7 +54,6 @@ const ResultSchema = z.object({
 export type Connector = z.infer<typeof ConnectorSchema>;
 export type ParameterType = 'integer' | 'number' | 'string' | 'boolean';
 export type ConnectorInput = {name: string; url: string; shared: boolean} & (
-  | {kind: 'mcp'; token?: string; headers?: Record<string, string>; preview?: string}
   | {kind: 'api'; method: Method; description: string; fields: string[]; parameters: Record<string, ParameterType>;
       /** Where each parameter goes. One named in the URL as `{name}` is in the path and in neither list. */
       query: string[]; body: string[]; sample: Record<string, string | number | boolean>; headers: Record<string, string>}
@@ -106,15 +96,9 @@ export function saveInstructions(org: string, name: string, text: string, connec
   const base = connector ? connectors(org) + '/' + encodeURIComponent(connector.id) : orgBase(org) + '/tools';
   return requestNoContent(base + '/instructions', json('PUT', {name, text, revision: connector?.revision}));
 }
-export const probeMcp = (org: string, body: ConnectorInput) =>
-  request(connectors(org) + '/test', json('POST', body), z.object({preview: z.string(), sources: z.array(SourceSchema)}));
-export const suspendConnector = (org: string, item: Connector) =>
-  requestNoContent(connectors(org) + '/' + encodeURIComponent(item.id) + '/access',
-    json('PUT', {revision: item.revision, suspended: !item.suspended}));
+
 export const addConnector = (org: string, body: ConnectorInput) =>
   request(connectors(org), json('POST', body), ResultSchema);
-export const refreshConnector = (org: string, id: string) =>
-  requestNoContent(connectors(org) + '/' + encodeURIComponent(id) + '/refresh', {method: 'POST'});
 export const replaceCredentials = (org: string, id: string, body: CredentialsInput) =>
   requestNoContent(connectors(org) + '/' + encodeURIComponent(id) + '/credentials', json('PUT', body));
 export const removeConnector = (org: string, id: string) =>

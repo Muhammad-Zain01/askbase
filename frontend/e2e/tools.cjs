@@ -7,7 +7,7 @@ module.exports = async function tools({page, origin, org, journey, press, visibl
   const catalog = async () => {
     const response = await page.request.get(endpoint);
     assert.equal(response.status(), 200);
-    assert.doesNotMatch(await response.text(), /fixture-web|fixture-mcp|jsonrpc/);
+    assert.doesNotMatch(await response.text(), /fixture-web/);
     return response.json();
   };
   const control = name => page.getByRole('switch', {name: name + ' in draft chat'});
@@ -105,57 +105,37 @@ module.exports = async function tools({page, origin, org, journey, press, visibl
     assert.deepEqual(saved.origins, ['https://example.org']);
   }
 
-  async function mcp() {
+  async function customApi() {
     await press(page, 'Add tool');
     await checkDrawer(page);
-    await dialog.getByRole('button', {name: /MCP server/}).press('Enter');
-    await checkDrawer(page);
-    await dialog.getByLabel('Bearer token').fill('discard-on-back');
+    await press(dialog, /^Custom API/);
+    await dialog.getByLabel('Connection name').fill('discard-on-back');
     await press(dialog, 'Back');
-    const mcp = dialog.getByRole('button', {name: /^MCP server/});
-    await mcp.and(page.locator(':focus')).waitFor();
-    await mcp.press('Enter');
-    assert.equal(await dialog.getByLabel('Bearer token').inputValue(), '');
+    const choice = dialog.getByRole('button', {name: /^Custom API/});
+    await choice.and(page.locator(':focus')).waitFor();
+    await choice.press('Enter');
+    assert.equal(await dialog.getByLabel('Connection name').inputValue(), '');
     await page.keyboard.press('Escape');
     await page.getByRole('button', {name: 'Add tool', exact: true}).and(page.locator(':focus')).waitFor();
     await press(page, 'Add tool');
-    await press(dialog, /^MCP server/);
+    await press(dialog, /^Custom API/);
     await dialog.getByLabel('Connection name').fill('Orders');
-    await dialog.getByLabel('Endpoint URL').fill('https://orders.example.org/mcp');
-    await dialog.getByLabel('Bearer token').fill('fixture-mcp');
+    await dialog.getByLabel('Endpoint URL').fill('https://orders.example.org/');
+    await dialog.getByLabel('Allowed response fields').fill('state');
+    await dialog.getByLabel('Allowed response fields').press('Enter');
     await dialog.getByRole('checkbox').press('Space');
-    await press(dialog, 'Discover and save');
-    await page.waitForURL(/\/tools\/mcp\/[a-f0-9]+$/);
-    await visible(page, 'Original lookup');
+    await press(dialog, 'Test and save');
+    await page.waitForURL(/\/tools\/custom-api\/[a-f0-9]+$/);
     await page.goto(origin + '/tools');
     const operation = control('Orders lookup');
     assert.equal(await operation.getAttribute('aria-checked'), 'false');
     await operation.press('Enter');
     await page.getByRole('switch', {name: 'Orders lookup in draft chat', checked: true}).waitFor();
-    const [before] = (await catalog()).connectors;
+    const [saved] = (await catalog()).connectors;
     await row('Orders lookup');
     await page.getByRole('menuitem', {name: 'Configure'}).press('Enter');
-    await page.waitForURL(origin + '/tools/mcp/' + before.id);
-    await press(page, 'Refresh tools');
-    await visible(page, 'Definition changed');
-    await page.goto(origin + '/tools');
-    await visible(page, 'Definition changed');
-    assert.equal(await operation.isDisabled(), true);
-    assert.equal(await operation.getAttribute('aria-checked'), 'false');
-    const url = endpoint + '/connectors/' + before.id;
-    const stale = await page.request.patch(url, {data: {name: 'lookup', enabled: true, reviewed: true, revision: before.revision}});
-    assert.equal(stale.status(), 409);
-    assert.equal((await catalog()).connectors[0].tools[0].enabled, false);
-    await row('Orders lookup');
-    await page.getByRole('menuitem', {name: 'Configure'}).press('Enter');
-    await visible(page, 'Changed lookup');
-    assert.doesNotMatch(await page.locator('main').innerText(), /fixture-mcp|fixture-web|jsonrpc|serverInfo/);
-    await press(page, 'Approve and enable lookup');
-    await page.getByText('On', {exact: true}).waitFor();
-    await page.goto(origin + '/tools');
-    assert.equal(await operation.getAttribute('aria-checked'), 'true');
-    assert.equal(await page.getByText('Definition changed').count(), 0);
-    await page.goto(origin + '/tools/mcp/not-a-connection');
+    await page.waitForURL(origin + '/tools/custom-api/' + saved.id);
+    await page.goto(origin + '/tools/custom-api/not-a-connection');
     await visible(page, 'Tool not found');
     await page.goto(origin + '/tools');
   }
@@ -172,7 +152,7 @@ module.exports = async function tools({page, origin, org, journey, press, visibl
     await centered('Evaluation defaults');
     await page.goto(origin + '/settings#integrations');
     await centered('Settings');
-    for (const label of ['Connect MCP server', 'Connect custom API']) {
+    for (const label of ['Connect custom API']) {
       await press(page, label);
       await checkDrawer(page);
       await dialog.getByLabel('Connection name').fill('Unsaved');
@@ -205,7 +185,7 @@ module.exports = async function tools({page, origin, org, journey, press, visibl
     assert.equal(await page.getByRole('link', {name: 'Firecrawl dashboard'}).getAttribute('href'), 'https://www.firecrawl.dev/app/api-keys');
     await page.goto(origin + '/tools');
     await web();
-    await mcp();
+    await customApi();
   }
   await checkLayout(page);
 };

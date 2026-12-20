@@ -10,7 +10,7 @@ const row = {
   point_count: 7,
   in_use: true,
   settings: {chat_model: 'a/b', embedding_model: 'openai/text-embedding-3-small', chunk_size: 1000, chunk_overlap: 150, top_k: 5, instructions: ''},
-  tools: {knowledge: true, web: ['search_news'], web_call_limit: 2, operations: [{connector_id: 'c1', connector_name: 'Orders', kind: 'mcp', name: 'lookup', method: null}]},
+  tools: {knowledge: true, web: ['search_news'], web_call_limit: 2, operations: [{connector_id: 'c1', connector_name: 'Orders', kind: 'api', name: 'lookup', method: null}]},
 };
 const respond = (status: number, body: unknown) => vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(JSON.stringify(body), {status}));
 const sent = (fetch: ReturnType<typeof respond>, call = 0) => JSON.parse(String(fetch.mock.calls[call]![1]!.body));
@@ -25,7 +25,7 @@ describe('versions', () => {
     expect(await listVersions('org-1')).toEqual([
       {number: 2, name: 'Winter guide', note: null, snapshot: 1, createdAt: 'c', passageCount: 7, inUse: true,
         settings: {chatModel: 'a/b', embeddingModel: 'openai/text-embedding-3-small', chunkSize: 1000, chunkOverlap: 150, topK: 5, instructions: ''},
-        tools: {knowledge: true, web: ['search_news'], webCallLimit: 2, operations: [{connectorId: 'c1', connectorName: 'Orders', kind: 'mcp', name: 'lookup', method: null}]}},
+        tools: {knowledge: true, web: ['search_news'], webCallLimit: 2, operations: [{connectorId: 'c1', connectorName: 'Orders', kind: 'api', name: 'lookup', method: null}]}},
     ]);
     expect(fetch.mock.calls[0]![0]).toBe('/api/v1/orgs/org-1/versions');
   });

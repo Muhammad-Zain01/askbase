@@ -273,7 +273,8 @@ live only under `backend/tests` and are never registered. Conversations (path `/
 Slack (`channels/slack.py`, registered in `channel_adapters()`) only verifies, parses and calls Slack's Web API through
 `tools/outbound.py`; its base URL is a constructor argument that only tests change. `POST /api/v1/channels/{channel_id}/webhook`
 (`channel_webhook_router.py`, public) verifies the signature against the raw body before any parse or write, answers
-`url_verification` and queues events through `ChannelService.receive`. A Slack channel exists only once connected
+`url_verification` and queues events through `ChannelService.receive`. The Add channel drawer connects Slack in three steps (app manifest, keys, then the new channel's event URL); the manifest and
+event instructions live in `features/channels/kinds/slack-setup.tsx`, shared with the channel page. A Slack channel exists only once connected
 (`POST /channels/slack` with a name, `POST /channels/{channel_id}/test`). The list returns added rows only: `POST /channels` with
 `{kind: web|widget|api, name}` adds one and `DELETE /channels/{channel_id}` removes any (removing an `api` channel also deletes its keys).
 An organization can connect several Slack workspaces. Its token and
@@ -293,7 +294,7 @@ automated, not from the bot, and Gmail's `Authentication-Results` shows DMARC or
 Settings uses the shared tabs for Organization, Model provider, Indexing and Integrations.
 Preserve independent drafts and the `/settings#integrations` link from Tools.
 
-Settings → Integrations manages encrypted web service credentials and an optional Allowed websites switch per provider. Keep saved origins when switched off. Use one HTTPS origin per field and enforce enabled lists for tests, draft chat and single-page imports. Widget and integration settings share `WebsiteInputs`. Widget origins are independent and allow HTTP localhost with a port and an empty list. Keep test progress and results in `features/settings/connection-test.tsx`. Show safe errors only and clear page-specific feedback when the URL changes. Tools lists active tools. List Web search once in Add tool and in the active table. Show every supported provider with its status. Each tool has its own page: `/tools/knowledge-retrieval`, `/tools/web-search` (`?integration=` chooses the provider) and `/tools/custom-api/:id` or `/tools/mcp/:id`, found from the row menu's Configure (the only place Configure lives) and from Settings → Integrations. The pages read the organization's own tool catalog, so an unknown or other organization's id is not found, and unknown `/tools/*` addresses are not found too. Add tool uses `ToolDrawer`. Web search opens its page. MCP server and Custom API use `ConnectorForm` in the same drawer and then open their page with the preview. Reuse `features/settings/connection-editor.tsx` for website restrictions, key entry, testing and disconnecting inside the web search page. Require verification before activation. Keep provider preferences separate from active assignments and validate request limits with `schemas/web.py`. Generate the agent prompt and callable tools from the same per-turn settings. Use Activity settings for visibility. Removing a tool preserves its connection. Both require admin access. Keep the server responsible for visibility, never expose credentials or raw provider results, and keep source visibility independent.
+Settings → Integrations manages encrypted web service credentials and an optional Allowed websites switch per provider. Keep saved origins when switched off. Use one HTTPS origin per field and enforce enabled lists for tests, draft chat and single-page imports. Widget and integration settings share `WebsiteInputs`. Widget origins are independent and allow HTTP localhost with a port and an empty list. Keep test progress and results in `features/settings/connection-test.tsx`. Show safe errors only and clear page-specific feedback when the URL changes. Tools lists active tools. List Web search once in Add tool and in the active table. Show every supported provider with its status. Each tool has its own page: `/tools/knowledge-retrieval`, `/tools/web-search` (`?integration=` chooses the provider) and `/tools/custom-api/:id`, found from the row menu's Configure (the only place Configure lives) and from Settings → Integrations. The pages read the organization's own tool catalog, so an unknown or other organization's id is not found, and unknown `/tools/*` addresses are not found too. Add tool uses `ToolDrawer`. Web search opens its page. Custom API uses `ConnectorForm` in the same drawer and then opens its page with the preview. Reuse `features/settings/connection-editor.tsx` for website restrictions, key entry, testing and disconnecting inside the web search page. Require verification before activation. Keep provider preferences separate from active assignments and validate request limits with `schemas/web.py`. Generate the agent prompt and callable tools from the same per-turn settings. Use Activity settings for visibility. Removing a tool preserves its connection. Both require admin access. Keep the server responsible for visibility, never expose credentials or raw provider results, and keep source visibility independent.
 
 Keep editable model instructions separate from reviewed definitions, switches and credentials. Bind guidance only
 to authorized tool descriptions in `ToolRegistry.bind`. Use the stable capability key across web providers and the
@@ -318,11 +319,11 @@ one. A published turn never edits Draft connector state. The frozen web limit an
 budget. Loading a Python group for the catalog uses an empty question. Keep factories side-effect free and put network calls in handlers.
 Use a stable, unique operation ID distinct from the reserved switch names `knowledge` and `web`.
 Keep new Python and remote tools off until reviewed. A version with no chosen tools answers from its knowledge only, and Python operations are never part of a version.
-Use `tools/remote.py` for the LangChain MCP sessions and Custom API calls, `tools/api_request.py` for the
+Use `tools/remote.py` for Custom API calls, `tools/api_request.py` for the
 Custom API request template, `tools/outbound.py` for bounded HTTPS, and `ConnectorRepository` for tenant-scoped state.
 The Custom API form supplies a name-based description when guidance is blank. Keep response tags and
 uncommitted input under the same field validation in `features/tools/connection-input.ts`.
-Connections are shared by the whole organization. MCP tools stay read-only. A Custom API operation may read or write
+Connections are shared by the whole organization. A Custom API operation may read or write
 (GET, POST, PUT, PATCH, DELETE): its saved `request` is the only source of the method, URL, query, body and header
 names, and parameters fill it only as typed values (a path parameter is one percent-encoded segment). The model never
 supplies a URL or a free-form body. A write is never sent while connecting, follows no redirect and is never retried;
@@ -330,12 +331,12 @@ a GET follows redirects only within its own host, rechecking the address. A writ
 argument must be stated as a whole value in the current message (`stated` in `tools/remote.py`). Any 2xx answer to a
 write is a success. Once a write was sent, `Turn.write_sent` makes `RagService.run` answer a failed or unanswered turn
 with `CHANGE_UNCONFIRMED`; do not let a later check turn a sent write into a failure. A Custom API authenticates with
-secret headers only (`Authorization` included); MCP keeps its bearer token. Secret values are encrypted in
+secret headers only (`Authorization` included). Secret values are encrypted in
 `draft_connectors`, are write-only, and never enter a definition, version, event, log or response. Replace them with
 `PUT /tools/connectors/{id}/credentials`, which changes nothing else.
 Recheck access at dispatch and require new approval after a definition changes.
 Keep changed operation names in `draft_connectors.changed` until reviewed against the current revision.
-Never expose bearer tokens, unfiltered API data or raw MCP messages. Keep connecting shared in
+Never expose unfiltered API data. Keep connecting shared in
 `features/tools/tool-drawer.tsx` and `features/tools/connector-form.tsx` and operations and review in `features/tools/connector-sections.tsx`
 across Tools and Settings.
 

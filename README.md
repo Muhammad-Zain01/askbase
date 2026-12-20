@@ -48,11 +48,11 @@ already connected.
 ### 🧩 Your tools
 
 - Web search, news, page reading, site mapping, crawling and research through Firecrawl or Context.dev.
-- Connect read-only MCP servers and custom HTTPS APIs that read or change data, or add tools in Python.
+- Connect custom HTTPS APIs that read or change data, or add tools in Python.
 - Owners and admins can switch individual tools on or off for draft chat.
 - Each reply runs within a fixed budget of tool calls, model calls and time.
 
-Draft chat follows those switches. A published version uses only the web, MCP and API tools you chose for it.
+Draft chat follows those switches. A published version uses only the web and API tools you chose for it.
 
 ### 🧪 Built-in evaluations
 

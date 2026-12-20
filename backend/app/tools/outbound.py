@@ -16,7 +16,7 @@ from app.services.website_crawler import public_addresses
 
 # The SDK logs session IDs and malformed replies. HTTPX logs URL query values.
 _private = ContextVar("private_tool_io", default=False)
-for _name in (None, "mcp.client.streamable_http", "mcp.shared.session", "client", "httpx"):
+for _name in (None, "client", "httpx"):
     logging.getLogger(_name).addFilter(lambda record: not _private.get())
 
 
@@ -51,10 +51,9 @@ class LimitedStream(httpx.AsyncByteStream):
 
 
 class PinnedTransport(httpx.AsyncBaseTransport):
-    def __init__(self, endpoint: httpx.URL, address: str, check, mcp: bool, redirects: bool, attempt: Attempt | None,
+    def __init__(self, endpoint: httpx.URL, address: str, check, redirects: bool, attempt: Attempt | None,
                  budget: ResponseBudget):
         self.attempt = attempt
-        self.mcp = mcp
         self.redirects = redirects
         self.endpoint = endpoint
         self.address = address
@@ -78,10 +77,6 @@ class PinnedTransport(httpx.AsyncBaseTransport):
         )
         pinned.headers["accept-encoding"] = "identity"
         provider, operation = "api", "api_get" if request.method == "GET" else "api_write"
-        if self.mcp:
-            provider, operation = "mcp", "mcp_discover"
-            if request.method == "POST" and json.loads(request.content).get("method") == "tools/call":
-                operation = "mcp_call"
         async with measure_async(provider, operation) as dispatch:
             response = await self.send(pinned)
             if dispatch:
@@ -121,7 +116,7 @@ class PinnedTransport(httpx.AsyncBaseTransport):
 
 @asynccontextmanager
 async def outbound(
-    url: str, token: str | None, check, *, mcp: bool = False, headers: dict[str, str] | None = None, redirects: bool = False,
+    url: str, token: str | None, check, *, headers: dict[str, str] | None = None, redirects: bool = False,
     attempt: Attempt | None = None, budget: ResponseBudget | None = None,
 ):
     marker = _private.set(True)
@@ -131,7 +126,7 @@ async def outbound(
             addresses = await asyncio.to_thread(public_addresses, endpoint.host, 443)
             sent = {**(headers or {}), **({"Authorization": "Bearer " + token} if token else {})}
             yield httpx.AsyncClient(
-                transport=PinnedTransport(endpoint, addresses[0], check, mcp, redirects, attempt, budget or ResponseBudget()),
+                transport=PinnedTransport(endpoint, addresses[0], check, redirects, attempt, budget or ResponseBudget()),
                 headers=sent,
                 timeout=8,
                 trust_env=False,

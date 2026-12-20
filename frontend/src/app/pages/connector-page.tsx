@@ -7,7 +7,7 @@ import {PageHeader} from '../shell/page-header';
 const isPreview = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
 
 /**
- * `/tools/custom-api/:id` and `/tools/mcp/:id`: one connection, its operations and its connection. The connection comes
+ * `/tools/custom-api/:id`: one connection, its operations and its connection. The connection comes
  * from the organization's own catalog and must be of the kind in the address, so any other id is "not found".
  */
 export function ConnectorPage({kind}: {kind: Connector['kind']}) {
@@ -21,11 +21,11 @@ export function ConnectorPage({kind}: {kind: Connector['kind']}) {
         if (!item) return <ToolNotFound />;
         return (
           <>
-            <PageHeader title={item.name} description={kind === 'mcp' ? 'MCP server' : 'Custom API'} />
+            <PageHeader title={item.name} description="Custom API" />
             {preview && <PreviewSection preview={preview} />}
             <OperationsSection item={item} reload={reload} />
             <CredentialsSection key={item.id} item={item} reload={reload} />
-            <ConnectionSection item={item} reload={reload} />
+            <ConnectionSection item={item} />
             <p className="text-xs text-muted">Switch operations on for Draft chat here or in <Link to="/tools" className="text-link">Tools</Link>. A version uses an operation only if you choose it when you publish or save it.</p>
           </>
         );

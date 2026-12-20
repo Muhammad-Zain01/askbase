@@ -33,7 +33,7 @@ class FrozenOperation(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
     connector_id: str = Field(pattern=r"^[a-f0-9]{32}$")
     connector_name: str = Field(min_length=1, max_length=200)
-    kind: Literal["api", "mcp"]
+    kind: Literal["api"]
     name: str = Field(min_length=1, max_length=128)
     instructions: Instruction | None = Field(default=None, exclude_if=lambda v: v is None)
     definition: dict

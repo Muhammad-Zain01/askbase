@@ -530,28 +530,26 @@ def replace(item, **body):
     return service
 
 
-def connection(kind="api"):
+def connection():
     definition, _ = saved()
-    return SimpleNamespace(id="c", kind=kind, name="Orders", url=PATH, instructions={},
-                           definitions={"request": definition} if kind == "api" else {})
+    return SimpleNamespace(id="c", kind="api", name="Orders", url=PATH, instructions={},
+                           definitions={"request": definition})
 
 
 def test_credentials_are_replaced_and_nothing_else_changes():
     service = replace(connection(), headers={"X-Api-Key": "new", "Authorization": "Bearer next"})
     service.connectors.replace_credentials.assert_called_once_with(
-        "o", "c", None, 'enc:{"X-Api-Key": "new", "Authorization": "Bearer next"}')
+        "o", "c", 'enc:{"X-Api-Key": "new", "Authorization": "Bearer next"}')
     service.admin_check.assert_called_with("o", "u")
-    assert not service.connectors.refresh.called and not service.connectors.toggle.called
-    replace(connection("mcp"), token="next").connectors.replace_credentials.assert_called_once_with("o", "c", "enc:next", None)
+    assert not service.connectors.toggle.called
 
 
-@pytest.mark.parametrize("kind, body", [
-    ("api", {"headers": {"X-Api-Key": "new"}}), ("api", {"headers": {"X-Api-Key": "a", "Authorization": "b", "X-More": "c"}}),
-    ("api", {"token": "x"}), ("api", {}), ("mcp", {}), ("mcp", {"headers": {"X-Api-Key": "a"}}),
+@pytest.mark.parametrize("body", [
+    {"headers": {"X-Api-Key": "new"}}, {"headers": {"X-Api-Key": "a", "Authorization": "b", "X-More": "c"}}, {},
 ])
-def test_a_replacement_names_the_same_secrets_as_the_connection(kind, body):
+def test_a_replacement_names_the_same_secrets_as_the_connection(body):
     with pytest.raises(ServiceError) as raised:
-        replace(connection(kind), **body)
+        replace(connection(), **body)
     assert raised.value.status_code == 422
 
 

@@ -3,7 +3,7 @@ import {useState, type ReactNode} from 'react';
 import {useNavigate} from 'react-router';
 import {useOrgId} from '@/features/organizations/organization-context';
 import {errorMessage} from '@/lib/api';
-import {probeMcp, addConnector, METHODS, type Connector, type Method} from '@/lib/api/tools';
+import {addConnector, METHODS, type Connector, type Method} from '@/lib/api/tools';
 import {Alert} from '@/ui/alert';
 import {Button} from '@/ui/button';
 import {Checkbox} from '@/ui/checkbox';
@@ -14,7 +14,7 @@ import {ResponseFields} from './response-fields';
 import {connectorPath} from './tool-path';
 
 /**
- * Connects an MCP server or a Custom API: the details, a test of the service, and the preview of what it returns. On
+ * Connects a Custom API: the details, a test of the service, and the preview of what it returns. On
  * success the new connection's own page opens, with the preview, where its operations are reviewed and switched on.
  */
 export function ConnectorForm({id, kind, method, setMethod, busy, setBusy}: {
@@ -30,8 +30,6 @@ export function ConnectorForm({id, kind, method, setMethod, busy, setBusy}: {
   const [rows, setRows] = useState<Parameter[]>([]);
   const [headers, setHeaders] = useState<number[]>([]);
   const [error, setError] = useState('');
-  const [preview, setPreview] = useState<Awaited<ReturnType<typeof probeMcp>>>();
-  const mcp = kind === 'mcp';
 
   async function connect(form: FormData) {
     if (busy) return;
@@ -39,15 +37,9 @@ export function ConnectorForm({id, kind, method, setMethod, busy, setBusy}: {
     setError('');
     try {
       const input = connectionInput(kind, form, {method, parameters: rows, headers});
-      if (input.kind === 'mcp' && !preview) {
-        setPreview(await probeMcp(org, input));
-        setBusy(false);
-        return;
-      }
-      const result = await addConnector(org, input.kind === 'mcp' ? {...input, preview: preview?.preview} : input);
+      const result = await addConnector(org, input);
       void navigate(connectorPath(result.connector), {state: {preview: result.preview}});
     } catch (caught) {
-      setPreview(undefined);
       setError(errorMessage(caught));
       setBusy(false);
     }
@@ -59,26 +51,21 @@ export function ConnectorForm({id, kind, method, setMethod, busy, setBusy}: {
         const section = event.target instanceof Element && event.target.closest('details');
         if (section) section.open = true;
       }}
-      onChange={() => { setError(''); setPreview(undefined); }}
+      onChange={() => setError('')}
       onSubmit={event => { event.preventDefault(); void connect(new FormData(event.currentTarget)); }}
     >
       <fieldset disabled={busy} className="min-w-0 space-y-4">
-        <Field label="Connection name"><Input autoFocus name="name" required maxLength={48} pattern="[a-zA-Z0-9][a-zA-Z0-9 ._\(\)\-]*" title="Start with a letter or number. Use letters, numbers, spaces, dots, underscores, parentheses or hyphens." placeholder={mcp ? 'Support' : 'Order status'} /></Field>
-        {!mcp && <Field label="Method">{(props) => <Select {...props} value={method}
+        <Field label="Connection name"><Input autoFocus name="name" required maxLength={48} pattern="[a-zA-Z0-9][a-zA-Z0-9 ._\(\)\-]*" title="Start with a letter or number. Use letters, numbers, spaces, dots, underscores, parentheses or hyphens." placeholder="Order status" /></Field>
+        <Field label="Method">{(props) => <Select {...props} value={method}
           options={METHODS.map((value) => ({value, label: value}))} onValueChange={(value) => {
             const next = METHODS.find((m) => m === value);
             if (!next) return;
             setMethod(next);
             if (next !== 'GET') setRows(rows.map((row) => row.type === 'boolean' ? {...row, type: 'string'} : row));
-          }} />}</Field>}
-        <Field label="Endpoint URL" info={mcp ? 'Use public HTTPS without query parameters, credentials or fragments.' : 'Public HTTPS without a query. Name a whole path segment {number} to fill it from a parameter.'}>
-          {props => <Input {...props} name="url" type="url" required maxLength={1000} placeholder={mcp ? 'https://example.org/mcp' : 'https://example.org/orders/{number}'} />}
+          }} />}</Field>
+        <Field label="Endpoint URL" info="Public HTTPS without a query. Name a whole path segment {number} to fill it from a parameter.">
+          {props => <Input {...props} name="url" type="url" required maxLength={1000} placeholder="https://example.org/orders/{number}" />}
         </Field>
-        {mcp && <p className="text-xs text-muted">Leave authentication empty or supply a restricted bearer token or static headers. Discovery never calls a tool.</p>}
-        {mcp && <Field label="Bearer token" optional hint="Use a shared credential. Never enter a personal token.">
-          <Input name="token" type="password" maxLength={2048} autoComplete="new-password" />
-        </Field>}
-        {!mcp && <>
           <Field label="When to use this tool" optional info="If left blank, the assistant uses the connection name.">
             {(props) => <Input {...props} name="description" minLength={3} maxLength={400} placeholder="Look up an order by its number" />}
           </Field>
@@ -105,7 +92,6 @@ export function ConnectorForm({id, kind, method, setMethod, busy, setBusy}: {
               <Plus aria-hidden />Add parameter
             </Button>
           </SetupSection>
-        </>}
           <SetupSection title="Secret headers" count={headers.length}>
             <p className="text-xs text-muted">Shared keys only, never a personal one. For a bearer token, add <span className="font-mono">Authorization</span> with the value <span className="font-mono">Bearer your-token</span>.</p>
             {headers.map((id, index) => (
@@ -119,19 +105,14 @@ export function ConnectorForm({id, kind, method, setMethod, busy, setBusy}: {
               <Plus aria-hidden />Add header
             </Button>
           </SetupSection>
-        {!mcp && <ResponseFields onEdit={() => setError('')} />}
-        {preview && <div className="space-y-2 text-sm" role="status">
-          <p>{preview.sources.length} operations discovered. Review before saving.</p>
-          {preview.sources.map(source => <p key={source.name} className="break-all">{source.name} · {source.effect} · {source.reason}</p>)}
-          <Button type="submit" variant="outline">Save connection</Button>
-        </div>}
+        <ResponseFields onEdit={() => setError('')} />
         <label className="flex items-start gap-2 text-xs">
           <Checkbox name="shared" required className="mt-0.5" />
           I verified that the upstream account is restricted to the intended operations and data.
         </label>
-        {!mcp && method !== 'GET' && <Alert tone="warning">This operation changes data. It is not sent while connecting, and stays off until you switch it on.</Alert>}
+        {method !== 'GET' && <Alert tone="warning">This operation changes data. It is not sent while connecting, and stays off until you switch it on.</Alert>}
         {error && <Alert tone="danger">{error}</Alert>}
-        {busy && <p role="status" className="text-xs">{mcp || method === 'GET' ? 'Testing the connection…' : 'Saving the connection…'}</p>}
+        {busy && <p role="status" className="text-xs">{method === 'GET' ? 'Testing the connection…' : 'Saving the connection…'}</p>}
       </fieldset>
     </form>
   );

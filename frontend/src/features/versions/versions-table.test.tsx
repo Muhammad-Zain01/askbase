@@ -21,7 +21,7 @@ it('says which snapshot a version shares only when it is not its own', () => {
 });
 
 it('lists what each version answers with, and nothing for a tool it does not have', () => {
-  const tools = {knowledge: true, web: ['search_news' as const], webCallLimit: 2, operations: [{connectorId: 'c', connectorName: 'Orders', kind: 'mcp' as const, name: 'lookup', method: null}]};
+  const tools = {knowledge: true, web: ['search_news' as const], webCallLimit: 2, operations: [{connectorId: 'c', connectorName: 'Orders', kind: 'api' as const, name: 'lookup', method: null}]};
   const html = renderToStaticMarkup(<VersionsTable versions={[version(2, {tools}), version(1)]} />);
   expect(html).toContain('News search');
   expect(html).toContain('Orders: lookup');

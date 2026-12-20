@@ -40,8 +40,7 @@ it('offers a single Web search tool before configuration', () => {
   const html = renderToStaticMarkup(<ToolChoices added={false} onSelect={() => {}} />);
   expect(html).toContain('Web search');
   expect(html).toContain('Custom API');
-  expect(html).toContain('MCP server');
-  expect(html.match(/<button/g)).toHaveLength(3);
+  expect(html.match(/<button/g)).toHaveLength(2);
   expect(html).not.toContain('combobox');
   expect(html).not.toContain('role="switch"');
 });
@@ -126,7 +125,7 @@ it('only shows the credit cap for Firecrawl and shows limits for selected action
 
 it('shows independent draft switches for built-in, Python and remote tools with identical names', () => {
   const connector = {
-    id: 'one', kind: 'mcp' as const, name: 'Support', url: 'https://support.example.org/mcp', revision: 'r1', fields: [], headers: [],
+    id: 'one', kind: 'api' as const, name: 'Support', url: 'https://support.example.org/x', revision: 'r1', fields: [], headers: [],
     tools: [{name: 'lookup', method: null, description: 'Read status', model_name: 'support_lookup', enabled: false, changed: true, parameters: {}}],
   };
   const data = {...catalog, knowledge_enabled: false, web_enabled: false, search_web: firecrawl.id,

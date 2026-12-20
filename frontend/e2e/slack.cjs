@@ -22,6 +22,8 @@ module.exports = async function slack({page, org, origin, press, visible, checkL
   const fill = async (token, people) => {
     await press(page, 'Add channel');
     await press(dialog, /^Slack/);
+    await dialog.getByLabel('App manifest').waitFor();
+    await press(dialog, 'Next');
     await dialog.getByText('Optional', {exact: true}).waitFor();
     await dialog.getByLabel('Bot token').fill(token);
     await dialog.getByLabel('Signing secret').fill('journey-signing-secret');
@@ -45,6 +47,8 @@ module.exports = async function slack({page, org, origin, press, visible, checkL
   const connected = response('POST');
   await press(dialog, 'Connect Slack');
   assert.equal((await connected).status(), 201);
+  // The last step shows where the event URL goes; closing it opens the new channel's page.
+  await press(dialog, 'Done');
   // The new channel's page opens.
   await heading('Slack').waitFor();
   await visible(page, 'No public address');
@@ -130,6 +134,8 @@ module.exports = async function slack({page, org, origin, press, visible, checkL
   const again = response('POST');
   await press(dialog, 'Connect Slack');
   assert.equal((await again).status(), 201);
+  // The last step shows where the event URL goes; closing it opens the new channel's page.
+  await press(dialog, 'Done');
   await heading('Slack').waitFor();
   // The channel says Off until it is on, so turn it on before the test fails.
   await flip();

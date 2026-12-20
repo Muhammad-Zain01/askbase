@@ -1,4 +1,4 @@
-import {BookOpen, Code, Globe, MoreHorizontal, Plug, Server, Settings2, Trash2, type LucideIcon} from 'lucide-react';
+import {BookOpen, Code, Globe, MoreHorizontal, Plug, Settings2, Trash2, type LucideIcon} from 'lucide-react';
 import type {ReactNode} from 'react';
 import {Link} from 'react-router';
 import {Switch} from '@/ui/switch';
@@ -122,12 +122,11 @@ export function ToolsTable({catalog, onRemove, onToggle, busy, reload}: {
             </TableRow>
           ))}
           {catalog.connectors.flatMap((item) => item.tools.map((op) => {
-            const label = item.kind === 'api' ? item.name : op.label ?? op.name;
-            const accessibleName = item.name + ' ' + (op.label ?? op.name);
+            const accessibleName = item.name + ' ' + op.name;
             return (
               <TableRow key={op.model_name}>
-                <TableCell><ToolName icon={item.kind === 'api' ? Plug : Server} name={label} detail={op.description} /></TableCell>
-                <TableCell data-label="Integration" className="break-words">{item.kind === 'api' ? 'Custom API' : 'MCP · ' + item.name}</TableCell>
+                <TableCell><ToolName icon={Plug} name={item.name} detail={op.description} /></TableCell>
+                <TableCell data-label="Integration" className="break-words">Custom API</TableCell>
                 <TableCell data-label="Available in">Draft chat · Selected versions</TableCell>
                 <TableCell data-label="Draft chat">{toggle(accessibleName, op.name, op.enabled, item, op.changed)}</TableCell>
                 <TableCell className="text-right">

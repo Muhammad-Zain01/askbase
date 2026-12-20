@@ -1,15 +1,14 @@
 import {useState} from 'react';
 import {useOrgId} from '@/features/organizations/organization-context';
 import {testSlack, updateChannel, type Channel, type SlackChannel} from '@/lib/api';
-import {Alert} from '@/ui/alert';
 import {Field, Input} from '@/ui/input';
 import {PasswordInput} from '@/ui/password-input';
 import {ChannelPanel, ChannelSection} from '../channel-section';
 import {useSectionSave} from '../use-section-save';
-import {CopyField} from '../copy-field';
 import {parseUsers, sameUsers} from '../slack-users';
 import {ChannelCredentials} from './channel-credentials';
 import {ConnectionTestSection} from './connection-test';
+import {SlackEventSteps, SlackKeySteps} from './slack-setup';
 
 const PEOPLE_HINT = 'Separate Slack member IDs with commas. Leave this blank to answer everyone who can message the bot.';
 
@@ -17,14 +16,10 @@ export function SlackSections({channel, onChanged, onReload}: {channel: SlackCha
   const orgId = useOrgId();
   return (
     <>
-      <ChannelPanel title="Event URL" description="Where Slack sends messages for this connection.">
-        {channel.webhookUrl ? (
-          <CopyField label="Event URL" value={channel.webhookUrl} hint="In your Slack app, open Event Subscriptions, turn them on, paste this as the Request URL and subscribe to app_mention and message.im." />
-        ) : (
-          <Alert tone="warning" title="No public address">
-            Set ASKBASE_PUBLIC_URL to the HTTPS address of this installation and restart AskBase. The event URL for Slack appears here once it is set.
-          </Alert>
-        )}
+      <ChannelPanel title="Set up in Slack" description="Where Slack sends messages for this connection.">
+        <div className="space-y-4">
+          <SlackEventSteps webhookUrl={channel.webhookUrl} />
+        </div>
       </ChannelPanel>
       <AllowedPeople channel={channel} onChanged={onChanged} />
       <ChannelCredentials channel={channel} onChanged={onChanged} />
@@ -79,14 +74,14 @@ export function SlackConnectionFields({value, error, onChange}: {
   const {token, secret, people} = value;
   return (
     <>
-      <p className="text-xs text-muted">Create a Slack app with the bot scopes app_mentions:read, im:history and chat:write, then install it in your workspace.</p>
+      <SlackKeySteps />
       <Field label="Bot token" info="Bot User OAuth Token, starting with xoxb-.">
         {(props) => <PasswordInput {...props} value={token} autoComplete="off" placeholder="xoxb-…" onChange={(event) => onChange({token: event.target.value})} />}
       </Field>
       <Field label="Signing secret" info="Found under Basic Information in your Slack app.">
         {(props) => <PasswordInput {...props} value={secret} autoComplete="off" onChange={(event) => onChange({secret: event.target.value})} />}
       </Field>
-      <Field label="Allowed Slack users" optional error={error || undefined} hint={PEOPLE_HINT}>
+      <Field label="Allowed Slack users" optional error={error || undefined} hint={`${PEOPLE_HINT} A member ID is on a person’s Slack profile under ⋮ → Copy member ID.`}>
         {(props) => <Input {...props} value={people} autoComplete="off" placeholder="U012ABCDEF, U034GHIJKL" onChange={(event) => onChange({people: event.target.value})} />}
       </Field>
     </>

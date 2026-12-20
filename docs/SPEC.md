@@ -154,7 +154,7 @@ See the [engineering checklist](PROCESS.md) for code review, testing and verific
   An operation whose live definition differs from the frozen definition is refused with a safe message before anything
   is sent, and a published turn never edits the Tools page state. Evaluations bind retrieval
   only for every target, and the report records `tools: knowledge_only`. A frozen operation is a Custom API
-  request (which may change data) or a read-only MCP tool. A write operation is never checked beforehand in the
+  request, which may change data. A write operation is never checked beforehand in the
   version drawer, which shows each operation's method.
 - A version retention limit keeps the last N versions (default 5, `VERSION_RETENTION`; shared snapshots do not count
   twice). The versions in use are protected: one a channel serves (pinned, or the latest while a channel follows
@@ -179,7 +179,7 @@ See the [engineering checklist](PROCESS.md) for code review, testing and verific
   version with `PATCH /{number}` and confirm deletion of a version that is not in use via `DELETE /{number}` when
   another version remains. The Versions table's row menu offers Rename, Save as new version and Delete. One drawer
   serves Publish and Save as new version, with the embedding model and chunking shown read-only when saving, and a
-  Tools section: knowledge is checked by default, each active web capability and each reviewed Custom API or MCP
+  Tools section: knowledge is checked by default, each active web capability and each reviewed Custom API
   operation starts unchecked and shows its method. Saving restores reads and requires a fresh choice for each write. The Versions
   table lists each version's tools.
   A version response reports `in_use`. Chat requests and evaluation runs take a `target`: `draft`,
@@ -320,15 +320,9 @@ including an absent override. New or re-reviewed definitions use the current Dra
 description and never inherit chat tool guidance.
 
 Settings → Integrations and Tools → Add tool share setup for trusted organization-wide services.
-Use public HTTPS endpoints. An MCP server takes an optional encrypted bearer token; a Custom API authenticates
-with secret headers only. Pin a checked address for TLS and refuse
+Use public HTTPS endpoints. A Custom API authenticates with secret headers only. Pin a checked address for TLS and refuse
 private, loopback, link-local and metadata addresses. Services with individual rights need per-user authorization and are outside this scope.
-Never launch local MCP processes. AskBase is an MCP host. Use LangChain MCP adapter sessions over Streamable
-HTTP. Discover read-only operations with supported flat input schemas. Scope model names to the connection.
-New tools stay off until enabled. Refresh removes missing tools, keeps unchanged assignments and turns changed
-definitions off. Remember changed operation names per connection across reloads. Only an explicit
-approval matching the latest revision may re-enable them. Reject stale approvals and keep the
-last confirmed switch state while reloading the catalog. Compare definitions again before invocation. A failed refresh leaves the saved catalog intact.
+Scope model names to the connection. New tools stay off until enabled.
 
 In the Custom API drawer, guidance is optional. The form supplies a description from the connection name
 and method when omitted, retaining the nonempty operation description contract. Keep the shared-service
@@ -340,7 +334,7 @@ template whose scheme, host and port are fixed, typed parameters, up to five sec
 to share. `{name}` may stand only for a whole path segment, and its value is percent-encoded as one segment (`.`, `..`
 and empty values are refused). Every parameter goes to exactly one place: the path, the query or a JSON body (POST,
 PUT and PATCH). The parameters are the strict input schema, and the model supplies no URL or free-form body. A write
-takes no boolean parameter. Every other value, for reads, writes and MCP tools, must appear in the user's current
+takes no boolean parameter. Every other value, for reads and writes, must appear in the user's current
 message as a whole: not inside a longer word or number (`45` is not stated by `4512` or `45.50`); scripts written
 without spaces are matched without word boundaries. Secret header values are encrypted, write-only and never stored
 in a definition or version (which name the headers only). `Authorization` may be one of them (`Bearer x`, `Basic x`
@@ -353,22 +347,21 @@ code. A write refused before it was sent, or answered with 4xx, is an ordinary f
 made (timeout, dropped connection, 3xx or 5xx), or the turn fails or has no answer after a write was sent, browser
 chat, the API and push channels all reply that the change may already have been made and to check the service before
 trying again. A turn that is stopped or whose client disconnects saves nothing, so no such reply is
-shown or kept, even if a write had already been sent. MCP tools remain read-only.
-An admin can replace a connection's secrets (the MCP token, or every secret header of a Custom API under the same
-names). Its id, definition, revision, switches and the versions that use it are unchanged.
+shown or kept, even if a write had already been sent.
+An admin can replace every secret header of a connection under the same names. Its id, definition, revision, switches and the versions that use it are unchanged.
 Only selected top-level scalar fields can reach the preview or evidence. Never store sample input or previews
-in the connection. Allow eight remote connections per organization and up to twenty compatible tools per server.
+in the connection. Allow eight remote connections per organization and one operation per connection.
 Allow two remote calls per turn inside the shared budget. Each remote operation has a 15-second deadline,
-a 512 KiB response budget and up to twelve HTTP requests including protocol setup. The remote rate counter
+and a 512 KiB response budget. The remote rate counter
 uses the configured web rate with a separate organization bucket.
 
 ### Chat events and web tools
 
 Browser chats stream tool lifecycle events while the answer is prepared. Only the validated final answer is displayed. Stop cancels pending work. The key-based response API still returns a single JSON object.
 
-Admins and owners manage web service keys under Settings → Integrations. Connect and test are separate from enabling a tool. The web search page tests any of the six capabilities. Page reading verifies a connection for activation. Other tests check for usable results within saved limits. A failed test leaves existing assignments intact. Changing the test input clears feedback. Tools lists built-in and added tools with their integration, scope and status. The Add tool drawer lists Web search once alongside MCP server and Custom API. Web search opens its page. The other two choices open a form inside the same drawer. Back discards the form and returns focus to the chosen tool. Each tool has its own page, opened from the row menu's Configure: `/tools/knowledge-retrieval`, `/tools/web-search` and `/tools/custom-api/:id` (an MCP server is at `/tools/mcp/:id`). An unknown address, or another organization's connection, is not found. The web search page lists both providers with their verification status, and an admin can connect, edit allowed websites, test and disconnect a provider there. Settings → Integrations links to the same pages. Each provider remembers its own capability switches and request limits. Only verified connections can be activated. Saving the tool assigns the selected capabilities to one provider and clears the other assignments in one transaction. The server builds the prompt and callable tools from the saved settings on every message, including follow-ups. Removing a tool keeps its connection. Admins can set workspace and visitor visibility independently in Activity settings. Public activity is hidden by default. If enabled it contains generic labels and status only. Workspace activity defaults on. Removing a key immediately removes its selection.
+Admins and owners manage web service keys under Settings → Integrations. Connect and test are separate from enabling a tool. The web search page tests any of the six capabilities. Page reading verifies a connection for activation. Other tests check for usable results within saved limits. A failed test leaves existing assignments intact. Changing the test input clears feedback. Tools lists built-in and added tools with their integration, scope and status. The Add tool drawer lists Web search once alongside Custom API. Web search opens its page. Custom API opens a form inside the same drawer. Back discards the form and returns focus to the chosen tool. Each tool has its own page, opened from the row menu's Configure: `/tools/knowledge-retrieval`, `/tools/web-search` and `/tools/custom-api/:id`. An unknown address, or another organization's connection, is not found. The web search page lists both providers with their verification status, and an admin can connect, edit allowed websites, test and disconnect a provider there. Settings → Integrations links to the same pages. Each provider remembers its own capability switches and request limits. Only verified connections can be activated. Saving the tool assigns the selected capabilities to one provider and clears the other assignments in one transaction. The server builds the prompt and callable tools from the saved settings on every message, including follow-ups. Removing a tool keeps its connection. Admins can set workspace and visitor visibility independently in Activity settings. Public activity is hidden by default. If enabled it contains generic labels and status only. Workspace activity defaults on. Removing a key immediately removes its selection.
 
-Draft chat offers optional web search, news search, page reads, site maps, crawls and research through Firecrawl or Context.dev. The agent can start with any enabled tool without a preliminary knowledge search. Topic searches use terms from the current message. Site tools require a user-supplied HTTPS URL. Page reads can also open results supplied to the model in this turn or the most recent web results in saved draft history for that conversation. Only the page reader can also serve single-page ingestion. A version can freeze web capabilities and reviewed Custom API or MCP operations when it is published or saved; its published answers then use those tools, and no others. Evaluations never call web or Custom API tools, whatever the version froze.
+Draft chat offers optional web search, news search, page reads, site maps, crawls and research through Firecrawl or Context.dev. The agent can start with any enabled tool without a preliminary knowledge search. Topic searches use terms from the current message. Site tools require a user-supplied HTTPS URL. Page reads can also open results supplied to the model in this turn or the most recent web results in saved draft history for that conversation. Only the page reader can also serve single-page ingestion. A version can freeze web capabilities and reviewed Custom API operations when it is published or saved; its published answers then use those tools, and no others. Evaluations never call web or Custom API tools, whatever the version froze.
 
 A turn allows one to four web calls (default three) within the overall four-call limit, including at most one crawl or research operation. Each organization has 20 web attempts per minute across tests, chat and ingestion. Limits apply before scheduling parallel calls. General search, news and research each allow 1–5 results. Maps allow 1–10 links and crawls 1–3 pages with depth 1–2. Firecrawl Agent allows a 1–50 credit cap. Defaults are the upper bounds except depth, which defaults to one. The backend enforces result limits even if the provider returns extra rows. Changing limits invalidates stale in-flight checks before a paid operation or job poll.
 
@@ -596,7 +589,7 @@ tests. A hosted URL can also be embedded, so those two uses share one channel.
 | Index, reindex and query embeddings | Embedding HTTP send per batch | Input tokens and texts | Count texts, leave tokens unknown |
 | Ragas generation, quote review, generation embeddings and judgement | Ragas model client HTTP send per request | Same model units per request | Keep each attempt even without a completion callback |
 | Web reader, search, news, map, crawl and research, including imports and tests | Web adapter send | Requests, returned pages or credits if reported | Keep requests. Separate polls and cancellation from job submission |
-| MCP discovery and execution, filtered API previews and calls | Pinned transport | Requests by operation | Keep transport counts without guessing vendor billing |
+| Filtered API previews and calls | Pinned transport | Requests by operation | Keep transport counts without guessing vendor billing |
 | Direct website reads including robots and sitemaps | Pinned website connection | Fetches | Network and hosting expenses unknown |
 | Local Python operations, extraction, vector reads and writes | Local operation boundary | Executions and elapsed milliseconds | Unknown resource costs |
 

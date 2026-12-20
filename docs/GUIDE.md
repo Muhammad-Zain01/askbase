@@ -173,10 +173,10 @@ New reviews support up to 50 channel IDs. If you previously selected more than 2
 
 ### Connect Slack
 
-1. In Slack, create an app (api.slack.com/apps) and add the bot token scopes `app_mentions:read`, `im:history` and `chat:write`. Under App Home, allow people to send direct messages to the app. Install the app to your workspace.
+1. Open **Channels → Add channel → Slack**. The first step has an app manifest: at api.slack.com/apps choose **Create New App → From a manifest**, paste it, create the app and install it to your workspace. It adds the bot scopes `app_mentions:read`, `im:history` and `chat:write` and allows direct messages.
 2. Set `ASKBASE_PUBLIC_URL` in `.env` to the HTTPS address of your installation and restart AskBase, so Slack can reach it. Without it the channel's page shows no event URL.
-3. Open **Channels → Add channel → Slack**. Give the connection a name, then paste the **Bot User OAuth Token** (starts with `xoxb-`) and the **Signing secret** (Basic Information), and optionally list the Slack member ids the assistant may answer, separated by commas. Leave the list empty to answer everyone who can message the bot. A member id is under the person's profile, **More → Copy member ID**. Choose **Connect Slack**. The token and secret are stored encrypted and cannot be shown again. To rotate them, open **Credentials** on the channel and save both new values for the same Slack app. AskBase checks the token before saving and verifies the signing secret on the next event.
-4. Copy the **Event URL**. In your Slack app, open **Event Subscriptions**, turn them on, paste it as the Request URL (it shows Verified) and subscribe to the bot events `app_mention` and `message.im`. Save.
+3. Choose **Next** in the drawer. Give the connection a name, then paste the **Bot User OAuth Token** (starts with `xoxb-`) and the **Signing secret** (Basic Information), and optionally list the Slack member ids the assistant may answer, separated by commas. Leave the list empty to answer everyone who can message the bot. A member id is under the person's profile, **More → Copy member ID**. Choose **Connect Slack**. The token and secret are stored encrypted and cannot be shown again. To rotate them, open **Credentials** on the channel and save both new values for the same Slack app. AskBase checks the token before saving and verifies the signing secret on the next event.
+4. The last step shows the **Event URL** (it is also on the channel’s page). In your Slack app, open **Event Subscriptions**, turn them on, paste it as the Request URL (it shows Verified) and subscribe to the bot events `app_mention` and `message.im`. Save.
 5. On the new channel's page, choose **Test connection** to see the bot's name and workspace. Then turn Slack on from the Channels list. It needs a version.
 
 When the list has members, everyone else is ignored without a reply. A mention is answered in its thread; a direct message continues one conversation. Slack uses the version it serves, like the other channels. **Needs attention** means the last test or reply failed (for example a revoked token). Check the credentials and test again. **Remove channel** (on its page or in the row's menu) deletes the connection and its credentials but keeps the answers already shown in Conversations.
@@ -198,12 +198,12 @@ AskBase checks the mailbox about every minute from the worker, so no public URL 
 Owners and admins manage **Draft chat** switches on **Tools**. Each switch applies to the current
 organization and takes effect on the next message. Pausing Web search keeps the configured single-page
 import reader. These switches affect Draft chat only. A published version answers with the tools frozen when it
-was published or saved (knowledge by default; web capabilities and reviewed Custom API or MCP operations only
+was published or saved (knowledge by default; web capabilities and reviewed Custom API operations only
 if you checked them in the drawer), and evaluations always read indexed knowledge. **Save as new version**
 restores the source version’s reads. Check each write again if the new version should be allowed to change data. Python operations registered
 in code appear here, and new ones start off.
 
-#### MCP servers and custom APIs
+#### Custom APIs
 
 To guide the model, choose **Configure** in a tool’s row menu and open **Model instructions** for the operation.
 Describe when to use it and which inputs to supply in up to 400 characters. For example, “For returns, search by
@@ -211,18 +211,12 @@ product name and purchase region.” The model receives this text alongside the 
 and credentials out. Clear the field and save to restore the default. Try the result in Draft chat, then publish the
 Draft with the tool selected. Copies of existing versions retain instructions for unchanged tools.
 
-Choose **Tools → Add tool** and pick **MCP server** or **Custom API** in the drawer. **Back** clears the form and returns to the tool list.
-You can also open the form directly from **Settings → Integrations** with **Connect MCP server** or **Connect custom API**. Use only trusted services that grant the
+Choose **Tools → Add tool** and pick **Custom API** in the drawer. **Back** clears the form and returns to the tool list.
+You can also open the form directly from **Settings → Integrations** with **Connect custom API**. Use only trusted services that grant the
 same access to everyone in this organization. If the service requires a token or key, issue a dedicated one with
 no more rights than the tool needs. Personal credentials and services with per-user permissions are unsupported.
 The service receives the arguments. The model provider may receive the resulting evidence.
 
-- For **MCP server**, enter a unique name and a public Streamable HTTP endpoint such as
-  `https://tools.example.org/mcp`. Choose **Discover and save**. The server's own page opens: review each description and input schema
-  and enable the operations you need in **Tools**. Only explicitly read-only tools with supported scalar
-  inputs appear. **Refresh tools** on that page updates the list. Changed tools switch off.
-  In **Tools**, open the row menu and choose **Configure**, inspect the new description and input schema and select
-  **Approve and enable** only if you trust this revision.
 - For **Custom API**, choose a method and enter an endpoint such as `https://orders.example.org/orders/{number}`.
   **When to use this tool** is optional. If you leave it blank, the assistant uses the connection name.
   Open **Parameters** to add inputs. A parameter named in the URL fills that path segment. Others go
@@ -238,7 +232,7 @@ The service receives the arguments. The model provider may receive the resulting
 - Use a public HTTPS address on the standard port without query strings, credentials or fragments. A GET may be
   redirected only within the same host.
   Put exact values in the current message; part of a longer word or number is not accepted. A turn can make two
-  remote calls in total. To rotate a key or token, open the connection's page and use **Replace credentials**;
+  remote calls in total. To rotate a key, open the connection's page and use **Replace credentials**;
   versions keep working.
   Use **Disconnect** on the connection's page to remove it and its tools. Reconnect to change an endpoint or its parameters.
 
@@ -273,7 +267,7 @@ To keep a page, choose **Knowledge → Add source → Web pages** and opt into t
 | LangGraph retrieval and generation | [`RagService`](../backend/app/services/rag_service.py) |
 | Per-turn authorization, prompts and limits | [Tool registry](../backend/app/tools/registry.py) |
 | Tool definitions and shared evidence | [Tool runtime](../backend/app/tools/runtime.py) |
-| MCP sessions and custom APIs | [Remote tools](../backend/app/tools/remote.py), [API request template](../backend/app/tools/api_request.py) and [HTTPS transport](../backend/app/tools/outbound.py) |
+| Custom APIs | [Remote tools](../backend/app/tools/remote.py), [API request template](../backend/app/tools/api_request.py) and [HTTPS transport](../backend/app/tools/outbound.py) |
 | AgentDock event contract | [Event mapper](../backend/app/agent_events/wire.py) |
 | Celery job execution | [`backend/app/workers`](../backend/app/workers) |
 | PostgreSQL schema and Alembic migrations | [SQLAlchemy models](../backend/app/models) and [Alembic migrations](../backend/migrations) |

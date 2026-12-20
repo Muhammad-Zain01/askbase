@@ -1,7 +1,7 @@
 import {Plus} from 'lucide-react';
 import {useId, useState, type FormEvent} from 'react';
 import {useOrgId} from '@/features/organizations/organization-context';
-import {addChannel, connectGmail, connectSlack, MAX_CHANNEL_NAME, CHANNEL_KINDS, type Channel, type ChannelKind} from '@/lib/api';
+import {addChannel, connectGmail, connectSlack, MAX_CHANNEL_NAME, CHANNEL_KINDS, type Channel, type ChannelKind, type SlackChannel} from '@/lib/api';
 import {Alert} from '@/ui/alert';
 import {Button} from '@/ui/button';
 import {Field, Input} from '@/ui/input';
@@ -10,10 +10,14 @@ import {SheetChoice} from '@/ui/sheet-choice';
 import {toast} from '@/ui/toast';
 import {GmailConnectionFields, type GmailFields} from './kinds/gmail';
 import {SlackConnectionFields, type SlackFields} from './kinds/slack';
+import {SlackCreateSteps, SlackEventSteps} from './kinds/slack-setup';
 import {parseSenders} from './senders';
 import {parseUsers} from './slack-users';
+import {StepProgress} from './setup-steps';
 import {CHANNEL_TYPES, suggestedName} from './status';
 import {useSectionSave} from './use-section-save';
+
+const SLACK_STEPS = ['Create the app', 'Connect', 'Turn on events'] as const;
 
 type Draft = {name: string} & (
   | {kind: 'web' | 'widget' | 'api'}
@@ -38,10 +42,17 @@ export function AddChannelDrawer({channels, onAdded}: {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [previous, setPrevious] = useState<ChannelKind | null>(null);
   const save = useSectionSave();
+  // Slack takes three screens: make the app, paste its keys, then give it the event URL the new channel got.
+  const [installed, setInstalled] = useState(false);
+  const [connected, setConnected] = useState<SlackChannel | null>(null);
 
   function changeOpen(next: boolean) {
     if (save.saving) return;
     setOpen(next);
+    // A connected channel is handed over once its last step is closed, since that opens its page.
+    if (!next && connected) onAdded(connected);
+    setConnected(null);
+    setInstalled(false);
     setDraft(null);
     setPrevious(null);
     save.reset();
@@ -59,17 +70,19 @@ export function AddChannelDrawer({channels, onAdded}: {
     : draft?.kind === 'gmail' ? parseSenders(draft.people) : {users: [], error: ''};
   const connect = draft?.kind === 'slack' || draft?.kind === 'gmail';
   const label = draft && CHANNEL_TYPES[draft.kind].label;
-  const title = !draft ? 'Add a channel' : connect ? `Connect ${label}` : `Name your ${label} channel`;
+  const slackStep = draft?.kind !== 'slack' ? null : connected ? 2 : installed ? 1 : 0;
+  const title = !draft ? 'Add a channel' : connected ? 'Slack connected' : connect ? `Connect ${label}` : `Name your ${label} channel`;
 
   function submit(event: FormEvent) {
     event.preventDefault();
+    if (slackStep === 0) return setInstalled(true);
+    if (slackStep === 2) return;
     if (!draft || !ready(draft, allowed.error)) return;
     void save.run(async () => {
       const name = draft.name.trim();
       if (draft.kind === 'slack') {
         const channel = await connectSlack(orgId, {name, botToken: draft.token.trim(), signingSecret: draft.secret.trim(), allowedUsers: allowed.users});
-        toast('Slack connected. Add the event URL in your Slack app.');
-        onAdded(channel);
+        setConnected(channel as SlackChannel);
       } else if (draft.kind === 'gmail') {
         const channel = await connectGmail(orgId, {name, address: draft.address.trim(), appPassword: draft.password, allowedUsers: allowed.users});
         toast('Gmail connected. Turn it on when you are ready.');
@@ -88,27 +101,39 @@ export function AddChannelDrawer({channels, onAdded}: {
       <SheetContent
         title={title}
         description={!draft ? 'Each channel has its own name, version and switch. You can add more than one of each kind.'
+          : connected ? 'One last step in Slack, so messages reach AskBase.'
           : connect ? 'Credentials are encrypted and cannot be shown again.' : 'New channels start off. Turn one on when it is set up.'}
         closeDisabled={save.saving}
-        footer={draft ? (
-          <>
-            <Button variant="outline" disabled={save.saving} onClick={() => { setDraft(null); save.reset(); }}>Back</Button>
-            <Button type="submit" form={formId} loading={save.saving} disabled={!ready(draft, allowed.error)}>
-              {connect ? title : 'Add channel'}
-            </Button>
-          </>
-        ) : (
+        footer={!draft ? (
           <SheetClose asChild><Button variant="outline">Cancel</Button></SheetClose>
+        ) : connected ? (
+          <Button onClick={() => changeOpen(false)}>Done</Button>
+        ) : (
+          <>
+            <Button variant="outline" disabled={save.saving} onClick={() => { if (slackStep === 1) setInstalled(false); else setDraft(null); save.reset(); }}>Back</Button>
+            {slackStep === 0 ? (
+              <Button key="next" type="submit" form={formId}>Next</Button>
+            ) : (
+              <Button key="connect" type="submit" form={formId} loading={save.saving} disabled={!ready(draft, allowed.error)}>
+                {connect ? title : 'Add channel'}
+              </Button>
+            )}
+          </>
         )}
       >
         {draft ? (
           <form id={formId} onSubmit={submit}>
             <fieldset disabled={save.saving} className="min-w-0 space-y-4">
-              <Field label="Name" info="Shown in the channel list and in Conversations. Each name is used once.">
-                {props => <Input {...props} autoFocus required maxLength={MAX_CHANNEL_NAME} value={draft.name} onChange={event => setDraft({...draft, name: event.target.value})} />}
-              </Field>
-              {draft.kind === 'slack' && <SlackConnectionFields value={draft} error={allowed.error} onChange={patch => setDraft({...draft, ...patch})} />}
-              {draft.kind === 'gmail' && <GmailConnectionFields value={draft} error={allowed.error} onChange={patch => setDraft({...draft, ...patch})} />}
+              {slackStep !== null && <StepProgress key={slackStep} steps={SLACK_STEPS} current={slackStep} />}
+              {slackStep === 0 ? <SlackCreateSteps /> : connected ? <SlackEventSteps webhookUrl={connected.webhookUrl} /> : (
+                <>
+                  <Field label="Name" info="Shown in the channel list and in Conversations. Each name is used once.">
+                    {props => <Input {...props} autoFocus required maxLength={MAX_CHANNEL_NAME} value={draft.name} onChange={event => setDraft({...draft, name: event.target.value})} />}
+                  </Field>
+                  {draft.kind === 'slack' && <SlackConnectionFields value={draft} error={allowed.error} onChange={patch => setDraft({...draft, ...patch})} />}
+                  {draft.kind === 'gmail' && <GmailConnectionFields value={draft} error={allowed.error} onChange={patch => setDraft({...draft, ...patch})} />}
+                </>
+              )}
               {save.error && <Alert tone="danger" title={connect ? `${label} was not connected` : undefined}>{save.error}</Alert>}
             </fieldset>
           </form>

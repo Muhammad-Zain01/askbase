@@ -61,8 +61,6 @@ class Expected:
 
 
 CASES = {
-    "SBR": Expected(embeddings=1, ingestion=1, chat=12, streams=9),
-    "SB": Expected(embeddings=1, ingestion=1, chat=3, streams=3),
     "E7-setup": Expected(),
     "E6-B": Expected(),
     "E5-D": Expected(),
@@ -186,38 +184,6 @@ def model(case: str):
         if case == "E4-C":
             provider.chat_usage = {"prompt_tokens": 50, "completion_tokens": 10, "total_tokens": 60, "cost": 0.003}
             provider.scripts = {"stop": PausedAnswer(), "disconnect": PausedAnswer()}
-        if case in ("SB", "SBR"):
-            def submit(body):
-                tools = [t["function"] for t in body["tools"] if t["function"]["name"].startswith("supabase_")]
-                if case == "SBR":
-                    import re
-
-                    question = next(m["content"] for m in reversed(body["messages"]) if m["role"] == "user")
-                    if question == "Submit open":
-                        provider.exposures = [*getattr(provider, "exposures", []), len(tools)]
-                    if body["messages"][-1]["role"] == "tool":
-                        if question == "Count open":
-                            assert "count" in body["messages"][-1]["content"]
-                            return final("Count checked. [1]", [1])
-                        assert "slot" in body["messages"][-1]["content"]
-                        return final("Slot available. [1]", [1])
-                    if question == "Count open":
-                        tool, = [t for t in tools if not t["parameters"]["properties"]]
-                        return call(tool["name"])
-                    if question.startswith("Close "):
-                        tool, = [t for t in tools if "reference" in t["parameters"]["properties"]]
-                        return call(tool["name"], reference=question.split()[1])
-                    match = re.search(r"(Check|Book) (slot[a-f0-9]+)", question)
-                    if match:
-                        assert len(tools) == 3
-                        if match[1] == "Check":
-                            tool, = [t for t in tools if "code" in t["parameters"]["properties"]]
-                            return call(tool["name"], code=match[2])
-                        tool, = [t for t in tools if "slot_code" in t["parameters"]["properties"]]
-                        return call(tool["name"], slot_code=match[2], email="test@example.invalid")
-                tool, = [t for t in tools if "description" in t["parameters"]["properties"]]
-                return call(tool["name"], description="open")
-            provider.structured = submit
         if case == "E3-G":
             def write_note(body):
                 if body["messages"][-1]["role"] == "tool":
@@ -336,11 +302,6 @@ def run(case: str, width: int) -> None:
                           data_dir=directory, redis_url=broker, qdrant_url=url)
         if os.getenv("ASKBASE_TEST_FRONTEND"):
             config = replace(config, frontend_dir=Path(os.environ["ASKBASE_TEST_FRONTEND"]))
-        if case in ("SB", "SBR"):
-            from supabase_fixture import browser_gateway
-            gateway = browser_gateway(resources, booking=case == "SBR")
-
-            config = replace(config, supabase_tools=True)
         vectors = VectorRepository(client, directory, config.max_chunks)
         resources.callback(cleanup, engine, vectors)
         provider = resources.enter_context(model(case))
@@ -377,8 +338,6 @@ def run(case: str, width: int) -> None:
             if case in ("E5-D", "E5-E"):
                 seed_usage(origin, config.database_url, case)
             env = os.environ.copy()
-            if case == "SBR":
-                env["TEST_SLOTS"] = ",".join(gateway.slots)
             if case == "E2-A":
                 env["TEST_DOCX"] = base64.b64encode(word(paragraph("Fixture beta"))).decode("ascii")
             subprocess.run(["node", str(FRONTEND / "e2e/workspace.cjs"), origin, case, str(width), provider_url],
@@ -399,17 +358,7 @@ def run(case: str, width: int) -> None:
             assert starts == ends
         assert len(set(starts)) == len(starts) == expected.streams
         assert sum(kind == "run.failed" for _, kind in frames) == expected.failed
-        if case in ("SB", "SBR"):
-            gateway.verify()
-            if case == "SBR":
-                assert provider.exposures == [5, 3, 3]
-            assert len(gateway.receipts) == (5 if case == "SBR" else 2)
-            # Builder checks a count and, in SQL mode, both empty and matching reads.
-            assert sum(d["op"] == "execute" for d in gateway.calls) == (11 if case == "SBR" else 3)
-            with engine.connect() as db:
-                assert sorted(db.exec_driver_sql("select status from supabase_actions where encrypted is null").scalars()) == [
-                    *(["completed"] * len(gateway.receipts)), "declined"]
-        elif case == "E7-setup":
+        if case == "E7-setup":
             with engine.connect() as db:
                 assert db.exec_driver_sql("""
                     SELECT provider,embedding_provider,values->>'judge_provider' FROM organization_settings s

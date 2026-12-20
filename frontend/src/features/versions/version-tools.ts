@@ -9,11 +9,8 @@ export interface OperationOption {
   connectorId: string;
   connectorName: string;
   name: string;
-  /** What the operation does to the service: an HTTP method, a database action or a read-only MCP operation. */
+  /** What the operation does to the service: an HTTP method. */
   method: string;
-  review?: string;
-  label?: string;
-  audience?: {members: boolean; channels: string[]};
   detail: string;
 }
 
@@ -31,8 +28,8 @@ export interface ToolSelection {
   operations: string[];
 }
 
-export const operationKey = (connectorId: string, name: string, method?: string | null, review?: string) =>
-  JSON.stringify([connectorId, name, method ?? null, ...(review ? [review] : [])]);
+export const operationKey = (connectorId: string, name: string, method?: string | null) =>
+  JSON.stringify([connectorId, name, method ?? null]);
 
 /**
  * What can be chosen: the web capabilities that have an active provider now and the operations that are reviewed and on
@@ -43,16 +40,14 @@ export function toolOptions(catalog: ToolCatalog | undefined, source?: Version):
   const active = new Set<WebTool>(frozen?.web);
   if (catalog) for (const {id} of capabilities) if (catalog[id] && catalog.integrations.some((item) => item.id === catalog[id] && item.verified)) active.add(id);
   const operations = new Map<string, OperationOption>();
-  const add = (connectorId: string, connectorName: string, method: string | null, name: string, detail: string, review?: string, label?: string, audience?: OperationOption['audience']) =>
-    operations.set(operationKey(connectorId, name), {key: operationKey(connectorId, name, method, review), review, label, audience, connectorId, connectorName, name, method: method ?? 'Read-only', detail});
+  const add = (connectorId: string, connectorName: string, method: string | null, name: string, detail: string) =>
+    operations.set(operationKey(connectorId, name), {key: operationKey(connectorId, name, method), connectorId, connectorName, name, method: method ?? 'Read-only', detail});
   for (const connector of catalog?.connectors ?? []) {
     for (const tool of connector.tools) {
-      if (connector.suspended || tool.stale || tool.held || tool.changed) continue;
-      if (tool.enabled) add(connector.id, connector.name, tool.method, tool.name, tool.description, tool.review ?? undefined, tool.label ?? undefined,
-        {members: !!tool.members, channels: tool.channels ?? []});
+      if (tool.enabled && !tool.changed) add(connector.id, connector.name, tool.method, tool.name, tool.description);
     }
   }
-  for (const item of frozen?.operations ?? []) if (!operations.has(operationKey(item.connectorId, item.name))) add(item.connectorId, item.connectorName, item.method, item.name, 'Frozen with the source version.', item.review, item.label);
+  for (const item of frozen?.operations ?? []) if (!operations.has(operationKey(item.connectorId, item.name))) add(item.connectorId, item.connectorName, item.method, item.name, 'Frozen with the source version.');
   return {web: capabilities.filter(({id}) => active.has(id)), operations: [...operations.values()]};
 }
 
@@ -65,8 +60,8 @@ export function selectionFromVersion(source?: Version): ToolSelection {
     webCallLimit: source.tools.webCallLimit,
     // A write needs an explicit opt-in even on Save. Include the method in the key so
     // a delayed catalog response cannot turn a selected read into a selected write.
-    operations: source.tools.operations.filter(item => item.effect !== 'write' && (item.kind === 'mcp' || item.method === 'GET'))
-      .map(item => operationKey(item.connectorId, item.name, item.method, item.review)),
+    operations: source.tools.operations.filter(item => item.method === 'GET')
+      .map(item => operationKey(item.connectorId, item.name, item.method)),
   };
 }
 
@@ -76,7 +71,7 @@ export function toolChoice(selection: ToolSelection, options: ToolOptions): Vers
     knowledge: selection.knowledge,
     web,
     ...(web.length && selection.webCallLimit ? {webCallLimit: selection.webCallLimit} : {}),
-    operations: options.operations.filter((item) => selection.operations.includes(item.key)).map(({connectorId, name, review}) => ({connectorId, name, ...(review ? {review} : {})})),
+    operations: options.operations.filter((item) => selection.operations.includes(item.key)).map(({connectorId, name}) => ({connectorId, name})),
   };
 }
 
@@ -86,6 +81,6 @@ export function toolSummary(tools: Version['tools']): string[] {
   return [
     ...(tools.knowledge ? ['Knowledge'] : []),
     ...tools.web.map((id) => names.get(id) ?? id),
-    ...tools.operations.map((item) => `${item.connectorName}: ${item.method ? item.method + " " : ""}${item.label ?? item.name}`),
+    ...tools.operations.map((item) => `${item.connectorName}: ${item.method ? item.method + " " : ""}${item.name}`),
   ];
 }

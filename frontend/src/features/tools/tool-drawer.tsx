@@ -1,4 +1,4 @@
-import {Globe, Plug, Server} from 'lucide-react';
+import {Globe, Plug} from 'lucide-react';
 import {useId, useState, type ReactElement} from 'react';
 import {useNavigate} from 'react-router';
 import type {Connector, Method} from '@/lib/api/tools';
@@ -11,9 +11,8 @@ import {WEB_SEARCH_PATH} from './tool-path';
 
 type Kind = Connector['kind'];
 
-const KINDS: Kind[] = ['mcp', 'api'];
+const KINDS: Kind[] = ['api'];
 const REMOTE = {
-  mcp: {icon: Server, label: 'MCP server', description: 'Inspect a remote catalog and reuse reviewed operations.'},
   api: {icon: Plug, label: 'Custom API', description: 'Call one HTTPS endpoint to read or change data.'},
 };
 
@@ -24,7 +23,7 @@ export function ConnectorChoices() {
       <div className="grid gap-3 @2xl:grid-cols-2">
         {KINDS.map(kind => {
           const {icon: Icon, description} = REMOTE[kind];
-          const label = kind === 'api' ? 'Connect custom API' : 'Connect ' + REMOTE[kind].label;
+          const label = 'Connect custom API';
           return (
             <ToolDrawer key={kind} initialKind={kind}>
               <SheetChoice icon={<Icon />} label={label} aria-label={label} description={description} />
@@ -93,9 +92,7 @@ export function ToolDrawer({children, added = false, initialKind}: {children: Re
       <SheetTrigger asChild>{children}</SheetTrigger>
       <SheetContent
           title={kind ? `Connect ${REMOTE[kind].label}` : 'Add tool'}
-          description={!kind ? 'Choose a tool to set up for your assistant.' : kind === 'mcp'
-            ? 'Inspect operations over Streamable HTTP. Only independently approved reads can run.'
-            : 'Describe one HTTPS request. The assistant fills only the typed parameters, and sees only the fields you select.'}
+          description={!kind ? 'Choose a tool to set up for your assistant.' : 'Describe one HTTPS request. The assistant fills only the typed parameters, and sees only the fields you select.'}
           closeDisabled={busy}
           footer={
             <>
@@ -106,7 +103,7 @@ export function ToolDrawer({children, added = false, initialKind}: {children: Re
               )}
               {kind && (
                 <Button type="submit" form={formId} loading={busy}>
-                  {kind === 'mcp' ? 'Discover and save' : method === 'GET' ? 'Test and save' : 'Save'}
+                  {method === 'GET' ? 'Test and save' : 'Save'}
                 </Button>
               )}
             </>

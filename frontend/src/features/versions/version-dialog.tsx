@@ -197,7 +197,7 @@ function ToolFields({options, loading, defaultLimit, values, change}: {
             onValueChange={(value) => change({tools: {...tools, webCallLimit: Number(value)}})} />}</Field>
         )}
         {options.operations.map((item) => (
-          <ToolRow key={item.key} label={`${item.connectorName}: ${item.label ?? item.name}`} detail={item.detail} badge={item.method} checked={tools.operations.includes(item.key)} onChange={(on) => toggle('operations', item.key, on)} />
+          <ToolRow key={item.key} label={`${item.connectorName}: ${item.name}`} detail={item.detail} badge={item.method} checked={tools.operations.includes(item.key)} onChange={(on) => toggle('operations', item.key, on)} />
         ))}
       </div>
       <p className="mt-2.5 text-xs text-muted" role={loading ? 'status' : undefined}>

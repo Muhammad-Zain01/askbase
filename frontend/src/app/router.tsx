@@ -70,7 +70,6 @@ export const router = createBrowserRouter([
               {path: '/tools/knowledge-retrieval', element: <AdminOnly><KnowledgeRetrievalPage /></AdminOnly>},
               {path: '/tools/web-search', element: <AdminOnly><WebSearchPage /></AdminOnly>},
               {path: '/tools/custom-api/:id', element: <AdminOnly><ConnectorPage kind="api" /></AdminOnly>},
-              {path: '/tools/mcp/:id', element: <AdminOnly><ConnectorPage kind="mcp" /></AdminOnly>},
               {path: '/tools/*', element: <AdminOnly><ToolPage>{() => <ToolNotFound />}</ToolPage></AdminOnly>},
               {path: '/visitors/conversations/:conversationId', element: <VisitorConversationPage />},
               ...ROUTES.map((route) => ({path: route.pattern ?? route.path, element: route.admin ? <AdminOnly>{PAGES[route.path]}</AdminOnly> : PAGES[route.path]})),

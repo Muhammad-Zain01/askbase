@@ -40,7 +40,7 @@ it.each([
   ['w1', ['Status', 'Version', 'Appearance', 'Name', 'Instructions', 'Hosted page']],
   ['b1', ['Status', 'Version', 'Appearance', 'Name', 'Instructions', 'Install widget', 'Allowed websites']],
   ['a1', ['Status', 'Version', 'Name', 'Instructions', 'Endpoint', 'API keys']],
-  ['s1', ['Status', 'Version', 'Name', 'Instructions', 'Event URL', 'Allowed people', 'Credentials', 'Connection test']],
+  ['s1', ['Status', 'Version', 'Name', 'Instructions', 'Set up in Slack', 'Allowed people', 'Credentials', 'Connection test']],
   ['g1', ['Status', 'Version', 'Name', 'Instructions', 'Account', 'Allowed senders', 'Credentials', 'Connection test']],
 ])('shows the common sections and then those of the kind for %s', (id, expected) => {
   expect(regions(render(`/channels/${id}`))).toEqual(expected);

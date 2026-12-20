@@ -25,7 +25,7 @@ const VersionSchema = z
       knowledge: z.boolean(),
       web: z.array(z.enum(WEB_TOOLS)),
       web_call_limit: z.number().int().positive(),
-      operations: z.array(z.object({connector_id: z.string(), connector_name: z.string(), label: z.string().optional(), review: z.string().optional(), effect: z.enum(['read', 'write']).optional(), kind: z.enum(['api', 'mcp', 'supabase']), name: z.string(), method: z.string().nullable()})),
+      operations: z.array(z.object({connector_id: z.string(), connector_name: z.string(), kind: z.enum(['api']), name: z.string(), method: z.string().nullable()})),
     }),
   })
   .transform((row) => ({
@@ -52,7 +52,7 @@ const VersionSchema = z
       knowledge: row.tools.knowledge,
       web: row.tools.web as WebTool[],
       webCallLimit: row.tools.web_call_limit,
-      operations: row.tools.operations.map((item) => ({connectorId: item.connector_id, connectorName: item.connector_name, kind: item.kind, name: item.name, method: item.method, ...(item.kind === 'supabase' ? {label: item.label, review: item.review, effect: item.effect} : {})})),
+      operations: row.tools.operations.map((item) => ({connectorId: item.connector_id, connectorName: item.connector_name, kind: item.kind, name: item.name, method: item.method})),
     },
   }));
 
@@ -84,11 +84,11 @@ export interface VersionToolChoice {
   web: WebTool[];
   /** Web calls per turn. Left out, the source's limit or the one set in Tools applies. */
   webCallLimit?: number;
-  operations: {connectorId: string; name: string; review?: string}[];
+  operations: {connectorId: string; name: string}[];
 }
 
 const toolBody = (tools?: VersionToolChoice) =>
-  tools ? {knowledge: tools.knowledge, web: tools.web, web_call_limit: tools.webCallLimit, operations: tools.operations.map((item) => ({connector_id: item.connectorId, name: item.name, ...(item.review ? {review: item.review} : {})}))} : undefined;
+  tools ? {knowledge: tools.knowledge, web: tools.web, web_call_limit: tools.webCallLimit, operations: tools.operations.map((item) => ({connector_id: item.connectorId, name: item.name}))} : undefined;
 
 function create(orgId: string, body: Record<string, unknown>) {
   return request(base(orgId), json('POST', body), VersionSchema);
