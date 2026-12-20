@@ -51,13 +51,13 @@ export function Integrations() {
         {data?.connectors.map((connector) => (
           <div key={connector.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
             <span className="break-all text-sm font-medium">{connector.name}</span>
-            <span className="text-xs text-muted">{connector.kind === 'mcp' ? 'MCP server' : connector.kind === 'supabase' ? 'Supabase' : 'Custom API'}</span>
+            <span className="text-xs text-muted">{connector.kind === 'mcp' ? 'MCP server' : 'Custom API'}</span>
             <Badge dot tone="neutral">{connector.tools.filter((t) => t.enabled).length} of {connector.tools.length} on</Badge>
             <Link className={buttonVariants({variant: 'outline', size: 'sm', className: 'ml-auto'})}
               to={connectorPath(connector)} aria-label={'Manage ' + connector.name}>Manage</Link>
           </div>
         ))}
-        {data && <ConnectorChoices projects={data.connectors} available={data.supabase_available} />}
+        {data && <ConnectorChoices />}
       </div>
     </Card>
   );

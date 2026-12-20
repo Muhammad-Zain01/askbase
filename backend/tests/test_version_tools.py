@@ -110,6 +110,10 @@ class FrozenWriteTests(ToolVersionCase):
         item = made.json()["connector"]
         self.assertEqual(self.client.patch(f"{self.tools_url}/connectors/{item['id']}", json={
             "name": "request", "revision": item["revision"], "enabled": True}).status_code, 204)
+        edit = dict(name="request", revision=item["revision"], text="Use for delivery notes.")
+        endpoint = self.tools_url + "/connectors/" + item["id"] + "/instructions"
+        assert self.client.put(endpoint, json={**edit, "text": KEY}).status_code == 502
+        assert self.client.put(endpoint, json=edit).status_code == 204
         self.make("Writes", {"knowledge": True, "web": [], "operations": [{"connector_id": item["id"], "name": "request"}]})
         frozen = self.stored(1)["operations"][0]["definition"]
         self.assertEqual(frozen["request"]["headers"], ["Authorization", "X-Api-Key"])
@@ -120,6 +124,9 @@ class FrozenWriteTests(ToolVersionCase):
         self.provider.scripts[self.question] = [call(name, number=42, title="Gate code 1234"), final("Added [1]", [1])]
         answered = self.web(question=self.question)
         self.assertEqual(chat_result(answered)["citations"][0]["text"], '{"status": "Added"}')
+        declaration = next(t["function"] for t in self.provider.requests[-1][1]["tools"] if t["function"]["name"] == name)
+        assert "Use for delivery notes." in declaration["description"]
+        assert "only when the user asks" in declaration["description"]
         self.assertEqual(self.api.methods, ["POST"])
         from app.core.target import Target
         rag = self.services.rag
@@ -194,6 +201,38 @@ class CallerTests(ToolVersionCase):
 
 
 class FrozenToolsTests(ToolVersionCase):
+    def test_instructions_freeze_independently_of_review_and_draft(self):
+        self.upload()
+        self.web_tools()
+        item = self.connector()
+        remote = f"/tools/connectors/{item['id']}/instructions"
+        body = dict(name="lookup", revision=item["revision"], text="Use order numbers.")
+        other = self.base_of(self.create_org("Separate"))
+        assert self.client.put(other + remote, json=body).status_code == 404
+        assert self.client.put(self.base + remote, json={**body, "revision": "0"*32}).status_code == 409
+        assert self.client.put(self.base + remote, json=body).status_code == 204
+        for name in ("knowledge", "web.search_news", "web.scraper"):
+            assert self.client.put(self.tools_url + "/instructions", json=dict(name=name, text="Choose " + name)).status_code == 204
+        choice = dict(web=["search_news"], operations=[dict(name="lookup", connector_id=item["id"])])
+        self.make("First", choice)
+        first = self.stored(1)
+        assert "web.scraper" not in str(first)
+        assert self.client.put(self.base + remote, json={**body, "text": "Use new orders."}).status_code == 204
+        assert self.client.put(self.tools_url + "/instructions", json=dict(name="knowledge", text="New draft.")).status_code == 204
+        assert self.client.put(self.tools_url + "/instructions", json=dict(name="web.search_news", text="New search.")).status_code == 204
+        self.make("Copy", choice, from_version=1)
+        assert self.stored(2) == first == self.stored(1)
+        self.share(True)
+        self.web(question="Hi")
+        descriptions = {t["function"]["name"]: t["function"]["description"] for t in self.provider.requests[-1][1]["tools"]}
+        assert "Use order numbers." in descriptions[item["tools"][0]["model_name"]]
+        assert "Choose knowledge" in descriptions["retrieve_knowledge"]
+        assert "Choose web.search_news" in descriptions["search_news"]
+        self.make("Next", choice)
+        assert "Use new orders." in str(self.stored(3))
+        self.make("Default")
+        assert self.stored(4)["instructions"] == {"knowledge": "New draft."}
+
     def test_default_tools_are_knowledge_only_and_published_answers_do_not_change(self):
         self.upload()
         self.web_tools()
@@ -392,6 +431,10 @@ OPERATION = {"connector_id": "a" * 32, "connector_name": "Orders", "kind": "mcp"
 
 
 @pytest.mark.parametrize("bad", [
+    {"instructions": {"python.test": "Unpublished"}},
+    {"instructions": {"web.scraper": "Inactive"}},
+    {"knowledge": False, "instructions": {"knowledge": "Inactive"}},
+    {"instructions": {"knowledge": "x" * 401}},
     {"web": ["nope"]}, {"web": ["search_web", "search_web"]}, {"web_call_limit": 0}, {"web_call_limit": MAX_CALLS + 1},
     {"web_call_limit": "3"}, {"knowledge": "yes"}, {"extra": 1}, {"operations": [{**OPERATION, "kind": "write"}]},
     {"operations": [OPERATION, OPERATION]}, {"operations": [{**OPERATION, "connector_id": "short"}]},
@@ -466,7 +509,7 @@ def freezer(live_definition, *, enabled=True, changed=False, gone=False):
 
     from app.services.version_tools import ToolFreezer
 
-    item = SimpleNamespace(id=OPERATION["connector_id"], name="Orders", kind="mcp",
+    item = SimpleNamespace(id=OPERATION["connector_id"], name="Orders", kind="mcp", instructions={},
                            definitions={} if gone else {"lookup": live_definition},
                            enabled=["lookup"] if enabled else [], changed=["lookup"] if changed else [])
     tools, connectors = MagicMock(), MagicMock()
@@ -509,3 +552,20 @@ def test_a_version_can_change_its_web_call_limit():
     for bad in (0, 5, "2"):
         with pytest.raises(ValidationError):
             chosen(web_call_limit=bad)
+
+
+def test_two_local_identities_select_the_same_source_independently():
+    from app.services.version_tools import ToolFreezer
+    from app.schemas.version import VersionToolsView
+    ids = ["1"*32, "2"*32]
+    definitions = {k: {"source": "lookup", "review": k, "spec": {"label": k}} for k in ids}
+    item = SimpleNamespace(id="a"*32, name="Shared", kind="mcp", definitions=definitions, enabled=ids,
+                           changed=[], instructions={ids[0]: "First"})
+    freezer = ToolFreezer(SimpleNamespace(policy=lambda org: {"web_call_limit": 2}),
+                          SimpleNamespace(catalog=lambda org: [item]))
+    for key in ids:
+        tools = freezer.freeze("org", ToolChoice(operations=[dict(connector_id=item.id, name=key, review=key)]))
+        (operation,) = VersionToolsView.of(tools).operations
+        assert operation.name == operation.review == key
+        assert tools["operations"][0]["definition"] == definitions[key]
+        assert tools["operations"][0].get("instructions") == item.instructions.get(key)

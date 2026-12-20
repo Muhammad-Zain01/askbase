@@ -33,9 +33,17 @@ export type CredentialsInput = {token: string} | {headers: Record<string, string
 export const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] as const;
 export type Method = (typeof METHODS)[number];
 
+const SourceSchema = z.object({
+  name: z.string(), description: z.string(), parameters: z.record(z.string(), z.unknown()),
+  digest: z.string(), reason: z.string(), fields: z.array(z.string()),
+  effect: z.enum(['read', 'write', 'unknown', 'destructive', 'unsupported']),
+  request: z.record(z.string(), z.unknown()).nullish(),
+});
+export type RemoteSource = z.infer<typeof SourceSchema>;
 const ConnectorSchema = z.object({
+  sources: z.array(SourceSchema).optional(), inventory_id: z.string().nullish(),
   id: z.string(), name: z.string(), revision: z.string(), url: z.string(),
-  kind: z.enum(['api', 'mcp', 'supabase']), object_count: z.number().nullable().optional(), offline: z.boolean().optional(), suspended: z.boolean().optional(), fields: z.array(z.string()),
+  kind: z.enum(['api', 'mcp']), suspended: z.boolean().optional(), fields: z.array(z.string()),
   /** The names of a Custom API's secret headers. Their values are never returned. */
   headers: z.array(z.string()),
   tools: z.array(z.object({
@@ -43,6 +51,7 @@ const ConnectorSchema = z.object({
     channels: z.array(z.string()).optional(), members: z.boolean().optional(),
     held: z.boolean().optional(), destination: z.string().nullish(),
     review: z.string().nullish(), stale: z.boolean().optional(),
+    instructions: z.string().max(400).optional(),
     name: z.string(), method: z.enum(METHODS).nullable(), description: z.string(), model_name: z.string(), enabled: z.boolean(), changed: z.boolean(),
     parameters: z.record(z.string(), z.unknown()),
   })),
@@ -54,15 +63,15 @@ const ResultSchema = z.object({
 export type Connector = z.infer<typeof ConnectorSchema>;
 export type ParameterType = 'integer' | 'number' | 'string' | 'boolean';
 export type ConnectorInput = {name: string; url: string; shared: boolean} & (
-  | {kind: 'supabase'; binding: string; token: string}
-  | {kind: 'mcp'; token?: string}
+  | {kind: 'mcp'; token?: string; headers?: Record<string, string>; preview?: string}
   | {kind: 'api'; method: Method; description: string; fields: string[]; parameters: Record<string, ParameterType>;
       /** Where each parameter goes. One named in the URL as `{name}` is in the path and in neither list. */
       query: string[]; body: string[]; sample: Record<string, string | number | boolean>; headers: Record<string, string>}
 );
 
 const Catalog = z.object({
-  supabase_available: z.boolean().optional(),
+  descriptions: z.record(z.string(), z.string()).optional(),
+  instructions: z.record(z.string(), z.string().max(400)).optional(),
   knowledge_enabled: z.boolean(),
   web_enabled: z.boolean(),
   python_tools: z.array(z.object({name: z.string(), label: z.string(), description: z.string(), enabled: z.boolean()})),
@@ -80,7 +89,7 @@ const Catalog = z.object({
 });
 export type Integration = z.infer<typeof IntegrationSchema>;
 export type ToolCatalog = z.infer<typeof Catalog>;
-export type Policy = Omit<ToolCatalog, 'integrations' | 'connectors' | 'python_tools' | 'knowledge_enabled' | 'web_enabled'> & {limits: WebLimits};
+export type Policy = Omit<ToolCatalog, 'descriptions' | 'instructions' | 'integrations' | 'connectors' | 'python_tools' | 'knowledge_enabled' | 'web_enabled'> & {limits: WebLimits};
 const path = (org: string, provider: string) => `${orgBase(org)}/settings/integrations/${encodeURIComponent(provider)}`;
 
 export const getTools = (org: string, signal?: AbortSignal) => request(`${orgBase(org)}/tools`, {}, Catalog, signal);
@@ -93,8 +102,15 @@ export const testConnection = (org: string, provider: string, value: string, cap
   requestNoContent(path(org, provider) + '/test', json('POST', {capability, [usesQuery(capability) ? 'query' : 'url']: value}));
 
 export const connectors = (org: string) => orgBase(org) + '/tools/connectors';
-export const probeSupabase = (org: string, body: ConnectorInput) =>
-  request(connectors(org) + '/test', json('POST', body), z.object({count: z.number()}));
+export function saveInstructions(org: string, name: string, text: string, connector?: Pick<Connector, 'id' | 'revision'>) {
+  const base = connector ? connectors(org) + '/' + encodeURIComponent(connector.id) : orgBase(org) + '/tools';
+  return requestNoContent(base + '/instructions', json('PUT', {name, text, revision: connector?.revision}));
+}
+export const probeMcp = (org: string, body: ConnectorInput) =>
+  request(connectors(org) + '/test', json('POST', body), z.object({preview: z.string(), sources: z.array(SourceSchema)}));
+export const suspendConnector = (org: string, item: Connector) =>
+  requestNoContent(connectors(org) + '/' + encodeURIComponent(item.id) + '/access',
+    json('PUT', {revision: item.revision, suspended: !item.suspended}));
 export const addConnector = (org: string, body: ConnectorInput) =>
   request(connectors(org), json('POST', body), ResultSchema);
 export const refreshConnector = (org: string, id: string) =>

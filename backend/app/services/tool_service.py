@@ -15,7 +15,9 @@ from app.schemas.web import WebLimits
 from app.services.member_service import MemberService
 from app.services.retrieval_service import RetrievalService
 from app.services.usage_service import UsageRecorder
-from app.tools import registry, remote
+from app.tools import registry, remote, remote_scope
+from app.tools.knowledge import DESCRIPTION as KNOWLEDGE_DESCRIPTION
+from app.tools.web import TOOLS as WEB_TOOLS
 from app.tools.policy import KNOWLEDGE_ONLY, RemoteChoice, ToolPolicy
 from app.tools.runtime import MAX_CALLS, Turn
 from app.tools.scrapers import ContextDev, Firecrawl
@@ -23,6 +25,11 @@ from app.tools.scrapers import ContextDev, Firecrawl
 # Each provider implements the same server-authorized web capabilities.
 WEB_MAXIMA = {k: v["maximum"] for k, v in WebLimits.model_json_schema()["properties"].items()}
 SCRAPERS = {"firecrawl": Firecrawl(), "contextdev": ContextDev()}
+
+BUILTIN_DESCRIPTIONS = {
+    "knowledge": KNOWLEDGE_DESCRIPTION,
+    **{"web." + key: description for key, (_, _, description) in WEB_TOOLS.items()},
+}
 
 
 class ToolService:
@@ -73,7 +80,9 @@ class ToolService:
             knowledge=switches.get("knowledge", True),
             web=frozenset(WEB_FIELDS) if switches.get("web", True) else frozenset(),
             web_call_limit=settings["web_call_limit"],
-            remote=tuple(RemoteChoice(item.id, item.kind, name, revision=item.revision)
+            instructions=settings["instructions"],
+            remote=tuple(RemoteChoice(item.id, item.kind, name, revision=item.revision,
+                                      instructions=item.instructions.get(name, ""))
                          for item in self.connectors.catalog(org_id) for name in item.enabled),
             python=frozenset(name for name, on in switches.items() if on and name not in ("knowledge", "web")),
             live=True,
@@ -105,10 +114,26 @@ class ToolService:
     def catalog(self, org_id, user_id):
         catalog = self.web_catalog(org_id)
         switches = catalog.pop("draft_switches")
-        return dict(**catalog, supabase_available=self.supabase.enabled, knowledge_enabled=switches.get("knowledge", True), web_enabled=switches.get("web", True),
+        catalog["descriptions"] = BUILTIN_DESCRIPTIONS
+        return dict(**catalog, knowledge_enabled=switches.get("knowledge", True), web_enabled=switches.get("web", True),
                     python_tools=[dict(**op, enabled=switches.get(op["name"], False))
                                   for op in self.python_tools(org_id, user_id)],
-                    connectors=[remote.view(item) for item in self.connectors.catalog(org_id)])
+                    connectors=[self.connector_view(item) for item in self.connectors.catalog(org_id)])
+
+    def instruct(self, org_id, user_id, change):
+        if change.name not in BUILTIN_DESCRIPTIONS:
+            if not change.name.startswith("python.") or not any(
+                change.name == "python." + op["name"] for op in self.python_tools(org_id, user_id)
+            ):
+                raise ServiceError(404, "Tool not found.")
+        self.repository.instruct(org_id, change.name, change.text)
+
+    def instruct_remote(self, org_id, identifier, change):
+        item = self.connectors.get(org_id, identifier)
+        token = self.providers.decrypt(item.encrypted_token) if item.encrypted_token else None
+        headers = json.loads(self.providers.decrypt(item.encrypted_headers)) if item.encrypted_headers else {}
+        remote.protect_secrets(change.text, [token, *remote.credentials(headers)])
+        self.connectors.instruct(org_id, item, change)
 
     def switch(self, org_id, user_id, change):
         if change.name not in ("knowledge", "web") and not any(
@@ -125,86 +150,103 @@ class ToolService:
         with self.usage.scope(org_id, "probe"):
             return self._connect_remote(org_id, user_id, body)
 
-    def _connect_remote(self, org_id, user_id, body):
-        def check():
-            self.admin_check(org_id, user_id)
+    def secrets(self, item):
+        token = self.providers.decrypt(item.encrypted_token) if item.encrypted_token else None
+        headers = json.loads(self.providers.decrypt(item.encrypted_headers)) if item.encrypted_headers else {}
+        return token, headers
 
-        if body.kind == "supabase":
-            return self.supabase.connect(org_id, user_id, body)
-        self.limiter.hit("connectors", org_id)
-        token, headers = None, {}
-        if body.kind == "api":
-            headers = {name: secret.get_secret_value() for name, secret in body.headers.items()}
-        elif body.token:
-            token = body.token.get_secret_value()
-        remote.protect_secrets(body.model_dump(exclude={"token", "headers"}), [token, *remote.credentials(headers)])
-        preview = None
-        if body.kind == "api":
-            definitions = remote.api_definition(body)
-            if body.method == "GET":
-                # A write is never sent while connecting.
-                (operation,) = definitions.values()
-                preview = asyncio.run(remote.api_call(operation, headers, body.sample, check))
-        else:
-            definitions = asyncio.run(remote.list_tools(body.url, token, check))
-            if not definitions:
-                raise ServiceError(422, "No compatible read-only tools found. Check the server and its tool annotations.")
+    def encrypt_pair(self, token, headers):
+        return (self.providers.encrypt(token) if token else None,
+                self.providers.encrypt(json.dumps(headers)) if headers else None)
+
+    def review(self, item):
+        return self.reviews.find(item.org_id, item.kind, item.url, remote_scope.secret_id(*self.secrets(item)),
+                                 remote_scope.catalog_id(item.inventory))
+
+    def connector_view(self, item):
+        return remote.view(item, self.review(item))
+
+    @staticmethod
+    def submitted(body):
+        token = body.token.get_secret_value() if getattr(body, "token", None) else None
+        headers = {name: secret.get_secret_value() for name, secret in body.headers.items()}
+        return token, headers
+
+    def discovery(self, org, user, url, token, headers, previous=None):
+        def check():
+            self.admin_check(org, user)
+            if previous and self.connectors.get(org, previous.id).revision != previous.revision:
+                raise ServiceError(409, "The connection changed. Refresh again.")
+
         check()
+        self.limiter.hit("connectors", org)
+        with self.usage.scope(org, "probe"):
+            result = asyncio.run(remote.list_tools(url, token, check, headers))
+        check()
+        return result
+
+    def probe_mcp(self, org, user, body):
+        token, headers = self.submitted(body)
+        remote.protect_secrets([body.url, body.name], [token, *remote.credentials(headers)])
+        inventory = self.discovery(org, user, body.url, token, headers)
+        fingerprint = remote_scope.catalog_id(inventory)
+        credential = remote_scope.secret_id(token, headers)
+        review = self.reviews.find(org, "mcp", body.url, credential, fingerprint)
+        proof = self.providers.encrypt(json.dumps([body.url, body.name, credential, fingerprint]))
+        return {"preview": self.connectors.preview(org, user, proof), "sources": list(remote.sources(inventory, review)),
+                "inventory_id": fingerprint}
+
+    def _connect_remote(self, org_id, user_id, body):
+        self.admin_check(org_id, user_id)
+        token, headers = self.submitted(body)
+        remote.protect_secrets(body.model_dump(exclude={"token", "headers"}), [token, *remote.credentials(headers)])
+        definitions = {}
+        generation = uuid4().hex
+        if body.kind == "mcp":
+            # Older one-step clients still take a one-use preview and verify a fresh inventory.
+            ticket = body.preview or self.probe_mcp(org_id, user_id, body)["preview"]
+            saved = self.connectors.consume(org_id, user_id, ticket)
+            expected = json.loads(self.providers.decrypt(saved))
+            if expected[:3] != [body.url, body.name, remote_scope.secret_id(token, headers)]:
+                raise ServiceError(409, "Connection settings changed. Test again.")
+            inventory = self.discovery(org_id, user_id, body.url, token, headers)
+            if expected[3] != remote_scope.catalog_id(inventory):
+                raise ServiceError(409, "The catalog changed. Test again.")
+        else:
+            inventory = remote.api_definition(body)
+            name, source = next(iter(inventory.items()))
+            definitions[uuid4().hex] = dict(source, source=name, upstream=source, review=uuid4().hex,
+                                            legacy=True, generation=generation)
+        encrypted_token, encrypted_headers = self.encrypt_pair(token, headers)
         item = DraftConnector(id=uuid4().hex, revision=uuid4().hex, name=body.name, kind=body.kind, url=body.url,
-                              encrypted_token=self.providers.encrypt(token) if token else None,
-                              encrypted_headers=self.providers.encrypt(json.dumps(headers)) if headers else None,
+                              encrypted_token=encrypted_token, encrypted_headers=encrypted_headers,
+                              generation=generation, scope={"headers": sorted(headers, key=str.lower)}, inventory=inventory,
                               definitions=definitions, enabled=[])
         self.connectors.add(org_id, item)
-        return ConnectionResult(connector=remote.view(item), preview=preview)
+        return ConnectionResult(connector=self.connector_view(item), preview=None)
 
     def refresh_remote(self, org_id, user_id, identifier):
-        with self.usage.scope(org_id, "probe"):
-            return self._refresh_remote(org_id, user_id, identifier)
-
-    def _refresh_remote(self, org_id, user_id, identifier):
-        def check():
-            self.admin_check(org_id, user_id)
-
         item = self.connectors.get(org_id, identifier)
-        if item.kind == "supabase":
-            self.supabase.discover(org_id, user_id, identifier, force=True)
-            return
         if item.kind != "mcp":
             raise ServiceError(422, "Only MCP servers have a tool catalog.")
-        self.limiter.hit("connectors", org_id)
-        token = self.providers.decrypt(item.encrypted_token) if item.encrypted_token else None
-        definitions = asyncio.run(remote.list_tools(item.url, token, check))
-        check()
-        self.connectors.refresh(org_id, item, definitions)
+        inventory = self.discovery(org_id, user_id, item.url, *self.secrets(item), previous=item)
+        self.connectors.refresh(org_id, item, inventory)
 
     def replace_credentials(self, org_id, user_id, identifier, body):
-        """Keep frozen tools on rotation. Only the Supabase gateway requires a fresh binding probe."""
         self.admin_check(org_id, user_id)
         item = self.connectors.get(org_id, identifier)
-        token = body.token.get_secret_value() if body.token else None
-        headers = {name: secret.get_secret_value() for name, secret in body.headers.items()}
-        if item.kind == "supabase":
-            if headers:
-                raise ServiceError(422, "Supply only the integration secret.")
-            return self.supabase.rotate(org_id, user_id, item, token)
+        token, headers = self.submitted(body)
+        prior_headers = set(self.secrets(item)[1])
+        if set(headers) != prior_headers or (not token and not headers) or token and (headers or item.kind == "api"):
+            raise ServiceError(422, "Replace exactly the original credentials.")
+        remote.protect_secrets([item.name, item.url, item.inventory, item.definitions, item.instructions],
+                               [token, *remote.credentials(headers)])
+        inventory = item.inventory
         if item.kind == "mcp":
-            if not token or headers:
-                raise ServiceError(422, "Enter the new bearer token.")
-        else:
-            (operation,) = item.definitions.values()
-            if token or not headers or set(headers) != set(operation["request"]["headers"]):
-                raise ServiceError(422, "Enter a new value for each secret header of this connection.")
-        remote.protect_secrets([item.name, item.url, item.definitions], [token, *remote.credentials(headers)])
-        self.connectors.replace_credentials(
-            org_id, identifier,
-            self.providers.encrypt(token) if token else None,
-            self.providers.encrypt(json.dumps(headers)) if headers else None,
-        )
+            inventory = self.discovery(org_id, user_id, item.url, token, headers, previous=item)
+        self.connectors.refresh(org_id, item, inventory, rotation=self.encrypt_pair(token, headers))
 
-    def switch_remote(self, org_id, identifier, change, *, user=None):
-        item = self.connectors.get(org_id, identifier)
-        if item.kind == "supabase" and change.enabled:
-            self.supabase.approve(org_id, user, item, change)
+    def switch_remote(self, org_id, identifier, change):
         self.connectors.toggle(org_id, identifier, change)
 
     def remove_remote(self, org_id, identifier):

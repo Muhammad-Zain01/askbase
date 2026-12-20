@@ -40,6 +40,9 @@ ssh -N -L 8000:127.0.0.1:8000 USER@SERVER
 
 Run these commands from the checkout as the installation owner.
 
+Check the release notes and database compatibility before updating. The older release-based
+database layout cannot be upgraded in place. See [Upgrading from combined Web chat](#upgrading-from-combined-web-chat).
+
 | Command | Action |
 | --- | --- |
 | `./setup.sh status` | Show container status and health |
@@ -62,6 +65,22 @@ Keep an encrypted copy off the server. Do not commit or share the archive.
 Before restoring, stop all services. Restore the matching
 `.env` and `data/` together with the archived `postgres/`, `redis/` and `qdrant/` contents in their respective
 empty Compose volumes using the same PostgreSQL major version. Do not mix versions of the database, encryption key or vector index.
+
+### Software releases
+
+The initial packaged version is for new installations. Each stable GitHub Release lists
+the tested Linux AMD64 image, for example `ghcr.io/muhammad-zain01/askbase:0.1.0`,
+and its exact digest. Use the published digest for reproducible pulls once the package
+is public. The image contains the frontend, API, worker code, migrations and
+`/app/VERSION`. It still needs PostgreSQL, Redis, Qdrant, persistent storage and the
+separate migration and worker commands in Compose.
+
+Publishing leaves your running installation alone. The existing `./setup.sh update`
+follows the checkout's configured upstream and builds from source. Use a clean tracking
+branch for this command. To test an exact release on a new installation, check out its
+Git tag and run `./setup.sh` there. A detached tag has no upstream for automatic updates.
+Do not track `dev` on a customer server. For release maintainers, see the
+[release workflow](PROCESS.md#release-workflow).
 
 ## Features
 
@@ -150,7 +169,7 @@ Back up the database before upgrading and update the API, worker and built front
 
 Changes now apply to just the selected channel. To stop both surfaces, turn both off. Removing the hosted page leaves old embed codes working. Removing the widget stops its old and new codes. Older conversations remain under Web chat because their original surface was never recorded. New messages are attributed to the channel that served them.
 
-Existing reviewed Supabase permissions follow the split only for the same tool review. Check both audiences before editing and publishing a replacement. New reviews support up to 50 channel IDs. If you previously selected more than 25 combined channels, review the expanded list before saving. For rollback, restore the matching pre-upgrade backup and application together. The migration refuses to merge independent configurations, widget history or public grants.
+New reviews support up to 50 channel IDs. If you previously selected more than 25 combined channels, review the expanded list before saving. For rollback, restore the matching pre-upgrade backup and application together. The migration refuses to merge independent configurations, widget history or public grants.
 
 ### Connect Slack
 
@@ -185,6 +204,12 @@ restores the source version’s reads. Check each write again if the new version
 in code appear here, and new ones start off.
 
 #### MCP servers and custom APIs
+
+To guide the model, choose **Configure** in a tool’s row menu and open **Model instructions** for the operation.
+Describe when to use it and which inputs to supply in up to 400 characters. For example, “For returns, search by
+product name and purchase region.” The model receives this text alongside the tool description. Keep private data
+and credentials out. Clear the field and save to restore the default. Try the result in Draft chat, then publish the
+Draft with the tool selected. Copies of existing versions retain instructions for unchanged tools.
 
 Choose **Tools → Add tool** and pick **MCP server** or **Custom API** in the drawer. **Back** clears the form and returns to the tool list.
 You can also open the form directly from **Settings → Integrations** with **Connect MCP server** or **Connect custom API**. Use only trusted services that grant the
@@ -294,7 +319,7 @@ OpenAI services. Existing browser chat and `/api/v1/responses` retain their own 
 - A provider’s primary key can serve answers, question generation, grading and embeddings. Review its listed uses before replacing it, including versions. Select **Separate embedding key** to rotate that key independently. Test checks authentication only. A chat change does not reindex. Resolve any incompatible override under **Channels → Answer settings** first.
 - Choose the question writer and judge in evaluation defaults. A judge change affects report comparability. Writer and judge use saved primary keys. The writer receives source material and the judge receives questions, evidence and answers.
 - Before upgrading, stop writes, drain running jobs and back up the application, database, volumes and data directory together. Upgrade the API and worker together. To revert after splitting keys, restore the entire matching backup and previous application version. Never replace a missing encryption key.
-- AskBase is not in production and rewrites its database migrations in place. A database created by an earlier checkout cannot be upgraded: back up anything you need, then start with an empty database and empty Qdrant collections.
+- Early development checkouts reused migration IDs. Keep incompatible installations and their backups separate. Start with a fresh database and empty Qdrant collections for the first packaged installation. Versioned releases preserve prior migrations.
 - The embedding provider receives document passages and search queries. Chat requests can include retrieved passages and recent conversation history.
 - Website ingestion uses public server-rendered pages and respects `robots.txt`. Scanned pages or sites that require client-side JavaScript may yield little searchable text.
 
@@ -407,30 +432,3 @@ temporary files, the worker broker and a local model fixture. Remove the disposa
 services after the run, including any remaining rate counters and broker metadata.
 
 See [SPEC.md](SPEC.md) for product requirements and [PROCESS.md](PROCESS.md) for the pre-commit and pre-push checklists.
-
-## Supabase tools in a test installation
-
-Read the [operator bundle](../integrations/supabase/README.md) for the grants, project configuration, setup, templates, recovery and limitations. Hosted Edge verification is outstanding. Keep `ASKBASE_SUPABASE_TOOLS` unset until testing in an approved environment. Use the public origin of this installation for browser review. Enabling the flag does not install a function, create roles or publish a tool.
-
-Tools → Add tool → Supabase lists existing connections first. Pick one to create another tool without entering credentials again. For a new project, choose Connect another project or start at Settings → Integrations → Connect Supabase. The Supabase administrator installs the restricted gateway once and exposes existing objects or applies selected templates. The AskBase owner or admin tests and saves the dedicated binding.
-
-Choose an approved object and action, then map inputs, filters and outputs. Count and anonymous Select require a filter. Review each Web chat and Widget audience separately. Update needs a required Equals filter on a unique key. Use disposable samples for Test read or Preview changes. Reads query the approved data. Write previews check the request without changing records. Expand Technical details for JSON. Samples are never saved. Choose Save as disabled, then review and approve. The tool row’s Configure command opens that specific tool. Manage in Integrations opens the connection. Confirm the audience before publishing. Switch off in Draft for development changes or suspend everywhere for incidents. Never put private records or credentials in descriptions, mappings, samples or projected results. For unknown outcomes check the receipt or reconcile the business record. Do not resubmit.
-
-### Isolated development checks
-
-Use the disposable services and environment variables from the browser procedure above. `backend/tests/test_supabase.py` uses HTTP fixtures. `SB` uses a scripted model and gateway. `SBR` also exercises the actual JavaScript handler and customer SQL through a test-only Psycopg transport. It covers five staff tools, three Web chat tools, confirmed complaints, bookings, an update, cancellation and independent database verification. Neither mode proves the hosted function, Deno, postgres.js or provider TLS.
-
-For SQL checks use a **new, dedicated local PostgreSQL cluster** and its empty `postgres` database. Roles are cluster-wide. Obtain authorization before creating them. Set `TEST_DATABASE_URL` and libpq variables to this same disposable database. Never point at an existing installation. From the repository root, with existing dependencies, provision once and run in order.
-
-```sh
-psql -X -v ON_ERROR_STOP=1 "$TEST_DATABASE_URL" \
-  -f integrations/supabase/install.sql -f integrations/supabase/complaints.sql \
-  -f integrations/supabase/appointments.sql -f integrations/supabase/leads.sql
-psql -X -v ON_ERROR_STOP=1 "$TEST_DATABASE_URL" -c "create role gateway_empty nologin; grant usage on schema askbase to gateway_empty; insert into askbase.slots(code, starts_at) values ('ABC', now()+interval '1 day')"
-export ASKBASE_GATEWAY_TEST=isolated
-node backend/tests/supabase_gateway.mjs
-backend/.venv/bin/python backend/tests/supabase_race.py
-(cd backend && PYTHONPATH=. .venv/bin/python tests/workspace.py SBR 1440)
-```
-
-The gateway test assumes fresh template tables. Use separate worker Redis databases for browser runs and check widths 360, 767, 768 and 1440. Use a temporary frontend production build and point `ASKBASE_TEST_FRONTEND` at that directory. For `SB` unset `ASKBASE_GATEWAY_TEST`. Remove only the test services, cluster, build and data you created.

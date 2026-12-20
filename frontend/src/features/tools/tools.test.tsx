@@ -49,7 +49,7 @@ it('offers a single Web search tool before configuration', () => {
 it('groups active capabilities in one row and makes reader-only access explicit', () => {
   const list = (data: ToolCatalog) => renderToStaticMarkup(
     <MemoryRouter>
-      <ToolsTable catalog={data} busy={false} onToggle={() => {}} onRemove={() => {}} />
+      <ToolsTable reload={() => {}} catalog={data} busy={false} onToggle={() => {}} onRemove={() => {}} />
     </MemoryRouter>,
   );
   expect(list(catalog)).toContain('Knowledge retrieval');
@@ -135,7 +135,7 @@ it('shows independent draft switches for built-in, Python and remote tools with 
   };
   const html = renderToStaticMarkup(
     <MemoryRouter>
-      <ToolsTable catalog={data} busy={false} onToggle={() => {}} onRemove={() => {}} />
+      <ToolsTable reload={() => {}} catalog={data} busy={false} onToggle={() => {}} onRemove={() => {}} />
     </MemoryRouter>,
   );
   expect(html.match(/role="switch"/g)).toHaveLength(5);
@@ -143,6 +143,7 @@ it('shows independent draft switches for built-in, Python and remote tools with 
   expect(html).toContain('Support lookup in draft chat');
   expect(html).toContain('Sales lookup in draft chat');
   expect(html).toContain('Day count in draft chat');
+  expect(html).toContain('Model instructions for Day count');
   expect(html).toContain('Versions only');
   expect(html).toContain('Definition changed');
   expect(html).toContain('Verified');

@@ -1,10 +1,11 @@
-import {BookOpen, Code, Database, Globe, MoreHorizontal, Plug, Server, Settings2, Trash2, type LucideIcon} from 'lucide-react';
+import {BookOpen, Code, Globe, MoreHorizontal, Plug, Server, Settings2, Trash2, type LucideIcon} from 'lucide-react';
 import type {ReactNode} from 'react';
 import {Link} from 'react-router';
 import {Switch} from '@/ui/switch';
 import type {Connector, ToolCatalog} from '@/lib/api/tools';
 import {Badge} from '@/ui/badge';
 import {activeCapabilities, connectionStatus} from './web-tools';
+import {ModelInstructions} from './model-instructions';
 import {Button} from '@/ui/button';
 import {Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger} from '@/ui/menu';
 import {connectorPath, KNOWLEDGE_PATH, WEB_SEARCH_PATH} from './tool-path';
@@ -37,7 +38,8 @@ function RowMenu({label, to, busy, children}: {label: string; to: string; busy: 
   );
 }
 
-export function ToolsTable({catalog, onRemove, onToggle, busy}: {
+export function ToolsTable({catalog, onRemove, onToggle, busy, reload}: {
+  reload: () => void;
   busy: boolean;
   onToggle: (name: string, enabled: boolean, connector?: Connector) => void;
   catalog: ToolCatalog;
@@ -113,22 +115,23 @@ export function ToolsTable({catalog, onRemove, onToggle, busy}: {
               <TableCell data-label="Integration">Python</TableCell>
               <TableCell data-label="Available in">Draft chat</TableCell>
               <TableCell data-label="Draft chat">{toggle(op.label, op.name, op.enabled)}</TableCell>
-              <TableCell />
+              <TableCell className="text-right">
+                <ModelInstructions name={'python.' + op.name} label={op.label} saved={catalog.instructions?.['python.' + op.name]}
+                  description={op.description} reload={reload} disabled={busy} />
+              </TableCell>
             </TableRow>
           ))}
           {catalog.connectors.flatMap((item) => item.tools.map((op) => {
             const label = item.kind === 'api' ? item.name : op.label ?? op.name;
             const accessibleName = item.name + ' ' + (op.label ?? op.name);
-            const unavailable = item.kind !== 'supabase' ? '' : !catalog.supabase_available ? 'Disabled on this installation'
-              : item.suspended || op.held ? 'Suspended everywhere' : op.stale ? 'Schema changed' : '';
             return (
               <TableRow key={op.model_name}>
-                <TableCell><ToolName icon={item.kind === 'api' ? Plug : item.kind === 'supabase' ? Database : Server} name={label} detail={op.description} /></TableCell>
-                <TableCell data-label="Integration" className="break-words">{item.kind === 'api' ? 'Custom API' : (item.kind === 'supabase' ? 'Supabase · ' : 'MCP · ') + item.name}</TableCell>
+                <TableCell><ToolName icon={item.kind === 'api' ? Plug : Server} name={label} detail={op.description} /></TableCell>
+                <TableCell data-label="Integration" className="break-words">{item.kind === 'api' ? 'Custom API' : 'MCP · ' + item.name}</TableCell>
                 <TableCell data-label="Available in">Draft chat · Selected versions</TableCell>
-                <TableCell data-label="Draft chat">{unavailable ? <Badge tone="warning">{unavailable}</Badge> : toggle(accessibleName, op.name, op.enabled, item, op.changed)}</TableCell>
+                <TableCell data-label="Draft chat">{toggle(accessibleName, op.name, op.enabled, item, op.changed)}</TableCell>
                 <TableCell className="text-right">
-                  <RowMenu label={accessibleName} to={connectorPath(item, op.name)} busy={busy} />
+                  <RowMenu label={accessibleName} to={connectorPath(item)} busy={busy} />
                 </TableCell>
               </TableRow>
             );

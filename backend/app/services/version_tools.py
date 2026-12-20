@@ -22,10 +22,9 @@ class ToolFreezer:
         policy = self.tools.policy(org_id)
         limit = source["web_call_limit"] if source else policy["web_call_limit"]
         if choice is None:
-            if any(o["kind"] == "supabase" and o["definition"]["effect"] == "write"
-                   for o in (source or {}).get("operations", [])):
-                raise ServiceError(409, "Choose the tools again before saving a version with Supabase writes.")
-            return deepcopy(source) if source else VersionTools(web_call_limit=limit).model_dump()
+            if source:
+                return deepcopy(source)
+            choice = ToolChoice()
         source = source or {}
         web = [capability for capability in WEB_FIELDS if capability in choice.web]
         added = set(web).difference(source.get("web", []))
@@ -42,20 +41,25 @@ class ToolFreezer:
             frozen = kept.get((item.connector_id, item.name))
             connector = live.get(item.connector_id)
             current = connector.definitions.get(item.name) if connector else None
-            if connector and connector.kind == "supabase" or frozen and frozen["kind"] == "supabase":
-                if (not connector or not current or item.review != current["review"]
-                        or connector.gateway["suspended"] or item.name in connector.gateway.get("stale", [])
-                        or item.name in connector.gateway.get("held", []) or item.name in connector.changed):
-                    raise ServiceError(409, "Review the current Supabase operation before publishing.")
-                if current["effect"] == "write":
-                    return self.reviewed(connector, item.name)
             if frozen and current in (None, frozen["definition"]):
                 return frozen
             if connector is None:
                 raise ServiceError(404, "Connection not found.")
             return self.reviewed(connector, item.name)
 
+        # Re-saving retains the source's wording, including a missing override on older versions.
+        keys = (["knowledge"] if choice.knowledge else []) + ["web." + key for key in web]
+        retained = {"web." + key for key in source.get("web", [])}
+        if source.get("knowledge"):
+            retained.add("knowledge")
+        instructions = {}
+        for key in keys:
+            settings = source if key in retained else policy
+            if text := settings.get("instructions", {}).get(key):
+                instructions[key] = text
+
         return VersionTools(
+            instructions=instructions,
             knowledge=choice.knowledge,
             web=web,
             web_call_limit=choice.web_call_limit or limit,
@@ -67,4 +71,4 @@ class ToolFreezer:
         if name not in item.definitions or name not in item.enabled or name in item.changed:
             raise ServiceError(409, "Review and turn on this operation in Tools before adding it to a version.")
         return {"connector_id": item.id, "connector_name": item.name, "kind": item.kind, "name": name,
-                "definition": item.definitions[name]}
+                "definition": item.definitions[name], "instructions": item.instructions.get(name)}

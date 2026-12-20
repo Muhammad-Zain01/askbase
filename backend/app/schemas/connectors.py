@@ -12,7 +12,7 @@ from pydantic import (
 )
 
 from app.services.website_crawler import normalize_url
-from app.tools import api_request
+from app.tools import api_request, remote_scope
 
 Parameter = Annotated[str, Field(pattern=r"^[a-zA-Z][a-zA-Z0-9_]{0,39}$")]
 Scalar = str | int | float | bool
@@ -23,6 +23,23 @@ HeaderName = Annotated[str, Field(pattern=r"^[A-Za-z][A-Za-z0-9-]{0,39}$")]
 
 class StrictInput(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
+
+
+class ToolInstructions(StrictInput):
+    # The longest key is a 128-character Python operation ID prefixed by "python.".
+    name: str = Field(min_length=1, max_length=135)
+    text: str = Field(max_length=400)
+
+    @field_validator("text")
+    @classmethod
+    def clean(cls, text):
+        if any(ord(c) < 32 and c not in "\t\r\n" for c in text):
+            raise ValueError("Use plain text for tool instructions.")
+        return text.strip()
+
+
+class RemoteInstructions(ToolInstructions):
+    revision: str = Field(pattern="^[a-f0-9]{32}$")
 
 
 class DraftSwitch(StrictInput):
@@ -89,27 +106,22 @@ class ConnectionInput(StrictInput):
     def endpoint(cls, value):
         if not value.startswith("https://") or "?" in value or "#" in value:
             raise ValueError("Enter a public HTTPS endpoint without query parameters or fragments.")
-        return cls.fixed(value)
+        return normalize_url(remote_scope.endpoint(value))
 
-    @staticmethod
-    def fixed(value: str) -> str:
-        return normalize_url(value)
-
-
-class SupabaseInput(ConnectionInput):
-    kind: Literal["supabase"]
-    binding: str = Field(pattern=r"^[a-zA-Z0-9_-]{3,64}$")
-    token: SecretStr = Field(min_length=68, max_length=68)
-
-    @staticmethod
-    def fixed(value):
-        import re
-        if not re.fullmatch(r"https://[a-z0-9]{20}\.supabase\.co/?", value):
-            raise ValueError("Use the hosted Supabase project origin.")
-        return value.rstrip("/")
 
 
 class McpInput(ConnectionInput):
+    headers: SecretHeaders = Field(default_factory=dict)
+    preview: str | None = Field(None, pattern="^[a-f0-9]{32}$")
+
+    @model_validator(mode="after")
+    def auth_mode(self):
+        remote_scope.approved_headers(self.headers)
+        if self.headers and self.token:
+            raise ValueError("Choose a token or headers.")
+        return self
+
+
     kind: Literal["mcp"]
     token: Token = None
 
@@ -164,15 +176,10 @@ class ApiInput(ConnectionInput):
 class RemoteTool(BaseModel):
     label: str | None = None
     effect: Literal["read", "write"] | None = None
-    action: str | None = None
     review: str | None = None
-    stale: bool = False
-    held: bool = False
-    destination: str | None = None
-    channels: list[str] = Field(default_factory=list)
-    members: bool = False
     name: str
     method: Method | None
+    instructions: str = ""
     model_name: str
     description: str
     parameters: dict
@@ -180,14 +187,25 @@ class RemoteTool(BaseModel):
     changed: bool
 
 
+class SourceView(BaseModel):
+    name: str
+    effect: Literal["read", "write", "destructive", "unsupported", "unknown"]
+    reason: str
+    digest: str
+    parameters: dict
+    description: str
+    fields: list[str]
+    request: dict | None = None
+
+
 class ConnectorView(BaseModel):
+    sources: list[SourceView] = Field(default_factory=list)
+    inventory_id: str | None = None
     id: str
     revision: str
     name: str
     url: str
-    kind: Literal["api", "mcp", "supabase"]
-    object_count: int | None = None
-    offline: bool = False
+    kind: Literal["api", "mcp"]
     suspended: bool = False
     fields: list[str]
     headers: list[str]
@@ -197,3 +215,8 @@ class ConnectorView(BaseModel):
 class ConnectionResult(BaseModel):
     connector: ConnectorView
     preview: dict[str, Scalar] | None
+
+
+class Hold(StrictInput):
+    revision: str = Field(pattern=r"^[a-f0-9]{32}$")
+    suspended: bool

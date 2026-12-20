@@ -19,7 +19,6 @@ from app.tools.runtime import (
     MAX_CALLS,
     BudgetExceeded,
     Operation,
-    ReviewRequested,
     Turn,
 )
 from app.tools.web import web_group
@@ -154,9 +153,6 @@ class ToolRegistry:
         self.rejection = None
         used = self.used.copy()
         seen = self.seen.copy()
-        if any(self.operations.get(c["name"]) and self.operations[c["name"]].proposal for c in calls):
-            if len(calls) != 1 or self.turn.write_sent:
-                raise ServiceError(409, "Request one database change at a time.")
         if used["total"] + len(calls) > MAX_CALLS or not self.turn.remaining:
             raise BudgetExceeded()
         ids = [call["id"] for call in calls if call.get("id")]
@@ -226,8 +222,6 @@ class ToolRegistry:
     def final_answer(self):
         @wrap_model_call
         async def restrict(request, handler):
-            if self.turn.events and getattr(self.turn.events, "proposal", None):
-                raise ReviewRequested()
             if self.finalizing or self.used["total"] >= MAX_CALLS or not self.turn.remaining:
                 request = request.override(tools=[])
             return await handler(request)
@@ -236,6 +230,8 @@ class ToolRegistry:
 
     def bind(self, op):
         description = op.description + (f" Provider: {op.provider}." if op.provider else "")
+        if guidance := self.policy.guidance(op):
+            description += "\nUsage guidance: " + guidance
 
         @tool(op.name, args_schema=op.schema, description=description)
         async def execute(**kwargs) -> str:

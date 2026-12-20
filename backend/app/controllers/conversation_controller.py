@@ -7,9 +7,9 @@ class ConversationController:
         self.pool = pool
         self.service = service
 
-    def chat(self, org_id, user_id, body, proof=None):
+    def chat(self, org_id, user_id, body):
         return stream_turn(self.service.prepare(org_id, user_id, body), public=False,
-                           pool=self.pool, proof=proof, visible=self.service.rag.tools.activity_visible(org_id, public=False))
+                           pool=self.pool, visible=self.service.rag.tools.activity_visible(org_id, public=False))
 
     def messages(self, org_id, session_id, limit, offset):
         return self.service.messages(org_id, session_id, limit, offset)

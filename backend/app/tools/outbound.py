@@ -52,8 +52,7 @@ class LimitedStream(httpx.AsyncByteStream):
 
 class PinnedTransport(httpx.AsyncBaseTransport):
     def __init__(self, endpoint: httpx.URL, address: str, check, mcp: bool, redirects: bool, attempt: Attempt | None,
-                 budget: ResponseBudget, gateway_operation=None):
-        self.gateway_operation = gateway_operation
+                 budget: ResponseBudget):
         self.attempt = attempt
         self.mcp = mcp
         self.redirects = redirects
@@ -83,11 +82,7 @@ class PinnedTransport(httpx.AsyncBaseTransport):
             provider, operation = "mcp", "mcp_discover"
             if request.method == "POST" and json.loads(request.content).get("method") == "tools/call":
                 operation = "mcp_call"
-        if self.gateway_operation:
-            provider, operation = "supabase", self.gateway_operation
         async with measure_async(provider, operation) as dispatch:
-            if self.gateway_operation:
-                self.check()
             response = await self.send(pinned)
             if dispatch:
                 dispatch.response(response.status_code)
@@ -127,7 +122,7 @@ class PinnedTransport(httpx.AsyncBaseTransport):
 @asynccontextmanager
 async def outbound(
     url: str, token: str | None, check, *, mcp: bool = False, headers: dict[str, str] | None = None, redirects: bool = False,
-    attempt: Attempt | None = None, budget: ResponseBudget | None = None, gateway_operation=None,
+    attempt: Attempt | None = None, budget: ResponseBudget | None = None,
 ):
     marker = _private.set(True)
     try:
@@ -136,7 +131,7 @@ async def outbound(
             addresses = await asyncio.to_thread(public_addresses, endpoint.host, 443)
             sent = {**(headers or {}), **({"Authorization": "Bearer " + token} if token else {})}
             yield httpx.AsyncClient(
-                transport=PinnedTransport(endpoint, addresses[0], check, mcp, redirects, attempt, budget or ResponseBudget(), gateway_operation),
+                transport=PinnedTransport(endpoint, addresses[0], check, mcp, redirects, attempt, budget or ResponseBudget()),
                 headers=sent,
                 timeout=8,
                 trust_env=False,

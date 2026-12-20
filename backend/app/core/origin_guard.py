@@ -1,10 +1,7 @@
-import re
 from urllib.parse import urlsplit
 
 from fastapi import Request
 from fastapi.responses import JSONResponse
-
-from app.core.security import digest_of
 
 LOOPBACK = ("127.0.0.1", "localhost", "::1")
 
@@ -32,14 +29,3 @@ def install_origin_guard(app, public_url: str):
                 and request.url.path != "/api/v1/responses" and not request.url.path.startswith("/api/v1/responses/")):
             return JSONResponse(status_code=403, content={"detail": "This origin cannot call AskBase."})
         return await call_next(request)
-
-
-def review_proof(request: Request, public_url: str, *, public=False):
-    """Only a same-origin browser can opt in to review. Never pass its raw nonce to the agent."""
-    origin = request.headers.get("origin")
-    nonce = request.headers.get("x-askbase-review", "")
-    if (not origin or not re.fullmatch("[a-f0-9]{64}", nonce)
-            or not (origin == public_url or own_loopback_origin(request, origin))):
-        return None
-    session = "" if public else request.cookies.get("askbase_session", "")
-    return digest_of(origin + "/" + nonce + "/" + session)

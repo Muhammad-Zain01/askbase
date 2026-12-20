@@ -130,7 +130,8 @@ def test_the_saved_definition_names_the_headers_and_never_holds_a_value():
     }
     assert KEY not in json.dumps(definition) and TOKEN not in json.dumps(definition)
     assert remote.view(SimpleNamespace(
-        id="i", revision="r", name="Orders", url=PATH, kind="api", enabled=[], changed=[], definitions={"request": definition}
+        id="i", revision="r", name="Orders", url=PATH, kind="api", enabled=[], changed=[],
+        instructions={}, definitions={"request": definition}
     )).headers == ["X-Api-Key", "x-team"]
 
 
@@ -531,7 +532,8 @@ def replace(item, **body):
 
 def connection(kind="api"):
     definition, _ = saved()
-    return SimpleNamespace(id="c", kind=kind, name="Orders", url=PATH, definitions={"request": definition} if kind == "api" else {})
+    return SimpleNamespace(id="c", kind=kind, name="Orders", url=PATH, instructions={},
+                           definitions={"request": definition} if kind == "api" else {})
 
 
 def test_credentials_are_replaced_and_nothing_else_changes():

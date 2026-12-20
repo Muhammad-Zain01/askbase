@@ -1,9 +1,11 @@
 from uuid import uuid4
 
-from sqlalchemy import select
+from time import time
+
+from sqlalchemy import delete, select
 
 from app.core.errors import ServiceError
-from app.models.tools import DraftConnector
+from app.models.tools import ConnectorPreview, DraftConnector, with_instruction
 from app.repositories.base import OrgRepository
 
 
@@ -53,6 +55,15 @@ class ConnectorRepository(OrgRepository):
                 raise ServiceError(409, "This tool changed and is unavailable until it is reviewed.")
             return item
 
+    def instruct(self, org_id, previous, change):
+        with self.write(org_id) as db:
+            item = self._get(db, org_id, previous.id, change.revision)
+            if (item.encrypted_token, item.encrypted_headers) != (previous.encrypted_token, previous.encrypted_headers):
+                raise ServiceError(409, "Credentials changed. Review the connection and try again.")
+            if change.name not in item.definitions:
+                raise ServiceError(404, "Tool not found.")
+            item.instructions = with_instruction(item.instructions, change.name, change.text)
+
     def toggle(self, org_id, identifier, change):
         with self.write(org_id) as db:
             item = self._get(db, org_id, identifier, change.revision)
@@ -60,8 +71,6 @@ class ConnectorRepository(OrgRepository):
                 raise ServiceError(404, "Tool not found.")
             enabled = set(item.enabled)
             if change.enabled:
-                if item.kind == "supabase" and (item.gateway.get("offline") or change.name in item.gateway.get("stale", [])):
-                    raise ServiceError(409, "Refresh and review this tool before enabling it.")
                 if change.name in item.changed:
                     if not change.reviewed:
                         raise ServiceError(409, "Review the changed definition in Tools before enabling it.")
@@ -71,101 +80,49 @@ class ConnectorRepository(OrgRepository):
                 enabled.discard(change.name)
             item.enabled = sorted(enabled)
 
-    def refresh(self, org_id, previous, definitions):
-        with self.write(org_id) as db:
-            item = self._get(db, org_id, previous.id, previous.revision)
-            if definitions != item.definitions:
-                # Invalidate approval even for a currently disabled operation. A subsequent
-                # refresh must not clear a pending review when another definition changes.
-                changed = {
-                    name for name in definitions.keys() & item.definitions.keys()
-                    if definitions[name] != item.definitions[name]
-                }
-                item.changed = sorted((changed | set(item.changed)) & definitions.keys())
-                item.enabled = [name for name in item.enabled if name in definitions and name not in item.changed]
-                item.definitions = definitions
-                item.revision = uuid4().hex
+    def expire_previews(self, org):
+        with self.write(org) as db:
+            db.execute(delete(ConnectorPreview).where(ConnectorPreview.org_id == org, ConnectorPreview.expires <= time()))
 
-    def replace_credentials(self, org_id, identifier, encrypted_token, encrypted_headers):
-        """Only the secrets: the id, definition, revision, switches and review state stay, and so do the versions."""
-        with self.write(org_id) as db:
-            item = self._get(db, org_id, identifier)
-            item.encrypted_token, item.encrypted_headers = encrypted_token, encrypted_headers
+    def preview(self, org, user, encrypted):
+        identifier = uuid4().hex
+        with self.write(org) as db:
+            db.execute(delete(ConnectorPreview).where(ConnectorPreview.org_id == org,
+                                                      ConnectorPreview.expires <= time()))
+            db.add(ConnectorPreview(org_id=org, actor=user, id=identifier, encrypted=encrypted, expires=int(time()) + 300))
+        return identifier
+
+    def consume(self, org, user, identifier):
+        with self.write(org) as db:
+            value = db.scalar(delete(ConnectorPreview).where(
+                ConnectorPreview.org_id == org, ConnectorPreview.actor == user,
+                ConnectorPreview.id == identifier, ConnectorPreview.expires > time()
+            ).returning(ConnectorPreview.encrypted))
+            if not value:
+                raise ServiceError(409, "Test this connection again.")
+            return value
+
+    def refresh(self, org, previous, inventory, *, rotation=None):
+        with self.write(org) as db:
+            item = self._get(db, org, previous.id, previous.revision)
+            if rotation is not None:
+                item.encrypted_token, item.encrypted_headers = rotation
+                item.generation = uuid4().hex
+            if rotation is not None or inventory != item.inventory:
+                stale = {key for key, tool in item.definitions.items()
+                         if rotation is not None or inventory.get(tool["source"]) != tool["upstream"]}
+                item.changed = sorted(stale | set(item.changed))
+                item.enabled = [key for key in item.enabled if key not in stale]
+                item.instructions = {k: v for k, v in item.instructions.items() if k not in stale}
+                item.inventory = inventory
+                item.revision = uuid4().hex
 
     def remove(self, org_id, identifier):
         with self.write(org_id) as db:
             db.delete(self._get(db, org_id, identifier))
 
-    def rotate_gateway(self, org, previous, encrypted, count):
-        with self.write(org) as db:
-            item = self._get(db, org, previous.id, previous.revision)
-            item.encrypted_token = encrypted
-            item.gateway = dict(item.gateway, generation=uuid4().hex, count=count, offline=False)
-            item.metadata_page = None
-            item.revision = uuid4().hex
-
-    def cached(self, org, identifier):
-        with self.read() as db:
-            return self._get(db, org, identifier).metadata_page
-
-    def store_page(self, org, previous, page, stale, *, failed=False):
-        with self.write(org) as db:
-            item = self._get(db, org, previous.id, previous.revision)
-            if page is not None and not failed:
-                item.metadata_page = page
-            gateway = dict(item.gateway, offline=failed)
-            if page:
-                gateway.update(count=page["total"], checked=page["checked"])
-            if stale:
-                gateway["stale"] = sorted(set(gateway.get("stale", [])) | stale)
-                item.enabled = [n for n in item.enabled if n not in stale]
-                item.revision = uuid4().hex
-            item.gateway = gateway
-
-    def operation(self, org, previous, name, definition):
-        from app.models.channel import Channel
-
-        with self.write(org) as db:
-            item = self._get(db, org, previous.id, previous.revision)
-            definitions = dict(item.definitions)
-            if name and name not in definitions:
-                raise ServiceError(404, "Tool not found.")
-            if definition:
-                spec = definition["spec"]
-                if item.gateway.get("offline"):
-                    raise ServiceError(409, "Refresh the connection before saving.")
-                channels = set(spec["channels"])
-                if channels and channels != set(db.scalars(select(Channel.id).where(
-                        Channel.org_id == org, Channel.kind.in_(("web", "widget")), Channel.id.in_(channels)))):
-                    raise ServiceError(422, "Select Web chats or widgets from this organization.")
-                if any(d["spec"]["label"].casefold() == spec["label"].casefold()
-                       for key, d in definitions.items() if key != name):
-                    raise ServiceError(409, "Choose a unique tool name.")
-                name = name or uuid4().hex
-                definitions[name] = definition
-                if len(definitions) > 20:
-                    raise ServiceError(409, "A connection can have up to 20 tools.")
-            else:
-                del definitions[name]
-            item.definitions = definitions
-            item.enabled = [n for n in item.enabled if n != name]
-            item.changed = sorted((set(item.changed) | {name}) & definitions.keys())
-            item.gateway = dict(item.gateway, stale=[n for n in item.gateway.get("stale", []) if n != name])
-            item.revision = uuid4().hex
-            return {"name": name, "revision": item.revision}
-
-    def restrict(self, org, identifier, revision, suspended, name=None):
+    def restrict(self, org, identifier, revision, suspended):
         with self.write(org) as db:
             item = self._get(db, org, identifier, revision)
-            if item.kind != "supabase" or (name is not None and name not in item.definitions):
-                raise ServiceError(404, "Tool not found.")
-            if name is None:
-                item.gateway = dict(item.gateway, suspended=suspended, epoch=uuid4().hex)
-            else:
-                held = set(item.gateway.get("held", []))
-                if suspended:
-                    held.add(name)
-                else:
-                    held.discard(name)
-                item.gateway = dict(item.gateway, held=sorted(held), epoch=uuid4().hex)
+            item.suspended = suspended
             item.revision = uuid4().hex

@@ -109,3 +109,13 @@ it('says so while loading and when the catalog cannot be read', () => {
   expect(html).toContain('Could not load this tool');
   expect(html).toContain('Try again');
 });
+
+it('offers model instructions for knowledge, every web capability and each connector operation', () => {
+  expect(render('/tools/knowledge-retrieval')).toContain('Model instructions for Knowledge retrieval');
+  const web = render('/tools/web-search');
+  expect(web.match(/Model instructions for /g)).toHaveLength(6);
+  expect(web).toContain('Model instructions for Page reading');
+  for (const path of ['/tools/custom-api/api1', '/tools/mcp/mcp1']) {
+    expect(render(path)).toContain('Model instructions for lookup');
+  }
+});

@@ -2,6 +2,7 @@ import {Link} from 'react-router';
 import {useOrgId} from '@/features/organizations/organization-context';
 import {errorMessage} from '@/lib/api';
 import {switchTool} from '@/lib/api/tools';
+import {ModelInstructions} from '@/features/tools/model-instructions';
 import {ToolPage} from '@/features/tools/tool-page';
 import {useState} from 'react';
 import {Alert} from '@/ui/alert';
@@ -34,6 +35,9 @@ export function KnowledgeRetrievalPage() {
                     }} />
                   {catalog.knowledge_enabled ? 'On' : 'Off'}
                 </label>
+                <p className="text-xs text-muted">The model decides when to search and supplies a standalone query. Evaluations keep the standard retrieval instructions.</p>
+                <ModelInstructions name="knowledge" label="Knowledge retrieval" saved={catalog.instructions?.knowledge}
+                  description={catalog.descriptions?.knowledge ?? 'Search the indexed passages.'} reload={reload} />
                 {error && <Alert tone="danger">{error}</Alert>}
               </div>
             </section>

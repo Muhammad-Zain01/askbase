@@ -1,7 +1,7 @@
 from sqlalchemy import select
 
 from app.core.errors import ServiceError
-from app.models.tools import WEB_FIELDS, ToolConnection, ToolSettings
+from app.models.tools import WEB_FIELDS, ToolConnection, ToolSettings, with_instruction
 from app.repositories.base import OrgRepository, row, utc_now
 from app.schemas.web import WebLimits
 
@@ -11,8 +11,14 @@ class ToolRepository(OrgRepository):
         with self.read() as db:
             item = db.get(ToolSettings, org_id)
             return row(item, exclude={"org_id"}) if item else dict(
-                draft_switches={}, workspace_activity=True, visitor_activity=False, web_call_limit=3, **dict.fromkeys(WEB_FIELDS)
+                draft_switches={}, instructions={}, workspace_activity=True, visitor_activity=False, web_call_limit=3, **dict.fromkeys(WEB_FIELDS)
             )
+
+    def instruct(self, org_id, name, text):
+        with self.write(org_id) as db:
+            item = db.get(ToolSettings, org_id) or ToolSettings(org_id=org_id)
+            item.instructions = with_instruction(item.instructions, name, text)
+            db.add(item)
 
     def switch(self, org_id, name, enabled):
         with self.write(org_id) as db:

@@ -4,12 +4,71 @@ Use this checklist when planning, writing, reviewing and pushing every change.
 Run commands from the repository root. Keep the checkboxes here blank. Record results
 in the active plan and carry the final evidence into the change summary or pull request.
 
-[Planning](#planning) · [Before coding](#before-coding) · [Implementation](#during-implementation) · [Code review](#code-review) · [Testing](#testing) · [Phase completion](#phase-completion) · [Pre-commit](#pre-commit) · [Pre-push](#pre-push)
+[Release workflow](#release-workflow) · [Planning](#planning) · [Before coding](#before-coding) · [Implementation](#during-implementation) · [Code review](#code-review) · [Testing](#testing) · [Phase completion](#phase-completion) · [Pre-commit](#pre-commit) · [Pre-push](#pre-push)
 
 **Pass rule.** Review every design and maintainability item for each phase and again
 for the complete outgoing change. For each applicable check, record **pass** with evidence
 or **blocked** with the failure or missing verification. Explain **N/A** by scope.
 A required check that was skipped, failed or lacks evidence blocks completion and push.
+
+## Git worktrees
+
+Do not create Git worktrees, by hand or through an agent or tool, including for tests,
+comparisons or parallel work. Work in the main checkout and switch branches there. Commit or
+stash unfinished changes before switching.
+
+## Release workflow
+
+Development targets `dev`. Use a topic branch and a PR into `dev` for contributor work.
+Never push directly to `main`, including for documentation and hotfixes. Every merge to
+`main` is a release. Keep the release branch current with `main` before opening the next PR.
+Use a merge commit for the long-lived `dev` branch. After a squash merge, synchronize
+`main` back into `dev` before continuing. No automatic deletion of `dev`.
+
+### One-time repository setup
+
+1. A maintainer creates `dev` from the intended starting commit and enables GitHub Actions
+   and publishing to the repository's GHCR package. The initial workflow must arrive via
+   the same reviewed `dev` PR. Run it on `dev` first so GitHub can discover the check names.
+2. Protect `main` in GitHub with a branch ruleset. Require a PR, both **Branch and version policy**
+   and **Release gate** from GitHub Actions, and an up-to-date branch. Block force pushes,
+   deletions and bypasses, including for administrators. Require reviewer approval when
+   another maintainer is available. Have trusted maintainers review workflow, release
+   script and installer changes. Rules on GitHub are necessary to prevent a direct push.
+3. Restrict who can update release tags and write packages. Allow the publishing workflow
+   to create new tags. Keep Actions permissions read-only by default. The publish job uses
+   the automatic token with contents and packages write access. No personal token is needed.
+4. After first publication, set the linked GHCR package to public and check an anonymous
+   pull of the versioned image from a clean client. Public source alone does not set package
+   visibility. Verify the tag, linked commit, release notes and image digest.
+
+### Each release
+
+- [ ] Follow the regular review and pre-push checks. Test changes on `dev`. Choose a stable
+      `X.Y.Z` higher than both the current `main` version and all existing stable tags.
+      Use a patch for fixes, minor for compatible functionality and major for breaking changes.
+- [ ] On `dev`, set the root `VERSION` to that number without a prefix. Write
+      `docs/releases/vX.Y.Z.md` with changes, compatibility, migration and recovery advice.
+      Review the first proposed `0.1.0` baseline carefully. Earlier databases are outside
+      its supported upgrade path. Never change an already released migration.
+- [ ] Open a same-repository PR from `dev` to `main` titled exactly `Release vX.Y.Z`.
+      For example, `Release v0.1.1` requires `VERSION` containing `0.1.1` and
+      `docs/releases/v0.1.1.md`. Include checks, known limitations and rollback instructions.
+      Wait for both required checks. Review the final merge result and obtain release approval.
+- [ ] Merge with a merge commit or squash. The [workflow](../.github/workflows/release.yml)
+      verifies GitHub's merged PR record and tests the main commit again. The serialized
+      publish job smoke-tests the merged image, pushes the version to GHCR, creates the
+      matching Git tag and GitHub Release with the digest, then advances `latest`.
+      Wait for completion before merging another release. Verify the published artifacts.
+- [ ] On failure, inspect Actions and the existing tag, package and release. Rerun the same
+      failed run only while that commit is still the tip of `main`. The job can resume after
+      an image or Git tag was created. A mismatched artifact, manually edited release, or
+      superseded commit requires maintainer review. Never move a version tag to fix a release.
+      Ship source corrections through `dev` with a higher version.
+
+Run the offline workflow checks with `backend/.venv/bin/python -B -m unittest discover -s deploy`.
+The image smoke helper is for disposable GitHub runners. The release job must never run
+against customer infrastructure. Publishing does not update a customer's server.
 
 ## Planning
 

@@ -69,7 +69,6 @@ export const router = createBrowserRouter([
               {path: '/channels/:channelId', element: <AdminOnly><ChannelPage /></AdminOnly>},
               {path: '/tools/knowledge-retrieval', element: <AdminOnly><KnowledgeRetrievalPage /></AdminOnly>},
               {path: '/tools/web-search', element: <AdminOnly><WebSearchPage /></AdminOnly>},
-              {path: '/tools/supabase/:id', element: <AdminOnly><ConnectorPage kind="supabase" /></AdminOnly>},
               {path: '/tools/custom-api/:id', element: <AdminOnly><ConnectorPage kind="api" /></AdminOnly>},
               {path: '/tools/mcp/:id', element: <AdminOnly><ConnectorPage kind="mcp" /></AdminOnly>},
               {path: '/tools/*', element: <AdminOnly><ToolPage>{() => <ToolNotFound />}</ToolPage></AdminOnly>},

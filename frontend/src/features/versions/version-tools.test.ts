@@ -69,21 +69,3 @@ it('does not select a write when a delayed catalog replaces a source read', () =
   expect(options.operations[0]?.method).toBe('POST');
   expect(toolChoice(selection, options).operations).toEqual([]);
 });
-
-it('keeps only the reviewed Supabase read and never reselects a write', () => {
-  const base = {connectorId: 'db', connectorName: 'Intake', kind: 'supabase' as const};
-  const source = version(1, {tools: {knowledge: false, web: [], webCallLimit: 2, operations: [
-    {...base, method: 'SELECT', effect: 'read', name: 'search', review: 'approved'},
-    {...base, method: 'INSERT', effect: 'write', name: 'submit', review: 'write'},
-  ]}});
-  const selection = selectionFromVersion(source);
-  expect(selection.operations).toEqual([operationKey('db', 'search', 'SELECT', 'approved')]);
-  const options = (review: string) => toolOptions(catalog({connectors: [{
-    ...connector([]), id: 'db', kind: 'supabase', tools: [
-      {...connector([{name: 'search', enabled: true}]).tools[0]!, action: 'select', effect: 'read', review},
-      {...connector([{name: 'submit', enabled: true}]).tools[0]!, action: 'insert', effect: 'write', review: 'write'},
-    ],
-  }]}), source);
-  expect(toolChoice(selection, options('approved')).operations).toEqual([{connectorId: 'db', name: 'search', review: 'approved'}]);
-  expect(toolChoice(selection, options('changed')).operations).toEqual([]);
-});

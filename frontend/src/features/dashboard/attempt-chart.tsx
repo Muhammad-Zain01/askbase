@@ -10,7 +10,6 @@ const names: Record<string, string> = {
   embed_generation: 'Embedding test data', generate: 'Generating questions', review: 'Reviewing questions',
   judge: 'Scoring answers', vector_search: 'Knowledge searches', vector_write: 'Index writes',
   extract: 'Text extraction', api_get: 'API reads', api_write: 'API writes', mcp_call: 'MCP calls',
-  supabase_check: 'Supabase checks', supabase_read: 'Supabase reads', supabase_write: 'Supabase writes',
   mcp_discover: 'MCP discovery',
 };
 

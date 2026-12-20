@@ -30,7 +30,7 @@ def maintain_usage(services: Services, stopped: Event) -> None:
                     return
                 try:
                     services.usage.repository.maintain(org_id, datetime.now(timezone.utc))
-                    services.tools.actions.records.expire(org_id)
+                    services.tools.connectors.expire_previews(org_id)
                 except SQLAlchemyError:
                     logging.warning("Usage cleanup failed for an organization. Will retry.")
         except SQLAlchemyError:

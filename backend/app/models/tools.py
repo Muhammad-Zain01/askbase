@@ -7,8 +7,18 @@ from app.db.base import Base
 WEB_FIELDS = ("scraper", "search_web", "search_news", "map_site", "crawl_site", "research_web")
 
 
+def with_instruction(current: dict | None, name: str, text: str) -> dict:
+    updated = dict(current or {})
+    if text:
+        updated[name] = text
+    else:
+        updated.pop(name, None)
+    return updated
+
+
 class ToolSettings(Base):
     __tablename__ = "tool_settings"
+    instructions: Mapped[dict] = mapped_column(JSON, server_default="{}")
     draft_switches: Mapped[dict] = mapped_column(JSON, server_default="{}")
     org_id: Mapped[str] = mapped_column(Text, ForeignKey("organizations.id"), primary_key=True)
     workspace_activity: Mapped[bool] = mapped_column(Boolean, default=True)
@@ -58,6 +68,12 @@ class DraftConnector(Base):
     # A JSON object of header name to value, encrypted. The names alone are part of the definition.
     encrypted_headers: Mapped[str | None] = mapped_column(Text)
     revision: Mapped[str] = mapped_column(Text)
+    instructions: Mapped[dict] = mapped_column(JSON, server_default="{}")
+    inventory: Mapped[dict] = mapped_column(JSON, server_default="{}")
+    legacy: Mapped[dict] = mapped_column(JSON, server_default="{}")
+    scope: Mapped[dict] = mapped_column(JSON, server_default="{}")
+    generation: Mapped[str] = mapped_column(Text, server_default="initial")
+    suspended: Mapped[bool] = mapped_column(Boolean, server_default=false())
     definitions: Mapped[dict] = mapped_column(JSON)
     enabled: Mapped[list] = mapped_column(JSON)
     gateway: Mapped[dict | None] = mapped_column(JSON)
@@ -79,3 +95,12 @@ class SupabaseAction(Base):
     status: Mapped[str] = mapped_column(Text)
     expires: Mapped[int] = mapped_column(Integer)
     receipt: Mapped[str | None] = mapped_column(Text)
+
+
+class ConnectorPreview(Base):
+    __tablename__ = "connector_previews"
+    org_id: Mapped[str] = mapped_column(Text, ForeignKey("organizations.id"), primary_key=True)
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    actor: Mapped[str] = mapped_column(Text)
+    encrypted: Mapped[str] = mapped_column(Text)
+    expires: Mapped[int] = mapped_column(Integer)

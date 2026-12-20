@@ -99,6 +99,11 @@ class ToolTests(AssistantCase):
             == 200
         )
         assert self.client.get(self.base + "/tools").status_code == 403
+        assert self.client.get(self.base + "/tools/supabase/setup").status_code == 403
+        body = dict(name="knowledge", text="Unauthorized")
+        assert self.client.put(self.base + "/tools/instructions", json=body).status_code == 403
+        assert self.client.put(self.base + "/tools/connectors/other/instructions",
+                               json=dict(body, revision="a" * 32)).status_code == 403
         assert self.client.patch(self.base + "/tools", json={"visitor_activity": True}).status_code == 403
         assert self.client.delete(self.base + "/settings/integrations/example").status_code == 403
 

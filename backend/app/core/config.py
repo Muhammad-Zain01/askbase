@@ -43,7 +43,6 @@ class Settings:
     login_rate_limit: int = 10
     # Days the sign-in audit trail is kept.
     sign_in_audit_days: int = 90
-    supabase_tools: bool = False
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -69,7 +68,6 @@ class Settings:
 
         return cls(
             database_url=database_url,
-            supabase_tools=os.getenv("ASKBASE_SUPABASE_TOOLS") == "1",
             qdrant_url=os.getenv("QDRANT_URL") or cls.qdrant_url,
             redis_url=os.getenv("REDIS_URL") or cls.redis_url,
             version_retention=positive_int("VERSION_RETENTION", cls.version_retention),

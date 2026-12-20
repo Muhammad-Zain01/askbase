@@ -1,10 +1,12 @@
-"""Indexed knowledge is available in every chat and evaluation context."""
+"""The model can search the authorized index when retrieval is enabled."""
 
 import asyncio
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.tools.runtime import Operation, Turn
+
+DESCRIPTION = "Find passages in the authorized knowledge base using a focused, standalone query."
 
 
 class Search(BaseModel):
@@ -23,7 +25,7 @@ def knowledge_operation(turn: Turn) -> Operation:
     return Operation(
         operation_id="knowledge.retrieve",
         name="retrieve_knowledge",
-        description="Find passages in the authorized knowledge base using a focused, standalone query.",
+        description=DESCRIPTION,
         schema=Search,
         kind="indexed",
         identity=lambda args: " ".join(args.query.casefold().split()),

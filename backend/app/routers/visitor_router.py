@@ -4,9 +4,7 @@ from fastapi import APIRouter, Depends, Header, Request, Response
 from fastapi.responses import StreamingResponse
 
 from app.core.errors import ServiceError
-from app.http_providers import ChannelControllerDep, VisitorControllerDep, ConfigDep, ToolsDep
-from app.core.origin_guard import review_proof
-from app.schemas.supabase import Decision
+from app.http_providers import ChannelControllerDep, VisitorControllerDep
 from app.schemas.assistant import (
     PublicAssistant,
     VisitorAnswer,
@@ -44,8 +42,8 @@ def widget_launcher(channel_id: str, response: Response, controller: ChannelCont
 
 
 @router.post("/public/{surface}/{channel_id}/chat", response_class=StreamingResponse)
-def chat(org: BrowserOrg, config: ConfigDep, channel_id: str, body: VisitorQuestion, request: Request, controller: VisitorControllerDep):
-    return controller.answer(org, channel_id, body, caller_of(request), review_proof(request, config.public_url, public=True))
+def chat(org: BrowserOrg, channel_id: str, body: VisitorQuestion, request: Request, controller: VisitorControllerDep):
+    return controller.answer(org, channel_id, body, caller_of(request))
 
 
 @router.post("/public/{surface}/{channel_id}/answers/{exchange_id}/presence", status_code=204)
@@ -74,12 +72,3 @@ def respond(body: VisitorQuestion, controller: VisitorControllerDep, authorizati
 def rate_response(exchange_id: str, body: FeedbackInput, controller: VisitorControllerDep,
                   authorization: Annotated[str | None, Header()] = None):
     controller.rate_for_key(bearer_key(authorization), exchange_id, body)
-
-
-@router.post("/public/{surface}/{channel_id}/chat/actions/{identifier}")
-def decide(org: BrowserOrg, channel_id: str, identifier: str, body: Decision, request: Request, response: Response,
-           config: ConfigDep, controller: VisitorControllerDep, tools: ToolsDep):
-    response.headers["Cache-Control"] = "no-store"
-    controller.limiter.hit("review:" + channel_id, caller_of(request))
-    return tools.actions.handle(org, identifier, review_proof(request, config.public_url, public=True),
-                                body, channel=channel_id)

@@ -150,13 +150,17 @@ class ConnectorTests(ConnectorCase):
         original = self.connect()["connector"]
         assert self.toggle(original).status_code == 204
         url = self.path + "/connectors/" + original["id"]
+        body = dict(name="lookup", revision=original["revision"], text="Use the order number.")
+        assert self.client.put(url + "/instructions", json=body).status_code == 204
+        saved = self.client.get(self.path).json()["connectors"][0]
+        assert saved["revision"] == original["revision"] and saved["tools"][0]["instructions"] == body["text"]
         self.description = "Read the updated shipment status."
         for _ in range(2):
             assert self.client.post(url + "/refresh").status_code == 204
         before = len(self.sent)
         item, = self.client.get(self.path).json()["connectors"]
         tool, = item["tools"]
-        assert tool["changed"] and not tool["enabled"]
+        assert tool["changed"] and not tool["enabled"] and not tool["instructions"]
         assert self.toggle(item).status_code == 409
         review = {"name": "lookup", "enabled": True, "reviewed": True}
         assert self.client.patch(url, json={**review, "revision": original["revision"]}).status_code == 409

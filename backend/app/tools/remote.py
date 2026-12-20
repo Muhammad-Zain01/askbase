@@ -7,80 +7,21 @@ import math
 import re
 import unicodedata
 from urllib.parse import urljoin, urlsplit
-from contextlib import asynccontextmanager
-from typing import Literal
+from app.tools.remote_schema import input_model
 
 from langchain_core.tools import ToolException
-from langchain_mcp_adapters.sessions import create_session
-from mcp import types
-from mcp.shared.exceptions import McpError
-from pydantic import BaseModel, ConfigDict, Field, create_model
+from app.tools.mcp_http import mcp_session
+from app.tools import remote_scope
+
+
 
 from app.core.errors import ServiceError
 from app.repositories.base import utc_now
 from app.schemas.connectors import ConnectorView, RemoteTool
 from app.schemas.rag import Citation
-from app.schemas.supabase import browser_grants
 from app.tools import api_request
 from app.tools.outbound import Attempt, ResponseBudget, outbound
 from app.tools.runtime import Operation, ToolGroup
-
-TYPES = {"string": str, "integer": int, "number": float, "boolean": bool}
-
-
-def input_model(schema: dict, *, nullable_defaults=False) -> type[BaseModel]:
-    """Accept flat scalar schemas only. Never silently drop unsupported validation rules."""
-    if not isinstance(schema.get("required", []), list) or not isinstance(schema.get("properties", {}), dict):
-        raise TypeError("Invalid parameter schema.")
-    required = set(schema.get("required", []))
-    fields = {}
-    for key, prop in schema.get("properties", {}).items():
-        if not re.fullmatch(r"[a-zA-Z][a-zA-Z0-9_]{0,39}", key) or key.startswith("model_"):
-            raise ValueError("Unsupported parameter name.")
-        if not isinstance(prop, dict) or hasattr(BaseModel, key):
-            raise ValueError("Unsupported parameter.")
-        kind = TYPES[prop["type"]]
-        limits = {}
-        if kind is str:
-            limits = {"min_length": prop.get("minLength", 0), "max_length": min(500, prop.get("maxLength", 500))}
-            if (
-                not all(type(n) is int and n >= 0 for n in limits.values())
-                or limits["min_length"] > limits["max_length"]
-            ):
-                raise ValueError("Invalid text limits.")
-            if "enum" in prop:
-                choices = prop["enum"]
-                if (
-                    not isinstance(choices, list)
-                    or not 1 <= len(choices) <= 32
-                    or not all(isinstance(c, str) for c in choices)
-                ):
-                    raise ValueError("Unsupported choices.")
-                kind = Literal[tuple(choices)]
-            allowed = {"minLength", "maxLength", "enum"}
-        elif kind in (int, float):
-            bounds = {"minimum": "ge", "maximum": "le", "exclusiveMinimum": "gt", "exclusiveMaximum": "lt"}
-            limits = {field: prop[k] for k, field in bounds.items() if k in prop}
-            if not all(type(n) in (int, float) and math.isfinite(n) for n in limits.values()):
-                raise ValueError("Invalid number limits.")
-            allowed = bounds.keys()
-        else:
-            allowed = set()
-        if prop.keys() - {"type", "default", "title", "description"} - allowed:
-            raise ValueError("Unsupported parameter rule.")
-        description = prop.get("description", "")
-        if not isinstance(description, str):
-            raise TypeError("Invalid parameter description.")
-        fields[key] = (
-            kind | None if nullable_defaults and key not in required else kind,
-            Field(... if key in required else None, description=description[:240] or None, **limits),
-        )
-    if not required <= fields.keys() or len(fields) > 12:
-        raise ValueError("Unsupported parameters.")
-    return create_model(
-        "RemoteInput", __config__=ConfigDict(extra="forbid", strict=True, allow_inf_nan=False), **fields
-    )
-
 
 def api_definition(body):
     """The one operation of a Custom API. Its `request` is everything that decides what is sent, and never a secret
@@ -110,26 +51,23 @@ def api_definition(body):
     return {name: {"description": body.description, "parameters": schema, "fields": body.fields, "request": request}}
 
 
-def mcp_definition(tool):
-    hints = tool.annotations
-    if not hints or hints.readOnlyHint is not True or hints.destructiveHint is True:
-        return None
-    if not re.fullmatch(r"[a-zA-Z0-9_.-]{1,64}", tool.name):
-        return None
-    schema = tool.inputSchema
-    if schema.get("type") != "object" or len(json.dumps(schema)) > 4096:
-        return None
-    if schema.keys() - {"type", "properties", "required", "title", "description", "additionalProperties"}:
-        return None
+def mcp_definition(raw):
+    schema = raw.get("inputSchema")
+    annotations = raw.get("annotations") or {}
     try:
+        if (not isinstance(schema, dict) or schema.get("type") != "object"
+                or len(json.dumps(schema)) > 8192 or not isinstance(annotations, dict)
+                or not re.fullmatch(r"[a-zA-Z0-9_.-]{1,64}", raw["name"])):
+            raise ValueError()
         input_model(schema)
+        unsupported = False
     except (ValueError, TypeError, KeyError, AttributeError, OverflowError):
-        return None
-    return {
-        "parameters": schema,
-        "description": (tool.description or tool.name).strip()[:400] or tool.name,
-        "digest": hashlib.sha256(json.dumps(tool.model_dump(mode="json"), sort_keys=True).encode()).hexdigest(),
-    }
+        unsupported = True
+    description = raw.get("description")
+    return dict(parameters={} if unsupported else schema, unsupported=unsupported,
+                description=description[:400] if isinstance(description, str) else "",
+                digest=remote_scope.digest(raw), destructive=isinstance(annotations, dict)
+                and annotations.get("destructiveHint") is True)
 
 
 def protect_secrets(value, secrets):
@@ -148,43 +86,32 @@ def protect_secrets(value, secrets):
         raise ServiceError(502, "The service returned its own credential. Check the integration.")
 
 
-async def discover(session, token):
+async def discover(session, token, headers=None):
     definitions = {}
-    seen = set()
     cursor = None
+    seen = set()
     for _ in range(4):
-        page = await session.list_tools(params=types.PaginatedRequestParams(cursor=cursor))
-        for tool in page.tools:
-            if tool.name in seen or len(seen) >= 64:
+        page = await session.list_tools(cursor)
+        protect_secrets(page, [token, *credentials(headers or {})])
+        for raw in page["tools"]:
+            name = raw.get("name") if isinstance(raw, dict) else None
+            if not isinstance(name, str) or not 1 <= len(name) <= 128 or name in definitions or len(definitions) >= 64:
                 raise ServiceError(422, "Use a smaller MCP catalog with unique names.")
-            seen.add(tool.name)
-            if definition := mcp_definition(tool):
-                definitions[tool.name] = {**definition, "requires_token": bool(token)}
-        cursor = page.nextCursor
-        if not cursor:
-            if len(definitions) > 20:
-                raise ServiceError(422, "Use a server with at most 20 compatible tools.")
-            protect_secrets(definitions, [token])
+            definitions[name] = mcp_definition(raw)
+        cursor = page.get("nextCursor")
+        if cursor is None:
             return definitions
-    raise ServiceError(422, "Use an MCP catalog with at most four pages.")
+        if cursor in seen:
+            break
+        seen.add(cursor)
+    raise ServiceError(422, "Use a complete MCP catalog with at most four pages.")
 
 
-@asynccontextmanager
-async def mcp_session(url, token, check):
-    async with outbound(url, token, check, mcp=True) as client:
-        try:
-            async with create_session(
-                {"transport": "streamable_http", "url": url, "httpx_client_factory": lambda **kwargs: client}
-            ) as session:
-                await session.initialize()
-                yield session
-        except McpError:
-            raise ServiceError(502, "The MCP server rejected the request.") from None
-
-
-async def list_tools(url, token, check):
-    async with mcp_session(url, token, check) as session:
-        return await discover(session, token)
+async def list_tools(url, token, check, headers=None):
+    remote_scope.endpoint(url)
+    remote_scope.approved_headers(headers or {})
+    async with mcp_session(url, token, check, headers) as session:
+        return await discover(session, token, headers)
 
 
 def same_origin(url, location):
@@ -299,37 +226,37 @@ def model_name(item, name):
     return f"{item.kind}_{slug}_{digest}"
 
 
-def api_operation(item):
-    """The one operation of a Custom API connection, or nothing for an MCP server."""
-    return next(iter(item.definitions.values())) if item.kind == "api" else None
+def sources(inventory, review):
+    for name, source in inventory.items():
+        grant = remote_scope.grant_for(review, name, source)
+        effect, reason = remote_scope.blocked(name, source) or ("unknown", "Awaiting independent scope and effect review.")
+        if grant:
+            effect, reason = grant.effect, "Reviewed read" if grant.effect == "read" else "Writes are disabled."
+        yield dict(name=name, effect=effect, reason=reason, parameters=source.get("parameters", {}),
+                   digest=source.get("digest") or remote_scope.digest(source),
+                   description=source.get("description", ""), fields=list(grant.fields) if grant else [],
+                   request=source.get("request"))
 
 
-def view(item):
-    api = api_operation(item)
+def view(item, review=None):
+    api = next(iter(item.inventory.values()), None) if item.kind == "api" else None
     return ConnectorView(
+        sources=list(sources(item.inventory, review)), inventory_id=remote_scope.catalog_id(item.inventory),
         id=item.id,
         revision=item.revision,
         name=item.name,
         url=item.url,
         kind=item.kind,
-        object_count=(item.gateway if item.kind == "supabase" else {}).get("count"),
-        offline=item.kind == "supabase" and item.gateway.get("offline", False),
-        suspended=(item.gateway if item.kind == "supabase" else {}).get("suspended", False),
+        suspended=item.suspended,
         fields=api["fields"] if api else [],
-        headers=api["request"]["headers"] if api else [],
+        headers=item.scope.get("headers", api["request"]["headers"] if api else []),
         tools=[
             RemoteTool(
                 name=name,
-                label=definition.get("spec", {}).get("label"),
-                action=definition.get("spec", {}).get("target", {}).get("action"),
                 effect=definition.get("effect"),
                 review=definition.get("review"),
-                channels=browser_grants(item.gateway if item.kind == "supabase" else None, definition),
-                members=definition.get("spec", {}).get("members", False),
-                destination=definition.get("spec", {}).get("target", {}).get("name"),
-                held=item.kind == "supabase" and name in item.gateway.get("held", []),
-                stale=item.kind == "supabase" and name in item.gateway.get("stale", []),
-                method=definition["request"]["method"] if api else None,
+                method=definition.get("request", {}).get("method"),
+                instructions=item.instructions.get(name, ""),
                 model_name=model_name(item, name),
                 enabled=name in item.enabled,
                 changed=name in item.changed,
@@ -462,13 +389,10 @@ def remote_group(turn, service, question, policy):
     operations = [
         remote_operation(turn, service, connectors[choice.connector_id], choice, question)
         for choice in policy.remote
-        if choice.kind != "supabase" and choice.connector_id in connectors and choice.name in connectors[choice.connector_id].definitions
+        if choice.connector_id in connectors and choice.name in connectors[choice.connector_id].definitions
         and credentials_available(connectors[choice.connector_id],
                                   choice.definition or connectors[choice.connector_id].definitions[choice.name])
     ]
-    if any(c.kind == "supabase" for c in policy.remote):
-        from app.tools.supabase_runtime import bind
-        operations.extend(bind(turn, service, connectors, policy, question))
     return ToolGroup(
         operations,
         limits={"remote": 2},

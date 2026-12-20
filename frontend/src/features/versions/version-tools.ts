@@ -48,16 +48,11 @@ export function toolOptions(catalog: ToolCatalog | undefined, source?: Version):
   for (const connector of catalog?.connectors ?? []) {
     for (const tool of connector.tools) {
       if (connector.suspended || tool.stale || tool.held || tool.changed) continue;
-      if (connector.kind === 'supabase') {
-        if (tool.review && (tool.enabled || (tool.effect === 'read' && frozen?.operations.some(o => o.connectorId === connector.id && o.name === tool.name)))) {
-          add(connector.id, connector.name, tool.action?.toUpperCase() ?? null, tool.name,
-            'askbase.' + tool.destination + (tool.effect === 'write' ? ' · Confirmation required. ' : ' · ') + tool.description,
-            tool.review, tool.label ?? undefined, {members: !!tool.members, channels: tool.channels ?? []});
-        }
-      } else if (tool.enabled) add(connector.id, connector.name, tool.method, tool.name, tool.description);
+      if (tool.enabled) add(connector.id, connector.name, tool.method, tool.name, tool.description, tool.review ?? undefined, tool.label ?? undefined,
+        {members: !!tool.members, channels: tool.channels ?? []});
     }
   }
-  for (const item of frozen?.operations ?? []) if (item.kind !== 'supabase' && !operations.has(operationKey(item.connectorId, item.name))) add(item.connectorId, item.connectorName, item.method, item.name, 'Frozen with the source version.');
+  for (const item of frozen?.operations ?? []) if (!operations.has(operationKey(item.connectorId, item.name))) add(item.connectorId, item.connectorName, item.method, item.name, 'Frozen with the source version.', item.review, item.label);
   return {web: capabilities.filter(({id}) => active.has(id)), operations: [...operations.values()]};
 }
 
@@ -70,7 +65,7 @@ export function selectionFromVersion(source?: Version): ToolSelection {
     webCallLimit: source.tools.webCallLimit,
     // A write needs an explicit opt-in even on Save. Include the method in the key so
     // a delayed catalog response cannot turn a selected read into a selected write.
-    operations: source.tools.operations.filter(item => item.kind === 'mcp' || item.method === 'GET' || (item.kind === 'supabase' && item.effect === 'read'))
+    operations: source.tools.operations.filter(item => item.effect !== 'write' && (item.kind === 'mcp' || item.method === 'GET'))
       .map(item => operationKey(item.connectorId, item.name, item.method, item.review)),
   };
 }

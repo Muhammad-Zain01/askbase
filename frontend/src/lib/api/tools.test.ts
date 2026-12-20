@@ -1,5 +1,5 @@
 import {afterEach, expect, it, vi} from 'vitest';
-import {addConnector, approveChangedTool, connect, disconnect, getTools, refreshConnector, removeConnector, switchTool, testConnection, updateTools} from './tools';
+import {addConnector, approveChangedTool, connect, disconnect, getTools, refreshConnector, removeConnector, saveInstructions, switchTool, testConnection, updateTools} from './tools';
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -63,4 +63,17 @@ it('requires a confirmed connection test without replaying an ambiguous result',
   expect(request).toHaveBeenCalledOnce();
   await expect(testConnection('org', 'firecrawl', 'https://example.org/new')).resolves.toBeUndefined();
   expect(request).toHaveBeenCalledTimes(2);
+});
+
+it('saves one instruction without changing the definition or access', async () => {
+  const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(null, {status: 204}));
+  await saveInstructions('org', 'knowledge', 'Find policy details.');
+  await saveInstructions('org', 'web.scraper', '');
+  await saveInstructions('org', 'lookup', 'Ask for an ID.', {id: 'one', revision: 'r1'});
+  const path = '/api/v1/orgs/org/tools';
+  expect(fetch.mock.calls.map(([url, opts]) => [url, opts?.method, JSON.parse(String(opts?.body))])).toEqual([
+    [path + '/instructions', 'PUT', {name: 'knowledge', text: 'Find policy details.'}],
+    [path + '/instructions', 'PUT', {name: 'web.scraper', text: ''}],
+    [path + '/connectors/one/instructions', 'PUT', {name: 'lookup', revision: 'r1', text: 'Ask for an ID.'}],
+  ]);
 });

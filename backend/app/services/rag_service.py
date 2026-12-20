@@ -24,7 +24,7 @@ from app.tools.prompts import ANSWER_PROMPT, CHANNEL_FORMATTING, KNOWLEDGE_INSTR
 from app.services.model_service import ModelService
 from app.services.tool_service import ToolService
 from app.tools.registry import ToolRegistry
-from app.tools.runtime import MAX_CALLS, MAX_EVIDENCE_BYTES, BudgetExceeded, ReviewRequested, Turn
+from app.tools.runtime import MAX_CALLS, MAX_EVIDENCE_BYTES, BudgetExceeded, Turn
 
 logger = logging.getLogger(__name__)
 
@@ -103,8 +103,6 @@ class RagService:
             if not replies:
                 raise ServiceError(502, "The model returned an invalid tool call.")
             output = ModelAnswer.model_validate_json(replies[-1].text)
-        except ReviewRequested:
-            return ChatResponse(answer="Review the proposed change below. Nothing has been sent.", status="conversation"), None
         except (BudgetExceeded, ModelCallLimitExceededError):
             return ChatResponse(answer=NO_ANSWER, status="no_answer"), None
         except TimeoutError as exc:

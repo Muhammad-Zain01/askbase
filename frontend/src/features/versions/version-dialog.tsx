@@ -201,7 +201,7 @@ function ToolFields({options, loading, defaultLimit, values, change}: {
         ))}
       </div>
       <p className="mt-2.5 text-xs text-muted" role={loading ? 'status' : undefined}>
-        {loading ? 'Loading your tools…' : 'Frozen with this version. Web search and Custom API calls are billed or rate limited by their services, so they start off.'}
+        {loading ? 'Loading your tools…' : 'The version saves instructions for the selected tools. Unchanged tools keep their source version’s instructions when you save a copy. Web and API services may charge for calls.'}
       </p>
     </fieldset>
   );

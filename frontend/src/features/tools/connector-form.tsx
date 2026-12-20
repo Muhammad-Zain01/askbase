@@ -3,7 +3,7 @@ import {useState, type ReactNode} from 'react';
 import {useNavigate} from 'react-router';
 import {useOrgId} from '@/features/organizations/organization-context';
 import {errorMessage} from '@/lib/api';
-import {addConnector, METHODS, type Connector, type Method} from '@/lib/api/tools';
+import {probeMcp, addConnector, METHODS, type Connector, type Method} from '@/lib/api/tools';
 import {Alert} from '@/ui/alert';
 import {Button} from '@/ui/button';
 import {Checkbox} from '@/ui/checkbox';
@@ -19,7 +19,7 @@ import {connectorPath} from './tool-path';
  */
 export function ConnectorForm({id, kind, method, setMethod, busy, setBusy}: {
   id: string;
-  kind: Exclude<Connector['kind'], 'supabase'>;
+  kind: Connector['kind'];
   method: Method;
   setMethod: (method: Method) => void;
   busy: boolean;
@@ -30,6 +30,7 @@ export function ConnectorForm({id, kind, method, setMethod, busy, setBusy}: {
   const [rows, setRows] = useState<Parameter[]>([]);
   const [headers, setHeaders] = useState<number[]>([]);
   const [error, setError] = useState('');
+  const [preview, setPreview] = useState<Awaited<ReturnType<typeof probeMcp>>>();
   const mcp = kind === 'mcp';
 
   async function connect(form: FormData) {
@@ -37,9 +38,16 @@ export function ConnectorForm({id, kind, method, setMethod, busy, setBusy}: {
     setBusy(true);
     setError('');
     try {
-      const result = await addConnector(org, connectionInput(kind, form, {method, parameters: rows, headers}));
+      const input = connectionInput(kind, form, {method, parameters: rows, headers});
+      if (input.kind === 'mcp' && !preview) {
+        setPreview(await probeMcp(org, input));
+        setBusy(false);
+        return;
+      }
+      const result = await addConnector(org, input.kind === 'mcp' ? {...input, preview: preview?.preview} : input);
       void navigate(connectorPath(result.connector), {state: {preview: result.preview}});
     } catch (caught) {
+      setPreview(undefined);
       setError(errorMessage(caught));
       setBusy(false);
     }
@@ -51,7 +59,7 @@ export function ConnectorForm({id, kind, method, setMethod, busy, setBusy}: {
         const section = event.target instanceof Element && event.target.closest('details');
         if (section) section.open = true;
       }}
-      onChange={() => setError('')}
+      onChange={() => { setError(''); setPreview(undefined); }}
       onSubmit={event => { event.preventDefault(); void connect(new FormData(event.currentTarget)); }}
     >
       <fieldset disabled={busy} className="min-w-0 space-y-4">
@@ -66,7 +74,7 @@ export function ConnectorForm({id, kind, method, setMethod, busy, setBusy}: {
         <Field label="Endpoint URL" info={mcp ? 'Use public HTTPS without query parameters, credentials or fragments.' : 'Public HTTPS without a query. Name a whole path segment {number} to fill it from a parameter.'}>
           {props => <Input {...props} name="url" type="url" required maxLength={1000} placeholder={mcp ? 'https://example.org/mcp' : 'https://example.org/orders/{number}'} />}
         </Field>
-        {mcp && <p className="text-xs text-muted">Only tools marked read-only with supported text, number or boolean inputs can be added.</p>}
+        {mcp && <p className="text-xs text-muted">Leave authentication empty or supply a restricted bearer token or static headers. Discovery never calls a tool.</p>}
         {mcp && <Field label="Bearer token" optional hint="Use a shared credential. Never enter a personal token.">
           <Input name="token" type="password" maxLength={2048} autoComplete="new-password" />
         </Field>}
@@ -97,6 +105,7 @@ export function ConnectorForm({id, kind, method, setMethod, busy, setBusy}: {
               <Plus aria-hidden />Add parameter
             </Button>
           </SetupSection>
+        </>}
           <SetupSection title="Secret headers" count={headers.length}>
             <p className="text-xs text-muted">Shared keys only, never a personal one. For a bearer token, add <span className="font-mono">Authorization</span> with the value <span className="font-mono">Bearer your-token</span>.</p>
             {headers.map((id, index) => (
@@ -110,11 +119,15 @@ export function ConnectorForm({id, kind, method, setMethod, busy, setBusy}: {
               <Plus aria-hidden />Add header
             </Button>
           </SetupSection>
-          <ResponseFields onEdit={() => setError('')} />
-        </>}
+        {!mcp && <ResponseFields onEdit={() => setError('')} />}
+        {preview && <div className="space-y-2 text-sm" role="status">
+          <p>{preview.sources.length} operations discovered. Review before saving.</p>
+          {preview.sources.map(source => <p key={source.name} className="break-all">{source.name} · {source.effect} · {source.reason}</p>)}
+          <Button type="submit" variant="outline">Save connection</Button>
+        </div>}
         <label className="flex items-start gap-2 text-xs">
           <Checkbox name="shared" required className="mt-0.5" />
-          I trust this service, and all members of this organization may use it and see its results.
+          I verified that the upstream account is restricted to the intended operations and data.
         </label>
         {!mcp && method !== 'GET' && <Alert tone="warning">This operation changes data. It is not sent while connecting, and stays off until you switch it on.</Alert>}
         {error && <Alert tone="danger">{error}</Alert>}

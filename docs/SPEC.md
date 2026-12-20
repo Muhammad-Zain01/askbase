@@ -19,6 +19,11 @@ See the [engineering checklist](PROCESS.md) for code review, testing and verific
 - First-owner setup stays local.
   Backups stop writes while snapshotting data and all three volumes. Updates require a clean
   tracking branch and a successful backup before a fast-forward.
+- Software releases use a stable version in the root `VERSION` file, independent of assistant
+  versions. Development targets `dev`. Only a checked release PR from `dev` into `main`
+  can publish a stable GitHub Release and versioned GHCR image. CI checks the merged commit,
+  image startup and restart, and upgrades from the previous versioned schema. Published
+  migrations are append-only. Customer installations remain operator-controlled.
 
 ## Goals
 
@@ -135,8 +140,8 @@ See the [engineering checklist](PROCESS.md) for code review, testing and verific
 - A version has a required name (1–80 characters, unique within the organization) and an optional note
   (up to 500 characters). `PATCH /api/v1/orgs/{org_id}/versions/{number}` accepts `name` and `note` only and
   refuses every other field; nothing else about a saved version changes.
-- A version also freezes its tools (`versions.tools`): `{knowledge, web: [capability], web_call_limit, operations:
-  [{connector_id, connector_name, kind, name, definition}]}`, validated with the Tools page schemas. `POST` takes an
+- A version also freezes its tools (`versions.tools`): `{knowledge, web: [capability], web_call_limit, instructions?, operations:
+  [{connector_id, connector_name, kind, name, definition, instructions?}]}`, validated with the Tools page schemas. `POST` takes an
   optional `tools` choice (`{knowledge, web, web_call_limit, operations: [{connector_id, name}]}`). The server freezes it: a web
   capability needs an active verified provider now, an operation must be reviewed and on in Tools now (its
   definition is stored). `web_call_limit` is the chosen value (1 to 4, offered when a web capability is chosen),
@@ -233,7 +238,6 @@ One LangChain `create_agent` loop on LangGraph serves every channel and evaluati
 - Upgrading creates a Widget for every original combined channel, even when only the installation could frame it.
   Copy its switch, instructions, version pin and origins. Keep the original hosted ID and existing history.
   An old embed address resolves only to its migrated widget, independent of whether the original page still exists.
-  Preserve existing Supabase grants for both original surfaces through a mapping scoped to the exact review.
   Keep frozen definitions unchanged. A new review requires explicit audiences.
 - A channel's instructions (up to 2,000 characters, empty by default) are added after the
   version's own instructions on that channel only. Another channel of the same kind is not
@@ -307,6 +311,13 @@ Registered Python operations appear automatically. Switches affect the next
 message, including follow-ups. Disabled tools leave the prompt and callable list. Check access before
 execution, including after a model request is already in flight. These switches never change what a
 version may use, and evaluations stay knowledge-only.
+
+Owners and admins may add up to 400 characters of model instructions to knowledge retrieval, each web
+capability and each Python or connector operation. Clearing the text restores the base description. Bind the text
+only on the tool declaration offered to the model. It cannot enable a tool, bypass review or change the input schema.
+Publishing freezes the instructions for selected tools. Saving a version again retains guidance for unchanged tools,
+including an absent override. New or re-reviewed definitions use the current Draft guidance. Evaluations use the standard retrieval
+description and never inherit chat tool guidance.
 
 Settings → Integrations and Tools → Add tool share setup for trusted organization-wide services.
 Use public HTTPS endpoints. An MCP server takes an optional encrypted bearer token; a Custom API authenticates
@@ -759,17 +770,3 @@ The API and worker share one service factory. A single Celery worker owns recove
 Version readers share a short version lock that deleting a version holds exclusively. Draft readers can share an evaluation snapshot and fail promptly during a rebuild. Browser turns have a bounded pool. Workspace messages serialize by organization and conversation across processes sharing the data directory.
 
 Ranked retrieval metrics use the first indexed query’s original ranks before the evidence budget is applied. Report totals and retries include every case across all datasets. Compare judge providers and ranking methods, and show changes in answer provider, prompt and budgets. A frozen version can be evaluated after its draft document is removed. New retries must match the recorded evaluation conditions.
-
-## Supabase tools (gated)
-
-The self-hosted operator must explicitly enable Supabase tools. An owner or admin can then connect a customer-owned gateway using a dedicated write-only secret. Every connection binds one organization to a hosted project and one restricted PostgreSQL identity. Only reviewed objects in `askbase` are discoverable. One connection can support up to 20 independently named operations. Connecting never imports business rows or enables a tool.
-
-When a Supabase connection exists, the setup drawer offers it first and keeps a separate option to connect another project. The setup instructions distinguish project administrator tasks for existing data and starter templates from the AskBase owner's connection step. Configure opens the selected tool by its organization-scoped connector and operation name.
-
-The builder guides required filters and sample values before testing. Test samples are temporary and are never required to save a definition. Read tests show matching records or counts, including empty results. Write previews describe the proposed values and filters without executing the change. Technical JSON is optional. Save as disabled requires a separate review to enable the tool.
-
-The visual builder supports bounded Select, filtered Count, one-row Insert, Update by a required unique key and reviewed RPC. Each tool has one target, approved field mappings, outputs and an audience. Required fields, defaults, fixed values and user inputs are distinct. The server rechecks the target and caller. No raw SQL, delete, bulk changes, unrestricted schema access or background actions. Reads can appear in model context and retained history. Administrators must choose data safe for the entire conversation audience.
-
-Draft and version selection use the normal tool policy. Versions freeze the reviewed definition and audience. Review changes before re-enabling and republish to use the new definition. Saving a version never implicitly adds a Supabase write. Emergency suspension affects pinned and following versions too. Members need opt-in, updates are admin-only and anonymous use requires operator approval and a specific Web chat or Widget grant. Response API, OpenAI-compatible clients, push channels and evaluations are excluded.
-
-Insert, Update and RPC prepare one expiring proposal. A browser user must review it and explicitly confirm. The originating frame holds proof only in memory. An edit invalidates the previous approval. A pending proposal expires after five minutes. Only one claim may execute. An ambiguous result stays unknown until a receipt verifies it. No automatic resubmission or extra visitor exchange.

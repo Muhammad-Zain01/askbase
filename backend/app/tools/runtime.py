@@ -34,7 +34,6 @@ class Operation:
     budgets: tuple[str, ...] = ()
     label: str | None = None
     complete_rows: bool = False
-    proposal: bool = False
 
 
 @dataclass
@@ -43,10 +42,6 @@ class ToolGroup:
     limits: dict[str, int] = field(default_factory=dict)
     instructions: str = ""
     context: list[dict[str, str]] = field(default_factory=list)
-
-
-class ReviewRequested(Exception):
-    """Stop the agent before the next model call."""
 
 
 class BudgetExceeded(Exception):

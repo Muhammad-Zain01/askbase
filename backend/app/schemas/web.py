@@ -1,8 +1,8 @@
 """Server-side ceilings for a single web operation, independent of the turn budget."""
 
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator, model_validator
 
 from app.models.tools import WEB_FIELDS
 
@@ -23,6 +23,9 @@ class WebLimits(BaseModel):
     firecrawl_credits: int = Field(50, ge=1, le=50)
 
 
+Instruction = Annotated[str, Field(min_length=1, max_length=400)]
+
+
 class FrozenOperation(BaseModel):
     """A remote operation as it was when a version was made: the connector it belongs to and the definition reviewed
     then. A published turn can use the operation only while the live definition still equals this one."""
@@ -30,8 +33,9 @@ class FrozenOperation(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
     connector_id: str = Field(pattern=r"^[a-f0-9]{32}$")
     connector_name: str = Field(min_length=1, max_length=200)
-    kind: Literal["api", "mcp", "supabase"]
+    kind: Literal["api", "mcp"]
     name: str = Field(min_length=1, max_length=128)
+    instructions: Instruction | None = Field(default=None, exclude_if=lambda v: v is None)
     definition: dict
 
 
@@ -40,10 +44,20 @@ class VersionTools(BaseModel):
     the same web capabilities, a web call limit within the per-turn budget, and reviewed remote operations."""
 
     model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
+    instructions: dict[str, Instruction] = Field(default_factory=dict, exclude_if=lambda v: not v)
     knowledge: StrictBool = True
     web: list[WebCapability] = Field(default_factory=list, max_length=len(WEB_FIELDS))
     web_call_limit: int = Field(3, ge=1, le=MAX_CALLS)
     operations: list[FrozenOperation] = Field(default_factory=list, max_length=20)
+
+    @model_validator(mode="after")
+    def selected_instructions(self):
+        selected = {"web." + key for key in self.web}
+        if self.knowledge:
+            selected.add("knowledge")
+        if not self.instructions.keys() <= selected:
+            raise ValueError("Instructions must belong to a selected tool.")
+        return self
 
     @field_validator("web")
     @classmethod

@@ -52,6 +52,29 @@ class RegistryTests(AppTestCase):
             **options,
         )
 
+    def test_instructions_follow_only_authorized_declarations(self):
+        path = self.base + "/tools/instructions"
+        for name, text in (("knowledge", "  Find return policies. "), ("python.support.ticket", "Use a ticket number.")):
+            assert self.client.put(path, json=dict(name=name, text=text)).status_code == 204
+        assert self.client.put(path, json=dict(name="knowledge", text="x" * 401)).status_code == 422
+        assert self.client.put(path, json=dict(name="unknown", text="x")).status_code == 404
+        other = self.base_of(self.create_org("Other"))
+        assert self.client.get(other + "/tools").json()["instructions"] == {}
+        assert self.client.get(self.base + "/tools").json()["instructions"]["knowledge"] == "Find return policies."
+        self.ask("Hi", final("Hi", [], "conversation"))
+        tools = {t["function"]["name"]: t["function"]["description"] for t in self.provider.requests[-1][1]["tools"]}
+        assert "Find return policies." in tools["retrieve_knowledge"]
+        assert "Use a ticket number." in tools["lookup_ticket"]
+        assert "ticket number." not in tools["retrieve_knowledge"]
+        evaluation = registry.ToolRegistry(replace(self.turn(), evaluation=True), self.rag.tools, "")
+        assert [tool.name for tool in evaluation.tools()] == ["retrieve_knowledge"]
+        assert "Find return policies." not in evaluation.tools()[0].description
+        assert self.client.patch(self.base + "/tools/switch", json=dict(name="knowledge", enabled=False)).status_code == 204
+        self.ask("Hello", final("Hello", [], "conversation"))
+        assert "Find return policies." not in json.dumps(self.provider.requests[-1][1])
+        assert self.client.put(path, json=dict(name="knowledge", text="  ")).status_code == 204
+        assert self.client.get(self.base + "/tools").json()["instructions"] == {"python.support.ticket": "Use a ticket number."}
+
     def test_ticket_alone_with_web_off_then_disable_in_same_session(self):
         response = self.ask("Status of ticket 42?", call("lookup_ticket", ticket=42), final("Open [1]", [1]))
         result = chat_result(response)

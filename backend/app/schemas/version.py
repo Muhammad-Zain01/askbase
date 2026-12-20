@@ -122,12 +122,11 @@ class VersionToolsView(BaseModel):
     def of(cls, tools: dict) -> "VersionToolsView":
         frozen = VersionTools.model_validate(tools)
         return cls(knowledge=frozen.knowledge, web=list(frozen.web), web_call_limit=frozen.web_call_limit,
-                   operations=[VersionOperation(**item.model_dump(exclude={"definition"}),
-                                                review=item.definition.get("review") if item.kind == "supabase" else None,
-                                                label=item.definition["spec"]["label"] if item.kind == "supabase" else None,
-                                                effect=item.definition.get("effect") if item.kind == "supabase" else None,
-                                                method=(item.definition["spec"]["target"]["action"].upper()
-                                                        if item.kind == "supabase" else item.definition.get("request", {}).get("method")))
+                   operations=[VersionOperation(**item.model_dump(exclude={"definition", "instructions"}),
+                                                review=item.definition.get("review"),
+                                                label=item.definition.get("spec", {}).get("label"),
+                                                effect=item.definition.get("effect"),
+                                                method=item.definition.get("request", {}).get("method"))
                                for item in frozen.operations])
 
 

@@ -13,10 +13,11 @@ export interface ApiRows {
 }
 
 /** What the connect form sends: the typed fields of a connection, checked here before the service is tested. */
-export function connectionInput(kind: Exclude<Connector['kind'], 'supabase'>, form: FormData, {method, parameters: rows, headers: headerRows}: ApiRows): ConnectorInput {
+export function connectionInput(kind: Connector['kind'], form: FormData, {method, parameters: rows, headers: headerRows}: ApiRows): ConnectorInput {
   const read = (key: string) => String(form.get(key) ?? '').trim();
   const base = {name: read('name'), url: read('url'), shared: form.has('shared')};
-  if (kind === 'mcp') return {...base, kind, token: read('token') || undefined};
+  const headers = secretHeaders(form, headerRows);
+  if (kind === 'mcp') return {...base, kind, token: read('token') || undefined, ...(headerRows.length && {headers})};
   const parameters: Record<string, ParameterType> = {};
   const sample: Record<string, number | boolean | string> = {};
   const query: string[] = [];
@@ -40,18 +41,22 @@ export function connectionInput(kind: Exclude<Connector['kind'], 'supabase'>, fo
   for (const [, key] of base.url.matchAll(/\{([^{}]*)\}/g)) {
     if (!Object.hasOwn(parameters, key!)) throw new Error('Add a parameter for {' + key + '} in the URL.');
   }
-  const headers: Record<string, string> = {};
-  for (const id of headerRows) {
-    const name = read('header' + id);
-    if (Object.keys(headers).some((other) => other.toLowerCase() === name.toLowerCase())) throw new Error('Use each header once.');
-    headers[name] = read('secret' + id);
-  }
   const fields = responseFields(read('fields'));
   // Keep the server's non-empty operation description contract. Never derive guidance from the URL or credentials.
   const description = read('description') || (method === 'GET'
     ? `Look up ${base.name} when the user asks for this information.`
     : `Use ${base.name} (${method}) only when the user explicitly asks for this change.`);
   return {...base, kind, method, parameters, query, body, sample, headers, description, fields};
+}
+
+function secretHeaders(form: FormData, rows: number[]) {
+  const headers: Record<string, string> = {};
+  for (const id of rows) {
+    const name = String(form.get('header' + id) ?? '').trim();
+    if (Object.keys(headers).some(other => other.toLowerCase() === name.toLowerCase())) throw new Error('Use each header once.');
+    headers[name] = String(form.get('secret' + id) ?? '').trim();
+  }
+  return headers;
 }
 
 export function responseFields(value: string) {

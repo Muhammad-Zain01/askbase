@@ -2,9 +2,10 @@ import {useState} from 'react';
 import {useNavigate} from 'react-router';
 import {useOrgId} from '@/features/organizations/organization-context';
 import {errorMessage} from '@/lib/api';
-import {approveChangedTool, refreshConnector, removeConnector, replaceCredentials, switchTool, type Connector} from '@/lib/api/tools';
+import {approveChangedTool, suspendConnector, refreshConnector, removeConnector, replaceCredentials, switchTool, type Connector} from '@/lib/api/tools';
 import {Alert} from '@/ui/alert';
 import {Badge} from '@/ui/badge';
+import {ModelInstructions} from './model-instructions';
 import {Button} from '@/ui/button';
 import {Card, CardHeader} from '@/ui/card';
 import {Field, Input} from '@/ui/input';
@@ -51,7 +52,14 @@ export function OperationsSection({item, reload}: {item: Connector; reload: () =
         <CardHeader title="Operations"
           description={item.kind !== 'api' ? 'New and changed tools stay off until you review and enable them.' : 'Allowed response fields include ' + item.fields.join(', ') + '.'} />
         <div className="space-y-4 p-(--pad) text-sm">
-          {!item.tools.length && <p role="status">{item.kind === 'supabase' ? 'Create your first tool to get started.' : 'No compatible read-only tools found.'}</p>}
+          {item.suspended && <Alert tone="warning">Suspended for Draft and published versions.</Alert>}
+          {item.sources?.map(s => <details className="break-words" key={s.name}>
+            <summary className="focus-ring cursor-pointer">{s.name} · {s.effect}</summary>
+            <p>{s.reason}</p><p>{s.description}</p>
+            <pre className="overflow-auto text-xs">{JSON.stringify(s.parameters, null, 2)}</pre>
+            <p className="break-all font-mono text-xs">{s.digest}</p>
+          </details>)}
+          {!item.tools.length && <p role="status">No configured tools yet.</p>}
           {item.tools.map((tool) => (
             <div key={tool.name} className="space-y-2 border-t border-border pt-3 first:border-t-0 first:pt-0">
               <div className="flex flex-wrap items-center gap-2"><span className="break-all font-mono">{tool.name}</span>
@@ -64,6 +72,8 @@ export function OperationsSection({item, reload}: {item: Connector; reload: () =
                 <pre className="mt-2 overflow-auto rounded-md bg-surface-alt p-3 font-mono text-xs">{JSON.stringify(tool.parameters, null, 2)}</pre>
               </details>
               <div className="flex flex-wrap gap-2">
+                <ModelInstructions key={item.id + item.revision} connector={item} name={tool.name} label={tool.name}
+                  saved={tool.instructions} description={tool.description} reload={reload} disabled={!!busy} />
                 {tool.changed ? (
                   <Button size="sm" variant="outline" loading={busy === tool.name} disabled={!!busy} onClick={() => void run(tool.name, async () => {
                     await approveChangedTool(org, item, tool.name);
@@ -94,7 +104,7 @@ export function CredentialsSection({item, reload}: {item: Connector; reload?: ()
   const org = useOrgId();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const mcp = item.kind !== 'api';
+  const mcp = item.kind !== 'api' && !item.headers.length;
   if (!mcp && !item.headers.length) return null;
 
   async function replace(element: HTMLFormElement) {
@@ -106,7 +116,7 @@ export function CredentialsSection({item, reload}: {item: Connector; reload?: ()
     try {
       await replaceCredentials(org, item.id, mcp ? {token: read('token')} : {headers: Object.fromEntries(item.headers.map((name) => [name, read(name)]))});
       element.reset();
-      if (item.kind === 'supabase') reload?.();
+      reload?.();
       toast.success('Credentials replaced');
     } catch (caught) {
       setError(errorMessage(caught));
@@ -118,10 +128,10 @@ export function CredentialsSection({item, reload}: {item: Connector; reload?: ()
   return (
     <Card>
       <section aria-label="Credentials">
-        <CardHeader title="Credentials" info="Replace an expired or rotated secret. Versions keep using this connection." />
+        <CardHeader title="Credentials" info="Replacing credentials requires a new scope review for remote tools." />
         <form className="space-y-3 p-(--pad) text-sm" onChange={() => setError('')} onSubmit={(event) => { event.preventDefault(); void replace(event.currentTarget); }}>
           {(mcp ? ['token'] : item.headers).map((name) => (
-            <Field key={name} label={item.kind === 'supabase' ? 'New integration secret' : mcp ? 'New bearer token' : name}>
+            <Field key={name} label={mcp ? 'New bearer token' : name}>
               <Input name={name} type="password" required maxLength={2048} autoComplete="new-password" />
             </Field>
           ))}
@@ -157,13 +167,13 @@ export function ConnectionSection({item, reload}: {item: Connector; reload: () =
   return (
     <Card>
       <section aria-label="Connection">
-        <CardHeader title="Connection" info={item.kind === 'supabase' ? 'The project and binding are fixed. Manage individual tools above. Disconnect stops every version using this connection.' : 'The endpoint and its operations are fixed. To change them, disconnect and connect again.'} />
+        <CardHeader title="Connection" info="The endpoint and its operations are fixed. To change them, disconnect and connect again." />
         <div className="space-y-3 p-(--pad) text-sm">
           <p className="break-all font-mono text-xs">{item.url}</p>
           {item.headers.length > 0 && <p className="text-xs text-muted">Secret headers: {item.headers.join(', ')}. Their values are never shown.</p>}
           {confirm ? (
             <>
-              {item.kind === 'supabase' && <Alert tone="warning">All published tools on this connection will stop. Review affected channels above. Revoke the binding separately in your project.</Alert>}
+              {item.tools.length > 0 && <p className="break-words">Affected tools in Draft and versions include {item.tools.map(t => t.label ?? t.name).join(', ')}.</p>}
               <p>Disconnect {item.name} and remove its tools and saved credentials?</p>
               <div className="flex gap-2">
                 <Button variant="outline" disabled={busy} onClick={() => setConfirm(false)}>Cancel</Button>
@@ -176,6 +186,10 @@ export function ConnectionSection({item, reload}: {item: Connector; reload: () =
             </>
           ) : (
             <div className="flex flex-wrap gap-2">
+              <Button variant="outline" disabled={busy} onClick={() => void run(async () => {
+                await suspendConnector(org, item);
+                reload();
+              })}>{item.suspended ? 'Resume connection' : 'Suspend connection'}</Button>
               {item.kind === 'mcp' && (
                 <Button variant="outline" loading={busy} onClick={() => void run(async () => {
                   await refreshConnector(org, item.id);
