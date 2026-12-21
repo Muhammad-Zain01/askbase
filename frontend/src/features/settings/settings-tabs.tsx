@@ -14,7 +14,7 @@ export function SettingsTabs<T extends string>({
   items: TabItem<T>[];
   children: (section: T) => ReactNode;
 }) {
-  const {hash, search} = useLocation();
+  const {hash, search, state} = useLocation();
   const navigate = useNavigate();
   const first = items[0]!.value;
   const section = items.find((item) => hash === '#' + item.value)?.value ?? first;
@@ -27,7 +27,7 @@ export function SettingsTabs<T extends string>({
         value={section}
         className="max-sm:gap-2 max-sm:*:text-xs max-[24rem]:*:text-2xs max-[24rem]:*:px-0"
         onValueChange={(next) => {
-          if (next !== section) void navigate({search, hash: next === first ? '' : '#' + next}, {preventScrollReset: true});
+          if (next !== section) void navigate({search, hash: next === first ? '' : '#' + next}, {preventScrollReset: true, state});
         }}
       />
       <TabPanel id={id} value={section}>

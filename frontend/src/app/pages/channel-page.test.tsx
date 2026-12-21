@@ -37,8 +37,8 @@ function render(path: string, state?: unknown) {
 const regions = (html: string) => [...html.matchAll(/<section aria-label="([^"]+)"/g)].map((match) => match[1]);
 
 it.each([
-  ['w1', ['Status', 'Version', 'Appearance', 'Name', 'Instructions', 'Hosted page']],
-  ['b1', ['Status', 'Version', 'Appearance', 'Name', 'Instructions', 'Install widget', 'Allowed websites']],
+  ['w1', ['Status', 'Version', 'Name', 'Instructions', 'Appearance', 'Hosted page']],
+  ['b1', ['Status', 'Version', 'Name', 'Instructions', 'Appearance', 'Install widget', 'Allowed websites']],
   ['a1', ['Status', 'Version', 'Name', 'Instructions', 'Endpoint', 'API keys']],
   ['s1', ['Status', 'Version', 'Name', 'Instructions', 'Set up in Slack', 'Allowed people', 'Credentials', 'Connection test']],
   ['g1', ['Status', 'Version', 'Name', 'Instructions', 'Account', 'Allowed senders', 'Credentials', 'Connection test']],
@@ -57,6 +57,17 @@ it.each([
   const labels = [...html.matchAll(/<label[^>]*>([^<]+)<\/label><span[^>]*>Optional<\/span>/g)].map((match) => match[1]);
   expect(labels.sort()).toEqual(['Instructions for this channel', ...extra].sort());
   expect(html).not.toContain('Optional.');
+});
+
+it.each([
+  ['w1', ['General', 'Instructions', 'Appearance', 'Share']],
+  ['b1', ['General', 'Instructions', 'Appearance', 'Install']],
+  ['a1', ['General', 'Instructions', 'API access']],
+  ['s1', ['General', 'Instructions', 'Slack']],
+  ['g1', ['General', 'Instructions', 'Gmail']],
+])('splits %s into tabs', (id, expected) => {
+  const tabs = [...render(`/channels/${id}`).matchAll(/role="tab"[^>]*>([^<]+)</g)].map((match) => match[1]);
+  expect(tabs).toEqual(expected);
 });
 
 it('gives every section that saves its own Save button, and none to the rest', () => {
