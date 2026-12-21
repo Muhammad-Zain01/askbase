@@ -224,7 +224,7 @@ off and channels that stay pinned. Show the full Chat target and explain that ch
 subsequent replies. Explain indexing, passage size, overlap, embedding and search limits where
 people choose them. Show key setup and verification steps on the selected web provider’s page.
 
-One LangChain `create_agent` loop on LangGraph serves every channel and evaluation. It chooses among authorized tools by intent and can describe its available capabilities directly. It calls `retrieve_knowledge` for indexed evidence. The server binds the organization, knowledge target, settings and optional document filter. Each turn can use four tool calls and five model calls within 60 seconds. Searches share evidence IDs and a conservative 8,000-byte evidence limit. A factual answer must cite supplied evidence. Inline citations determine the displayed sources. Unknown citation markers cause abstention. Conversational replies use server-owned text and enabled capabilities. A repeated or over-budget request after useful evidence triggers a final answer attempt without tools. Greetings need no search. Unsupported models fail explicitly.
+One LangChain `create_agent` loop on LangGraph serves every channel and evaluation. It chooses among authorized tools by intent and can describe its available capabilities directly. It calls `retrieve_knowledge` for indexed evidence. The server binds the organization, knowledge target, settings and optional document filter. Each turn can use four tool calls and five model calls within 60 seconds. Searches share evidence IDs and a conservative 8,000-byte evidence limit. A factual answer must cite supplied evidence. Inline citations determine the displayed sources. Unknown citation markers cause abstention. The model writes every reply in its own words, including greetings, thanks, clarifications, answers about what it can do and what it could not find. A question about the organization, its products or services is factual and searches the knowledge. The server replaces a reply with its fixed no-answer message only when it cannot show it: empty text, a citation the turn did not supply, a factual answer without citations, or a turn that ran out of budget. Conversational and not-found replies are not fact-checked, so they can carry uncited statements. A repeated or over-budget request after useful evidence triggers a final answer attempt without tools. Greetings need no search. Unsupported models fail explicitly.
 
 - Web chat provides a standalone page at `/a/{channel_id}` and the existing public OpenAI-compatible endpoints.
   The optional public title replaces the organization name on that page. Widget embeds a separate chat on allowed websites.
@@ -252,7 +252,7 @@ One LangChain `create_agent` loop on LangGraph serves every channel and evaluati
 - The separate AskBase website hosts public guides and API examples. Key creation and
   organization-specific snippets remain in Channels.
 - Internal chat targets Draft, Latest or a fixed version. Draft can start without indexed content.
-  Safe conversational replies need no search. Without tools the assistant declines facts.
+  Conversational replies need no search. Without tools the assistant cannot give a cited factual answer.
   Each completed turn records the requested target and resolved snapshot in its trace.
   Reloading a session restores its last selection. Latest follows the newest version on the next question.
   A missing fixed version requires an explicit new choice. A new session starts on Draft.

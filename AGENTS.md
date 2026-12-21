@@ -218,7 +218,7 @@ keys and rate limits (Phase 4), and drafts, versions and channel pins (Phase 3) 
 
 Workspace conversations keep target selection in the conversation store. Save requested and
 resolved targets in the answer trace. Latest follows the newest version while a version number stays fixed.
-Keep activity free of raw arguments on the wire and in history. Offer the retrieval inspector
+The model writes every reply; `RagService.answer_response` only checks citations and falls back to `NO_ANSWER`. Never add fixed text or an intent label that stands in for a model reply, and ask the real example questions in [Process](docs/PROCESS.md#real-questions) after changing prompts or reply handling. Keep activity free of raw arguments on the wire and in history. Offer the retrieval inspector
 only for answers with indexed passages. Keep tool citations independent of this control.
 
 Both original browser chat POSTs return AgentDock SSE. The original response API remains JSON.

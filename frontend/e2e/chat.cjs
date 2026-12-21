@@ -51,7 +51,7 @@ async function first({page, origin, org, visible, password, checkLayout, failure
   await page.getByText(/All tools are off/).waitFor();
   await page.goto(session);
   await ask(page, 'Hello', /Hello! How can I help/);
-  await ask(page, 'Unsupported fact?', /All tools are off/);
+  await ask(page, 'Unsupported fact?', /find enough information/);
   await page.reload();
   await page.getByText(/Seven days/).first().waitFor();
   await noInspector();

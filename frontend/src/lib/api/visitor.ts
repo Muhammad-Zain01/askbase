@@ -12,7 +12,7 @@ const AnswerSchema = z.object({
   /** Names the answer, so it can be rated. */
   id: z.string(),
   answer: z.string(),
-  /** answered: from the documents; conversation: a greeting or thanks; no_answer: the documents do not say. */
+  /** answered: cites its sources; conversation: small talk or about the assistant; no_answer: the sources do not say. */
   status: z.enum(['answered', 'conversation', 'no_answer']),
   citations: z.array(CitationSchema),
   activity: z.array(ActivitySchema).optional(),

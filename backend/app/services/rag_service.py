@@ -124,7 +124,7 @@ class RagService:
                                          ("input_token_details", "cache_creation", "cache_write_tokens"),
                                          ("output_token_details", "reasoning", "reasoning_tokens")):
                 usage[field] = sum((m.usage_metadata.get(group) or {}).get(source, 0) for m in replies)
-        return self.answer_response(output, list(turn.evidence.values()), registry), usage
+        return self.answer_response(output, list(turn.evidence.values())), usage
 
     def chat(
         self,
@@ -152,34 +152,25 @@ class RagService:
         return response.model_copy(update={"retrieval": turn.trace})
 
     @staticmethod
-    def answer_response(output: ModelAnswer, context: list[Citation], registry=None) -> ChatResponse:
+    def answer_response(output: ModelAnswer, context: list[Citation]) -> ChatResponse:
+        """The model's own words are the reply. NO_ANSWER replaces them only when they cannot be shown: empty text, a
+        citation this turn did not supply, or a factual answer that cites nothing."""
         by_id = {citation.id: citation for citation in context}
         inline = list(dict.fromkeys(
             int(n) for n in re.findall(r"\[(\d{1,8})\](?!\()", output.answer)
             if not 1000 <= int(n) <= 2999 or int(n) in by_id
         ))
-        if output.kind == "conversation" and not output.citation_ids and not inline:
-            # Free-form prose cannot bypass grounding by changing a model-supplied label.
-            capabilities = ["search indexed knowledge"] if not registry or "retrieve_knowledge" in registry.operations else []
-            if registry:
-                capabilities.extend(
-                    f"{op.label or op.name.replace('_', ' ')} ({op.provider or 'workspace'})"
-                    for op in registry.operations.values() if op.kind != "indexed"
-                )
-            replies = {
-                "greeting": "Hello! How can I help?",
-                "thanks": "You're welcome!",
-                "farewell": "Goodbye!",
-                "clarification": "What would you like help with?",
-                "capabilities": "Available here — " + ", ".join(capabilities) + "." if capabilities else "All tools are off.",
-            }
-            return ChatResponse(answer=replies[output.intent], status="conversation")
-        if output.kind != "answer" or not inline or not set(inline) <= by_id.keys():
-            reason = NO_ANSWER
-            if registry is not None and not registry.operations:
-                reason = "All tools are off. I can chat, but I can’t verify facts without a source."
-            return ChatResponse(answer=reason, status="no_answer")
-        return ChatResponse(answer=output.answer, citations=[by_id[i] for i in inline])
+        status = None
+        if output.answer.strip() and set(inline) <= by_id.keys():
+            if output.kind == "insufficient_information":
+                status = "no_answer"
+            elif inline:
+                status = "answered"
+            elif output.kind == "conversation" and not output.citation_ids:
+                status = "conversation"
+        if status is None:
+            return ChatResponse(answer=NO_ANSWER, status="no_answer")
+        return ChatResponse(answer=output.answer, status=status, citations=[by_id[i] for i in inline])
 
     def evaluate(self, org_id, target, question, settings, document_id=None):
         started = perf_counter()

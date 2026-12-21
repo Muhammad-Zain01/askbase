@@ -192,6 +192,20 @@ Apply the checks for the paths touched by the change.
       `features/` and reusable controls in `ui/`. Follow the [design rules](../AGENTS.md#design-rules).
       Handle loading, empty, success, error and cancellation states where applicable.
 
+### Model replies
+
+The reply a person reads is the model's. Server code checks it. It does not write it.
+
+- [ ] **No stand-ins.** Add no fixed or templated text in place of a model reply, and no
+      intent label that picks one. This covers greetings, thanks, clarifications, "what can
+      you do" and "not found". Search the diff for string literals that reach `answer`.
+- [ ] **Allowed fixed text.** Only errors, safety notices (`CHANGE_UNCONFIRMED`) and
+      `NO_ANSWER` for a reply that cannot be shown. A new one needs its reason in
+      [SPEC.md](SPEC.md) and in the change summary.
+- [ ] **No silent overrides.** List every branch that drops, rewrites or reroutes a
+      question or reply. Each needs a test and a stated reason. Prompt wording must not
+      send a question about the organization ("what services do you give?") to small talk.
+
 ### Request volume and N+1 queries
 
 An N+1 occurs when loading a list triggers another request or query for each item.
@@ -273,6 +287,23 @@ hundreds of database calls.
 backend/.venv/bin/python -m pytest -q backend/tests/test_versions.py
 npm --prefix frontend run test -- src/lib/api/versions.test.ts
 ```
+
+### Real questions
+
+Required when prompts, the agent loop, reply handling, tools or a channel adapter change.
+Scripted fixtures cannot show what a real model answers. Ask these in Draft chat of the
+running, rebuilt app, with a real model, and record each question with the reply as written.
+The calls cost money, so get the owner's agreement first. Without it the check stays open.
+
+| Ask | Expect |
+| --- | --- |
+| "Hi" | A natural greeting. No search. |
+| "what services are you giving me" | A knowledge search and a cited answer about the organization. |
+| "What can you do?" | A plain description of what is enabled. No internal tool names. |
+| A question the knowledge cannot answer | A natural statement that it was not found. No invented fact. |
+
+Do not publish or delete a version for this check without permission. A version keeps its frozen settings, but code
+changes apply to every version.
 
 ### Checks by change type
 

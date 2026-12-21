@@ -90,14 +90,13 @@ class ChatResponse(BaseModel):
     message_id: str | None = None
     session_id: str | None = None
     answer: str
-    # answered: grounded in the documents; conversation: a greeting or thanks; no_answer: the documents do not say.
+    # answered: cites its sources; conversation: small talk or about the assistant; no_answer: the sources do not say.
     status: Literal["answered", "conversation", "no_answer"] = "answered"
     citations: list[Citation] = Field(default_factory=list)
     retrieval: RetrievalTrace | None = None
 
 
 class ModelAnswer(BaseModel):
-    intent: Literal["greeting", "thanks", "farewell", "capabilities", "clarification"] = "greeting"
     answer: str
     citation_ids: list[int]
     kind: Literal["answer", "conversation", "insufficient_information"] = "answer"

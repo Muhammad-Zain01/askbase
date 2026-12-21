@@ -3,6 +3,7 @@ import json
 from app.core.errors import ServiceError
 from app.core.target import Target
 from app.schemas.rag import ChatRequest
+from app.services.rag_service import NO_ANSWER
 from dispatch_fixture import expect_dispatch
 from support import AppTestCase, agent_message, call, chat_frames, chat_result, final
 from tool_adapters import day_tool
@@ -37,8 +38,8 @@ class AgentTests(AppTestCase):
         self.provider.scripts["Policy?"] = [final("Invented [1]", [1])]
         with expect_dispatch({}, "Empty"):
             for question, status, text in (
-                ("Hi", "conversation", "Hello! How can I help?"),
-                ("Policy?", "no_answer", "All tools are off"),
+                ("Hi", "conversation", "Hello! How can I help with your documents?"),
+                ("Policy?", "no_answer", NO_ANSWER),
             ):
                 result = chat_result(self.client.post(self.base + "/chat", json={"question": question}))
                 assert result["status"] == status and text in result["answer"]
@@ -78,13 +79,12 @@ class AgentTests(AppTestCase):
                     expected["day_count"] = 1
                     calls.extend(call("day_count", "days", start="2024-02-28", end="2024-03-01")["tool_calls"])
                 self.provider.scripts[query] = [{"role": "assistant", "content": json.dumps({
-                    "kind": "conversation", "intent": "capabilities", "answer": "Untrusted text", "citation_ids": [],
+                    "kind": "conversation", "answer": "I can help with what is enabled.", "citation_ids": [],
                 })}]
                 with expect_dispatch({}, "Capabilities"):
                     response = chat_result(self.client.post(self.base + "/chat", json={"question": query}))
                 answer = response["answer"]
-                assert ("Day count" in answer) == dates and ("indexed knowledge" in answer) == knowledge
-                assert ("All tools are off" in answer) == (not calls) and "Untrusted text" not in answer
+                assert answer == "I can help with what is enabled." and response["status"] == "conversation"
                 request = self.provider.requests[-1][1]
                 prompt = request["messages"][0]["content"]
                 assert ("day_count" in prompt) == dates and ("retrieve_knowledge" in prompt) == knowledge
@@ -230,10 +230,33 @@ class AgentTests(AppTestCase):
         assert result["status"] == "answered"
         assert len(result["citations"]) == 1 and "[2024]" in result["answer"]
 
-    def test_conversation_intent_cannot_return_uncited_model_facts(self):
-        self.provider.scripts["Check"] = [final("This organization offers lifetime returns.", [], "conversation")]
-        result = chat_result(self.client.post(self.base + "/chat", json={"question": "Check"}))
-        assert "lifetime" not in result["answer"]
+    def test_replies_without_evidence_are_the_models_own_words(self):
+        for kind, status in (("conversation", "conversation"), ("insufficient_information", "no_answer")):
+            with self.subTest(kind=kind):
+                self.provider.scripts["Check"] = [final("We help with returns. What do you need?", [], kind)]
+                result = chat_result(self.client.post(self.base + "/chat", json={"question": "Check"}))
+                assert (result["answer"], result["status"]) == ("We help with returns. What do you need?", status)
+                assert not result["citations"]
+
+    def test_replies_that_fail_the_citation_check_are_replaced(self):
+        for text, ids, kind in (
+            ("Lifetime returns.", [], "answer"),
+            ("Lifetime returns [7].", [7], "conversation"),
+            ("Lifetime returns [7].", [], "insufficient_information"),
+            ("Lifetime returns.", [1], "conversation"),
+            ("  ", [], "conversation"),
+        ):
+            with self.subTest(text=text, ids=ids, kind=kind):
+                self.provider.scripts["Check"] = [final(text, ids, kind)]
+                result = chat_result(self.client.post(self.base + "/chat", json={"question": "Check"}))
+                assert (result["answer"], result["status"]) == (NO_ANSWER, "no_answer")
+
+    def test_prompt_sends_questions_about_the_organization_to_knowledge(self):
+        self.upload()
+        chat_result(self.client.post(self.base + "/chat", json={"question": "what services are you giving me"}))
+        prompt = next(body for path, body in self.provider.requests if path.endswith("completions"))["messages"][0]["content"]
+        assert "You speak for the organization" in prompt and "services" in prompt
+        assert "intent (" not in prompt
 
     def test_multilingual_evidence_includes_later_ranks(self):
         from unittest.mock import patch

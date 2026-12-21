@@ -84,7 +84,7 @@ class VisitorAnswer(BaseModel):
     # Names this answer, so the visitor can rate it.
     id: str
     answer: str
-    # answered: grounded in the documents; conversation: a greeting or thanks; no_answer: the documents do not say.
+    # answered: cites its sources; conversation: small talk or about the assistant; no_answer: the sources do not say.
     status: Literal["answered", "conversation", "no_answer"]
     citations: list[Citation]
     # The version the answer came from.
