@@ -18,6 +18,7 @@ draft or any version. Visitor history can be promoted into evaluation questions.
 - `backend/`: FastAPI app in `backend/app/`
   - `routers/`, `controllers/`, `services/`, `repositories/`, `models/`, `schemas/`
   - `services/rag_service.py` runs one LangGraph agent for chat and evaluation. Register tools in `tools/registry.py`. Bind scope on the server.
+  - `tools/answer_prompt.md` and `tools/knowledge_prompt.md` hold the base prompt; `tools/prompts.py` loads them. Keep them short.
   - `agent_events/wire.py` maps authorized tool calls into AgentDock events. Keep raw results out of events.
 - `tools/runtime.py` defines `Operation`, `ToolGroup` and the per-turn evidence store. Register authenticated Draft groups in `tools/registry.py` under `DRAFT_GROUPS`; `tools/policy.py` defines the `ToolPolicy` that decides what a turn binds. Keep provider logic in adapters. Supply only authorized operations, strict input schemas, stable IDs, explicit budgets, permission rechecks and normalized citations. Test-only adapters live in `backend/tests/tool_adapters.py` (`TicketAdapter` for one organization, `day_tool` for journeys); patch them into `DRAFT_GROUPS` only in the tests that need them. `backend/tests/test_tool_registry.py` exercises the mechanism. Never register them in the application.
   - `workers/`: Celery worker

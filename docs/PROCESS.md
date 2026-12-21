@@ -148,6 +148,11 @@ page. A delayed response for page A must never replace page B after the user swi
 - [ ] **DRY.** Give each business rule, default and limit one authoritative definition.
       Reuse existing helpers and UI controls. Keep independent rules separate even if they look similar.
       Keep authorization and validation on the server even when the UI offers early feedback.
+- [ ] **One agent, built once.** Only [rag_service.py](../backend/app/services/rag_service.py) builds
+      the agent graph, system prompt and turn budgets. Draft and version chat, both APIs, every
+      channel and evaluations call it. A new entry point only loads history, chooses the target
+      and saves the result. Pass differences in as arguments. `grep -rn "create_agent\|StateGraph" backend/app`
+      must show that one file.
 - [ ] **KISS and YAGNI.** Use the simplest design that satisfies the current requirements.
       Remove obsolete branches, dead code, speculative options and temporary workarounds.
 - [ ] **Dependency injection.** Assemble shared API and worker dependencies in
