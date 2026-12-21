@@ -8,7 +8,8 @@ RUN npm run build
 FROM python:3.12-slim
 WORKDIR /app/backend
 COPY backend/requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+# Slow networks: wait longer, retry, and keep finished downloads in a build cache that stays out of the image.
+RUN --mount=type=cache,target=/root/.cache/pip pip install --timeout 120 --retries 10 -r requirements.txt
 COPY backend/app ./app
 COPY backend/main.py backend/alembic.ini ./
 COPY backend/migrations ./migrations
