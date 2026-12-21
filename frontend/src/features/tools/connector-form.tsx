@@ -1,25 +1,30 @@
-import {ChevronDown, Plus, X} from 'lucide-react';
-import {useState, type ReactNode} from 'react';
+import {useEffect, useRef, useState} from 'react';
 import {useNavigate} from 'react-router';
 import {useOrgId} from '@/features/organizations/organization-context';
 import {errorMessage} from '@/lib/api';
 import {addConnector, METHODS, type Connector, type Method} from '@/lib/api/tools';
 import {Alert} from '@/ui/alert';
-import {Button} from '@/ui/button';
 import {Checkbox} from '@/ui/checkbox';
+import {InfoTip} from '@/ui/info-tip';
 import {Field, Input} from '@/ui/input';
 import {Select} from '@/ui/select';
-import {connectionInput, PARAMETER_TYPES, sendsBody, type Parameter} from './connection-input';
+import {StepProgress} from '@/ui/step-progress';
+import {connectionInput, readParameters, rowsFor, secretHeaders, type Parameter} from './connection-input';
+import {HeaderRows, ParameterRows} from './request-fields';
 import {ResponseFields} from './response-fields';
+import {CONNECTOR_STEPS} from './connector-steps';
 import {connectorPath} from './tool-path';
 
+
 /**
- * Connects a Custom API: the details, a test of the service, and the preview of what it returns. On
+ * Connects a Custom API in steps: the details, a test of the service, and the preview of what it returns. On
  * success the new connection's own page opens, with the preview, where its operations are reviewed and switched on.
  */
-export function ConnectorForm({id, kind, method, setMethod, busy, setBusy}: {
+export function ConnectorForm({id, kind, step, setStep, method, setMethod, busy, setBusy}: {
   id: string;
   kind: Connector['kind'];
+  step: number;
+  setStep: (step: number) => void;
   method: Method;
   setMethod: (method: Method) => void;
   busy: boolean;
@@ -30,6 +35,37 @@ export function ConnectorForm({id, kind, method, setMethod, busy, setBusy}: {
   const [rows, setRows] = useState<Parameter[]>([]);
   const [headers, setHeaders] = useState<number[]>([]);
   const [error, setError] = useState('');
+  const [url, setUrl] = useState('');
+  const [names, setNames] = useState<Record<number, string>>({});
+
+  const panels = useRef<(HTMLDivElement | null)[]>([]);
+  const shown = useRef(step);
+
+  useEffect(() => {
+    if (shown.current === step) return;
+    shown.current = step;
+    setError('');
+    panels.current[step]?.querySelector<HTMLElement>('input, button[role="combobox"]')?.focus();
+  }, [step]);
+
+  /** Moves on only when this step is complete. Every step stays mounted, so nothing typed is lost. */
+  function next(form: FormData) {
+    const fields = panels.current[step]?.querySelectorAll('input') ?? [];
+    const invalid = [...fields].find((field) => !field.checkValidity());
+    if (invalid) {
+      invalid.reportValidity();
+      return;
+    }
+    try {
+      if (step === 1) secretHeaders(form, headers);
+      if (step === 2) readParameters(form, url.trim(), method, rows);
+    } catch (caught) {
+      setError(errorMessage(caught));
+      return;
+    }
+    if (step < CONNECTOR_STEPS.length - 1) setStep(step + 1);
+    else void connect(form);
+  }
 
   async function connect(form: FormData) {
     if (busy) return;
@@ -46,87 +82,55 @@ export function ConnectorForm({id, kind, method, setMethod, busy, setBusy}: {
   }
 
   return (
-    <form id={id}
-      onInvalidCapture={event => {
-        const section = event.target instanceof Element && event.target.closest('details');
-        if (section) section.open = true;
-      }}
+    <form id={id} noValidate
       onChange={() => setError('')}
-      onSubmit={event => { event.preventDefault(); void connect(new FormData(event.currentTarget)); }}
+      onSubmit={event => { event.preventDefault(); next(new FormData(event.currentTarget)); }}
     >
       <fieldset disabled={busy} className="min-w-0 space-y-4">
-        <Field label="Connection name"><Input autoFocus name="name" required maxLength={48} pattern="[a-zA-Z0-9][a-zA-Z0-9 ._\(\)\-]*" title="Start with a letter or number. Use letters, numbers, spaces, dots, underscores, parentheses or hyphens." placeholder="Order status" /></Field>
-        <Field label="Method">{(props) => <Select {...props} value={method}
-          options={METHODS.map((value) => ({value, label: value}))} onValueChange={(value) => {
-            const next = METHODS.find((m) => m === value);
-            if (!next) return;
-            setMethod(next);
-            if (next !== 'GET') setRows(rows.map((row) => row.type === 'boolean' ? {...row, type: 'string'} : row));
-          }} />}</Field>
-        <Field label="Endpoint URL" info="Public HTTPS without a query. Name a whole path segment {number} to fill it from a parameter.">
-          {props => <Input {...props} name="url" type="url" required maxLength={1000} placeholder="https://example.org/orders/{number}" />}
-        </Field>
-          <Field label="When to use this tool" optional info="If left blank, the assistant uses the connection name.">
+        <StepProgress key={step} steps={CONNECTOR_STEPS.map(({name}) => name)} current={step} />
+        <div className="flex items-center gap-1 border-t border-border pt-3">
+          <h3 className="text-sm font-medium">{CONNECTOR_STEPS[step]!.title}</h3>
+          <InfoTip label={CONNECTOR_STEPS[step]!.title}>{CONNECTOR_STEPS[step]!.help}</InfoTip>
+        </div>
+
+        <div ref={(node) => { panels.current[0] = node; }} hidden={step !== 0} className="space-y-4">
+          <Field label="Connection name" info="A short name for this tool, such as Order status. It appears in your Tools table.">
+            {(props) => <Input {...props} autoFocus name="name" required maxLength={48} pattern="[a-zA-Z0-9][a-zA-Z0-9 ._\(\)\-]*" title="Start with a letter or number. Use letters, numbers, spaces, dots, underscores, parentheses or hyphens." placeholder="Order status" />}
+          </Field>
+          <Field label="When to use this tool" optional info="One sentence for the assistant, such as Look up an order by its number. If left blank, the assistant uses the connection name.">
             {(props) => <Input {...props} name="description" minLength={3} maxLength={400} placeholder="Look up an order by its number" />}
           </Field>
-          <SetupSection title="Parameters" count={rows.length}>
-            {rows.map(({id, type, place}, index) => (
-              <div key={id} className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-2 border-t border-border pt-3 first:border-0 first:pt-0 @sm:grid-cols-[minmax(0,1fr)_7rem_minmax(0,1fr)_auto]">
-                <Field className={method === 'DELETE' ? 'min-w-0 @sm:col-span-2' : 'min-w-0'} label="Name"><Input name={'key' + id} required placeholder="number" /></Field>
-                <div className="col-span-2 grid grid-cols-[7rem_minmax(0,1fr)] gap-2 @sm:contents">
-                  <Field className="flex min-w-0 flex-col space-y-0 gap-2" label="Type">{(props) => <Select {...props} value={type}
-                    options={PARAMETER_TYPES.filter((value) => method === 'GET' || value !== 'boolean').map((value) => ({value, label: value}))} onValueChange={(value) => {
-                      const next = PARAMETER_TYPES.find((t) => t === value);
-                      if (next) setRows(rows.map((row) => row.id === id ? {...row, type: next} : row));
-                    }} />}</Field>
-                  {sendsBody(method) && <Field className="flex min-w-0 flex-col space-y-0 gap-2" label="Sent in">{(props) => <Select {...props} value={place}
-                    options={[{value: 'body', label: 'Body'}, {value: 'query', label: 'Query'}]}
-                    onValueChange={(value) => setRows(rows.map((row) => row.id === id ? {...row, place: value === 'query' ? 'query' : 'body'} : row))} />}</Field>}
-                  {method === 'GET' && <Field className="min-w-0" label="Test value"><Input name={'sample' + id} required maxLength={500} /></Field>}
-                </div>
-                <Button type="button" variant="ghost" size="icon" className="col-start-2 row-start-1 @sm:col-start-4" aria-label={'Remove parameter ' + (index + 1)} onClick={() => setRows(rows.filter((r) => r.id !== id))}><X /></Button>
-              </div>
-            ))}
-            {rows.length > 0 && <p className="text-xs text-muted">A parameter named in the URL goes in the path.</p>}
-            <Button type="button" variant="outline" size="sm" disabled={rows.length >= 12} onClick={() => setRows([...rows, {id: (rows.at(-1)?.id ?? 0) + 1, type: 'string', place: sendsBody(method) ? 'body' : 'query'}])}>
-              <Plus aria-hidden />Add parameter
-            </Button>
-          </SetupSection>
-          <SetupSection title="Secret headers" count={headers.length}>
-            <p className="text-xs text-muted">Shared keys only, never a personal one. For a bearer token, add <span className="font-mono">Authorization</span> with the value <span className="font-mono">Bearer your-token</span>.</p>
-            {headers.map((id, index) => (
-              <div key={id} className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-2 border-t border-border pt-3 @sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
-                <Field className="min-w-0" label="Header name"><Input name={'header' + id} required maxLength={40} pattern="[A-Za-z][A-Za-z0-9\-]*" placeholder="X-Api-Key" /></Field>
-                <Field className="col-span-2 min-w-0 @sm:col-span-1" label="Secret value"><Input name={'secret' + id} type="password" required maxLength={2048} autoComplete="new-password" /></Field>
-                <Button type="button" variant="ghost" size="icon" className="col-start-2 row-start-1 @sm:col-start-3" aria-label={'Remove header ' + (index + 1)} onClick={() => setHeaders(headers.filter((other) => other !== id))}><X /></Button>
-              </div>
-            ))}
-            <Button type="button" variant="outline" size="sm" disabled={headers.length >= 5} onClick={() => setHeaders([...headers, (headers.at(-1) ?? 0) + 1])}>
-              <Plus aria-hidden />Add header
-            </Button>
-          </SetupSection>
+        </div>
+
+        <div ref={(node) => { panels.current[1] = node; }} hidden={step !== 1} className="space-y-4">
+          <Field label="Method" info="GET reads data. POST, PUT, PATCH and DELETE change it. Use the one the service’s documentation shows.">{(props) => <Select {...props} value={method}
+            options={METHODS.map((value) => ({value, label: value}))} onValueChange={(value) => {
+              const next = METHODS.find((m) => m === value);
+              if (!next) return;
+              setMethod(next);
+              setRows(rowsFor(rows, method, next));
+            }} />}</Field>
+          <Field label="Endpoint URL" info="The full public HTTPS address, without a ?query. Write {number} as a whole part of the path to fill it from a parameter.">
+            {props => <Input {...props} onChange={(event) => setUrl(event.target.value)} name="url" type="url" required maxLength={1000} placeholder="https://example.org/orders/{number}" />}
+          </Field>
+          <HeaderRows ids={headers} onChange={setHeaders} />
+        </div>
+
+        <div ref={(node) => { panels.current[2] = node; }} hidden={step !== 2}>
+          <ParameterRows method={method} url={url} rows={rows} names={names} samples onRows={setRows} onNames={setNames} />
+        </div>
+
+        <div ref={(node) => { panels.current[3] = node; }} hidden={step !== 3} className="space-y-4">
         <ResponseFields onEdit={() => setError('')} />
         <label className="flex items-start gap-2 text-xs">
           <Checkbox name="shared" required className="mt-0.5" />
           I verified that the upstream account is restricted to the intended operations and data.
         </label>
         {method !== 'GET' && <Alert tone="warning">This operation changes data. It is not sent while connecting, and stays off until you switch it on.</Alert>}
+        </div>
         {error && <Alert tone="danger">{error}</Alert>}
         {busy && <p role="status" className="text-xs">{method === 'GET' ? 'Testing the connection…' : 'Saving the connection…'}</p>}
       </fieldset>
     </form>
-  );
-}
-
-function SetupSection({title, count, children}: {title: string; count: number; children: ReactNode}) {
-  return (
-    <details className="group rounded-lg border border-border">
-      <summary className="focus-ring flex cursor-pointer list-none items-center gap-2 rounded-lg px-3 py-3 text-sm font-medium [&::-webkit-details-marker]:hidden">
-        {title}
-        <span className="text-xs text-muted tabular-nums">{count}</span>
-        <ChevronDown aria-hidden className="ml-auto size-4 text-muted group-open:rotate-180" />
-      </summary>
-      <div className="@container space-y-3 px-3 pb-3">{children}</div>
-    </details>
   );
 }

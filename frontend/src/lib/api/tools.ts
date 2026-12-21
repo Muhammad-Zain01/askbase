@@ -38,6 +38,7 @@ const ConnectorSchema = z.object({
   kind: z.enum(['api']), fields: z.array(z.string()),
   /** The names of a Custom API's secret headers. Their values are never returned. */
   headers: z.array(z.string()),
+  query: z.array(z.string()), body: z.array(z.string()),
   tools: z.array(z.object({
     channels: z.array(z.string()).optional(), members: z.boolean().optional(),
     held: z.boolean().optional(), destination: z.string().nullish(),
@@ -49,14 +50,14 @@ const ConnectorSchema = z.object({
 });
 const ResultSchema = z.object({
   connector: ConnectorSchema,
-  preview: z.record(z.string(), z.union([z.string(), z.boolean(), z.number()])).nullable(),
+  preview: z.unknown(),
 });
 export type Connector = z.infer<typeof ConnectorSchema>;
 export type ParameterType = 'integer' | 'number' | 'string' | 'boolean';
 export type ConnectorInput = {name: string; url: string; shared: boolean} & (
   | {kind: 'api'; method: Method; description: string; fields: string[]; parameters: Record<string, ParameterType>;
       /** Where each parameter goes. One named in the URL as `{name}` is in the path and in neither list. */
-      query: string[]; body: string[]; sample: Record<string, string | number | boolean>; headers: Record<string, string>}
+      query: string[]; body: string[]; optional?: string[]; sample: Record<string, string | number | boolean>; headers: Record<string, string>}
 );
 
 const Catalog = z.object({
@@ -99,6 +100,18 @@ export function saveInstructions(org: string, name: string, text: string, connec
 
 export const addConnector = (org: string, body: ConnectorInput) =>
   request(connectors(org), json('POST', body), ResultSchema);
+export type ConnectorUpdate = Omit<ConnectorInput, 'sample'> & {revision: string; keep: string[]};
+export const updateConnector = (org: string, id: string, body: ConnectorUpdate) =>
+  request(connectors(org) + '/' + encodeURIComponent(id), json('PUT', body), ConnectorSchema);
+const TestSchema = z.object({sent: z.unknown(), status: z.number(), reply: z.unknown(), shared: z.unknown(), problem: z.string().nullable()});
+export type TestResult = z.infer<typeof TestSchema>;
+export const testConnector = (org: string, id: string, args: Record<string, string | number | boolean>) =>
+  request(connectors(org) + '/' + encodeURIComponent(id) + '/test', json('POST', {args}), TestSchema);
+const OutputSchema = z.object({results: z.unknown()});
+export const testKnowledge = (org: string, query: string) =>
+  request(`${orgBase(org)}/tools/knowledge/test`, json('POST', {query}), OutputSchema);
+export const testWebTool = (org: string, provider: string, capability: WebTool, value: string) =>
+  request(`${orgBase(org)}/tools/web/test`, json('POST', {provider, capability, value}), OutputSchema);
 export const replaceCredentials = (org: string, id: string, body: CredentialsInput) =>
   requestNoContent(connectors(org) + '/' + encodeURIComponent(id) + '/credentials', json('PUT', body));
 export const removeConnector = (org: string, id: string) =>

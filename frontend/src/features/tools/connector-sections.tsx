@@ -2,17 +2,16 @@ import {useState} from 'react';
 import {useNavigate} from 'react-router';
 import {useOrgId} from '@/features/organizations/organization-context';
 import {errorMessage} from '@/lib/api';
-import {approveChangedTool, removeConnector, replaceCredentials, switchTool, type Connector} from '@/lib/api/tools';
+import {approveChangedTool, removeConnector, switchTool, type Connector} from '@/lib/api/tools';
 import {Alert} from '@/ui/alert';
 import {Badge} from '@/ui/badge';
 import {ModelInstructions} from './model-instructions';
 import {Button} from '@/ui/button';
 import {Card, CardHeader} from '@/ui/card';
-import {Field, Input} from '@/ui/input';
 import {toast} from '@/ui/toast';
 
 /** What the service returned when it was connected: shown once, on the page the connection opens. */
-export function PreviewSection({preview}: {preview: Record<string, unknown>}) {
+export function PreviewSection({preview}: {preview: unknown}) {
   return (
     <Card>
       <section aria-label="Filtered preview">
@@ -50,7 +49,7 @@ export function OperationsSection({item, reload}: {item: Connector; reload: () =
     <Card>
       <section aria-label="Operations">
         <CardHeader title="Operations"
-          description={item.kind !== 'api' ? 'New and changed tools stay off until you review and enable them.' : 'Allowed response fields include ' + item.fields.join(', ') + '.'} />
+          description={item.kind !== 'api' ? 'New and changed tools stay off until you review and enable them.' : item.fields[0] === '*' ? 'The assistant sees the whole reply.' : 'Allowed response fields include ' + item.fields.join(', ') + '.'} />
         <div className="space-y-4 p-(--pad) text-sm">
           {!item.tools.length && <p role="status">No configured tools yet.</p>}
           {item.tools.map((tool) => (
@@ -89,52 +88,6 @@ export function OperationsSection({item, reload}: {item: Connector; reload: () =
   );
 }
 
-/**
- * New secrets for the same connection, so rotating a key keeps its operations and every version that uses them. The
- * saved values are never shown; all of them are entered again.
- */
-export function CredentialsSection({item, reload}: {item: Connector; reload?: () => void}) {
-  const org = useOrgId();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  if (!item.headers.length) return null;
-
-  async function replace(element: HTMLFormElement) {
-    if (busy) return;
-    setBusy(true);
-    setError('');
-    const form = new FormData(element);
-    const read = (name: string) => String(form.get(name) ?? '').trim();
-    try {
-      await replaceCredentials(org, item.id, {headers: Object.fromEntries(item.headers.map((name) => [name, read(name)]))});
-      element.reset();
-      reload?.();
-      toast.success('Credentials replaced');
-    } catch (caught) {
-      setError(errorMessage(caught));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <Card>
-      <section aria-label="Credentials">
-        <CardHeader title="Credentials" info="Replacing them changes nothing else." />
-        <form className="space-y-3 p-(--pad) text-sm" onChange={() => setError('')} onSubmit={(event) => { event.preventDefault(); void replace(event.currentTarget); }}>
-          {item.headers.map((name) => (
-            <Field key={name} label={name}>
-              <Input name={name} type="password" required maxLength={2048} autoComplete="new-password" />
-            </Field>
-          ))}
-          {error && <Alert tone="danger">{error}</Alert>}
-          <Button type="submit" variant="outline" loading={busy}>Replace credentials</Button>
-        </form>
-      </section>
-    </Card>
-  );
-}
-
 /** Disconnecting removes the connection, its operations and its credential. */
 export function ConnectionSection({item}: {item: Connector}) {
   const org = useOrgId();
@@ -159,7 +112,7 @@ export function ConnectionSection({item}: {item: Connector}) {
   return (
     <Card>
       <section aria-label="Connection">
-        <CardHeader title="Connection" info="The endpoint and its operations are fixed. To change them, disconnect and connect again." />
+        <CardHeader title="Connection" info="Disconnecting removes this tool and its saved secrets." />
         <div className="space-y-3 p-(--pad) text-sm">
           <p className="break-all font-mono text-xs">{item.url}</p>
           {item.headers.length > 0 && <p className="text-xs text-muted">Secret headers: {item.headers.join(', ')}. Their values are never shown.</p>}

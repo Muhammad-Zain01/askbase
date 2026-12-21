@@ -14,7 +14,7 @@ vi.mock('@/features/organizations/organization-context', () => ({useOrgId: () =>
 vi.mock('@/lib/use-resource', () => ({useResource: () => resource()}));
 
 const connector = (id: string, kind: Connector['kind'], name: string): Connector => ({
-  id, kind, name, url: 'https://orders.example.org/x', revision: 'r1', fields: ['status'], headers: kind === 'api' ? ['X-Api-Key'] : [],
+  id, kind, name, url: 'https://orders.example.org/x', revision: 'r1', fields: ['status'], headers: kind === 'api' ? ['X-Api-Key'] : [], query: [], body: [],
   tools: [{name: 'lookup', method: kind === 'api' ? 'GET' : null, description: 'Read the order', model_name: name + '_lookup', enabled: false, changed: id === 'changed', parameters: {}}],
 });
 const firecrawl = {
@@ -33,7 +33,7 @@ beforeEach(() => resource.mockReset().mockReturnValue({data: catalog, error: und
 
 function render(path: string, state?: unknown) {
   return renderToStaticMarkup(
-    <MemoryRouter initialEntries={[{pathname: path.split('?')[0], search: path.split('?')[1] ? '?' + path.split('?')[1] : '', state}]}>
+    <MemoryRouter initialEntries={[{pathname: path.split(/[?#]/)[0], hash: path.includes('#') ? '#' + path.split('#')[1] : '', search: path.split('?')[1] ? '?' + path.split('?')[1] : '', state}]}>
       <Tooltip.Provider>
         <Routes>
           <Route path="/tools/knowledge-retrieval" element={<KnowledgeRetrievalPage />} />
@@ -50,14 +50,23 @@ const regions = (html: string) => [...html.matchAll(/<section aria-label="([^"]+
 
 it('opens a Custom API at its own address', () => {
   const api = render('/tools/custom-api/api1');
-  expect(regions(api)).toEqual(['Operations', 'Credentials', 'Connection']);
-  expect(api).toContain('type="password"');
-  expect(api).toContain('Replace credentials');
+  expect(regions(api)).toEqual(['Operations', 'Test']);
+  expect(api.match(/role="tab"/g)).toHaveLength(5);
+  expect(api).toContain('Send test request');
   expect(api).toContain('Orders');
   expect(api).toContain('Allowed response fields include status');
   expect(api).not.toContain('Refresh tools');
   expect(api).toContain('>GET<');
-  expect(api).toContain('Secret headers: X-Api-Key. Their values are never shown.');
+});
+
+it('edits every part of a Custom API and never fills a secret in', () => {
+  const html = render('/tools/custom-api/api1#details');
+  expect(regions(html)).toEqual(['Operations', 'Test', 'Connection']);
+  expect(html).toContain('value="https://orders.example.org/x"');
+  expect(html).toContain('value="X-Api-Key"');
+  expect(html).toContain('Saved. Leave empty to keep it.');
+  expect(html).not.toMatch(/type="password"[^>]*value="[^"]/);
+  expect(html).toContain('Save changes');
 });
 
 it('shows the review step only for an operation whose definition changed', () => {
@@ -78,7 +87,7 @@ it.each([
 it('shows the connection preview only when the connection was just made', () => {
   expect(render('/tools/custom-api/api1')).not.toContain('Filtered preview');
   const html = render('/tools/custom-api/api1', {preview: {status: 'Open'}});
-  expect(regions(html)).toEqual(['Filtered preview', 'Operations', 'Credentials', 'Connection']);
+  expect(regions(html)).toEqual(['Filtered preview', 'Operations', 'Test']);
   expect(html).toContain('&quot;status&quot;: &quot;Open&quot;');
   expect(render('/tools/custom-api/api1', {preview: 'not an object'})).not.toContain('Filtered preview');
 });
@@ -92,7 +101,7 @@ it('builds the web search page from the provider connection and the capabilities
 
 it('explains knowledge retrieval and links to the answer settings', () => {
   const html = render('/tools/knowledge-retrieval');
-  expect(regions(html)).toEqual(['Draft chat', 'Published answers']);
+  expect(regions(html)).toEqual(['Test', 'Draft chat', 'Published answers']);
   expect(html).toContain('/channels#answers');
 });
 

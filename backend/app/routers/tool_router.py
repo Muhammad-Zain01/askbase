@@ -5,12 +5,19 @@ from app.dependencies import ORG_PREFIX, AdminAccess, AdminOrgId
 from app.http_providers import ToolsDep
 from app.schemas.connectors import (
     ApiInput,
+    ApiUpdate,
     ConnectionResult,
+    ConnectorView,
     CredentialsInput,
     DraftSwitch,
+    KnowledgeTest,
     RemoteInstructions,
     RemoteSwitch,
+    TestInput,
+    TestResult,
     ToolInstructions,
+    ToolOutput,
+    WebTest,
 )
 from app.schemas.tools import Connection, ConnectionCheck, Policy
 
@@ -37,11 +44,31 @@ def switch(access: AdminAccess, body: DraftSwitch, tools: ToolsDep):
     tools.switch(access.org_id, access.user["id"], body)
 
 
+@router.post("/tools/knowledge/test", response_model=ToolOutput)
+def test_knowledge(access: AdminAccess, body: KnowledgeTest, tools: ToolsDep):
+    return tools.test_knowledge(access.org_id, access.user["id"], body.query)
+
+
+@router.post("/tools/web/test", response_model=ToolOutput)
+def test_web(org_id: AdminOrgId, body: WebTest, tools: ToolsDep):
+    return tools.test_web(org_id, body.provider, body.capability, body.value)
+
+
 @router.post("/tools/connectors", status_code=201, response_model=ConnectionResult)
 def connect_remote(
     access: AdminAccess, tools: ToolsDep, body: ApiInput
 ):
     return tools.connect_remote(access.org_id, access.user["id"], body)
+
+
+@router.put("/tools/connectors/{identifier}", response_model=ConnectorView)
+def update_remote(access: AdminAccess, identifier: str, body: ApiUpdate, tools: ToolsDep):
+    return tools.update_remote(access.org_id, access.user["id"], identifier, body)
+
+
+@router.post("/tools/connectors/{identifier}/test", response_model=TestResult)
+def test_remote(access: AdminAccess, identifier: str, body: TestInput, tools: ToolsDep):
+    return tools.test_remote(access.org_id, access.user["id"], identifier, body)
 
 
 @router.put("/tools/connectors/{identifier}/credentials", status_code=204)

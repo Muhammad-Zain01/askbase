@@ -202,7 +202,7 @@ Turning one channel off leaves the others answering.
 
 A channel's name opens its own page, `/channels/{channel_id}`. The heading and settings share a centered column in the main panel.
 It has a section each for status (the switch), version, name
-and instructions, then the sections of its kind: Web chat (appearance and hosted link), Widget (appearance, focus on first open, embed code and allowed websites), API (endpoint,
+and instructions, grouped into tabs below the status, including the sections of its kind: Web chat (appearance and hosted link), Widget (appearance, focus on first open, embed code and allowed websites), API (endpoint,
 keys), Slack (event URL, credentials, allowed people, connection test) and Gmail (account, app password, allowed senders,
 connection test). Owners and admins can rotate secrets with `PUT /channels/{channel_id}/credentials`.
 For Slack, supply `bot_token` and `signing_secret` for the same app. Check the token with `auth.test`. The next signed
@@ -326,30 +326,44 @@ Scope model names to the connection. New tools stay off until enabled.
 
 In the Custom API drawer, guidance is optional. The form supplies a description from the connection name
 and method when omitted, retaining the nonempty operation description contract. Keep the shared-service
-confirmation required. Collapsing parameters or secret headers preserves edits. Enter creates removable
-response field tags. Validate all tags and pending text together as 1–20 unique top-level field names.
+confirmation required. Moving between the form's steps preserves edits. Enter creates removable
+response field tags. Validate all tags and pending text together as 1–20 unique top-level field names, or `*` alone.
 
 A Custom API tool is one request an administrator defines: a method (GET, POST, PUT, PATCH or DELETE), an HTTPS URL
 template whose scheme, host and port are fixed, typed parameters, up to five secret headers and the response fields
 to share. `{name}` may stand only for a whole path segment, and its value is percent-encoded as one segment (`.`, `..`
-and empty values are refused). Every parameter goes to exactly one place: the path, the query or a JSON body (POST,
-PUT and PATCH). The parameters are the strict input schema, and the model supplies no URL or free-form body. A write
+and empty values are refused). For local development, exact origins on this computer that the operator lists in
+`ASKBASE_LOCAL_SERVICES` may use HTTP and a custom port. Every parameter goes to exactly one place: the path, the query or a JSON body (POST,
+PUT and PATCH). A body name with dots, such as `name.firstName`, is nested into objects; a name cannot be both a
+value and an object. A query or body parameter may be optional: it is left out of the request when the user gives no
+value. Path parameters are always required. The parameters are the strict input schema, and the model supplies no URL or free-form body. A write
 takes no boolean parameter. Every other value, for reads and writes, must appear in the user's current
 message as a whole: not inside a longer word or number (`45` is not stated by `4512` or `45.50`); scripts written
 without spaces are matched without word boundaries. Secret header values are encrypted, write-only and never stored
 in a definition or version (which name the headers only). `Authorization` may be one of them (`Bearer x`, `Basic x`
 or a bare key; one space at most). Reserved headers (Host, Content-Type, Content-Length, Transfer-Encoding,
 Connection, cookies and proxy headers) are refused.
+A failed tool call, and a missing or invalid argument, go back to the model, which explains it or asks for the values;
+nothing is sent for invalid arguments. The model is told a refusing service's HTTP status and never its reply.
 A GET is tested while connecting and shows a filtered preview. A write is never sent while connecting. A GET follows
 at most three redirects within its own host, checking the address each time. A write follows none, is sent once and
 is never retried. Any 2xx answer to a write is a success: the selected fields when usable, otherwise only the status
 code. A write refused before it was sent, or answered with 4xx, is an ordinary failure. When a write may have been
 made (timeout, dropped connection, 3xx or 5xx), or the turn fails or has no answer after a write was sent, browser
 chat, the API and push channels all reply that the change may already have been made and to check the service before
-trying again. A turn that is stopped or whose client disconnects saves nothing, so no such reply is
+trying again. A plain conversational reply is shown as written when the service accepted every write. A turn that is stopped or whose client disconnects saves nothing, so no such reply is
 shown or kept, even if a write had already been sent.
+An admin can edit every part of a connection on its page. Saving sends nothing to the service. A change to the
+request, description, parameters or response fields switches the tool off; a new name or secret value does not.
+Saved secret values are never returned, can be left in place only while the scheme, host and port stay the same,
+and must be typed again for a new address. The same page sends a manual test request with typed values, whether or
+not the tool is on; a write really is made. It shows what was sent (without headers), the status, the service's
+reply unless it holds a credential, and what the assistant would be given.
+Each tool page is split into tabs and has a manual test. Knowledge retrieval shows the Draft passages found for a
+question. Web search runs one added capability, at the provider's cost, and shows the result.
 An admin can replace every secret header of a connection under the same names. Its id, definition, revision, switches and the versions that use it are unchanged.
-Only selected top-level scalar fields can reach the preview or evidence. Never store sample input or previews
+Only selected top-level scalar fields can reach the preview or evidence, unless the administrator saves `*`, which
+shares the whole JSON reply (at most 8,000 bytes, never one that holds a credential). Never store sample input or previews
 in the connection. Allow eight remote connections per organization and one operation per connection.
 Allow two remote calls per turn inside the shared budget. Each remote operation has a 15-second deadline,
 and a 512 KiB response budget. The remote rate counter

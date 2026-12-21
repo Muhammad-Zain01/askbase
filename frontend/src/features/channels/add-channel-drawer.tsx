@@ -7,13 +7,13 @@ import {Button} from '@/ui/button';
 import {Field, Input} from '@/ui/input';
 import {Sheet, SheetClose, SheetContent, SheetTrigger} from '@/ui/sheet';
 import {SheetChoice} from '@/ui/sheet-choice';
+import {StepProgress} from '@/ui/step-progress';
 import {toast} from '@/ui/toast';
 import {GmailConnectionFields, type GmailFields} from './kinds/gmail';
 import {SlackConnectionFields, type SlackFields} from './kinds/slack';
 import {SlackCreateSteps, SlackEventSteps} from './kinds/slack-setup';
 import {parseSenders} from './senders';
 import {parseUsers} from './slack-users';
-import {StepProgress} from './setup-steps';
 import {CHANNEL_TYPES, suggestedName} from './status';
 import {useSectionSave} from './use-section-save';
 

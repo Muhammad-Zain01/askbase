@@ -1,4 +1,4 @@
-from typing import Annotated, Literal
+from typing import Annotated, ClassVar, Literal
 
 from urllib.parse import urlsplit
 
@@ -7,6 +7,7 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    JsonValue,
     SecretStr,
     StrictBool,
     field_validator,
@@ -14,9 +15,12 @@ from pydantic import (
 )
 
 from app.services.website_crawler import normalize_url
+from app.tools.local_services import local_address
 from app.tools import api_request
 
 Parameter = Annotated[str, Field(pattern=r"^[a-zA-Z][a-zA-Z0-9_]{0,39}$")]
+# A body parameter may name a place inside an object, such as `name.firstName`.
+BodyParameter = Annotated[str, Field(max_length=40, pattern=r"^[a-zA-Z][a-zA-Z0-9_]*(\.[a-zA-Z][a-zA-Z0-9_]*)*$")]
 Scalar = str | int | float | bool
 DataType = Literal["string", "integer", "number", "boolean"]
 Method = Literal["GET", "POST", "PUT", "PATCH", "DELETE"]
@@ -105,7 +109,7 @@ class ConnectionInput(StrictInput):
     @field_validator("url")
     @classmethod
     def endpoint(cls, value):
-        if not value.startswith("https://") or "?" in value or "#" in value:
+        if not (value.startswith("https://") or local_address(value)) or "?" in value or "#" in value:
             raise ValueError("Enter a public HTTPS endpoint without query parameters or fragments.")
         host = (urlsplit(value).hostname or "").lower().rstrip(".")
         if any(host == d or host.endswith("." + d) for d in ("supabase.com", "supabase.co", "supabase.net")):
@@ -119,16 +123,21 @@ class ConnectionInput(StrictInput):
 
 
 class ApiInput(ConnectionInput):
+    # A new read is tried once with sample values. A saved edit sends nothing: its test panel does.
+    tried: ClassVar[bool] = True
     """A Custom API operation. The URL is a template: `{name}` only as a whole path segment. Every parameter goes to
     exactly one place, the path, the query or the JSON body, and a write is never sent while connecting."""
 
     kind: Literal["api"]
     method: Method = "GET"
     description: str = Field(min_length=3, max_length=400)
-    parameters: dict[Parameter, DataType] = Field(max_length=12)
+    parameters: dict[BodyParameter, DataType] = Field(max_length=12)
     query: list[Parameter] = Field(default_factory=list, max_length=12)
-    body: list[Parameter] = Field(default_factory=list, max_length=12)
-    fields: list[Parameter] = Field(min_length=1, max_length=20)
+    body: list[BodyParameter] = Field(default_factory=list, max_length=12)
+    # Sent only when the user states a value.
+    optional: list[BodyParameter] = Field(default_factory=list, max_length=12)
+    # `*` alone shares the whole reply.
+    fields: list[Parameter | Literal["*"]] = Field(min_length=1, max_length=20)
     sample: dict[Parameter, Scalar] = Field(default_factory=dict, max_length=12)
     headers: SecretHeaders = Field(default_factory=dict)
 
@@ -152,17 +161,66 @@ class ApiInput(ConnectionInput):
         places = [*self.path, *self.query, *self.body]
         if len(set(self.fields)) != len(self.fields) or len(set(places)) != len(places) or set(places) != self.parameters.keys():
             raise ValueError("Send each parameter in exactly one place: the path, the query or the body.")
+        if len({name.replace(".", "_") for name in places}) != len(places):
+            raise ValueError("Names such as name.first and name_first are too alike. Rename one.")
         if self.body and self.method not in api_request.BODY_METHODS:
             raise ValueError("Only POST, PUT and PATCH send a body.")
+        if not set(self.optional) <= self.parameters.keys() - set(self.path):
+            raise ValueError("Only a query or body parameter can be optional. The URL needs its path values.")
+        if "*" in self.fields and len(self.fields) > 1:
+            raise ValueError("Use * on its own to share the whole reply, or name the fields.")
+        if any("." in name and name not in self.body for name in places):
+            raise ValueError("Only a body parameter can use a dot, such as name.firstName.")
+        if any(other.startswith(name + ".") for name in self.body for other in self.body):
+            raise ValueError("A body parameter cannot be both a value and an object, such as name and name.firstName.")
         if self.method != "GET" and "boolean" in self.parameters.values():
             # A yes or no is never a word the user wrote, so the model would be choosing it alone.
             raise ValueError("A write takes no true or false parameter. Use a text or number the user states.")
-        if self.method == "GET":
-            if self.sample.keys() != self.parameters.keys():
+        if self.method == "GET" and self.tried:
+            if not self.parameters.keys() - set(self.optional) <= self.sample.keys() <= self.parameters.keys():
                 raise ValueError("Enter a sample for each parameter.")
         elif self.sample:
             raise ValueError("A write is not sent while connecting, so it takes no sample values.")
         return self
+
+
+class ApiUpdate(ApiInput):
+    """An edit of a saved connection. `keep` names the secret headers whose saved values stay; `headers` holds the
+    new ones. The values are never returned, so they can only be kept or typed again."""
+
+    tried: ClassVar[bool] = False
+    revision: str = Field(max_length=64)
+    keep: list[str] = Field(default_factory=list, max_length=5)
+
+
+class TestInput(StrictInput):
+    args: dict[BodyParameter, Scalar] = Field(default_factory=dict, max_length=12)
+
+
+class TestResult(BaseModel):
+    """One manual call: what was sent without its headers, what came back, and what the assistant would be given."""
+
+    sent: dict[str, JsonValue]
+    status: int
+    reply: JsonValue
+    shared: JsonValue
+    problem: str | None
+
+
+class KnowledgeTest(StrictInput):
+    query: str = Field(min_length=1, max_length=1000)
+
+
+class WebTest(StrictInput):
+    provider: str = Field(max_length=40)
+    capability: str = Field(max_length=40)
+    value: str = Field(min_length=2, max_length=1000)
+
+
+class ToolOutput(BaseModel):
+    """What one manual run of a built-in tool returned."""
+
+    results: JsonValue
 
 
 class RemoteTool(BaseModel):
@@ -184,9 +242,11 @@ class ConnectorView(BaseModel):
     kind: Literal["api"]
     fields: list[str]
     headers: list[str]
+    query: list[str]
+    body: list[str]
     tools: list[RemoteTool]
 
 
 class ConnectionResult(BaseModel):
     connector: ConnectorView
-    preview: dict[str, Scalar] | None
+    preview: JsonValue

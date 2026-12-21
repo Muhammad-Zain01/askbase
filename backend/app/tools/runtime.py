@@ -68,6 +68,7 @@ class Turn:
     evidence_limit: int = MAX_EVIDENCE_BYTES
     # A request that changes data left this turn, so the turn may not end as a plain failure or "no answer".
     write_sent: bool = False
+    writes_unknown: int = 0  # sent, and not answered with success
     web_urls: dict[str, None] = field(default_factory=dict)
     ids: dict[tuple[str, str], int] = field(default_factory=dict)
     evidence: dict[tuple[str, str], Citation] = field(default_factory=dict)

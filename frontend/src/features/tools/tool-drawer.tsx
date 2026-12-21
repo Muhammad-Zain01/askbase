@@ -7,6 +7,7 @@ import {Button} from '@/ui/button';
 import {Sheet, SheetClose, SheetContent, SheetTrigger} from '@/ui/sheet';
 import {SheetChoice} from '@/ui/sheet-choice';
 import {ConnectorForm} from './connector-form';
+import {CONNECTOR_STEPS} from './connector-steps';
 import {WEB_SEARCH_PATH} from './tool-path';
 
 type Kind = Connector['kind'];
@@ -68,6 +69,7 @@ export function ToolDrawer({children, added = false, initialKind}: {children: Re
   const [previous, setPrevious] = useState<Kind>();
   const [method, setMethod] = useState<Method>('GET');
   const [busy, setBusy] = useState(false);
+  const [step, setStep] = useState(0);
 
   function changeOpen(next: boolean) {
     if (busy) return;
@@ -75,6 +77,7 @@ export function ToolDrawer({children, added = false, initialKind}: {children: Re
     setKind(initialKind);
     setPrevious(undefined);
     setMethod('GET');
+    setStep(0);
   }
 
   function choose(choice: Kind | 'web') {
@@ -84,6 +87,7 @@ export function ToolDrawer({children, added = false, initialKind}: {children: Re
     } else {
       setPrevious(choice);
       setKind(choice);
+      setStep(0);
     }
   }
 
@@ -96,21 +100,23 @@ export function ToolDrawer({children, added = false, initialKind}: {children: Re
           closeDisabled={busy}
           footer={
             <>
-              {kind && !initialKind ? (
+              {kind && step > 0 ? (
+                <Button variant="outline" disabled={busy} onClick={() => setStep(step - 1)}>Back</Button>
+              ) : kind && !initialKind ? (
                 <Button variant="outline" disabled={busy} onClick={() => { setKind(undefined); setMethod('GET'); }}>Back</Button>
               ) : (
                 <SheetClose asChild><Button variant="outline" disabled={busy}>Cancel</Button></SheetClose>
               )}
               {kind && (
                 <Button type="submit" form={formId} loading={busy}>
-                  {method === 'GET' ? 'Test and save' : 'Save'}
+                  {step < CONNECTOR_STEPS.length - 1 ? 'Continue' : method === 'GET' ? 'Test and save' : 'Save'}
                 </Button>
               )}
             </>
           }
         >
           {kind ? (
-            <ConnectorForm id={formId} kind={kind} method={method} setMethod={setMethod} busy={busy} setBusy={setBusy} />
+            <ConnectorForm id={formId} kind={kind} step={step} setStep={setStep} method={method} setMethod={setMethod} busy={busy} setBusy={setBusy} />
           ) : (
             <div className="space-y-4">
               <ToolChoices added={added} previous={previous} onSelect={choose} />

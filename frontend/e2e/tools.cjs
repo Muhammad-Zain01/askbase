@@ -120,7 +120,10 @@ module.exports = async function tools({page, origin, org, journey, press, visibl
     await press(page, 'Add tool');
     await press(dialog, /^Custom API/);
     await dialog.getByLabel('Connection name').fill('Orders');
+    await press(dialog, 'Continue');
     await dialog.getByLabel('Endpoint URL').fill('https://orders.example.org/');
+    await press(dialog, 'Continue');
+    await press(dialog, 'Continue');
     await dialog.getByLabel('Allowed response fields').fill('state');
     await dialog.getByLabel('Allowed response fields').press('Enter');
     await dialog.getByRole('checkbox').press('Space');
@@ -157,8 +160,9 @@ module.exports = async function tools({page, origin, org, journey, press, visibl
       await checkDrawer(page);
       await dialog.getByLabel('Connection name').fill('Unsaved');
       if (label === 'Connect custom API') {
-        const section = dialog.locator('summary', {hasText: 'Parameters'});
-        await section.press('Enter');
+        await press(dialog, 'Continue');
+        await dialog.getByLabel('Endpoint URL').fill('https://orders.example.org/');
+        await press(dialog, 'Continue');
         await press(dialog, 'Add parameter');
         const type = dialog.getByRole('combobox', {name: 'Type'});
         const remove = dialog.getByRole('button', {name: 'Remove parameter 1'});
@@ -169,9 +173,8 @@ module.exports = async function tools({page, origin, org, journey, press, visibl
         assert.ok(Math.abs(a - d) <= 1 && Math.abs(b - c) <= 1, JSON.stringify(boxes));
         if (page.viewportSize().width > 500) assert.ok(Math.abs(a - b) <= 1, JSON.stringify(boxes));
         assert.ok(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth));
-        await dialog.getByLabel('Endpoint URL').fill('https://orders.example.org/');
-        await section.press('Space');
-        await press(dialog, 'Test and save');
+        // An unnamed parameter keeps the wizard on its step.
+        await press(dialog, 'Continue');
         await name.waitFor();
         await remove.press('Enter');
         assert.equal(await test.count(), 0);

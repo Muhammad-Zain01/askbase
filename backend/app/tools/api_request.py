@@ -6,6 +6,7 @@ from urllib.parse import quote, urlsplit, urlunsplit
 
 from app.core.errors import ServiceError
 from app.services.website_crawler import normalize_url
+from app.tools.local_services import local_address
 
 BODY_METHODS = ("POST", "PUT", "PATCH")
 NAME = r"[a-zA-Z][a-zA-Z0-9_]{0,39}"
@@ -16,6 +17,16 @@ RESERVED_HEADERS = frozenset({
     "trailer", "expect", "accept-encoding", "proxy-authorization", "proxy-connection",
     "cookie", "cookie2", "set-cookie",
 })
+
+
+def normalize(url: str) -> str:
+    """A listed local service keeps its port, which `normalize_url` refuses for every other address."""
+    if not local_address(url):
+        return normalize_url(url)
+    parts = urlsplit(url)
+    checked = urlsplit(normalize_url(urlunsplit((parts.scheme, parts.hostname, parts.path, parts.query, ""))
+                                     if parts.hostname != "::1" else f"{parts.scheme}://[::1]{parts.path}"))
+    return urlunsplit((parts.scheme, parts.netloc.lower(), checked.path, checked.query, ""))
 
 
 def template(url: str) -> tuple[str, list[str]]:
@@ -37,8 +48,8 @@ def template(url: str) -> tuple[str, list[str]]:
     if len(set(names)) != len(names):
         raise ValueError("Use each path parameter once.")
     if not names:
-        return normalize_url(url), names
-    normalized = urlsplit(normalize_url(urlunsplit((parts.scheme, parts.netloc, "/".join(probe), "", ""))))
+        return normalize(url), names
+    normalized = urlsplit(normalize(urlunsplit((parts.scheme, parts.netloc, "/".join(probe), "", ""))))
     # A path with a placeholder has slashes already, and normalizing never adds or removes one.
     fixed = normalized.path.split("/")
     path = ["{" + match[1] + "}" if (match := PLACEHOLDER.fullmatch(old)) else new for old, new in zip(original, fixed, strict=True)]
@@ -71,5 +82,17 @@ def build(request: dict, args: dict) -> tuple[str, dict, dict | None]:
     """The URL, the query and the JSON body of one call, from the saved request definition and validated arguments."""
     url = fill(request["url"], args)
     query = {key: args[key] for key in request["query"] if key in args}
-    body = {key: args[key] for key in request["body"] if key in args} if request["body"] else None
+    body = nest({key: args[key] for key in request["body"] if key in args}) if request["body"] else None
     return url, query, body
+
+
+def nest(values: dict) -> dict:
+    """`{"name.firstName": "Ada"}` as `{"name": {"firstName": "Ada"}}`. The saved definition allows no clash."""
+    body = {}
+    for key, value in values.items():
+        *parents, last = key.split(".")
+        target = body
+        for part in parents:
+            target = target.setdefault(part, {})
+        target[last] = value
+    return body

@@ -236,8 +236,9 @@ Settings uses `features/settings/settings-tabs.tsx` for keyboard navigation and 
 Channels (`/channels`, `features/channels/`) lists every channel from one `useChannels` request beside one
 `useAssistant` request. `/channels` is a table (`ChannelsCard`: search, kind and status filters held in the address as
 `?q=&kind=&status=`, filtered on the loaded list, no extra request; `Table stack`; row menu with Configure, Change version
-and Remove; Add channel uses one right-side drawer for the picker and all five setup forms). `/channels/:channelId` is `ChannelPage`: common
-sections (status, version, name, instructions) and the kind's own (`features/channels/kinds/`), each a `ChannelSection`
+and Remove; Add channel uses one right-side drawer for the picker and all five setup forms). `/channels/:channelId` is `ChannelPage`: the status,
+then tabs (General, Instructions, Appearance for web and widget, and the kind's own tab) through `SettingsTabs`, with every
+panel kept mounted. Sections are the common ones (version, name, instructions) and the kind's own (`features/channels/kinds/`), each a `ChannelSection`
 or `ChannelPanel` with its own save, error and unsaved edits, so saving one never resets another. Keep the newest saved row when responses arrive out of order.
 Last activity uses the latest retained completed exchange. Slack and Gmail rotate write-only secrets through
 `PUT /channels/{channel_id}/credentials` after testing, preserving the channel and mailbox cursor. It reads the channel from
@@ -320,24 +321,31 @@ one. A published turn never edits Draft connector state. The frozen web limit an
 budget. Loading a Python group for the catalog uses an empty question. Keep factories side-effect free and put network calls in handlers.
 Use a stable, unique operation ID distinct from the reserved switch names `knowledge` and `web`.
 Keep new Python and remote tools off until reviewed. A version with no chosen tools answers from its knowledge only, and Python operations are never part of a version.
+A failed tool call (502) and a missing or invalid argument go back to the model as a tool message, so it replies or asks; access and
+configuration errors still end the turn, and a service's error body never reaches the model (only its HTTP status).
+LangChain drops a dotted property from the tool schema a model reads, so `remote.model_schema` shows `name.firstName` as `name_firstName` and maps the call back.
 Use `tools/remote.py` for Custom API calls, `tools/api_request.py` for the
 Custom API request template, `tools/outbound.py` for bounded HTTPS, and `ConnectorRepository` for tenant-scoped state.
 The Custom API form supplies a name-based description when guidance is blank. Keep response tags and
 uncommitted input under the same field validation in `features/tools/connection-input.ts`.
 Connections are shared by the whole organization. A Custom API operation may read or write
 (GET, POST, PUT, PATCH, DELETE): its saved `request` is the only source of the method, URL, query, body and header
-names, and parameters fill it only as typed values (a path parameter is one percent-encoded segment). The model never
+names, and parameters fill it only as typed values (a path parameter is one percent-encoded segment; a body name with dots, such as `name.firstName`, is nested into objects; an `optional` one is left out when it has no value). The model never
 supplies a URL or a free-form body. A write is never sent while connecting, follows no redirect and is never retried;
-a GET follows redirects only within its own host, rechecking the address. A write takes no boolean, and every other
+a GET follows redirects only within its own host, rechecking the address. Only origins the operator lists in `ASKBASE_LOCAL_SERVICES` (this computer only, `tools/local_services.py`) may use HTTP, a custom port or a loopback address. A write takes no boolean, and every other
 argument must be stated as a whole value in the current message (`stated` in `tools/remote.py`). Any 2xx answer to a
 write is a success. Once a write was sent, `Turn.write_sent` makes `RagService.run` answer a failed or unanswered turn
-with `CHANGE_UNCONFIRMED`; do not let a later check turn a sent write into a failure. A Custom API authenticates with
+with `CHANGE_UNCONFIRMED` (a plain `conversation` reply is kept when the service accepted every write); do not let a later check turn a sent write into a failure. A Custom API authenticates with
 secret headers only (`Authorization` included). Secret values are encrypted in
 `draft_connectors`, are write-only, and never enter a definition, version, event, log or response. Replace them with
 `PUT /tools/connectors/{id}/credentials`, which changes nothing else.
 Recheck access at dispatch and require new approval after a definition changes.
 Keep changed operation names in `draft_connectors.changed` until reviewed against the current revision.
-Never expose unfiltered API data. Keep connecting shared in
+Never expose unfiltered API data unless an administrator saved `*` as the response fields; keep the credential check and the 8,000 byte cap then too. Administrators edit a saved connection with `PUT /tools/connectors/{id}` (nothing is sent; a changed definition
+switches it off; saved secrets are kept only for the same scheme, host and port) and call it by hand with
+`POST /tools/connectors/{id}/test`, which shows the whole reply unless it holds a credential. Tool pages use tabs through `SettingsTabs` and keep
+panels mounted so edits survive. `POST /tools/knowledge/test` searches Draft knowledge and `POST /tools/web/test` runs
+one capability of a verified integration; neither saves or switches anything (`features/tools/built-in-tests.tsx`). Keep connecting shared in
 `features/tools/tool-drawer.tsx` and `features/tools/connector-form.tsx` and operations and review in `features/tools/connector-sections.tsx`
 across Tools and Settings.
 

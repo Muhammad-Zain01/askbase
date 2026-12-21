@@ -85,6 +85,25 @@ class ConnectorRepository(OrgRepository):
         with self.write(org_id) as db:
             self._get(db, org_id, identifier).encrypted_headers = encrypted_headers
 
+    def update(self, org_id, identifier, revision, *, name, url, definitions, encrypted_headers):
+        """A changed definition turns the tool off until it is switched on again. A new name or new secrets do not."""
+        with self.write(org_id) as db:
+            item = self._get(db, org_id, identifier, revision)
+            others = db.scalars(select(DraftConnector.name).where(
+                DraftConnector.org_id == org_id, DraftConnector.id != identifier)).all()
+            if name.casefold() in {other.casefold() for other in others}:
+                raise ServiceError(409, "Choose a different connection name.")
+            if definitions != item.definitions:
+                (old,), (new,) = item.definitions, definitions
+                if old in item.instructions:
+                    item.instructions = {new: item.instructions[old]}
+                item.definitions, item.enabled, item.changed = definitions, [], []
+            item.name, item.url, item.encrypted_headers = name, url, encrypted_headers
+            item.revision = uuid4().hex
+            db.flush()
+            db.expunge(item)
+            return item
+
     def remove(self, org_id, identifier):
         with self.write(org_id) as db:
             db.delete(self._get(db, org_id, identifier))

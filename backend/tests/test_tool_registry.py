@@ -180,7 +180,6 @@ class RegistryTests(AppTestCase):
         ):
             response = self.ask("Check", batch(call("lookup_ticket", ticket=42), sibling))
             assert chat_frames(response)[-1]["type"] in {"run.failed", "run.completed"}
-            assert "tool.called" not in response.text
         assert not self.adapter.calls
 
     def test_tool_budget_counts_prior_calls_and_rejects_entire_next_batch(self):

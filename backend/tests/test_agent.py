@@ -255,7 +255,7 @@ class AgentTests(AppTestCase):
         self.upload()
         chat_result(self.client.post(self.base + "/chat", json={"question": "what services are you giving me"}))
         prompt = next(body for path, body in self.provider.requests if path.endswith("completions"))["messages"][0]["content"]
-        assert "You speak for the organization" in prompt and "services" in prompt
+        assert "You speak for the organization" in prompt and "What do you offer?" in prompt
         assert "intent (" not in prompt
 
     def test_multilingual_evidence_includes_later_ranks(self):

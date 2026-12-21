@@ -13,6 +13,7 @@ import httpx
 from app.core.errors import ServiceError
 from app.services.usage_service import measure_async
 from app.services.website_crawler import public_addresses
+from app.tools.local_services import local_address
 
 # The SDK logs session IDs and malformed replies. HTTPX logs URL query values.
 _private = ContextVar("private_tool_io", default=False)
@@ -123,7 +124,8 @@ async def outbound(
     try:
         async with asyncio.timeout(15):
             endpoint = httpx.URL(url)
-            addresses = await asyncio.to_thread(public_addresses, endpoint.host, 443)
+            local = local_address(url)
+            addresses = [local] if local else await asyncio.to_thread(public_addresses, endpoint.host, 443)
             sent = {**(headers or {}), **({"Authorization": "Bearer " + token} if token else {})}
             yield httpx.AsyncClient(
                 transport=PinnedTransport(endpoint, addresses[0], check, redirects, attempt, budget or ResponseBudget()),

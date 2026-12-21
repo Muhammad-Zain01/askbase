@@ -1,6 +1,9 @@
 import asyncio
 import json
+from urllib.parse import urlsplit
 from uuid import uuid4
+
+from fastapi.encoders import jsonable_encoder
 
 from app.core.errors import ServiceError
 from app.core.rate_limit import RateLimiter
@@ -16,6 +19,7 @@ from app.services.member_service import MemberService
 from app.services.retrieval_service import RetrievalService
 from app.services.usage_service import UsageRecorder
 from app.tools import registry, remote
+from app.tools.remote_schema import input_model
 from app.tools.knowledge import DESCRIPTION as KNOWLEDGE_DESCRIPTION
 from app.tools.web import TOOLS as WEB_TOOLS
 from app.tools.policy import KNOWLEDGE_ONLY, RemoteChoice, ToolPolicy
@@ -169,6 +173,63 @@ class ToolService:
                               definitions=definitions, enabled=[])
         self.connectors.add(org_id, item)
         return ConnectionResult(connector=remote.view(item), preview=preview)
+
+    def update_remote(self, org_id, user_id, identifier, body):
+        """Saves an edit without calling the service. A saved secret is never sent to a new address unasked."""
+        self.admin_check(org_id, user_id)
+        item = self.connectors.get(org_id, identifier)
+        saved = json.loads(self.providers.decrypt(item.encrypted_headers)) if item.encrypted_headers else {}
+        if body.keep:
+            old, new = urlsplit(item.url), urlsplit(body.url)
+            if (old.scheme, old.netloc) != (new.scheme, new.netloc):
+                raise ServiceError(422, "Enter the secret headers again for a new address.")
+            if not set(body.keep) <= saved.keys():
+                raise ServiceError(422, "Enter a value for each new secret header.")
+        headers = {name: saved[name] for name in body.keep}
+        headers.update({name: secret.get_secret_value() for name, secret in body.headers.items()})
+        if len({name.lower() for name in headers}) != len(headers) or len(headers) > 5:
+            raise ServiceError(422, "Use up to five secret headers, each once.")
+        remote.protect_secrets(body.model_dump(exclude={"headers"}), remote.credentials(headers))
+        definitions = remote.api_definition(body.model_copy(update={"headers": headers}))
+        item = self.connectors.update(
+            org_id, identifier, body.revision, name=body.name, url=body.url, definitions=definitions,
+            encrypted_headers=self.providers.encrypt(json.dumps(headers)) if headers else None)
+        return remote.view(item)
+
+    def test_knowledge(self, org_id, user_id, query):
+        """Searches the Draft knowledge as the assistant would, without asking a model to answer."""
+        target = Target.draft()
+        turn = Turn(org_id, target, self.retrieval.versions.pipeline(org_id, target), None, None, self.retrieval,
+                    user_id=user_id)
+        self.limiter.hit("page", org_id)
+        with self.usage.scope(org_id, "probe"):
+            found = self.retrieval.search(turn, query)
+        return {"results": jsonable_encoder(found)}
+
+    def test_web(self, org_id, provider, capability, value):
+        """Runs one web capability of a verified integration. It saves nothing and switches nothing on."""
+        with self.usage.scope(org_id, "probe"):
+            return {"results": jsonable_encoder(self.execute(org_id, provider, capability, value))}
+
+    def test_remote(self, org_id, user_id, identifier, body):
+        """One manual call with the saved definition and secrets, whether or not Draft chat has the tool on."""
+        def check():
+            self.admin_check(org_id, user_id)
+            self.connectors.get(org_id, identifier)
+
+        check()
+        self.limiter.hit("connectors", org_id)
+        item = self.connectors.get(org_id, identifier)
+        ((_, definition),) = item.definitions.items()
+        try:
+            args = remote.given(input_model(definition["parameters"]).model_validate(body.args))
+        except ValueError:
+            raise ServiceError(422, "Enter a value of the right type for every parameter.") from None
+        headers = json.loads(self.providers.decrypt(item.encrypted_headers)) if item.encrypted_headers else {}
+        if set(headers) != set(definition["request"]["headers"]):
+            raise ServiceError(409, "The connection needs credentials.")
+        with self.usage.scope(org_id, "probe"):
+            return asyncio.run(remote.probe(definition, headers, args, check))
 
     def replace_credentials(self, org_id, user_id, identifier, body):
         """Only the secrets change, so switches and the versions that froze this operation stay as they are."""

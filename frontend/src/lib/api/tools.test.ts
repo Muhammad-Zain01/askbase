@@ -34,7 +34,7 @@ it('keeps only public connection fields in the settings state', async () => {
 
 it('scopes activation, review and removal and discards secrets in responses', async () => {
   const item = {
-    name: 'Support', id: 'abc', revision: 'rev', kind: 'api', url: 'https://example.org/x', fields: [], headers: [],
+    name: 'Support', id: 'abc', revision: 'rev', kind: 'api', url: 'https://example.org/x', fields: [], headers: [], query: [], body: [],
     tools: [{name: 'lookup', method: 'GET', model_name: 'api_lookup', description: 'Get status', parameters: {}, enabled: false, changed: false}],
   };
   const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(null, {status: 204}));

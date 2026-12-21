@@ -125,7 +125,7 @@ it('only shows the credit cap for Firecrawl and shows limits for selected action
 
 it('shows independent draft switches for built-in, Python and remote tools with identical names', () => {
   const connector = {
-    id: 'one', kind: 'api' as const, name: 'Support', url: 'https://support.example.org/x', revision: 'r1', fields: [], headers: [],
+    id: 'one', kind: 'api' as const, name: 'Support', url: 'https://support.example.org/x', revision: 'r1', fields: [], headers: [], query: [], body: [],
     tools: [{name: 'lookup', method: null, description: 'Read status', model_name: 'support_lookup', enabled: false, changed: true, parameters: {}}],
   };
   const data = {...catalog, knowledge_enabled: false, web_enabled: false, search_web: firecrawl.id,

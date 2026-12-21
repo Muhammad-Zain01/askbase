@@ -36,6 +36,11 @@ def python_enabled(operation: Operation, policy: ToolPolicy) -> bool:
         raise ValueError("Reserved tool name or operation ID.")
     return operation.operation_id in policy.python
 
+ASK_USER = ("Ask the user to send all the values together in one message. "
+            "Reply with kind='conversation' and no citations.")
+TOOL_FAILED = ("Do not repeat the same call. Tell the user it did not work and what to check or send. "
+               "Reply with kind='conversation' and no citations.")
+
 
 class ToolRegistry:
     def __init__(self, turn: Turn, service, question: str):
@@ -172,7 +177,10 @@ class ToolRegistry:
                 args = op.schema.model_validate(call["args"])
                 identity = (op.operation_id, op.identity(args))
             except ValidationError as exc:
-                raise ServiceError(422, "The model sent invalid tool arguments. Try again.") from exc
+                # The model reads this and asks for what is missing. No handler starts.
+                names = ", ".join(dict.fromkeys(str(e["loc"][0]) for e in exc.errors(include_input=False) if e["loc"]))
+                self.rejection = f"Nothing was sent. Missing or invalid values: {names or 'arguments'}. {ASK_USER}"
+                continue
             except ToolException as exc:
                 # A correctable query error must also prevent execution of its siblings.
                 self.rejection = str(exc)
@@ -251,7 +259,12 @@ class ToolRegistry:
                     hits = await op.execute(args)
             except ToolException as exc:
                 # Never forward provider error text to the model.
-                raise ServiceError(502, "The tool request failed. Try again.") from exc
+                raise ToolException(f"The tool request failed. {TOOL_FAILED}") from exc
+            except ServiceError as exc:
+                # A failed call is the model's to explain. Access and configuration errors still end the turn.
+                if exc.status_code != 502:
+                    raise
+                raise ToolException(f"{exc.detail} {TOOL_FAILED}") from exc
             self.turn.trace.latency_ms += round((perf_counter() - started) * 1000, 1)
             if not isinstance(hits, list) or any(not isinstance(h, Citation) or h.kind != op.kind for h in hits):
                 raise ServiceError(502, "The tool returned invalid evidence.")
@@ -261,6 +274,8 @@ class ToolRegistry:
 
         execute.metadata = {"provider": op.provider, "label": op.label}
         execute.handle_tool_error = True
+        # A batch that was rejected above fails the tool's own input check first.
+        execute.handle_validation_error = lambda _: self.rejection or f"Nothing was sent. {ASK_USER}"
         return execute
 
     def tools(self):
