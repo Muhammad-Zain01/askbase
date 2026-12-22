@@ -8,7 +8,7 @@ from pydantic import BaseModel
 
 from app.agent_events.wire import Events
 from app.core.target import Target
-from app.schemas.rag import Citation, EvidenceKind, FormField, RetrievalTrace, RetrievedPassage
+from app.schemas.rag import Citation, EvidenceKind, FormField, Person, RetrievalTrace, RetrievedPassage
 from app.schemas.settings import PipelineSettings
 from app.schemas.web import MAX_CALLS
 from app.services.retrieval_service import RetrievalService
@@ -67,6 +67,10 @@ class Turn:
     channel_id: str | None = None
     # The channel's own instructions, appended after the version's. They never replace them.
     channel_instructions: str = ""
+    # Whether visitors may see the sources. Off, a channel's prompt asks for no source list under the reply.
+    show_sources: bool = True
+    # Who wrote the message, when the channel knows. A tool may use these details as if the message stated them.
+    person: Person | None = None
     evidence_limit: int = MAX_EVIDENCE_BYTES
     # A request that changes data left this turn, so the turn may not end as a plain failure or "no answer".
     write_sent: bool = False

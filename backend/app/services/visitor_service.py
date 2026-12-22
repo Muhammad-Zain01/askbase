@@ -9,7 +9,7 @@ from app.repositories.organization_repository import OrganizationRepository
 from app.core.target import Target
 from app.repositories.visitor_repository import VisitorRepository
 from app.schemas.assistant import PublicAssistant, VisitorAnswer, VisitorPresenceInput, VisitorQuestion
-from app.schemas.rag import ChatRequest, Citation
+from app.schemas.rag import ChatRequest, Citation, Person
 from app.services.channel_service import ChannelService
 from app.services.rag_service import RagService
 
@@ -64,7 +64,8 @@ class VisitorService:
                                appearance=appearance, welcome=config.get("welcome"), autofocus=config.get("autofocus"))
 
     def answer(self, org_id: str, channel_id: str, body: VisitorQuestion, events=None, *,
-               response_id: str | None = None, sender: str | None = None) -> VisitorAnswer:
+               response_id: str | None = None, sender: str | None = None,
+               person: Person | None = None) -> VisitorAnswer:
         """Answers one question through a channel: Web chat, Widget, the API, or a push channel."""
         assistant, version, channel = self.open(org_id, channel_id)
         kind = channel["kind"]
@@ -81,7 +82,8 @@ class VisitorService:
             response = self.rag.chat(org_id, ChatRequest(question=body.question, history=history),
                                      Target.of_version(version), events=events,
                                      channel=USAGE_CHANNELS.get(kind, kind), channel_id=channel_id,
-                                     instructions=channel["instructions"])
+                                     instructions=channel["instructions"], person=person,
+                                     show_sources=assistant["show_sources"])
             if events:
                 events.check()
             self.history.finish(org_id, exchange_id, response.answer, response.status,

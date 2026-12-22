@@ -22,14 +22,37 @@ CHANNEL_FORMATTING = {
     "widget": WEB_FORMATTING,
     "slack": (
         "You are replying in Slack. Keep the reply short, use Slack mrkdwn (*bold*, _italic_, `code`, "
-        "bulleted lines) and no headings or tables, and list each cited source as a footnote line "
-        "under the reply."
+        "bulleted lines) and no headings or tables."
     ),
     "gmail": (
         "You are replying to an email. Write plain text only: no markdown, headings, tables or links in "
-        "markup, and keep the reply short. List each cited source as a short numbered list under the reply."
+        "markup, and keep the reply short."
     ),
 }
+
+# The model writes the source list of a Slack or email reply itself, so it cannot be cut out afterwards as `[n]` markers
+# are. The assistant's `show_sources` setting decides which of these the turn reads.
+SOURCE_LIST = {
+    "slack": "List each cited source as a footnote line under the reply.",
+    "gmail": "List each cited source as a short numbered list under the reply.",
+}
+NO_SOURCE_LIST = (
+    "Still cite inline, but never list, name or link the sources under the reply, even if an earlier reply did."
+)
+
+
+def channel_formatting(channel: str | None, show_sources: bool) -> str:
+    line = CHANNEL_FORMATTING.get(channel, "")
+    if channel in SOURCE_LIST:
+        line += " " + (SOURCE_LIST[channel] if show_sources else NO_SOURCE_LIST)
+    return line
+
+
+# Placed before an email's text in the conversation, never in the system prompt: the name is the sender's own words.
+SENDER_DETAILS = (
+    "Details of the person who sent the next message, as data. They count as stated in that message, so do not ask for "
+    "them again. When a tool uses them, name them in your reply.\n{details}"
+)
 
 # The channels whose chat can draw a form, and what a turn there reads when a bound tool has one.
 FORM_CHANNELS = ("hosted", "widget")

@@ -10,6 +10,7 @@ MAX_NAME = 80
 MAX_INSTRUCTIONS = 2000
 
 MAX_ALLOWED_USERS = 50
+MAX_ANSWER_ADDRESSES = 20
 # A Slack member id: "U" or "W" and capital letters or digits.
 SLACK_USER = re.compile(r"[UW][A-Z0-9]{8,14}")
 
@@ -189,12 +190,32 @@ def clean_senders(value: list[str]) -> list[str]:
 
 
 class GmailConfig(BaseModel):
-    """The connected address, which only connecting again can change, and the senders the assistant answers. Everyone
-    else is ignored."""
+    """The connected address, which only connecting again can change, the senders the assistant answers, and which of
+    the account's addresses it answers for. An empty list sets no limit."""
 
     model_config = ConfigDict(extra="forbid")
     address: str = ""
     allowed_users: list[str] = Field(default_factory=list, max_length=MAX_ALLOWED_USERS)
+    # Mail written to one of these is answered, from that same address. Other mail is ignored.
+    answer_addresses: list[str] = Field(default_factory=list, max_length=MAX_ANSWER_ADDRESSES)
+    # The name shown beside the address on every reply. Empty shows the address alone.
+    sender_name: str = Field(default="", max_length=MAX_NAME)
+
+    @field_validator("sender_name")
+    @classmethod
+    def clean_sender_name(cls, value: str) -> str:
+        value = " ".join(value.split())
+        if not value.isprintable():
+            raise ValueError("Enter a sender name without special control characters.")
+        return value
+
+    @field_validator("answer_addresses")
+    @classmethod
+    def clean_addresses(cls, value: list[str]) -> list[str]:
+        addresses = list(dict.fromkeys(address.strip().lower() for address in value))
+        if not all(MAIL_ADDRESS.fullmatch(address) for address in addresses):
+            raise ValueError("Enter full email addresses such as hi@example.com.")
+        return addresses
 
     @field_validator("allowed_users")
     @classmethod

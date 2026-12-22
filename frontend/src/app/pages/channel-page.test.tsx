@@ -41,7 +41,7 @@ it.each([
   ['b1', ['Status', 'Version', 'Name', 'Instructions', 'Appearance', 'Install widget', 'Allowed websites']],
   ['a1', ['Status', 'Version', 'Name', 'Instructions', 'Endpoint', 'API keys']],
   ['s1', ['Status', 'Version', 'Name', 'Instructions', 'Set up in Slack', 'Allowed people', 'Credentials', 'Connection test']],
-  ['g1', ['Status', 'Version', 'Name', 'Instructions', 'Account', 'Allowed senders', 'Credentials', 'Connection test']],
+  ['g1', ['Status', 'Version', 'Name', 'Instructions', 'Account', 'Addresses to answer', 'Sender name', 'Allowed senders', 'Credentials', 'Connection test']],
 ])('shows the common sections and then those of the kind for %s', (id, expected) => {
   expect(regions(render(`/channels/${id}`))).toEqual(expected);
 });
@@ -51,7 +51,7 @@ it.each([
   ['b1', ['Widget title', 'Welcome message', 'Allowed websites']],
   ['a1', []],
   ['s1', ['Allowed Slack users']],
-  ['g1', ['Allowed senders']],
+  ['g1', ['Your addresses', 'Sender name', 'Allowed senders']],
 ])('marks only optional fields beside their labels on %s', (id, extra) => {
   const html = render(`/channels/${id}`);
   const labels = [...html.matchAll(/<label[^>]*>([^<]+)<\/label><span[^>]*>Optional<\/span>/g)].map((match) => match[1]);

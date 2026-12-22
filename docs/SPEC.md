@@ -259,7 +259,7 @@ One LangChain `create_agent` loop on LangGraph serves every channel and evaluati
   Users can add and remove fields, including the last saved address. The backend serves
   the widget with a framing policy that allows its own origin and the saved websites.
   Its launcher uses accessible open and close icons.
-- The assistant's `show_sources` setting controls public citations and inline source markers. Internal chat and visitor history retain their sources.
+- The assistant's `show_sources` setting controls public citations, inline source markers and the source list under Slack and email replies. Internal chat and visitor history retain their sources.
 - API keys belong to one API channel of one organization, are shown once, and are stored as digests. A key answers only through its own channel (its switch, its version, its instructions); removing the channel deletes its keys.
 - The response endpoint returns the answer, answer status, citations and the version number.
 - The separate AskBase website hosts public guides and API examples. Key creation and
@@ -358,7 +358,8 @@ value and an object. A query or body parameter may be optional: it is left out o
 value. Path parameters are always required. The parameters are the strict input schema, and the model supplies no URL or free-form body. A write
 takes no boolean parameter. Every other value, for reads and writes, must appear in the user's current
 message as a whole: not inside a longer word or number (`45` is not stated by `4512` or `45.50`); scripts written
-without spaces are matched without word boundaries. Secret header values are encrypted, write-only and never stored
+without spaces are matched without word boundaries. An email's sender also states their own address and display name
+(see Gmail). Secret header values are encrypted, write-only and never stored
 in a definition or version (which name the headers only). `Authorization` may be one of them (`Bearer x`, `Basic x`
 or a bare key; one space at most). Reserved headers (Host, Content-Type, Content-Length, Transfer-Encoding,
 Connection, cookies and proxy headers) are refused.
@@ -511,7 +512,7 @@ are never returned, logged or shown again. **Add channel → Slack** connects an
   that person. Each conversation continues from its latest exchange; another thread is
   independent.
 - **Replies** are sent with `chat.postMessage` through `tools/outbound.py` (bounded, address
-  checked, no redirects), in short Slack mrkdwn with citations as footnotes.
+  checked, no redirects), in short Slack mrkdwn with citations as footnotes while sources are shown.
 - **Test connection** calls `auth.test` and reports the bot's name and workspace. A refused token,
   or a refused reply, records `state.last_error` and the row shows Needs attention until a later
   test or reply succeeds. The row is never deleted by a failure.
@@ -530,6 +531,10 @@ mail is never answered. Removing the channel deletes the row and its credentials
 keeps its conversations and the channel's kind. Only `imap.gmail.com:993` and `smtp.gmail.com:465` are used, through the
 standard library (`imaplib`, `smtplib`, `email`) with certificate checks.
 
+- **Sender details.** The assistant gets the address Gmail authenticated and the name shown in From, as data beside
+  the email's text and never in the system prompt. A tool may use both as if the email stated them, so a lead needs no
+  second email. A missing name is never derived from the address: the assistant asks for it. The details belong to the
+  sender of that message only, also in a thread with several people. Other channels pass no sender details.
 - **Polling.** The worker's mailbox thread checks every enabled Gmail channel about every 60 seconds,
   under the `channels` organization lock (a busy lock skips the check). It opens INBOX read-only,
   searches UIDs after the saved cursor (`{uidvalidity, last_uid}` in `state.cursor`) and handles at
@@ -543,13 +548,20 @@ standard library (`imaplib`, `smtplib`, `email`) with certificate checks.
   report, or a no-reply, mailer-daemon or postmaster sender), when it is from the bot itself, or when
   Gmail did not authenticate it: the topmost `Authentication-Results` from `mx.google.com` must show
   `dmarc=pass` or `dkim=pass` for the From domain.
+- **Addresses to answer.** Optional, up to 20 full addresses of the account, in `config.answer_addresses`. When set, only
+  mail with one of them in To or Cc is answered, and the reply's From is the first one the sender used. Mail that names
+  none, or comes from one of them, is ignored. BCC and forwarded delivery headers do not count. Empty answers all mail from
+  the connected address. Each must be verified in Gmail under Send mail as, or Gmail sends from the account's own address;
+  AskBase cannot list or check them with an app password. Saving one Gmail setting keeps the others.
+- **Sender name.** Optional, up to 80 characters, in `config.sender_name`, shown beside the address on every reply of the
+  channel. SMTP does not add the name saved in Gmail. Empty shows the address alone.
 - **Threads.** The Message-ID is the dedupe key. A reply continues the conversation of the first id in
   `References` (else `In-Reply-To`); a new message starts one. Each conversation continues from its
   latest exchange.
 - **Question.** The subject and the plain text body (or HTML reduced to text) without quoted history,
   signature, scripts or attachments. Attachments are ignored.
 - **Replies** go over SMTP as plain text in the same thread (`Re:` subject, `In-Reply-To`,
-  `References`, `Auto-Submitted: auto-replied`), with citations as a numbered list. Replies are at
+  `References`, `Auto-Submitted: auto-replied`), with citations as a numbered list while sources are shown. Replies are at
   most once, as for every push channel; the reply headers are kept with the delivery and purged with it.
 - **Test connection** logs in over IMAP and SMTP and reports the address. A refused login or an
   unreachable server records `state.last_error` and the row shows Needs attention until a later check

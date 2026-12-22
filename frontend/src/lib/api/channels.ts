@@ -49,14 +49,14 @@ const ChannelSchema = z
     // Slack's event URL is null while the installation has no public address.
     z.object({kind: z.literal('slack'), ...common, config: z.object({allowed_users: z.array(z.string())}), webhook_url: z.string().nullable()}),
     // Gmail needs no public address: AskBase checks the inbox itself. Its app password is never returned.
-    z.object({kind: z.literal('gmail'), ...common, config: z.object({address: z.string(), allowed_users: z.array(z.string())})}),
+    z.object({kind: z.literal('gmail'), ...common, config: z.object({address: z.string(), allowed_users: z.array(z.string()), answer_addresses: z.array(z.string()).default([]), sender_name: z.string().default('')})}),
   ])
   .transform((row) => {
     const shared = {id: row.id, name: row.name, instructions: row.instructions, enabled: row.enabled, status: row.status, updatedAt: row.updated_at, lastActivityAt: row.last_activity_at, error: row.error, versionPin: row.version_pin, version: row.version};
     if (row.kind === 'web') return {kind: row.kind, ...shared, ...row.config};
     if (row.kind === 'widget') return {kind: row.kind, ...shared, headerTitle: row.config.header_title, appearance: row.config.appearance, acceptsLegacyEmbed: row.accepts_legacy_embed, allowedOrigins: row.config.allowed_origins, welcome: row.config.welcome, autofocus: row.config.autofocus};
     if (row.kind === 'api') return {kind: row.kind, ...shared, keys: row.keys};
-    if (row.kind === 'gmail') return {kind: row.kind, ...shared, address: row.config.address, allowedUsers: row.config.allowed_users};
+    if (row.kind === 'gmail') return {kind: row.kind, ...shared, address: row.config.address, allowedUsers: row.config.allowed_users, answerAddresses: row.config.answer_addresses, senderName: row.config.sender_name};
     return {kind: row.kind, ...shared, allowedUsers: row.config.allowed_users, webhookUrl: row.webhook_url};
   });
 
@@ -84,6 +84,10 @@ export interface ChannelChanges {
   autofocus?: boolean;
   allowedOrigins?: string[];
   allowedUsers?: string[];
+  /** Gmail: the account's addresses it answers for. Empty answers all mail in the inbox. */
+  answerAddresses?: string[];
+  /** Gmail: the name shown beside the address on replies. */
+  senderName?: string;
 }
 
 const base = (orgId: string) => `${orgBase(orgId)}/channels`;
@@ -100,9 +104,9 @@ const one = (orgId: string, channelId: string) => `${base(orgId)}/${encodeURICom
 export const removeChannel = (orgId: string, channelId: string) => requestNoContent(one(orgId, channelId), {method: 'DELETE'});
 
 export function updateChannel(orgId: string, channelId: string, changes: ChannelChanges): Promise<Channel> {
-  const {title, headerTitle, appearance, welcome, autofocus, allowedOrigins, allowedUsers} = changes;
-  const config = [title, headerTitle, appearance, welcome, autofocus, allowedOrigins, allowedUsers].some(v => v !== undefined)
-    ? {title, header_title: headerTitle, appearance, welcome, autofocus, allowed_origins: allowedOrigins, allowed_users: allowedUsers} : undefined;
+  const {title, headerTitle, appearance, welcome, autofocus, allowedOrigins, allowedUsers, answerAddresses, senderName} = changes;
+  const config = [title, headerTitle, appearance, welcome, autofocus, allowedOrigins, allowedUsers, answerAddresses, senderName].some(v => v !== undefined)
+    ? {title, header_title: headerTitle, appearance, welcome, autofocus, allowed_origins: allowedOrigins, allowed_users: allowedUsers, answer_addresses: answerAddresses, sender_name: senderName} : undefined;
   const body = {name: changes.name, instructions: changes.instructions, enabled: changes.enabled, config};
   return request(one(orgId, channelId), json('PATCH', body), ChannelSchema);
 }

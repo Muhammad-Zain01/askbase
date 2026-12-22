@@ -6,12 +6,14 @@ import {PasswordInput} from '@/ui/password-input';
 import {ChannelPanel, ChannelSection} from '../channel-section';
 import {useSectionSave} from '../use-section-save';
 import {Instructions, OutsideLink, Term} from '../setup-steps';
-import {parseSenders} from '../senders';
+import {parseAddresses, parseSenders} from '../senders';
 import {sameUsers} from '../slack-users';
 import {ChannelCredentials} from './channel-credentials';
 import {ConnectionTestSection} from './connection-test';
 
 const SENDERS_HINT = 'Separate email addresses or domains like @example.com with commas. Leave this blank to answer everyone who emails this account.';
+const ADDRESSES_HINT = 'Only mail sent to these addresses is answered, and each reply comes from the address the person wrote to. Leave this blank to answer all mail in this inbox.';
+const ADDRESSES_INFO = 'Add each address in Gmail first, under Settings → Accounts → Send mail as, and verify it. Gmail replaces an address it has not verified with the account’s own.';
 
 export function GmailSections({channel, onChanged, onReload}: {channel: GmailChannel; onChanged: (channel: Channel) => void; onReload: () => void}) {
   const orgId = useOrgId();
@@ -19,9 +21,11 @@ export function GmailSections({channel, onChanged, onReload}: {channel: GmailCha
     <>
       <ChannelPanel title="Account" description="AskBase checks the inbox about once a minute and replies in the same thread.">
         <p className="text-sm">
-          Answering as <span className="font-mono break-all">{channel.address}</span>.
+          Signed in as <span className="font-mono break-all">{channel.address}</span>.
         </p>
       </ChannelPanel>
+      <AnswerAddresses channel={channel} onChanged={onChanged} />
+      <SenderName channel={channel} onChanged={onChanged} />
       <AllowedSenders channel={channel} onChanged={onChanged} />
       <ChannelCredentials channel={channel} onChanged={onChanged} />
       <ConnectionTestSection
@@ -53,6 +57,49 @@ function AllowedSenders({channel, onChanged}: {channel: GmailChannel; onChanged:
     >
       <Field label="Allowed senders" optional error={parsed.error || undefined} hint={SENDERS_HINT}>
         {(props) => <Input {...props} value={shown} autoComplete="off" placeholder="ann@example.com, @example.org" onChange={(event) => { setText(event.target.value); save.edited(); }} />}
+      </Field>
+    </ChannelSection>
+  );
+}
+
+function AnswerAddresses({channel, onChanged}: {channel: GmailChannel; onChanged: (channel: Channel) => void}) {
+  const orgId = useOrgId();
+  const [text, setText] = useState<string | null>(null);
+  const save = useSectionSave();
+  const shown = text ?? channel.answerAddresses.join(', ');
+  const parsed = parseAddresses(shown);
+  const dirty = !!parsed.error || !sameUsers(parsed.users, channel.answerAddresses);
+  return (
+    <ChannelSection
+      title="Addresses to answer"
+      dirty={dirty}
+      canSave={!parsed.error}
+      save={save}
+      onSave={() => void save.run(async () => { onChanged(await updateChannel(orgId, channel.id, {answerAddresses: parsed.users})); setText(null); })}
+      onDiscard={() => { setText(null); save.reset(); }}
+    >
+      <Field label="Your addresses" optional info={ADDRESSES_INFO} error={parsed.error || undefined} hint={ADDRESSES_HINT}>
+        {(props) => <Input {...props} value={shown} autoComplete="off" placeholder="hi@example.com, support@example.com" onChange={(event) => { setText(event.target.value); save.edited(); }} />}
+      </Field>
+    </ChannelSection>
+  );
+}
+
+function SenderName({channel, onChanged}: {channel: GmailChannel; onChanged: (channel: Channel) => void}) {
+  const orgId = useOrgId();
+  const [text, setText] = useState<string | null>(null);
+  const save = useSectionSave();
+  const name = (text ?? channel.senderName).trim();
+  return (
+    <ChannelSection
+      title="Sender name"
+      dirty={name !== channel.senderName}
+      save={save}
+      onSave={() => void save.run(async () => { onChanged(await updateChannel(orgId, channel.id, {senderName: name})); setText(null); })}
+      onDiscard={() => { setText(null); save.reset(); }}
+    >
+      <Field label="Sender name" optional info="The name set in Gmail is not added to these replies, so enter it here too." hint="Shown beside the address on every reply. Leave this blank to show the address alone.">
+        {(props) => <Input {...props} value={text ?? channel.senderName} maxLength={80} autoComplete="off" placeholder="Example Support" onChange={(event) => { setText(event.target.value); save.edited(); }} />}
       </Field>
     </ChannelSection>
   );

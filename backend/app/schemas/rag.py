@@ -86,6 +86,13 @@ class ChatRequest(BaseModel):
         return value
 
 
+class Person(BaseModel):
+    """Who wrote an email: the address Gmail authenticated, and the name they send it under when there is one."""
+
+    email: str
+    name: str | None = None
+
+
 class FormField(BaseModel):
     """One value a tool needs, as the visitor sees it. The label is the name the submitted message uses."""
 

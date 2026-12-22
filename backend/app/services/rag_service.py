@@ -17,10 +17,16 @@ from pydantic import ValidationError
 from app.core.errors import TIMEOUT, TURN_SECONDS, ServiceError
 from app.core.target import Target
 from app.services.retrieval_service import RetrievalService
-from app.schemas.rag import ChatRequest, ChatResponse, Citation, ModelAnswer
+from app.schemas.rag import ChatRequest, ChatResponse, Citation, ModelAnswer, Person
 from app.schemas.settings import PipelineSettings
 from app.services.usage_service import UsageRecorder
-from app.tools.prompts import ANSWER_PROMPT, CHANNEL_FORMATTING, FORM_INSTRUCTION, KNOWLEDGE_INSTRUCTION
+from app.tools.prompts import (
+    ANSWER_PROMPT,
+    FORM_INSTRUCTION,
+    KNOWLEDGE_INSTRUCTION,
+    SENDER_DETAILS,
+    channel_formatting,
+)
 from app.services.model_service import ModelService
 from app.services.tool_service import ToolService
 from app.tools.registry import ToolRegistry
@@ -47,7 +53,7 @@ class RagService:
             prompt += "\n\nInstructions from the owner of this assistant:\n" + registry.turn.pipeline.instructions
         if registry.turn.channel_instructions:
             prompt += "\n\nInstructions for this channel, in addition to the above:\n" + registry.turn.channel_instructions
-        if line := CHANNEL_FORMATTING.get(registry.turn.channel):
+        if line := channel_formatting(registry.turn.channel, registry.turn.show_sources):
             prompt += "\n\n" + line
         if forms := registry.forms():
             prompt += "\n\n" + FORM_INSTRUCTION.format(names=", ".join(forms))
@@ -99,6 +105,9 @@ class RagService:
         )
         messages = [m.model_dump() for m in request.history]
         messages.extend(registry.context)
+        if turn.person:
+            details = SENDER_DETAILS.format(details=turn.person.model_dump_json(exclude_none=True))
+            messages.append({"role": "user", "content": details})
         messages.append({"role": "user", "content": request.question})
         try:
             async with model.root_async_client, asyncio.timeout(TURN_SECONDS):
@@ -146,10 +155,13 @@ class RagService:
         instructions: str = "",
         previous_urls=(),
         user_id=None,
+        person: Person | None = None,
+        show_sources: bool = True,
     ) -> ChatResponse:
         pipeline = self.versions.pipeline(org_id, target)
         turn = Turn(org_id, target, pipeline, target.version, None, self.retrieval, events, user_id=user_id,
-                    channel=channel, channel_id=channel_id, channel_instructions=instructions)
+                    channel=channel, channel_id=channel_id, channel_instructions=instructions, person=person,
+                    show_sources=show_sources)
         turn.web_urls.update(dict.fromkeys(previous_urls))
         if channel is None:
             channel = "draft" if target.kind == "draft" else "version"

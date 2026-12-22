@@ -165,7 +165,7 @@ def operation(question="Add the note Gate code 1234 to order 42, priority 2", **
     service = MagicMock()
     service.connectors.check.return_value = item
     service.providers.decrypt.return_value = json.dumps(headers)
-    turn = SimpleNamespace(events=None, org_id="o", user_id="u", write_sent=False, writes_unknown=0)
+    turn = SimpleNamespace(events=None, org_id="o", user_id="u", write_sent=False, writes_unknown=0, person=None)
     service.turn = turn
     return remote.remote_operation(turn, service, item, choice, question), service
 

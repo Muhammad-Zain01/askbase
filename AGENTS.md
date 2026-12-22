@@ -302,7 +302,9 @@ A Gmail channel exists only once connected (`POST /channels/gmail` with a name, 
 checked under the organization's write lock. The worker's `poll_mailboxes` thread calls `ChannelService.check_mailbox(org, channel_id)` for each enabled
 Gmail channel about every 60 seconds under the `channels` lock without blocking. The cursor lives in `state.cursor` and is saved after each message;
 the Message-ID is the dedupe key and reply headers travel in `channel_deliveries.reply`. Mail is answered when the optional allow list is empty or matches, it is not
-automated, not from the bot, and Gmail's `Authentication-Results` shows DMARC or aligned DKIM pass. Tests use the fake IMAP/SMTP server in
+automated, not from the bot, and Gmail's `Authentication-Results` shows DMARC or aligned DKIM pass. `config.answer_addresses` (optional)
+limits it to mail with one of those addresses in To or Cc and replies from that address, and `config.sender_name` is the name shown beside it; `ChannelService.receive` applies both.
+The model writes the source list under a Slack or email reply, so `channel_formatting` asks for it only while `show_sources` is on. Tests use the fake IMAP/SMTP server in
 `backend/tests/gmail_fixture.py` and never reach Google. Browser journey E3-F covers it. E3-H exercises both push channels through the worker.
 
 Settings uses the shared tabs for Organization, Model provider, Indexing and Integrations.
@@ -346,7 +348,8 @@ Connections are shared by the whole organization. A Custom API operation may rea
 names, and parameters fill it only as typed values (a path parameter is one percent-encoded segment; a body name with dots, such as `name.firstName`, is nested into objects; an `optional` one is left out when it has no value). The model never
 supplies a URL or a free-form body. A write is never sent while connecting, follows no redirect and is never retried;
 a GET follows redirects only within its own host, rechecking the address. Only origins the operator lists in `ASKBASE_LOCAL_SERVICES` (this computer only, `tools/local_services.py`) may use HTTP, a custom port or a loopback address. A write takes no boolean, and every other
-argument must be stated as a whole value in the current message (`stated` in `tools/remote.py`). Any 2xx answer to a
+argument must be stated as a whole value in the current message (`stated` in `tools/remote.py`) or, for email, in the sender's own address or name
+(`Turn.person`, set from the delivery's `reply` and placed before the email by `SENDER_DETAILS`; never put it in the system prompt or guess a missing name). Any 2xx answer to a
 write is a success. Once a write was sent, `Turn.write_sent` makes `RagService.run` answer a failed or unanswered turn
 with `CHANGE_UNCONFIRMED` (a plain `conversation` reply is kept when the service accepted every write); do not let a later check turn a sent write into a failure. A Custom API authenticates with
 secret headers only (`Authorization` included). Secret values are encrypted in
