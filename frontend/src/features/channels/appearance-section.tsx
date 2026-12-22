@@ -1,4 +1,4 @@
-import {Plus, Trash2} from 'lucide-react';
+import {ExternalLink, Plus, Trash2} from 'lucide-react';
 import {useState} from 'react';
 import {CHAT_COLORS} from '@/design/themes';
 import {useOrganizations} from '@/features/organizations/organization-context';
@@ -6,10 +6,12 @@ import {ChatIcon} from '@/features/visitor/chat-surface';
 import {MAX_CHANNEL_NAME, updateChannel, type Channel, type ChannelChanges, type WebChannel, type WidgetChannel} from '@/lib/api';
 import {validHeaderUrl, type WidgetAppearance} from '@/lib/api/appearance';
 import {Button} from '@/ui/button';
+import {buttonVariants} from '@/ui/button-variants';
 import {Field, Input} from '@/ui/input';
 import {Select} from '@/ui/select';
 import {Switch} from '@/ui/switch';
 import {AppearancePreview} from './appearance-preview';
+import {widgetTestPath} from './channel-path';
 import {ChannelSection} from './channel-section';
 import {useSectionSave} from './use-section-save';
 
@@ -66,7 +68,16 @@ export function AppearanceSection({channel, onChanged}: {channel: BrowserChannel
 
   return (
     <ChannelSection title="Appearance" description="Preview your changes here. Once saved, visitors see them on the next page load."
-      actions={<AppearancePreview name={name || current.name} welcome={welcome.trim()} embedded={widget} appearance={{...appearance, side, shape}} customized={customized} />}
+      actions={
+        <div className="flex flex-wrap justify-end gap-2">
+          <AppearancePreview name={name || current.name} welcome={welcome.trim()} embedded={widget} appearance={{...appearance, side, shape}} customized={customized} />
+          {widget && (
+            <a href={widgetTestPath(channel.id, channel.allowedOrigins[0])} target="_blank" rel="noreferrer" className={buttonVariants({variant: 'outline', size: 'sm'})}>
+              <ExternalLink aria-hidden />Open test page
+            </a>
+          )}
+        </div>
+      }
       dirty={Object.keys(changes).length > 0} canSave={valid} save={save}
       onSave={() => void save.run(async () => {
         onChanged(await updateChannel(current.id, channel.id, changes));

@@ -235,6 +235,10 @@ One LangChain `create_agent` loop on LangGraph serves every channel and evaluati
   Widget also controls launcher shape and bottom corner. A drawer previews unsaved appearance with messaging and
   navigation disabled, even before publication. Appearance saves leave instructions, origins and version settings intact.
   Use fixed presets and plain text. No remote icons, custom CSS or markup.
+- Owners and admins can try a saved Widget at `/channels/{channel_id}/test`, opened with Open test page beside Preview.
+  `?url=` shows a website behind it, over HTTPS or on this computer. Without one the widget is alone. The page runs the
+  real embed code, so messages are saved and can use tools. It needs the widget switched on. The website cannot navigate
+  AskBase or read its address. A website that refuses framing stays blank under a working widget.
 - Upgrading creates a Widget for every original combined channel, even when only the installation could frame it.
   Copy its switch, instructions, version pin and origins. Keep the original hosted ID and existing history.
   An old embed address resolves only to its migrated widget, independent of whether the original page still exists.

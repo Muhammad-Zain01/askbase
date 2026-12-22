@@ -141,3 +141,11 @@ it('identifies a migrated widget that still serves existing embed codes', () => 
   useChannels.mockReturnValue({data: [channel({id: 'b1', kind: 'widget', acceptsLegacyEmbed: true})], reload: vi.fn()});
   expect(render('/channels/b1')).toContain('Existing embed codes');
 });
+
+it('opens the test page of a widget only, with its first allowed website', () => {
+  const html = render('/channels/b1');
+  expect(html).toMatch(/<a href="\/channels\/b1\/test" target="_blank"[^>]*>.*?Open test page<\/a>/);
+  expect(render('/channels/w1')).not.toContain('Open test page');
+  useChannels.mockReturnValue({data: [channel({id: 'b1', kind: 'widget', name: 'Shop', allowedOrigins: ['https://techdore.com']})]});
+  expect(render('/channels/b1')).toContain('href="/channels/b1/test?url=https%3A%2F%2Ftechdore.com"');
+});

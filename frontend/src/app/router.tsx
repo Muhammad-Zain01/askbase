@@ -7,6 +7,7 @@ import {KnowledgeRetrievalPage} from './pages/knowledge-retrieval-page';
 import {WebSearchPage} from './pages/web-search-page';
 import {ToolNotFound, ToolPage} from '@/features/tools/tool-page';
 import {ChannelPage} from './pages/channel-page';
+import {WidgetTestPage} from './pages/widget-test-page';
 import {ChannelsPage} from './pages/channels-page';
 import {ChatPage} from './pages/chat-page';
 import {AccountPage} from './pages/account-page';
@@ -61,6 +62,8 @@ export const router = createBrowserRouter([
         element: <Workspace />,
         children: [
           {path: CREATE_ORGANIZATION_PATH, element: <CreateOrganizationPage />},
+          // Outside the shell, so nothing but the website and its widget is on the page.
+          {path: '/channels/:channelId/test', element: <AdminOnly><WidgetTestPage /></AdminOnly>},
           {
             element: <AppShell />,
             children: [

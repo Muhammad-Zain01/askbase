@@ -256,6 +256,8 @@ Only widget frames accept the saved origins. Resolve legacy embed IDs only for t
 Keep channel appearance in validated config. Share ChatSurface between live chats and the read-only preview.
 The credential-free launcher route exposes only color, icon, shape and side presets. Match askbase-widget.js
 with CHAT_COLORS and ChatIcon. Never start chat, presence or model calls in the appearance preview.
+`/channels/:channelId/test?url=` (`WidgetTestPage`) runs the saved widget for real, outside `AppShell` but behind sign-in and `AdminOnly`.
+`features/channels/widget-test.ts` builds its `srcdoc` from `widgetSnippet`, over a sandboxed website. Keep it signed-in only and never proxy the website.
 Both use the same visitor UI and services. Keep new channels independent.
 
 The keyed response and OpenAI endpoints take the channel from the API key, which belongs to one API channel (`api_keys.channel_id`,
