@@ -1,7 +1,7 @@
 import {describe, expect, it} from 'vitest';
 import type {ToolCatalog} from '@/lib/api/tools';
 import {version} from './version-fixtures';
-import {operationKey, selectionFromVersion, toolChoice, toolOptions, toolSummary} from './version-tools';
+import {frozenSelection, operationKey, sameSelection, selectionFromVersion, selectionToSave, toolChoice, toolOptions, toolSummary} from './version-tools';
 
 const integration = (id: string, verified = true) => ({id, verified}) as ToolCatalog['integrations'][number];
 const connector = (tools: {name: string; enabled: boolean; changed?: boolean}[], method: string | null = 'GET') =>
@@ -68,4 +68,28 @@ it('does not select a write when a delayed catalog replaces a source read', () =
   const options = toolOptions(live, source);
   expect(options.operations[0]?.method).toBe('POST');
   expect(toolChoice(selection, options).operations).toEqual([]);
+});
+
+describe('the tools of a saved version', () => {
+  const operation = (connectorId: string, method: string) => ({connectorId, connectorName: connectorId, kind: 'api' as const, name: 'request', method});
+  const source = version(2, {tools: {knowledge: true, web: ['search_web', 'scraper'], webCallLimit: 2, operations: [operation('read', 'GET'), operation('write', 'POST')]}});
+  const read = operationKey('read', 'request', 'GET'), write = operationKey('write', 'request', 'POST');
+
+  it('shows every frozen tool, writes included, and asks again for the writes when saving', () => {
+    expect(frozenSelection(source).operations).toEqual([read, write]);
+    expect(selectionToSave(source)).toEqual({tools: selectionFromVersion(source), confirm: [write]});
+  });
+
+  it('keeps a write chosen on the page and never asks for one that was cleared', () => {
+    const added = operationKey('new', 'request', 'DELETE');
+    expect(selectionToSave(source, {...frozenSelection(source), operations: [added]})).toMatchObject({tools: {operations: [added]}, confirm: []});
+  });
+
+  it('notices a change whatever the order, and ignores the web limit without web tools', () => {
+    const saved = frozenSelection(source);
+    expect(sameSelection(saved, {...saved, web: ['scraper', 'search_web'], operations: [write, read]})).toBe(true);
+    expect(sameSelection(saved, {...saved, knowledge: false})).toBe(false);
+    expect(sameSelection(saved, {...saved, webCallLimit: 4})).toBe(false);
+    expect(sameSelection({...saved, web: []}, {...saved, web: [], webCallLimit: 4})).toBe(true);
+  });
 });

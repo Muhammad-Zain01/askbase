@@ -65,6 +65,32 @@ export function selectionFromVersion(source?: Version): ToolSelection {
   };
 }
 
+const frozenKeys = (version: Version, writes?: true) => version.tools.operations.filter((item) => !writes || item.method !== 'GET')
+  .map((item) => operationKey(item.connectorId, item.name, item.method));
+
+/** Exactly what a version froze, writes included. Its page starts from this. */
+export function frozenSelection(version: Version): ToolSelection {
+  return {...selectionFromVersion(version), operations: frozenKeys(version)};
+}
+
+export function sameSelection(a: ToolSelection, b: ToolSelection): boolean {
+  const key = ({knowledge, web, webCallLimit, operations}: ToolSelection) =>
+    JSON.stringify([knowledge, [...web].sort(), web.length ? webCallLimit : null, [...operations].sort()]);
+  return key(a) === key(b);
+}
+
+/**
+ * Splits the tools wanted for a new version. A write the source already froze is taken out of the selection, because
+ * every version needs a fresh choice for it, and returned in `confirm` so the drawer can ask for that choice.
+ */
+export function selectionToSave(source: Version, wanted = frozenSelection(source)): {tools: ToolSelection; confirm: string[]} {
+  const writes = new Set(frozenKeys(source, true));
+  return {
+    tools: {...wanted, operations: wanted.operations.filter((key) => !writes.has(key))},
+    confirm: wanted.operations.filter((key) => writes.has(key)),
+  };
+}
+
 export function toolChoice(selection: ToolSelection, options: ToolOptions): VersionToolChoice {
   const web = options.web.map(({id}) => id).filter((id) => selection.web.includes(id));
   return {

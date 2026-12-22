@@ -186,7 +186,11 @@ See the [engineering checklist](PROCESS.md) for code review, testing and verific
   serves Publish and Save as new version, with the embedding model and chunking shown read-only when saving, and a
   Tools section: knowledge is checked by default, each active web capability and each reviewed Custom API
   operation starts unchecked and shows its method. Saving restores reads and requires a fresh choice for each write. The Versions
-  table lists each version's tools.
+  table lists each version's tools. A version's name opens `/versions/{number}`, which shows its frozen settings, the
+  channels on it and its tools as checkboxes. A different choice never edits the version: it opens the same drawer and
+  becomes a new version, whose page opens next. The drawer names each write of the source that still needs its
+  fresh choice and can move the channels pinned to the source to the new version. If a channel cannot move, the new
+  version stays saved and the channel keeps its pin. Members see the page without controls or channels.
   A version response reports `in_use`. Chat requests and evaluation runs take a `target`: `draft`,
   `latest` or `v<N>`. A run resolves `latest` to the version number at start and records it.
 - A turn keeps its version for its whole run: a publication or pin change mid-turn does not fail

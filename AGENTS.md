@@ -277,7 +277,7 @@ cascade). A wrong-kind browser id looks like an off channel. History keeps `visi
 a queued or running evaluation) are never deleted or pruned. Keep answer settings and channel settings saved
 separately and never reset one on saving the other. Preview saved knowledge, settings, chosen tools, enabled followers, disabled followers
 and pins before creating a version. Reuse VersionDialog to publish the saved draft (name required) and let the
-server freeze the configuration; the Versions table row menu opens drawers for Rename, Save as new version and Delete. Keep the embedding model and chunking read-only when saving. Answer settings has a separate drawer opened by `/channels#answers` (Tools links to it). Each existing channel has its own page.
+server freeze the configuration; the Versions table row menu opens drawers for Rename, Save as new version and Delete. `/versions/:number` is `VersionPage`: it finds the version in the organization's own `useVersions` list, and its tool checkboxes only prefill the Save as new version drawer (`selectionToSave` leaves frozen writes for a fresh choice). Never save tools onto an existing version. Keep the embedding model and chunking read-only when saving. Answer settings has a separate drawer opened by `/channels#answers` (Tools links to it). Each existing channel has its own page.
 Web chat and Widget replies use light Markdown (`CHANNEL_FORMATTING`) and can carry a form (`FORM_CHANNELS` in `tools/prompts.py`). The model's
 reply only names a bound tool in `form`; `ToolRegistry.form` returns that tool's fields, built by `form_fields` in `tools/remote.py` from its
 saved parameters. Send labels, types and required flags only, never a tool name. `features/visitor/chat-form.tsx` submits an ordinary question

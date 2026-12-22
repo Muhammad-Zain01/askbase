@@ -18,6 +18,7 @@ import {EvaluationSettingsPage} from './pages/evaluation-settings-page';
 import {HostedAssistantPage} from './pages/hosted-assistant-page';
 import {KnowledgePage} from './pages/knowledge-page';
 import {JobsPage} from './pages/jobs-page';
+import {VersionPage} from './pages/version-page';
 import {VersionsPage} from './pages/versions-page';
 import {VisitorsPage} from './pages/visitors-page';
 import {VisitorConversationPage} from './pages/visitor-conversation-page';
@@ -69,6 +70,7 @@ export const router = createBrowserRouter([
             children: [
               {index: true, element: <Navigate to={HOME_PATH} replace />},
               {path: '/knowledge/sources/:sourceId', element: <WebsiteSourcePage />},
+              {path: '/versions/:number', element: <VersionPage />},
               {path: '/channels/:channelId', element: <AdminOnly><ChannelPage /></AdminOnly>},
               {path: '/tools/knowledge-retrieval', element: <AdminOnly><KnowledgeRetrievalPage /></AdminOnly>},
               {path: '/tools/web-search', element: <AdminOnly><WebSearchPage /></AdminOnly>},

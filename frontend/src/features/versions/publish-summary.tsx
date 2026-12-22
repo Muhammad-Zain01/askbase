@@ -5,24 +5,29 @@ import {versionLabel} from './target';
 import type {VersionFormValues} from './version-form';
 import type {ToolOptions} from './version-tools';
 
-export function ChannelImpact({channels}: {channels: Channel[]}) {
+/** `moving` are pinned channels the person chose to pin to the new version instead. */
+export function ChannelImpact({channels, moving = []}: {channels: Channel[]; moving?: Channel[]}) {
+  const moved = new Set(moving.map(channel => channel.id));
   const following = channels.filter(channel => channel.versionPin === null);
-  const live = following.filter(channel => channel.enabled);
+  const live = channels.filter(channel => channel.enabled && (channel.versionPin === null || moved.has(channel.id)));
   const off = following.filter(channel => !channel.enabled);
-  const pinned = channels.filter(channel => channel.versionPin !== null);
+  const movedOff = moving.filter(channel => !channel.enabled);
+  const pinned = channels.filter(channel => channel.versionPin !== null && !moved.has(channel.id));
   return (
     <div className="space-y-1 border-t border-border pt-2">
       <p className="font-medium text-fg">{live.length ? 'Move immediately' : 'No enabled channels will change'}</p>
       {live.length > 0 && <p>{live.map(channel => channel.name).join(', ')}</p>}
       {off.length > 0 && <p>Follow latest when switched on · {off.map(channel => channel.name).join(', ')}</p>}
+      {movedOff.length > 0 && <p>Use it when switched on · {movedOff.map(channel => channel.name).join(', ')}</p>}
       {pinned.length > 0 && <p>Stay pinned · {pinned.map(channel => `${channel.name} (#${channel.versionPin})`).join(', ')}</p>}
     </div>
   );
 }
 
-export function PublishSummary({assistant, channels, source, values, options}: {
+export function PublishSummary({assistant, channels, moving, source, values, options}: {
   assistant?: Assistant;
   channels: Channel[];
+  moving?: Channel[];
   source?: Version;
   values: VersionFormValues;
   options: ToolOptions;
@@ -46,7 +51,7 @@ export function PublishSummary({assistant, channels, source, values, options}: {
       {instructions ? <details><summary className="cursor-pointer font-medium text-fg">Review instructions</summary>
         <p className="mt-1 whitespace-pre-wrap">{instructions}</p></details> : <p>No additional instructions</p>}
       <p>Selected tools · {tools.join(', ') || 'None'}</p>
-      <ChannelImpact channels={channels} />
+      <ChannelImpact channels={channels} moving={moving} />
     </section>
   );
 }
