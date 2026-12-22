@@ -30,8 +30,7 @@ export function VersionsTable({versions, onRename, onSave, onDelete}: {
         <TableHead>
           <tr>
             <TableHeaderCell scope="col" className="@min-[56rem]:w-[27%]">Version</TableHeaderCell>
-            <TableHeaderCell scope="col" className="w-40">Published</TableHeaderCell>
-            <TableHeaderCell scope="col" className="w-20 text-right">Passages</TableHeaderCell>
+            <TableHeaderCell scope="col" className="w-48">Published</TableHeaderCell>
             <TableHeaderCell scope="col" className="hidden @min-[42rem]:table-cell">Chat model</TableHeaderCell>
             <TableHeaderCell scope="col">Tools</TableHeaderCell>
             <TableHeaderCell scope="col" className="w-14">
@@ -52,7 +51,6 @@ export function VersionsTable({versions, onRename, onSave, onDelete}: {
                 {version.snapshot !== version.number ? <span className="mt-0.5 block whitespace-normal text-xs text-muted">Knowledge from #{version.snapshot}</span> : null}
               </TableCell>
               <TableCell data-label="Published" className="whitespace-nowrap text-xs tabular-nums text-muted">{formatDateTime(version.createdAt)}</TableCell>
-              <TableCell data-label="Passages" className="text-right tabular-nums">{version.passageCount.toLocaleString('en-US')}</TableCell>
               <TableCell className="hidden truncate font-mono text-xs @min-[42rem]:table-cell" title={version.settings.chatModel}>{version.settings.chatModel}</TableCell>
               <TableCell data-label="Tools">
                 <span className="flex flex-wrap gap-1">

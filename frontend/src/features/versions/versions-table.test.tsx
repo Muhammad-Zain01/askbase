@@ -42,8 +42,8 @@ it('still offers rename and save for the only version', () => {
   expect(render({versions: [newest], onRename: vi.fn(), onSave: vi.fn(), onDelete: vi.fn()})).toContain('Actions for ');
 });
 
-it('leaves the embedding model and passage settings to the version page', () => {
+it('leaves the embedding model and passage facts to the version page', () => {
   const html = render({versions: [newest]});
   expect(html).toContain(newest.settings.chatModel);
-  for (const gone of ['Embedding model', newest.settings.embeddingModel, 'Retrieval', 'Top K']) expect(html).not.toContain(gone);
+  for (const gone of ['Passages', 'Embedding model', newest.settings.embeddingModel, 'Retrieval', 'Top K']) expect(html).not.toContain(gone);
 });
