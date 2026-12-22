@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest';
-import {formatBytes, formatDateTime, formatDuration, formatElapsed, formatRelative, passageLocation, pluralize} from './format';
+import {formatBytes, formatDate, formatDateTime, formatDuration, formatElapsed, formatRelative, passageLocation, pluralize} from './format';
 
 describe('formatBytes', () => {
   it('uses the largest unit that keeps the number readable', () => {
@@ -34,6 +34,13 @@ describe('formatDuration', () => {
   it('is null while unfinished or when the times make no sense', () => {
     expect(formatDuration('2026-12-01T12:00:00Z', null)).toBeNull();
     expect(formatDuration('nonsense', '2026-12-01T12:00:00Z')).toBeNull();
+  });
+});
+
+describe('formatDate', () => {
+  it('shows the day alone, and unreadable input as is', () => {
+    expect(formatDate('2026-12-22T12:00:00Z')).toBe('Dec 22, 2026');
+    expect(formatDate('not a date')).toBe('not a date');
   });
 });
 

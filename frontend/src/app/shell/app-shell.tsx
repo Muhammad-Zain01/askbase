@@ -1,6 +1,7 @@
 import {useState} from 'react';
 import {Menu, PanelLeft} from 'lucide-react';
 import {Outlet, useLocation} from 'react-router';
+import {ReleaseProvider} from '@/features/release/release-provider';
 import {cn} from '@/lib/cn';
 import {Breadcrumb} from '@/ui/breadcrumb';
 import {Button} from '@/ui/button';
@@ -28,30 +29,32 @@ export function AppShell() {
   const [expanded, setExpanded] = useState(true);
   const current = routeFor(useLocation().pathname);
   return (
-    <div className="flex h-full bg-background">
-      {expanded && <Sidebar />}
-      <div className={cn('flex min-w-0 flex-1 flex-col md:py-3 md:pr-3', !expanded && 'md:pl-3')}>
-        <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-surface md:rounded-xl md:border md:border-border md:shadow-xs">
-          <header className="flex h-12 shrink-0 items-center gap-2 border-b border-border px-3 sm:px-4">
-            <MobileNavigation />
-            <Button variant="ghost" size="icon-sm" className="hidden md:inline-flex [&_svg]:size-4"
-              aria-label={expanded ? 'Hide sidebar' : 'Show sidebar'} aria-expanded={expanded} aria-controls={expanded ? 'sidebar' : undefined}
-              onClick={() => setExpanded(!expanded)}>
-              <PanelLeft aria-hidden />
-            </Button>
-            {current && <>
-              <span aria-hidden className="hidden h-4 w-px bg-border sm:block" />
-              <div className="hidden min-w-0 pl-1 sm:block">
-                <Breadcrumb items={[{label: current.group}, {label: current.label}]} />
-              </div>
-              <span className="truncate text-sm font-medium sm:hidden">{current.label}</span>
-            </>}
-          </header>
-          <main className="min-h-0 flex-1">
-            <Outlet />
-          </main>
+    <ReleaseProvider>
+      <div className="flex h-full bg-background">
+        {expanded && <Sidebar />}
+        <div className={cn('flex min-w-0 flex-1 flex-col md:py-3 md:pr-3', !expanded && 'md:pl-3')}>
+          <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-surface md:rounded-xl md:border md:border-border md:shadow-xs">
+            <header className="flex h-12 shrink-0 items-center gap-2 border-b border-border px-3 sm:px-4">
+              <MobileNavigation />
+              <Button variant="ghost" size="icon-sm" className="hidden md:inline-flex [&_svg]:size-4"
+                aria-label={expanded ? 'Hide sidebar' : 'Show sidebar'} aria-expanded={expanded} aria-controls={expanded ? 'sidebar' : undefined}
+                onClick={() => setExpanded(!expanded)}>
+                <PanelLeft aria-hidden />
+              </Button>
+              {current && <>
+                <span aria-hidden className="hidden h-4 w-px bg-border sm:block" />
+                <div className="hidden min-w-0 pl-1 sm:block">
+                  <Breadcrumb items={[{label: current.group}, {label: current.label}]} />
+                </div>
+                <span className="truncate text-sm font-medium sm:hidden">{current.label}</span>
+              </>}
+            </header>
+            <main className="min-h-0 flex-1">
+              <Outlet />
+            </main>
+          </div>
         </div>
       </div>
-    </div>
+    </ReleaseProvider>
   );
 }

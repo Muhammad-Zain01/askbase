@@ -75,6 +75,11 @@ is public. The image contains the frontend, API, worker code, migrations and
 `/app/VERSION`. It still needs PostgreSQL, Redis, Qdrant, persistent storage and the
 separate migration and worker commands in Compose.
 
+When a newer release is out, owners and admins see a notice in the sidebar. **What's new** opens the
+release notes and the update command. The account menu always shows the version you run. AskBase asks GitHub
+about once a day and sends nothing about your installation. Set `ASKBASE_UPDATE_CHECK=off` in `.env` and run
+`./setup.sh restart` to stop it.
+
 Publishing leaves your running installation alone. The existing `./setup.sh update`
 follows the checkout's configured upstream and builds from source. Use a clean tracking
 branch for this command. To test an exact release on a new installation, check out its

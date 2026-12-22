@@ -48,6 +48,10 @@ draft or any version. Visitor history can be promoted into evaluation questions.
   organization creation steps share `features/organizations/setup-wizard.tsx`. Keep `/login`,
   `/setup` and `/organizations/new` outside `AppShell`. `AuthGate` protects the workspace
   and redirects guests. The public assistant route remains outside that gate.
+- `ReleaseService` compares the root `VERSION` with GitHub's latest stable release, at most once a day and only when an
+  owner or admin has the workspace open. It sends nothing about the installation, fails silently and is switched off with
+  `ASKBASE_UPDATE_CHECK=off`. `ReleaseProvider` (`features/release/`) feeds the notice above the account menu in both sidebar
+  layouts, the version in that menu and the What's new drawer. Dismissing is per browser and per release. Never add a button that updates the server.
 - Knowledge uses `/knowledge` and `/knowledge/sources/:sourceId`. Keep the upload queue mounted
   across workspace navigation and scoped to the organization. Keep `file-rules.ts` aligned with
   `document_extension`. Read only the bounded main DOCX part with `word_document.py`. Never extract a ZIP to disk

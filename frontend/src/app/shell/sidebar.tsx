@@ -2,6 +2,7 @@ import {Link} from 'react-router';
 import {AccountMenu} from '@/features/auth/account-menu';
 import {useIsAdmin} from '@/features/organizations/organization-context';
 import {OrganizationSwitcher} from '@/features/organizations/organization-switcher';
+import {UpdateNotice} from '@/features/release/update-notice';
 import {useJobs} from '@/features/jobs/jobs-context';
 import {GROUPS, HOME_PATH, pagesFor} from '../routes';
 import {BrandMark} from './brand';
@@ -28,6 +29,7 @@ export function Navigation({onNavigate}: {onNavigate?: () => void}) {
           ))}
         </nav>
       </div>
+      <UpdateNotice onNavigate={onNavigate} />
       <div className="mx-3 shrink-0 border-t border-border py-2">
         <AccountMenu onNavigate={onNavigate} />
       </div>

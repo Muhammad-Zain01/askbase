@@ -24,6 +24,11 @@ See the [engineering checklist](PROCESS.md) for code review, testing and verific
   can publish a stable GitHub Release and versioned GHCR image. CI checks the merged commit,
   image startup and restart, and upgrades from the previous versioned schema. Published
   migrations are append-only. Customer installations remain operator-controlled.
+- An installation asks GitHub for the latest stable release at most once a day, while an owner or admin uses the workspace.
+  The request carries no installation details, and a failure shows nothing. Owners and admins see a notice in the sidebar for a newer
+  release, which stays closed in that browser until a later release, and find the running version and any update in
+  the account menu. The drawer shows the release notes and the update command. AskBase never updates itself. Members
+  and visitors see none of this. `ASKBASE_UPDATE_CHECK=off` stops the request.
 
 ## Goals
 

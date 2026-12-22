@@ -23,6 +23,7 @@ from app.routers.member_router import router as member_router
 from app.routers.openai_router import router as openai_router
 from app.routers.organization_router import router as organization_router
 from app.routers.rag_router import router as rag_router
+from app.routers.release_router import router as release_router
 from app.routers.version_router import router as version_router
 from app.routers.session_router import router as session_router
 from app.routers.settings_router import router as settings_router
@@ -54,7 +55,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     for router in (
         tool_router, auth_router, member_router, organization_router, rag_router, session_router,
         dashboard_router, conversation_router, settings_router, version_router, assistant_router, channel_router, channel_webhook_router, history_router,
-        evaluation_router, source_router, jobs_router, visitor_router, openai_router,
+        evaluation_router, source_router, jobs_router, visitor_router, openai_router, release_router,
     ):
         app.include_router(router)
     serve_frontend(app, config.frontend_dir)

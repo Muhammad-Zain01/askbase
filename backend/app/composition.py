@@ -52,6 +52,7 @@ from app.services.model_service import ModelService
 from app.services.organization_service import OrganizationService
 from app.services.rag_service import RagService
 from app.services.ragas_service import RagasService
+from app.services.release_service import ReleaseService
 from app.services.version_service import VersionService
 from app.services.version_tools import ToolFreezer
 from app.services.retrieval_service import RetrievalService
@@ -192,6 +193,7 @@ class ApiServices:
     updates: VisitorUpdates
     visitor_limit: RateLimiter
     chat_pool: ChatPool
+    releases: ReleaseService
 
 
 @asynccontextmanager
@@ -229,4 +231,5 @@ async def api_services(config: Settings) -> AsyncGenerator[ApiServices, None]:
             updates=updates,
             visitor_limit=visitor_limit,
             chat_pool=pool,
+            releases=ReleaseService(config.update_check),
         )

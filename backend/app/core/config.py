@@ -43,6 +43,8 @@ class Settings:
     login_rate_limit: int = 10
     # Days the sign-in audit trail is kept.
     sign_in_audit_days: int = 90
+    # Ask GitHub once a day for a newer release. Off unless the environment is read, so tests never call out.
+    update_check: bool = False
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -55,6 +57,10 @@ class Settings:
             if not value.isascii() or not value.isdigit() or int(value) < 1:
                 raise ValueError(f"{name} must be a positive integer.")
             return int(value)
+
+        update_check = (os.getenv("ASKBASE_UPDATE_CHECK") or "on").strip().lower()
+        if update_check not in ("on", "off"):
+            raise ValueError("ASKBASE_UPDATE_CHECK must be on or off.")
 
         database_url = os.getenv("DATABASE_URL")
         if not database_url:
@@ -79,6 +85,7 @@ class Settings:
             session_days=positive_int("SESSION_DAYS", cls.session_days),
             login_rate_limit=positive_int("LOGIN_RATE_LIMIT", cls.login_rate_limit),
             sign_in_audit_days=positive_int("SIGN_IN_AUDIT_DAYS", cls.sign_in_audit_days),
+            update_check=update_check == "on",
             data_dir=Path(os.getenv("DATA_DIR") or cls.data_dir).resolve(),
             public_url=os.getenv("ASKBASE_PUBLIC_URL", "").strip().rstrip("/"),
         )
