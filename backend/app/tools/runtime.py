@@ -8,7 +8,7 @@ from pydantic import BaseModel
 
 from app.agent_events.wire import Events
 from app.core.target import Target
-from app.schemas.rag import Citation, EvidenceKind, RetrievalTrace, RetrievedPassage
+from app.schemas.rag import Citation, EvidenceKind, FormField, Person, RetrievalTrace, RetrievedPassage
 from app.schemas.settings import PipelineSettings
 from app.schemas.web import MAX_CALLS
 from app.services.retrieval_service import RetrievalService
@@ -34,6 +34,8 @@ class Operation:
     budgets: tuple[str, ...] = ()
     label: str | None = None
     complete_rows: bool = False
+    # The fields a web chat can show when the user has not given this tool's values.
+    form: list[FormField] | None = None
 
 
 @dataclass
@@ -65,9 +67,14 @@ class Turn:
     channel_id: str | None = None
     # The channel's own instructions, appended after the version's. They never replace them.
     channel_instructions: str = ""
+    # Whether visitors may see the sources. Off, a channel's prompt asks for no source list under the reply.
+    show_sources: bool = True
+    # Who wrote the message, when the channel knows. A tool may use these details as if the message stated them.
+    person: Person | None = None
     evidence_limit: int = MAX_EVIDENCE_BYTES
     # A request that changes data left this turn, so the turn may not end as a plain failure or "no answer".
     write_sent: bool = False
+    writes_unknown: int = 0  # sent, and not answered with success
     web_urls: dict[str, None] = field(default_factory=dict)
     ids: dict[tuple[str, str], int] = field(default_factory=dict)
     evidence: dict[tuple[str, str], Citation] = field(default_factory=dict)

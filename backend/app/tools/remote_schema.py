@@ -48,11 +48,11 @@ def input_model(schema: dict, *, nullable_defaults=False) -> type[BaseModel]:
             require(all(isinstance(k, str) and k in properties for k in required) and len(set(required)) == len(required))
             fields = {}
             for key, child in properties.items():
-                require(isinstance(key, str) and re.fullmatch("[a-zA-Z][a-zA-Z0-9_]{0,39}", key)
+                require(isinstance(key, str) and re.fullmatch(r"(?=.{1,40}$)[a-zA-Z][a-zA-Z0-9_]*(\.[a-zA-Z][a-zA-Z0-9_]*)*", key)
                         and not key.startswith("model_") and not hasattr(BaseModel, key)
                         and (nullable_defaults or key.lower() not in UNSAFE))
                 field = parse(child, level + 1)
-                if key not in required and nullable_defaults:
+                if key not in required:
                     field = field | None
                 fields[key] = (field, Field(... if key in required else None))
             base = create_model("RemoteInput" + str(count), __config__=CONFIG, **fields)

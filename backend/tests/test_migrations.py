@@ -248,7 +248,7 @@ def test_supabase_upgrade_and_rollback_preserve_existing_connectors():
         with pytest.raises(RuntimeError, match="definitions remain"):
             migrate_to(engine, "pg_0006", downgrade=True)
         with engine.connect() as db:
-            assert db.exec_driver_sql("select version_num from alembic_version").scalar() == "pg_0011"
+            assert db.exec_driver_sql("select version_num from alembic_version").scalar() == "pg_0012"
 
 
 def test_remote_upgrade_separates_identity_without_rewriting_pins():
@@ -279,3 +279,25 @@ def test_remote_upgrade_separates_identity_without_rewriting_pins():
                     assert definitions[identifier]["upstream"] == inventory[name]
                     ids.add(identifier)
             assert len(ids) == 4
+
+
+def test_exchange_steps_upgrade_keeps_saved_answers():
+    with isolated_schema(initialize=False) as engine:
+        migrate_to(engine, "pg_0011")
+        saved = "select id, answer, sources::text from visitor_exchanges order by id"
+        with engine.begin() as db:
+            db.exec_driver_sql("""
+                insert into organizations (id,name,created_at,updated_at) values ('a','A','t','t'),('b','B','t','t');
+                insert into visitor_exchanges (id,org_id,conversation_id,version,question,answer,status,sources,
+                                               channel_kind,created_at)
+                select 'e' || id, id, 'c', 1, 'Q', 'A [1]', 'answered', '[{"filename":"policy.md"}]', 'web', 't'
+                from organizations
+            """)
+            before = db.exec_driver_sql(saved).all()
+        migrate(engine)
+        with engine.connect() as db:
+            assert db.exec_driver_sql(saved).all() == before
+            assert db.exec_driver_sql("select steps from visitor_exchanges").scalars().all() == [[], []]
+        migrate_to(engine, "pg_0011", downgrade=True)
+        with engine.connect() as db:
+            assert db.exec_driver_sql(saved).all() == before

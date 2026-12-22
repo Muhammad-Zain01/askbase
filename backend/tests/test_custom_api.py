@@ -9,13 +9,15 @@ from unittest.mock import MagicMock, patch
 
 import httpx
 import pytest
-from langchain_core.tools import ToolException
+from langchain_core.tools import ToolException, tool
+from langchain_core.utils.function_calling import convert_to_openai_tool
 from pydantic import ValidationError
 
 from api_fixture import KEY, PATH, PUBLIC, TOKEN, FakeApi, api_input, saved
 from app.core.errors import ServiceError
 from app.services.website_crawler import public_addresses
 from app.tools import api_request, remote
+from app.tools.remote_schema import input_model
 
 
 def call(**changes):
@@ -163,7 +165,7 @@ def operation(question="Add the note Gate code 1234 to order 42, priority 2", **
     service = MagicMock()
     service.connectors.check.return_value = item
     service.providers.decrypt.return_value = json.dumps(headers)
-    turn = SimpleNamespace(events=None, org_id="o", user_id="u", write_sent=False)
+    turn = SimpleNamespace(events=None, org_id="o", user_id="u", write_sent=False, writes_unknown=0, person=None)
     service.turn = turn
     return remote.remote_operation(turn, service, item, choice, question), service
 
@@ -347,6 +349,111 @@ def test_a_url_that_resolves_to_a_private_or_metadata_address_is_refused_before_
     assert api.requests == []
 
 
+def test_only_a_listed_service_on_this_computer_is_reached_over_http_or_a_custom_port(monkeypatch):
+    local = "http://localhost:3001/rest/companies"
+    with pytest.raises((ServiceError, ValueError)):
+        api_request.template(local)
+    # Naming another private address does not open it.
+    monkeypatch.setenv("ASKBASE_LOCAL_SERVICES", "http://localhost:3001, http://10.0.0.5:3001")
+    assert api_request.template(local)[0] == local
+    for other in ("http://localhost:3002/x", "http://10.0.0.5:3001/x", "http://127.0.0.1:3001/x"):
+        with pytest.raises((ServiceError, ValueError)):
+            api_request.template(other)
+    api = FakeApi()
+    with patch("app.tools.outbound.public_addresses", side_effect=AssertionError), patch(
+        "app.tools.outbound.httpx.AsyncHTTPTransport", side_effect=lambda **_: httpx.MockTransport(api)
+    ):
+        call(url="http://localhost:3001/orders/{number}/notes")
+    assert str(api.requests[0].url).startswith("http://127.0.0.1:3001/orders/")
+    assert api.requests[0].headers["host"] == "localhost:3001"
+
+
+def test_a_dotted_body_parameter_is_sent_nested():
+    names = ["name.firstName", "name.lastName", "emails.primaryEmail"]
+    definition = remote.api_definition(api_input(
+        url="https://api.example.org/people", body=names, query=[], parameters=dict.fromkeys(names, "string")))["request"]
+    args = input_model(definition["parameters"]).model_validate(
+        {"name.firstName": "Ada", "name.lastName": "Lovelace", "emails.primaryEmail": "ada@example.org"}
+    ).model_dump(exclude_none=True)
+    assert api_request.build(definition["request"], args)[2] == {
+        "name": {"firstName": "Ada", "lastName": "Lovelace"}, "emails": {"primaryEmail": "ada@example.org"}}
+
+
+@pytest.mark.parametrize("changes", [
+    dict(body=["name", "name.firstName"], query=[], parameters={"name": "string", "name.firstName": "string"}),
+    dict(body=[], query=["name.firstName"], parameters={"name.firstName": "string"}),
+    dict(body=["name..first"], query=[], parameters={"name..first": "string"}),
+])
+def test_a_dotted_name_that_has_no_one_place_in_the_body_is_refused(changes):
+    with pytest.raises(ValidationError):
+        api_input(url="https://api.example.org/people", **changes)
+
+
+def test_a_star_shares_the_whole_reply_but_never_a_secret_or_an_oversized_one():
+    read = dict(method="GET", body=[], query=["title", "priority"], fields=["*"],
+                sample={"number": 1, "title": "x", "priority": 1})
+    reply = {"data": {"people": [{"name": {"firstName": "Ada"}}]}}
+    with FakeApi(httpx.Response(200, json=reply)).serving():
+        assert call(**read) == reply
+    for refused in ({"data": {"echo": TOKEN}}, {"data": "x" * 9000}):
+        with FakeApi(httpx.Response(200, json=refused)).serving(), pytest.raises(ServiceError):
+            call(**read)
+    with pytest.raises(ValidationError):
+        api_input(fields=["*", "status"])
+
+
+def test_a_manual_test_shows_the_whole_reply_and_what_the_assistant_gets():
+    definition, headers = saved()
+    args = {"number": 42, "title": "t", "priority": 1}
+    for reply, shared, problem in (
+        (httpx.Response(201, json={"status": "ok", "other": 1}), {"status": "ok"}, None),
+        (httpx.Response(400, json={"error": "email taken"}), None, "refused"),
+    ):
+        api = FakeApi(reply)
+        with api.serving():
+            result = asyncio.run(remote.probe(definition, headers, args, lambda: None))
+        assert result["reply"] == reply.json() and result["shared"] == shared and len(api.requests) == 1
+        assert (result["problem"] is None) if problem is None else problem in result["problem"]
+        assert result["sent"]["body"] == {"title": "t", "priority": 1}
+        assert TOKEN not in json.dumps(result) and KEY not in json.dumps(result)
+    with FakeApi(httpx.Response(200, json={"echo": TOKEN})).serving():
+        result = asyncio.run(remote.probe(definition, headers, args, lambda: None))
+    assert result["reply"] is None and TOKEN not in json.dumps(result)
+
+
+def test_an_optional_parameter_is_sent_only_when_it_has_a_value():
+    op, _ = operation("Add the note Gate to order 42", optional=["priority"])
+    assert op.schema.model_json_schema()["required"] == ["number", "title"]
+    for extra in ({}, {"priority": None}):
+        args = op.schema.model_validate({"number": 42, "title": "Gate", **extra})
+        assert op.identity(args) and remote.given(args) == {"number": 42, "title": "Gate"}
+    with pytest.raises(ToolException):
+        op.identity(op.schema.model_validate({"number": 42, "title": "Gate", "priority": 9}))
+    with pytest.raises(ValidationError):
+        op.schema.model_validate({"number": 42})
+    with pytest.raises(ValidationError):
+        api_input(optional=["number"])
+
+
+def test_the_model_is_shown_every_dotted_parameter_and_its_call_is_sent_nested():
+    names = ["name.firstName", "emails.primaryEmail"]
+    op, _ = operation("Create Ada with ada@example.org", url="https://api.example.org/people", body=names, query=[],
+                      parameters=dict.fromkeys(names, "string"))
+
+    @tool(op.name, args_schema=op.schema, description="d")
+    def bound(**kwargs):
+        return ""
+
+    shown = convert_to_openai_tool(bound)["function"]["parameters"]
+    assert set(shown["properties"]) == set(shown["required"]) == {"name_firstName", "emails_primaryEmail"}
+    args = op.schema.model_validate({"name_firstName": "Ada", "emails_primaryEmail": "ada@example.org"})
+    assert op.identity(args)
+    api = FakeApi(httpx.Response(201, json={"status": "ok"}))
+    with api.serving():
+        asyncio.run(op.execute(args))
+    assert json.loads(api.requests[0].content) == {"name": {"firstName": "Ada"}, "emails": {"primaryEmail": "ada@example.org"}}
+
+
 def test_a_read_over_the_size_cap_is_refused():
     api = FakeApi(httpx.Response(200, json={"status": "x" * 600_000}))
     with api.serving(), pytest.raises(ServiceError):
@@ -483,13 +590,13 @@ def test_a_write_that_was_sent_marks_the_turn_and_a_later_check_cannot_fail_it()
     assert hit.text == '{"status": "Added"}' and turn.write_sent
 
 
-@pytest.mark.parametrize("outcome", [ServiceError(502, "The model returned an invalid answer."), RuntimeError("x"), "no_answer", "conversation"])
+@pytest.mark.parametrize("outcome", [ServiceError(502, "The model returned an invalid answer."), RuntimeError("x"), "no_answer", "conversation", "answered"])
 def test_a_turn_that_fails_after_a_write_says_the_change_may_have_been_made(outcome):
     from app.schemas.rag import ChatResponse
     from app.services import rag_service
 
     async def answer(self, request, turn):
-        turn.write_sent = True
+        turn.write_sent, turn.writes_unknown = True, 1
         if isinstance(outcome, Exception):
             raise outcome
         return ChatResponse(answer="No.", status=outcome), None
@@ -497,6 +604,46 @@ def test_a_turn_that_fails_after_a_write_says_the_change_may_have_been_made(outc
     with patch.object(rag_service.RagService, "answer_turn", answer):
         response, _ = asyncio.run(rag_service.RagService.run(rag_service.RagService.__new__(rag_service.RagService), None, SimpleNamespace()))
     assert (response.answer, response.status, response.citations) == (rag_service.CHANGE_UNCONFIRMED, "conversation", [])
+
+
+def test_a_reply_about_an_accepted_write_is_shown_as_the_model_wrote_it():
+    from app.schemas.rag import ChatResponse
+    from app.services import rag_service
+
+    async def answer(self, request, turn):
+        return ChatResponse(answer="Saved.", status="conversation"), None
+
+    with patch.object(rag_service.RagService, "answer_turn", answer):
+        service = rag_service.RagService.__new__(rag_service.RagService)
+        response, _ = asyncio.run(service.run(None, SimpleNamespace(write_sent=True, writes_unknown=0)))
+    assert response.answer == "Saved."
+
+
+def test_the_same_request_is_one_call_whether_an_optional_value_is_empty_or_left_out():
+    op, _ = operation(optional=["title"])
+    left_out, empty = ({"number": 42, "priority": 2}, {"number": 42, "priority": 2, "title": ""})
+    assert op.identity(op.schema.model_validate(left_out)) == op.identity(op.schema.model_validate(empty))
+    filled = {**left_out, "title": "Gate code 1234"}
+    assert op.identity(op.schema.model_validate(filled)) != op.identity(op.schema.model_validate(left_out))
+
+
+def test_no_write_follows_one_whose_outcome_is_unknown():
+    op, service = operation()
+    args = op.schema.model_validate({"number": 42, "title": "Gate code 1234", "priority": 2})
+    with FakeApi(httpx.Response(500)).serving(), pytest.raises(ServiceError):
+        asyncio.run(op.execute(args))
+    assert service.turn.writes_unknown == 1
+    with pytest.raises(ServiceError, match="may have been made"):
+        op.identity(args)
+
+
+def test_a_refused_write_reports_only_the_status():
+    op, service = operation()
+    args = op.schema.model_validate({"number": 42, "title": "Gate code 1234", "priority": 2})
+    with FakeApi(httpx.Response(400, json={"error": "private detail"})).serving(), pytest.raises(ServiceError) as raised:
+        asyncio.run(op.execute(args))
+    assert "HTTP 400" in raised.value.detail and "private detail" not in raised.value.detail
+    assert not service.turn.write_sent
 
 
 def test_a_turn_that_sent_nothing_fails_and_refuses_as_before():

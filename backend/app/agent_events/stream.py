@@ -1,6 +1,7 @@
 """Bridge a synchronous, session-serialized service to an abortable browser stream."""
 
 import asyncio
+import logging
 from concurrent.futures import ThreadPoolExecutor
 from threading import BoundedSemaphore
 
@@ -8,6 +9,8 @@ from fastapi.responses import StreamingResponse
 
 from app.agent_events.wire import Events, frame
 from app.core.errors import PUBLIC_FAILURE, safe_error_message
+
+logger = logging.getLogger(__name__)
 
 
 class ChatPool:
@@ -51,11 +54,18 @@ def stream_turn(execute, *, public: bool, visible: bool, pool: ChatPool):
                     if data.get("retrieval"):
                         data["retrieval"].pop("activity", None)
                     data.pop("activity", None)
+                if data.get("form") is None:
+                    data.pop("form", None)
                 message_id = data.get("message_id") or data["id"]
                 events.finish(message_id, data.pop("answer"), data)
             except asyncio.CancelledError:
                 events.emit("run.cancelled", reason="Stopped")
             except Exception as exc:
+                # The visitor sees a generic message. The operator needs the reason, without any input values.
+                cause = exc.__cause__
+                where = [(e["type"], e["loc"]) for e in cause.errors(include_input=False)] if hasattr(cause, "errors") else ""
+                logger.warning("A chat turn failed: %s: %s %s %s", type(exc).__name__, safe_error_message(exc),
+                               type(cause).__name__ if cause else "", where)
                 message = PUBLIC_FAILURE if public else safe_error_message(exc)
                 events.emit("run.failed", code="answer_failed", message=message)
 

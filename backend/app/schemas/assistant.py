@@ -3,7 +3,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.schemas.channels import ChatAppearance, WidgetAppearance
-from app.schemas.rag import Citation
+from app.schemas.rag import Citation, FormField
 from app.core.providers import provider_model
 
 MAX_RETENTION_DAYS = 3650
@@ -84,8 +84,10 @@ class VisitorAnswer(BaseModel):
     # Names this answer, so the visitor can rate it.
     id: str
     answer: str
-    # answered: grounded in the documents; conversation: a greeting or thanks; no_answer: the documents do not say.
+    # answered: cites its sources; conversation: small talk or about the assistant; no_answer: the sources do not say.
     status: Literal["answered", "conversation", "no_answer"]
     citations: list[Citation]
     # The version the answer came from.
     version: int
+    # The values the reply asks for, on Web chat and Widget only. Submitting them sends an ordinary question.
+    form: list[FormField] | None = None

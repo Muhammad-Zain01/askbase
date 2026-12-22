@@ -1,5 +1,5 @@
 import {expect, it} from 'vitest';
-import {connectionInput, type ApiRows} from './connection-input';
+import {connectionInput, type ApiRows, requestPreview} from './connection-input';
 
 const form = (values: Record<string, string>) => {
   const data = new FormData();
@@ -52,4 +52,29 @@ it.each(['GET', 'POST', 'DELETE'] as const)('uses the connection name for %s whe
 
 it.each(['', 'a,b,', 'nested.name', 'a'.repeat(41), Array.from({length: 21}, (_, i) => 'a' + i).join(',')])('rejects invalid response fields %s', fields => {
   expect(() => connectionInput('api', form({...api, fields}), rows())).toThrow('field names');
+});
+
+it('previews where each named parameter is sent', () => {
+  const row = (id: number, name: string, place: 'body' | 'query', type: 'string' | 'integer' = 'string') => ({id, name, place, type});
+  expect(requestPreview('POST', 'https://api.test/teams/{team}/people',
+    [row(1, 'team', 'body'), row(2, 'email', 'body'), row(3, 'age', 'body', 'integer'), row(4, 'source', 'query'), row(5, '', 'body')],
+  )).toBe('POST https://api.test/teams/{team}/people?source=<source>\n\n{\n  "email": "<email>",\n  "age": <age>\n}');
+  expect(requestPreview('GET', 'https://api.test/orders', [row(1, 'number', 'body')])).toBe('GET https://api.test/orders?number=<number>');
+  expect(requestPreview('POST', 'https://api.test', [row(1, '', 'body')])).toBeNull();
+});
+
+it('nests a dotted body name, and refuses one that has no place in the body', () => {
+  const row = (id: number, name: string) => ({id, name, place: 'body' as const, type: 'string' as const});
+  expect(requestPreview('POST', 'https://api.test/people', [row(1, 'name.firstName'), row(2, 'name.lastName')]))
+    .toBe('POST https://api.test/people\n\n{\n  "name": {\n    "firstName": "<name.firstName>",\n    "lastName": "<name.lastName>"\n  }\n}');
+  const post = (parameters: ApiRows['parameters']) => rows({method: 'POST', parameters});
+  const body = {id: 1, type: 'string' as const, place: 'body' as const};
+  expect(() => connectionInput('api', form({...api, key1: 'name.firstName'}), post([{...body, place: 'query'}]))).toThrow(/dot/);
+  expect(() => connectionInput('api', form({...api, key1: 'name', key2: 'name.firstName'}), post([body, {...body, id: 2}]))).toThrow(/both/);
+});
+
+it('marks a query or body parameter optional, and never a path one', () => {
+  const input = connectionInput('api', form({...api, url: 'https://orders.example.org/x/{id}', key1: 'id', key2: 'city'}),
+    rows({method: 'POST', parameters: [{id: 1, type: 'string', place: 'body', optional: true}, {id: 2, type: 'string', place: 'body', optional: true}]}));
+  expect(input).toMatchObject({optional: ['city']});
 });

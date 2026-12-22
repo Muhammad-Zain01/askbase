@@ -9,7 +9,21 @@ const SourceSchema = z.object({
   source_url: z.string().nullable(),
   page: z.number().int().nullable(),
   chunk: z.number().int(),
+  /** The position in `steps` of the call that found it. Missing on answers saved before calls were recorded. */
+  step: z.number().int().nullish(),
 });
+
+/** One tool call behind an answer, in the shape the chats use for live activity. */
+const StepSchema = z.object({
+  name: z.string(),
+  label: z.string().nullable(),
+  provider: z.string().nullable(),
+  status: z.enum(['complete', 'failed']),
+  count: z.number().int().nullable(),
+  elapsed: z.number().int().nullable(),
+}).transform(({name, label, provider, status, count, elapsed}) => ({
+  name, status, input: {label: label ?? undefined, provider: provider ?? undefined}, count: count ?? undefined, elapsed: elapsed ?? undefined,
+}));
 
 /** The kind of door a visitor's question came through. Matches `channels` kinds on the backend and outlives the channel. */
 const ChannelSchema = z.enum(['web', 'widget', 'api', 'slack', 'gmail']);
@@ -29,6 +43,7 @@ const ExchangeSchema = z
     status: z.enum(['pending', 'answered', 'conversation', 'no_answer']),
     unanswered: z.boolean(),
     sources: z.array(SourceSchema),
+    steps: z.array(StepSchema),
     feedback: z.enum(['up', 'down']).nullable(),
     promoted_case_id: z.string().nullable(),
     created_at: z.string(),
@@ -47,6 +62,8 @@ const ExchangeSchema = z
     /** True when the documents did not answer the question. */
     unanswered: row.unanswered,
     sources: row.sources,
+    /** The tool calls in order. Empty when there were none, they were not recorded, or activity is hidden. */
+    steps: row.steps,
     feedback: row.feedback,
     /** The evaluation question made from this one, while it exists. */
     promotedCaseId: row.promoted_case_id,

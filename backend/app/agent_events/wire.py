@@ -46,7 +46,12 @@ class Events:
         self.run = uuid4().hex
         self.phase = uuid4().hex
         self.sequence = 0
+        # What this run's audience may see. Empty when activity is hidden from it.
         self.activity = []
+        # Every call in order for the organization's own records, whatever the audience may see. No arguments or results.
+        self.steps: list[dict] = []
+        # The step that first supplied each piece of evidence, by its citation ID.
+        self.found_in: dict[int, int] = {}
         self.usage: dict[str, int] | None = None
         self.stopped = Event()
         self.task = None
@@ -89,23 +94,23 @@ class Events:
     def observer(self):
         @wrap_tool_call
         async def observe(request, handler):
-            if not self.visible or request.tool is None:
+            if request.tool is None:
                 return await handler(request)
             name = request.tool.name
-            data = {}
-            if not self.public:
-                metadata = request.tool.metadata or {}
-                if label := metadata.get("label"):
-                    data["label"] = label
-                if provider := metadata.get("provider"):
-                    data["provider"] = provider
-            # Local opaque IDs prevent provider-generated IDs leaking private input.
-            call = dict(name="knowledge" if self.public else name, input=data, toolCallId=uuid4().hex)
-            item = dict(**call, status="running")
-            self.activity.append(item)
-            self.emit("tool.called", toolCall=call)
-            label = PROGRESS.get(name, data.get("label", "Using tool"))
-            self.emit("tool.progress", toolCallId=call["toolCallId"], content=[{"type": "text", "text": label}])
+            metadata = request.tool.metadata or {}
+            details = {key: metadata[key] for key in ("label", "provider") if metadata.get(key)}
+            step = dict(name=name, **details, status="running")
+            number = len(self.steps)
+            self.steps.append(step)
+            if self.visible:
+                data = {} if self.public else details
+                # Local opaque IDs prevent provider-generated IDs leaking private input.
+                call = dict(name="knowledge" if self.public else name, input=data, toolCallId=uuid4().hex)
+                item = dict(**call, status="running")
+                self.activity.append(item)
+                self.emit("tool.called", toolCall=call)
+                label = PROGRESS.get(name, data.get("label", "Using tool"))
+                self.emit("tool.progress", toolCallId=call["toolCallId"], content=[{"type": "text", "text": label}])
             started = perf_counter()
             success = False
             try:
@@ -113,17 +118,19 @@ class Events:
                 success = result.status == "success"
                 return result
             finally:
-                item["status"] = "complete" if success else "failed"
-                if not self.public:
-                    item["elapsed"] = round((perf_counter() - started) * 1000)
-                if success:
-                    output = {}
-                    if not self.public and isinstance(result.content, str):
-                        output["count"] = len(json.loads(result.content))
-                        output["elapsed"] = item["elapsed"]
-                        item.update(output)
-                    self.emit("tool.completed", result={**call, "output": output})
-                else:
-                    self.emit("tool.failed", error={**call, "error": "Tool execution failed."})
+                step["status"] = "complete" if success else "failed"
+                step["elapsed"] = round((perf_counter() - started) * 1000)
+                if success and isinstance(result.content, str):
+                    supplied = [row["id"] for row in json.loads(result.content)]
+                    step["count"] = len(supplied)
+                    for identifier in supplied:
+                        self.found_in.setdefault(identifier, number)
+                if self.visible:
+                    output = {} if self.public else {key: step[key] for key in ("count", "elapsed") if key in step}
+                    item.update(output, status=step["status"])
+                    if success:
+                        self.emit("tool.completed", result={**call, "output": output})
+                    else:
+                        self.emit("tool.failed", error={**call, "error": "Tool execution failed."})
 
         return observe

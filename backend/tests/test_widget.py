@@ -78,7 +78,7 @@ class WidgetTests(AssistantCase):
         launcher = public + "/launcher"
         link = {"label": "Help", "url": "https://example.org/faq?a=1#help"}
         common = {"header": "solid", "icon": "chat", "color": "teal", "links": [link]}
-        style = dict(common, side="left", shape="circle")
+        style = dict(common, side="left", shape="circle", spacing=24, button_radius=12, panel_radius=20)
         config = {"appearance": style, "header_title": "Shop help"}
         other = self.base_of(self.create_org("Other"))
         assert self.client.patch(f"{other}/channels/{self.channel_id('widget')}", json={"config": config}).status_code == 404
@@ -91,14 +91,24 @@ class WidgetTests(AssistantCase):
                                                   "autofocus": True, "show_sources": True}
         response = self.client.get(launcher)
         assert response.headers["access-control-allow-origin"] == "*"
-        assert response.json() == {key: style[key] for key in ("color", "icon", "side", "shape")}
+        sizes = ("spacing", "button_radius", "panel_radius")
+        assert response.json() == {key: style[key] for key in ("color", "icon", "side", "shape", *sizes)}
         self.client.patch(web, json={"config": {"appearance": common, "welcome": "Hello!"}}).raise_for_status()
         self.client.patch(web, json={"config": {"title": "Web"}}).raise_for_status()
         assert self.client.get(self.public()).json() == {"name": "Web", "welcome": "Hello!", "appearance": common,
                                                        "show_sources": True}
         assert self.client.get(launcher.replace(self.channel_id("widget"), self.channel_id("web"))).json() == {}
         assert self.client.patch(web, json={"config": {"appearance": style}}).status_code == 422
-        for invalid in ({"color": "url(evil)"}, {"side": "center"}, {"icon": "<svg>"}, {"shape": "large"},
+        custom = dict(style, color="#ffd400")
+        self.client.patch(widget, json={"config": {"appearance": custom}}).raise_for_status()
+        assert self.client.get(launcher).json()["color"] == self.client.get(public).json()["appearance"]["color"] == "#ffd400"
+        self.client.patch(web, json={"config": {"appearance": dict(common, color="#ffd400")}}).raise_for_status()
+        assert self.client.get(self.public()).json()["appearance"]["color"] == "#ffd400"
+        self.client.patch(widget, json={"config": {"appearance": style}}).raise_for_status()
+        for invalid in ({"color": "url(evil)"}, {"color": "#fff"}, {"color": "#FFD400"}, {"color": "#ffd400\n"},
+                        {"color": "#ffd400;top:0"}, {"color": "red"}, {"color": ""}, {"side": "center"}, {"icon": "<svg>"}, {"shape": "large"},
+                        {"spacing": 65}, {"spacing": -1}, {"button_radius": 21}, {"panel_radius": 33},
+                        {"spacing": "16px"}, {"panel_radius": 1.5}, {"button_radius": True}, {"spacing": None},
                         {"links": [link] * 3}, {"links": [dict(link, label="  ")]}, {"css": "body {}"}):
             assert self.client.patch(widget, json={"config": {"appearance": {**style, **invalid}}}).status_code == 422
         for url in ("http://example.org", "javascript:alert(1)", "//example.org", "https://u:p@a.com",
@@ -110,5 +120,13 @@ class WidgetTests(AssistantCase):
         saved = self.client.patch(widget, json={"config": {"appearance": hidden}}).json()
         assert saved["config"]["appearance"]["links"] == [link]
         assert self.client.get(public).json()["appearance"]["links"] == []
+        # A widget saved before the sizes existed keeps its look, without a migration.
+        with self.database() as db:
+            for size in sizes:
+                db.execute("UPDATE channels SET config = jsonb_set(config::jsonb, '{appearance}', (config::jsonb->'appearance') - %s::text)::json "
+                           "WHERE org_id=%s AND id=%s", (size, self.org_id, self.channel_id("widget")))
+        old = {"spacing": 16, "button_radius": 6, "panel_radius": 6}
+        assert {key: self.client.get(launcher).json()[key] for key in sizes} == old
+        assert {key: self.client.get(public).json()["appearance"][key] for key in sizes} == old
         self.client.patch(widget, json={"enabled": False}).raise_for_status()
         assert self.client.get(launcher).json() == {}

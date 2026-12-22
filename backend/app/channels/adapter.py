@@ -17,10 +17,13 @@ class Inbound:
     text: str
     # True for messages written by a bot, including this assistant.
     bot: bool = False
-    # What the reply needs besides the thread key (email: recipient, subject and message ids). Stored with the delivery.
+    # What the reply needs besides the thread key (email: recipient and their name, subject and message ids). Stored with
+    # the delivery.
     reply: dict | None = None
     # A mailbox channel's position once this message is handled, so a check that stops midway resumes after it.
     cursor: dict | None = None
+    # The addresses an email was written to (To, then Cc), lowercased. Empty for other channels.
+    recipients: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

@@ -8,7 +8,8 @@
     const shadow = host.attachShadow({mode: 'open'});
     const style = document.createElement('style');
     style.textContent = `
-      :host { position: fixed; right: 16px; bottom: 16px; z-index: 2147483000; }
+      :host { --askbase-spacing: 16px; --askbase-gap: min(var(--askbase-spacing), max(16px, 5vw));
+        position: fixed; right: var(--askbase-gap); bottom: var(--askbase-gap); z-index: 2147483000; }
       button { padding: 0; display: grid; place-items: center; margin-left: auto; border: 1px solid #18181b;
         border-radius: 6px; width: 40px; height: 40px; background: #18181b; color: white; cursor: pointer;
         box-shadow: inset 0 1px 0 #ffffff1f, 0 1px 2px #18181b40; }
@@ -20,7 +21,8 @@
       }
       button svg { width: 18px; height: 18px; }
       button:focus-visible { outline: 2px solid #3b6ae080; outline-offset: 2px; }
-      iframe { display: block; width: min(390px, calc(100vw - 32px)); height: min(560px, calc(100dvh - 76px));
+      iframe { display: block; width: min(390px, calc(100vw - 2 * var(--askbase-gap)));
+        height: min(560px, calc(100dvh - 60px - var(--askbase-gap)));
         margin-bottom: 8px; border: 1px solid #ececee; border-radius: 6px;
         background: white; box-shadow: 0 8px 24px #10122026; }
       iframe[hidden] { display: none; }
@@ -33,12 +35,20 @@
     const button = document.createElement('button');
     button.type = 'button';
     button.setAttribute('aria-controls', frame.id);
-    // Only local constants can reach styles and SVG, even for a malformed launcher response.
+    // Only local constants, checked #rrggbb colors and bounded sizes reach styles, even for a malformed response.
     const colors = {indigo: '#4f46e5', blue: '#1d4ed8', teal: '#0f766e', plum: '#7e22ce', ink: '#18181b'};
     const paths = {
       chat: 'M21 11.5a7.5 7.5 0 0 1-7.5 7.5H7l-4 3V11.5A7.5 7.5 0 0 1 10.5 4h3a7.5 7.5 0 0 1 7.5 7.5Z',
       support: 'M3 14v-2a9 9 0 0 1 18 0v6q0 3-3 3h-5M3 12h4v6H5q-2 0-2-2Z M21 12h-4v6h4',
       help: 'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M9 9a3 3 0 1 1 5 2q-2 1-2 3m0 3h.01',
+    };
+    // Match features/visitor/chat-theme.ts: white on a dark color, black on a light one.
+    const foreground = (hex) => {
+      const [r, g, b] = [1, 3, 5].map((at) => {
+        const part = parseInt(hex.slice(at, at + 2), 16) / 255;
+        return part <= 0.04045 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4;
+      });
+      return 1.05 / (0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05) >= 4.5 ? '#ffffff' : '#000000';
     };
     let closedIcon = paths.chat;
     const renderButton = () => {
@@ -82,17 +92,24 @@
     // connect-src keep the default launcher and still load the configured chat inside the frame.
     fetch(`${origin}/api/v1/public/widgets/${assistant}/launcher`, {credentials: 'omit', referrerPolicy: 'no-referrer'})
       .then(response => response.ok ? response.json() : {})
-      .then(({color, icon, shape, side}) => {
-        if (Object.hasOwn(colors, color)) {
-          button.style.backgroundColor = colors[color];
-          button.style.borderColor = colors[color];
+      .then(({color, icon, shape, side, spacing, button_radius: buttonRadius, panel_radius: panelRadius}) => {
+        const size = (value, max) => Number.isInteger(value) && value >= 0 && value <= max;
+        const fill = Object.hasOwn(colors, color) ? colors[color] : /^#[0-9a-f]{6}$/.test(color) ? color : null;
+        if (fill) {
+          button.style.backgroundColor = fill;
+          button.style.borderColor = fill;
+          button.style.color = foreground(fill);
         }
         if (side === 'left') {
-          host.style.left = '16px';
+          host.style.left = 'var(--askbase-gap)';
           host.style.right = 'auto';
           button.style.marginLeft = '0';
         }
+        // On a narrow screen the gap stays small, so the chat keeps its width.
+        if (size(spacing, 64)) host.style.setProperty('--askbase-spacing', `${spacing}px`);
+        if (size(panelRadius, 32)) frame.style.borderRadius = `${panelRadius}px`;
         if (shape === 'circle') button.style.borderRadius = '50%';
+        else if (size(buttonRadius, 20)) button.style.borderRadius = `${buttonRadius}px`;
         if (Object.hasOwn(paths, icon)) closedIcon = paths[icon];
         renderButton();
       })

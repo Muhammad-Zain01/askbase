@@ -5,9 +5,9 @@ import {Field, Input} from '@/ui/input';
 import {responseFields} from './connection-input';
 
 /** Include the last typed name on submit even if the user didn't press Enter. */
-export function ResponseFields({onEdit}: {onEdit: () => void}) {
+export function ResponseFields({onEdit, initial = []}: {onEdit: () => void; initial?: string[]}) {
   const input = useRef<HTMLInputElement>(null);
-  const [tags, setTags] = useState<string[]>([]);
+  const [tags, setTags] = useState<string[]>(initial);
   const [draft, setDraft] = useState('');
   const [error, setError] = useState<string>();
   const value = [...tags, ...(draft.trim() ? [draft] : [])].join(',');
@@ -32,7 +32,7 @@ export function ResponseFields({onEdit}: {onEdit: () => void}) {
 
   return (
     <Field label="Allowed response fields" error={error}
-      info="Press Enter to add a field or paste a comma-separated list. Only top-level text, numbers and booleans are shared.">
+      info="Press Enter to add a field or paste a comma-separated list. Named fields share top-level text, numbers and booleans. * alone shares the whole reply, including any private data in it.">
       {props => (
         <>
           <input type="hidden" name="fields" value={value} />

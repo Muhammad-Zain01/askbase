@@ -10,7 +10,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from email import message_from_bytes, policy
 from email.message import EmailMessage, Message
-from email.utils import formatdate, make_msgid, parseaddr
+from email.utils import formataddr, formatdate, getaddresses, make_msgid, parseaddr
 from html.parser import HTMLParser
 
 from app.channels.adapter import Inbound
@@ -26,6 +26,7 @@ MAX_MESSAGES = 50
 MAX_MESSAGE_BYTES = 256 * 1024
 MAX_SUBJECT = 200
 MAX_REFERENCES = 30
+MAX_NAME = 100
 # Authentication-Results is trusted only from the header Gmail itself added.
 AUTHENTICATOR = "mx.google.com"
 
@@ -35,6 +36,7 @@ REFUSED = "Gmail refused to send the reply."
 
 ADDRESS = re.compile(r"[^\s<>@,;\"()\[\]\\]+@[^\s<>@,;\"()\[\]\\]+")
 MESSAGE_ID = re.compile(r"<[^<>\s]+>")
+CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 COMMENT = re.compile(r"\([^)]*\)")
 AUTOMATED_SENDER = re.compile(r"mailer-daemon|postmaster|no[-_.]?reply|do[-_.]?not[-_.]?reply")
 BULK = {"bulk", "list", "junk"}
@@ -52,6 +54,19 @@ def sender_of(message: Message) -> str:
     """The lowercased From address, or an empty string when there is not exactly one usable address."""
     address = parseaddr(str(message.get("From", "")))[1].strip().lower()
     return address if ADDRESS.fullmatch(address) else ""
+
+
+def name_of(message: Message) -> str | None:
+    """The name the sender's mail program shows, or None. An address in its place is not a name."""
+    name = " ".join(CONTROL.sub(" ", parseaddr(str(message.get("From", "")))[0]).split())[:MAX_NAME]
+    return name if name and "@" not in name else None
+
+
+def recipients_of(message: Message) -> tuple[str, ...]:
+    """The lowercased To and Cc addresses in the order the sender wrote them. Delivery headers are left out: they also
+    name the connected account for mail that was written to one of its other addresses."""
+    headers = [str(value) for name in ("To", "Cc") for value in message.get_all(name, [])]
+    return tuple(dict.fromkeys(address.strip().lower() for _, address in getaddresses(headers) if address.strip()))
 
 
 def automated(message: Message, sender: str) -> bool:
@@ -159,8 +174,8 @@ def parse(raw: bytes, uid: int, validity: int, own: str) -> Inbound:
         chain = list(dict.fromkeys([*references, *([message_id] if message_id else [])]))[-MAX_REFERENCES:]
         return Inbound(
             external_id=external_id, thread_key=thread_key, sender=sender, text=question_of(body_of(message)),
-            reply={"to": sender, "subject": subject_of(message), "message_id": message_id, "references": chain},
-            cursor=cursor,
+            reply={"to": sender, "name": name_of(message), "subject": subject_of(message), "message_id": message_id, "references": chain},
+            cursor=cursor, recipients=recipients_of(message),
         )
     except (ValueError, LookupError, TypeError):
         return ignored
@@ -209,7 +224,11 @@ class GmailAdapter:
             raise ServiceError(502, REFUSED)
         address = credentials["address"]
         email = EmailMessage()
-        email["From"], email["To"], email["Subject"] = address, reply["to"], reply["subject"]
+        # Another address of the account, when the message was written to it. Gmail sends as it only once it is verified
+        # under Send mail as; the envelope stays with the account that signs in.
+        # SMTP never adds the name saved in Gmail, so the channel's own is sent.
+        email["From"] = formataddr((reply.get("from_name") or "", reply.get("from") or address))
+        email["To"], email["Subject"] = reply["to"], reply["subject"]
         email["Date"], email["Message-ID"] = formatdate(localtime=True), make_msgid(domain=address.rpartition("@")[2])
         if reply.get("message_id"):
             email["In-Reply-To"] = reply["message_id"]
@@ -218,7 +237,7 @@ class GmailAdapter:
         email["Auto-Submitted"] = "auto-replied"
         email.set_content(text)
         with self.smtp(credentials) as smtp, self.failing(UNREACHABLE, refused=REFUSED):
-            smtp.send_message(email)
+            smtp.send_message(email, from_addr=address)
 
     @contextmanager
     def imap(self, credentials: dict) -> Iterator[imaplib.IMAP4_SSL]:

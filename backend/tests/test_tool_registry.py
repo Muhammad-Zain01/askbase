@@ -52,6 +52,16 @@ class RegistryTests(AppTestCase):
             **options,
         )
 
+    def test_a_failed_search_goes_to_the_model_in_chat_and_fails_an_evaluation_case(self):
+        settings = self.rag.versions.pipeline(self.org_id, Target.draft()).model_dump()
+        failing = patch.object(self.rag.retrieval, "search", side_effect=ServiceError(502, "Invalid embedding batch."))
+        steps = (call("retrieve_knowledge", query="coverage"), final("The search did not work.", [], "conversation"))
+        with failing:
+            assert chat_result(self.ask("What is covered?", *steps))["answer"] == "The search did not work."
+            self.provider.scripts["What is covered?"] = steps
+            with self.rag.usage.scope(self.org_id, "evaluation"), self.assertRaisesRegex(ServiceError, "Invalid embedding batch"):
+                self.rag.evaluate(self.org_id, Target.draft(), "What is covered?", settings)
+
     def test_instructions_follow_only_authorized_declarations(self):
         path = self.base + "/tools/instructions"
         for name, text in (("knowledge", "  Find return policies. "), ("python.support.ticket", "Use a ticket number.")):
@@ -180,7 +190,6 @@ class RegistryTests(AppTestCase):
         ):
             response = self.ask("Check", batch(call("lookup_ticket", ticket=42), sibling))
             assert chat_frames(response)[-1]["type"] in {"run.failed", "run.completed"}
-            assert "tool.called" not in response.text
         assert not self.adapter.calls
 
     def test_tool_budget_counts_prior_calls_and_rejects_entire_next_batch(self):

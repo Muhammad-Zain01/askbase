@@ -37,11 +37,11 @@ function render(path: string, state?: unknown) {
 const regions = (html: string) => [...html.matchAll(/<section aria-label="([^"]+)"/g)].map((match) => match[1]);
 
 it.each([
-  ['w1', ['Status', 'Version', 'Appearance', 'Name', 'Instructions', 'Hosted page']],
-  ['b1', ['Status', 'Version', 'Appearance', 'Name', 'Instructions', 'Install widget', 'Allowed websites']],
+  ['w1', ['Status', 'Version', 'Name', 'Instructions', 'Appearance', 'Hosted page']],
+  ['b1', ['Status', 'Version', 'Name', 'Instructions', 'Appearance', 'Install widget', 'Allowed websites']],
   ['a1', ['Status', 'Version', 'Name', 'Instructions', 'Endpoint', 'API keys']],
   ['s1', ['Status', 'Version', 'Name', 'Instructions', 'Set up in Slack', 'Allowed people', 'Credentials', 'Connection test']],
-  ['g1', ['Status', 'Version', 'Name', 'Instructions', 'Account', 'Allowed senders', 'Credentials', 'Connection test']],
+  ['g1', ['Status', 'Version', 'Name', 'Instructions', 'Account', 'Addresses to answer', 'Sender name', 'Allowed senders', 'Credentials', 'Connection test']],
 ])('shows the common sections and then those of the kind for %s', (id, expected) => {
   expect(regions(render(`/channels/${id}`))).toEqual(expected);
 });
@@ -51,12 +51,23 @@ it.each([
   ['b1', ['Widget title', 'Welcome message', 'Allowed websites']],
   ['a1', []],
   ['s1', ['Allowed Slack users']],
-  ['g1', ['Allowed senders']],
+  ['g1', ['Your addresses', 'Sender name', 'Allowed senders']],
 ])('marks only optional fields beside their labels on %s', (id, extra) => {
   const html = render(`/channels/${id}`);
   const labels = [...html.matchAll(/<label[^>]*>([^<]+)<\/label><span[^>]*>Optional<\/span>/g)].map((match) => match[1]);
   expect(labels.sort()).toEqual(['Instructions for this channel', ...extra].sort());
   expect(html).not.toContain('Optional.');
+});
+
+it.each([
+  ['w1', ['General', 'Instructions', 'Appearance', 'Share']],
+  ['b1', ['General', 'Instructions', 'Appearance', 'Install']],
+  ['a1', ['General', 'Instructions', 'API access']],
+  ['s1', ['General', 'Instructions', 'Slack']],
+  ['g1', ['General', 'Instructions', 'Gmail']],
+])('splits %s into tabs', (id, expected) => {
+  const tabs = [...render(`/channels/${id}`).matchAll(/role="tab"[^>]*>([^<]+)</g)].map((match) => match[1]);
+  expect(tabs).toEqual(expected);
 });
 
 it('gives every section that saves its own Save button, and none to the rest', () => {
@@ -129,4 +140,28 @@ it('identifies a migrated widget that still serves existing embed codes', () => 
   expect(render('/channels/b1')).not.toContain('Existing embed codes');
   useChannels.mockReturnValue({data: [channel({id: 'b1', kind: 'widget', acceptsLegacyEmbed: true})], reload: vi.fn()});
   expect(render('/channels/b1')).toContain('Existing embed codes');
+});
+
+it('offers the test page, sizes and position for a widget only', () => {
+  const controls = ['Open test page', 'Distance from corner', 'Button roundness', 'Chat box roundness'];
+  const widget = render('/channels/b1');
+  for (const control of controls) {
+    expect(widget).toContain(control);
+    expect(render('/channels/w1')).not.toContain(control);
+  }
+  expect([...widget.matchAll(/aria-valuetext="([^"]+)"/g)].map((match) => match[1])).toEqual(['16 px', '6 px', '6 px']);
+  const appearance = {header: 'plain', icon: 'chat', color: 'blue', links: [], side: 'left', shape: 'circle', spacing: 40, button_radius: 12, panel_radius: 24};
+  useChannels.mockReturnValue({data: [channel({id: 'b1', kind: 'widget', name: 'Shop', appearance})]});
+  expect([...render('/channels/b1').matchAll(/aria-valuetext="([^"]+)"/g)].map((match) => match[1])).toEqual(['40 px', 'Circle', '24 px']);
+});
+
+it('shows the color picker only for a custom color, on a Web chat and a Widget', () => {
+  expect(render('/channels/b1')).not.toContain('Custom color');
+  const appearance = {header: 'plain', icon: 'chat', color: '#ffd400', links: [], side: 'left', shape: 'circle', spacing: 16, button_radius: 6, panel_radius: 6};
+  useChannels.mockReturnValue({data: [channel({id: 'b1', kind: 'widget', name: 'Shop', appearance}), channel({id: 'w1', kind: 'web', name: 'Docs', appearance})]});
+  for (const id of ['b1', 'w1']) {
+    const html = render(`/channels/${id}`);
+    expect(html).toContain('Custom color');
+    expect(html).toMatch(/<input type="color"[^>]*value="#ffd400"/);
+  }
 });

@@ -51,7 +51,7 @@ async function first({page, origin, org, visible, password, checkLayout, failure
   await page.getByText(/All tools are off/).waitFor();
   await page.goto(session);
   await ask(page, 'Hello', /Hello! How can I help/);
-  await ask(page, 'Unsupported fact?', /All tools are off/);
+  await ask(page, 'Unsupported fact?', /find enough information/);
   await page.reload();
   await page.getByText(/Seven days/).first().waitFor();
   await noInspector();
@@ -90,7 +90,7 @@ async function inspect({page, origin, org, upload, visible, checkLayout, send, o
   await ask(page, policy, /30 days/);
   await ask(page, dates, /Seven days/);
   const log = page.getByRole('log');
-  await log.getByRole('button', {name: 'Open source 1: policy.md', exact: true}).click();
+  await log.getByRole('button', {name: /^policy.md/}).click();
   const citation = page.getByRole('dialog', {name: 'policy.md'});
   await citation.getByText(/Similarity measures how closely this passage matches the search/).waitFor();
   await press(citation, 'Close');

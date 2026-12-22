@@ -10,7 +10,13 @@ export default defineConfig({
   },
   server: {
     // Set API_TARGET to use a FastAPI backend running elsewhere.
-    proxy: { '^/(api|v1)(/|$)': process.env.API_TARGET ?? 'http://127.0.0.1:8000' },
+    proxy: {
+      '^/(api|v1)(/|$)': {
+        target: process.env.API_TARGET ?? 'http://127.0.0.1:8000',
+        // Keep this page's Host for the local API, or its origin check refuses writes when ASKBASE_PUBLIC_URL is set.
+        changeOrigin: Boolean(process.env.API_TARGET),
+      },
+    },
   },
   test: {
     include: ['src/**/*.test.{ts,tsx}'],

@@ -20,7 +20,6 @@ from app.repositories.document_repository import DocumentRepository
 from app.repositories.settings_repository import SettingsRepository
 from app.schemas.rag import ChatRequest
 from support import AppTestCase
-from app.services.rag_service import NO_ANSWER
 from tests.version_names import named
 
 
@@ -118,26 +117,26 @@ class PipelineTests(AppTestCase):
 
     def test_empty_and_missing_evidence_paths(self):
         response = self.client.post(f"{self.base}/chat", json={"question": "Anything?"})
-        self.assertEqual({k: chat_result(response)[k] for k in ("answer", "citations")}, {"answer": NO_ANSWER, "citations": []})
+        self.assertEqual({k: chat_result(response)[k] for k in ("answer", "citations")}, {"answer": "No evidence.", "citations": []})
         self.assertEqual([path for path, _ in self.provider.requests], ["/api/v1/chat/completions"] * 2)
         self.upload()
         with patch.object(self.services.vectors, "search", return_value=[]):
             response = self.client.post(f"{self.base}/chat", json={"question": "Anything?"})
-        self.assertEqual(chat_result(response)["answer"], NO_ANSWER)
+        self.assertEqual(chat_result(response)["answer"], "No evidence.")
         self.assertEqual(self.provider.requests[-1][0], "/api/v1/chat/completions")
         response = self.client.post(f"{self.base}/chat", json={"question": "Unknown?"})
-        self.assertEqual({k: chat_result(response)[k] for k in ("answer", "citations")}, {"answer": NO_ANSWER, "citations": []})
+        self.assertEqual({k: chat_result(response)[k] for k in ("answer", "citations")}, {"answer": "No evidence.", "citations": []})
 
     def test_conversation_with_empty_index_and_no_matches(self):
         for question in ("Hi", "Hello", "Thanks"):
             response = self.client.post(f"{self.base}/chat", json={"question": question})
             self.assertEqual(response.status_code, 200, response.text)
-            self.assertEqual(chat_result(response)["answer"], "Hello! How can I help?")
+            self.assertEqual(chat_result(response)["answer"], "Hello! How can I help with your documents?")
             self.assertEqual(chat_result(response)["citations"], [])
         self.upload()
         with patch.object(self.services.vectors, "search", return_value=[]):
             response = self.client.post(f"{self.base}/chat", json={"question": "Hi"})
-        self.assertEqual(chat_result(response)["answer"], "Hello! How can I help?")
+        self.assertEqual(chat_result(response)["answer"], "Hello! How can I help with your documents?")
         self.assertEqual(chat_result(response)["citations"], [])
 
     def test_reupload_with_smaller_chunking_removes_the_obsolete_tail(self):

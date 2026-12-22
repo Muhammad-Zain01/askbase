@@ -25,7 +25,7 @@ export function AppearancePreview(props: PreviewProps) {
       <SheetContent title={props.embedded ? 'Widget preview' : 'Web chat preview'}
         description="Includes unsaved changes. Links and messaging are inactive."
         className={props.embedded ? undefined : 'w-[min(58rem,100%)]'}
-        bodyClassName="bg-background flex flex-col gap-2"
+        bodyClassName={cn('bg-background flex flex-col', props.embedded && 'p-0')}
         footer={<SheetClose asChild><Button variant="outline">Back to editing</Button></SheetClose>}>
         <PreviewBody {...props} />
       </SheetContent>
@@ -40,11 +40,12 @@ function PreviewBody({name, welcome, appearance, embedded, customized}: PreviewP
   const side = appearance.side === 'left' ? 'self-start' : 'self-end';
   const style = customized ? appearance : undefined;
   return (
-    <>
+    <div className="flex min-h-0 flex-1 flex-col gap-2" style={embedded ? {padding: appearance.spacing} : undefined}>
       {assistant.error && <p role="alert" className="text-xs text-danger">Could not load the source visibility setting.</p>}
       {opened && (
         <div className={cn('min-h-64 w-full flex-1 overflow-hidden rounded-sm border border-border bg-surface shadow-xs',
-          embedded && 'mt-auto max-h-[560px] max-w-[390px]', embedded && side)}>
+          embedded && 'mt-auto max-h-[560px] max-w-[390px]', embedded && side)}
+          style={embedded ? {borderRadius: appearance.panel_radius} : undefined}>
           <ChatSurface preview name={name} embedded={embedded} appearance={style}>
             <div className="flex h-full flex-col">
               <div className="flex min-h-0 flex-1 overflow-y-auto px-4 py-5">
@@ -60,11 +61,11 @@ function PreviewBody({name, welcome, appearance, embedded, customized}: PreviewP
       )}
       {embedded && (
         <Button aria-label={opened ? 'Close chat' : 'Open chat'} aria-expanded={opened} onClick={() => setOpened(!opened)}
-          style={chatTheme(appearance.color)} size="icon"
-          className={cn('size-10 [&_svg]:size-[18px]', side, !opened && 'mt-auto', appearance.shape === 'circle' ? 'rounded-full' : 'rounded-sm')}>
+          style={{...chatTheme(appearance.color), borderRadius: appearance.shape === 'circle' ? '50%' : appearance.button_radius}} size="icon"
+          className={cn('size-10 [&_svg]:size-[18px]', side, !opened && 'mt-auto')}>
           {opened ? <X aria-hidden /> : <ChatIcon icon={appearance.icon} />}
         </Button>
       )}
-    </>
+    </div>
   );
 }

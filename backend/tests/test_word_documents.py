@@ -53,7 +53,7 @@ class WordSearchTests(AppTestCase):
         missing = "Do you offer gift wrapping?"
         # The model is scripted. The session, tool calls, returned passages and statuses are real.
         self.provider.scripts[intro] = [{"role": "assistant", "content": json.dumps({
-            "kind": "conversation", "intent": "capabilities", "answer": "", "citation_ids": [],
+            "kind": "conversation", "answer": "Ask me about returns or shipping.", "citation_ids": [],
         })}]
         self.provider.scripts[follow_up] = [
             call("retrieve_knowledge", query="How long are returns accepted?"),
@@ -68,7 +68,7 @@ class WordSearchTests(AppTestCase):
 
         greeting = ask(intro)
         assert greeting["status"] == "conversation" and not greeting["citations"]
-        assert "indexed knowledge" in greeting["answer"] and "30 days" not in greeting["answer"]
+        assert greeting["answer"] == "Ask me about returns or shipping."
         session = greeting["session_id"]
         assert ask("How long are returns accepted?", session)["answer"].startswith("30 days.")
         policy = ask(follow_up, session)

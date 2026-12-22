@@ -9,7 +9,9 @@ import {ChatIcon} from './chat-surface';
 import {useVisitorPresence} from './use-visitor-presence';
 import {RatingButtons} from './rating-buttons';
 import {Alert} from '@/ui/alert';
-import {answerMessage, userMessage} from './visitor-conversation';
+import {ChatForm} from './chat-form';
+import type {FormValues} from './form-message';
+import {answerMessage, userMessage, type VisitorMessage} from './visitor-conversation';
 
 interface WelcomeProps {
   welcome?: string;
@@ -30,8 +32,9 @@ export function ChatWelcome({welcome, name, showSources, icon}: WelcomeProps) {
 
 /** The chat a visitor sees, on the hosted page and in the widget. It asks the version its channel serves and keeps its messages in memory. */
 export function VisitorChat({channel, name, welcome, icon, autofocus, showSources, opened: chatOpened}: WelcomeProps & {channel: VisitorAddress; autofocus?: boolean; opened: boolean}) {
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [messages, setMessages] = useState<VisitorMessage[]>([]);
   const [draft, setDraft] = useState('');
+  const [values, setValues] = useState<FormValues>({});
   const [activity, setActivity] = useState<ChatMessage['activity']>();
   const controller = useRef<AbortController | null>(null);
   useEffect(() => () => controller.current?.abort(), [channel]);
@@ -40,14 +43,19 @@ export function VisitorChat({channel, name, welcome, icon, autofocus, showSource
   const [opened, setOpened] = useState<Citation | null>(null);
   const counter = useRef(0);
   const end = useRef<HTMLDivElement>(null);
+  const log = useRef<HTMLDivElement>(null);
+  const form = pending ? undefined : messages.at(-1)?.form;
   const previousExchangeId = messages.findLast((message) => message.role === 'assistant')?.id;
   useVisitorPresence(channel, previousExchangeId, chatOpened);
 
-  const ask = async () => {
-    const question = draft.trim();
+  /** Sends the question box, or the message a submitted form wrote. Each keeps its own text until it is answered. */
+  const ask = async (submitted?: string) => {
+    const question = submitted ?? draft.trim();
     if (!question || controller.current) return;
     setMessages((current) => [...current, userMessage(`q${counter.current++}`, question)]);
-    setDraft('');
+    if (submitted === undefined) setDraft('');
+    // The form is gone while its message is on its way, so focus stays in the conversation.
+    else log.current?.focus();
     setError(null);
     setActivity(undefined);
     controller.current = new AbortController();
@@ -55,9 +63,10 @@ export function VisitorChat({channel, name, welcome, icon, autofocus, showSource
     try {
       const answer = await askVisitorQuestion(channel, question, {previousExchangeId, signal: controller.current.signal, progress: setActivity});
       setMessages((current) => [...current, answerMessage(answer)]);
+      setValues({});
     } catch (caught) {
       setMessages((current) => current.slice(0, -1));
-      setDraft((current) => current || question);
+      if (submitted === undefined) setDraft((current) => current || question);
       if (!isAbort(caught)) setError(errorMessage(caught));
     } finally {
       controller.current = null;
@@ -73,13 +82,14 @@ export function VisitorChat({channel, name, welcome, icon, autofocus, showSource
           {messages.length === 0 && !pending ? (
             <ChatWelcome name={name} icon={icon} welcome={welcome} showSources={showSources} />
           ) : (
-            <div className="space-y-5" role="log" aria-label="Conversation" aria-live="polite">
+            <div ref={log} tabIndex={-1} className="space-y-5 outline-none" role="log" aria-label="Conversation" aria-live="polite">
               {messages.map((message) => (
                 <MessageView key={message.id} message={message} name={name} onOpenCitation={setOpened} actions={message.role === 'assistant' ? <RatingButtons channel={channel} answerId={message.id} /> : undefined} />
               ))}
               {pending ? <PendingAnswer name={name} activity={activity} /> : null}
             </div>
           )}
+          {form ? <ChatForm key={previousExchangeId} fields={form} values={values} onChange={setValues} onSubmit={(message) => void ask(message)} /> : null}
           {error ? <Alert tone="danger">{error}</Alert> : null}
           <div ref={end} />
         </div>

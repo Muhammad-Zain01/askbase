@@ -48,7 +48,7 @@ export const THEME: Theme = {
   fonts: {heading: SANS, body: SANS, mono: MONO},
 };
 
-/** Visitor-only accents with white foregrounds. The standalone launcher mirrors these presets. */
+/** Visitor-only accents. An owner can also choose a custom color. The standalone launcher mirrors these presets. */
 export const CHAT_COLORS = {
   indigo: THEME.colors.primary,
   blue: '#1d4ed8',
@@ -56,3 +56,6 @@ export const CHAT_COLORS = {
   plum: '#7e22ce',
   ink: '#18181b',
 };
+
+/** What is written on a visitor accent: the first that is easy enough to read on it. */
+export const CHAT_FOREGROUNDS = {light: '#ffffff', dark: '#000000'};

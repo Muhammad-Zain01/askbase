@@ -14,7 +14,8 @@ from app.schemas.assistant import MAX_QUESTION
 from app.services.settings_service import SettingsService
 from app.schemas.channels import (
     CONFIGS, KINDS, MAILBOXES, WEBHOOKED, ApiKeyCreated, ApiKeyResponse, ChannelAdd, ChannelVersion, ChannelResponse,
-    ChannelStatus, ServedChannel, ChannelUpdate, GmailConnect, GmailCredentials, SlackConnect, SlackCredentials, default_config,
+    ChannelStatus, ServedChannel, ChannelUpdate, GmailConnect, GmailCredentials, SlackConnect, SlackCredentials, WidgetAppearance,
+    default_config,
 )
 
 UNAVAILABLE = "This assistant is not available."
@@ -113,11 +114,13 @@ class ChannelService:
         changes = body.model_dump(exclude_unset=True)
         if "config" in changes:
             current = self.channels.get(org_id, channel_id)
-            if current["kind"] == "gmail":  # The address belongs to the connection: only connecting again changes it.
-                changes["config"] = {**changes["config"], "address": current["config"]["address"]}
+            if current["kind"] == "gmail":
+                # Each setting is saved on its own and keeps the others. The address belongs to the connection: only
+                # connecting again changes it.
+                changes["config"] = {**current["config"], **changes["config"], "address": current["config"]["address"]}
             try:
                 kind = current["kind"]
-                changes["config"] = CONFIGS[kind](**changes["config"]).model_dump(exclude_unset=kind in ("widget", "web"))
+                changes["config"] = CONFIGS[kind](**changes["config"]).model_dump(exclude_unset=kind in ("widget", "web", "gmail"))
             except ValidationError as error:
                 raise ServiceError(422, error.errors()[0]["msg"].removeprefix("Value error, ")) from None
         if changes.get("enabled") and self.versions.latest_number(org_id) is None:
@@ -267,6 +270,15 @@ class ChannelService:
         if (not channel["enabled"] or message.bot or not (not allowed or self.permitted(message.sender, allowed))
                 or not text or len(text) > MAX_QUESTION or self.resolve_version(org_id, channel_id) is None):
             return None
+        reply = message.reply
+        if answered := channel["config"].get("answer_addresses"):
+            # Only mail written to one of these addresses, answered from the one the sender used.
+            address = next((item for item in message.recipients if item in answered), None)
+            if address is None or message.sender in answered:
+                return None
+            reply = {**(reply or {}), "from": address}
+        if reply and (name := channel["config"].get("sender_name")):
+            reply = {**reply, "from_name": name}
         try:
             self.sender_limit.hit(f"channel:{channel_id}", message.sender)
             self.channel_limit.hit("channel", channel_id)
@@ -274,7 +286,7 @@ class ChannelService:
             return None
         delivery_id = self.deliveries.insert(org_id, channel_id, external_id=message.external_id,
                                              thread_key=message.thread_key, sender=message.sender, question=text,
-                                             reply=message.reply)
+                                             reply=reply)
         if delivery_id is not None:
             self.dispatch(org_id, delivery_id)
         return delivery_id
@@ -303,11 +315,12 @@ class ChannelService:
         return channel_id, " ".join(["'self'", *origins])
 
     def widget_launcher(self, address: str) -> dict:
-        """Only these four fixed choices may cross origins before the visitor opens the frame."""
+        """Only these presets and bounded sizes may cross origins before the visitor opens the frame."""
         frame = self.channels.widget_frame(address)
         if not frame or not frame[2]:
             return {}
-        return {key: frame[2][key] for key in ("color", "icon", "side", "shape")}
+        return WidgetAppearance.model_validate(frame[2]).model_dump(
+            include={"color", "icon", "side", "shape", "spacing", "button_radius", "panel_radius"})
 
     def create_key(self, org_id: str, channel_id: str, name: str) -> ApiKeyCreated:
         if self.channels.get(org_id, channel_id)["kind"] != "api":

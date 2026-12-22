@@ -13,3 +13,15 @@ export function parseSenders(text: string): {users: string[]; error: string} {
   }
   return {users, error: ''};
 }
+
+export const MAX_ANSWER_ADDRESSES = 20;
+
+/** The account's own addresses a Gmail channel answers for: the same box, but full addresses only. */
+export function parseAddresses(text: string): {users: string[]; error: string} {
+  const {users} = parseSenders(text);
+  if (users.length > MAX_ANSWER_ADDRESSES) return {users, error: `Add at most ${MAX_ANSWER_ADDRESSES} addresses.`};
+  if (users.some((user) => user.startsWith('@') || !EMAIL_SENDER.test(user))) {
+    return {users, error: 'Enter full email addresses such as hi@example.com, separated by commas.'};
+  }
+  return {users, error: ''};
+}

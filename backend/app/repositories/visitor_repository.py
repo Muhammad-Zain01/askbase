@@ -58,16 +58,16 @@ class VisitorRepository(OrgRepository):
                 raise ServiceError(400, "The previous response is unavailable.")
             item = VisitorExchange(id=exchange_id, org_id=org_id, conversation_id=conversation_id,
                                    previous_exchange_id=parent_id, version=version, question=question, answer="",
-                                   status="pending", sources=[], feedback=None, promoted_case_id=None,
+                                   status="pending", sources=[], steps=[], feedback=None, promoted_case_id=None,
                                    channel_kind=channel_kind, channel_id=channel_id, sender=sender,
                                    created_at=utc_now())
             session.add(item)
             return exchange_id, history
 
-    def finish(self, org_id: str, exchange_id: str, answer: str, status: str, sources: list) -> None:
+    def finish(self, org_id: str, exchange_id: str, answer: str, status: str, sources: list, steps: list) -> None:
         with self.write() as session:
             item = self.require(session, VisitorExchange, org_id, exchange_id, "Visitor question not found.")
-            item.answer, item.status, item.sources = answer, status, sources
+            item.answer, item.status, item.sources, item.steps = answer, status, sources, steps
 
     def discard_pending(self, org_id: str, exchange_id: str) -> None:
         with self.write() as session:

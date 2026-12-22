@@ -92,7 +92,7 @@ exports.scopes = async function scopes({page, org, origin, upload, visible, pres
   await enableDraftTools(page, org);
   assert.equal((await chat(page, org, 'Hello')).type, 'run.completed');
   const question = 'Unknown?';
-  const answer = "I couldn't find enough information in the available sources to answer.";
+  const answer = 'No evidence.';
   for (const target of ['latest', 'v1']) {
     const reply = await chat(page, org, question, target);
     assert.equal(reply.type, 'run.completed');

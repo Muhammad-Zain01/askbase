@@ -8,15 +8,20 @@ import {ChatAppearanceSchema, WidgetAppearanceSchema} from './appearance';
 
 const AboutSchema = z.object({appearance: z.union([WidgetAppearanceSchema, ChatAppearanceSchema]).optional(), name: z.string(), show_sources: z.boolean(), welcome: z.string().optional(), autofocus: z.boolean().optional()});
 
+const FormFieldSchema = z.object({label: z.string(), type: z.enum(['string', 'integer', 'number']), required: z.boolean()});
+export type VisitorFormField = z.infer<typeof FormFieldSchema>;
+
 const AnswerSchema = z.object({
   /** Names the answer, so it can be rated. */
   id: z.string(),
   answer: z.string(),
-  /** answered: from the documents; conversation: a greeting or thanks; no_answer: the documents do not say. */
+  /** answered: cites its sources; conversation: small talk or about the assistant; no_answer: the sources do not say. */
   status: z.enum(['answered', 'conversation', 'no_answer']),
   citations: z.array(CitationSchema),
   activity: z.array(ActivitySchema).optional(),
   version: z.number().int().positive(),
+  /** The values the reply asks for. Submitting them sends an ordinary question. */
+  form: z.array(FormFieldSchema).min(1).nullish(),
 });
 
 export type VisitorAnswer = z.infer<typeof AnswerSchema>;

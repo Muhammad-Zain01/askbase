@@ -18,6 +18,7 @@ draft or any version. Visitor history can be promoted into evaluation questions.
 - `backend/`: FastAPI app in `backend/app/`
   - `routers/`, `controllers/`, `services/`, `repositories/`, `models/`, `schemas/`
   - `services/rag_service.py` runs one LangGraph agent for chat and evaluation. Register tools in `tools/registry.py`. Bind scope on the server.
+  - `tools/answer_prompt.md` and `tools/knowledge_prompt.md` hold the base prompt; `tools/prompts.py` loads them. Keep them short.
   - `agent_events/wire.py` maps authorized tool calls into AgentDock events. Keep raw results out of events.
 - `tools/runtime.py` defines `Operation`, `ToolGroup` and the per-turn evidence store. Register authenticated Draft groups in `tools/registry.py` under `DRAFT_GROUPS`; `tools/policy.py` defines the `ToolPolicy` that decides what a turn binds. Keep provider logic in adapters. Supply only authorized operations, strict input schemas, stable IDs, explicit budgets, permission rechecks and normalized citations. Test-only adapters live in `backend/tests/tool_adapters.py` (`TicketAdapter` for one organization, `day_tool` for journeys); patch them into `DRAFT_GROUPS` only in the tests that need them. `backend/tests/test_tool_registry.py` exercises the mechanism. Never register them in the application.
   - `workers/`: Celery worker
@@ -204,6 +205,11 @@ keys can rate an answer by its id; `no_answer` is the unanswered flag. The Conve
 history and `HistoryService.promote` turns a question into a pending evaluation question after
 a person writes the reference answer. Visitors lists conversation summaries and individual messages. The saved
 transcript is addressed by conversation ID and shows visitor bubbles on the right and assistant bubbles on the left.
+`Events.steps` records every tool call of a visitor turn (name, label, provider, status, count, time; never arguments or results) into
+`visitor_exchanges.steps`, independent of what the visitor may see, and `sources[].step` points at the call that first found the source.
+`ExchangeSteps` shows them in order; reading follows `workspace_activity`. Never send `steps` to a visitor.
+The model keeps citing `[n]` because `answer_response` checks it. Chats and Conversations remove the markers with `withoutMarkers`; evaluations,
+stored answers, the API, Slack and Gmail keep them.
 Source buttons load passage text from the exchange's recorded version: `VersionService` maps it to its snapshot and `VectorRepository` reads that.
 Hold the version read lock through the passage lookup. Keep web and tool citations separate from indexed passages.
 The visible Use as a test action opens the evaluation question drawer for a completed exchange.
@@ -218,7 +224,7 @@ keys and rate limits (Phase 4), and drafts, versions and channel pins (Phase 3) 
 
 Workspace conversations keep target selection in the conversation store. Save requested and
 resolved targets in the answer trace. Latest follows the newest version while a version number stays fixed.
-Keep activity free of raw arguments on the wire and in history. Offer the retrieval inspector
+The model writes every reply; `RagService.answer_response` only checks citations and falls back to `NO_ANSWER`. Never add fixed text or an intent label that stands in for a model reply, and ask the real example questions in [Process](docs/PROCESS.md#real-questions) after changing prompts or reply handling. Keep activity free of raw arguments on the wire and in history. Offer the retrieval inspector
 only for answers with indexed passages. Keep tool citations independent of this control.
 
 Both original browser chat POSTs return AgentDock SSE. The original response API remains JSON.
@@ -235,8 +241,9 @@ Settings uses `features/settings/settings-tabs.tsx` for keyboard navigation and 
 Channels (`/channels`, `features/channels/`) lists every channel from one `useChannels` request beside one
 `useAssistant` request. `/channels` is a table (`ChannelsCard`: search, kind and status filters held in the address as
 `?q=&kind=&status=`, filtered on the loaded list, no extra request; `Table stack`; row menu with Configure, Change version
-and Remove; Add channel uses one right-side drawer for the picker and all five setup forms). `/channels/:channelId` is `ChannelPage`: common
-sections (status, version, name, instructions) and the kind's own (`features/channels/kinds/`), each a `ChannelSection`
+and Remove; Add channel uses one right-side drawer for the picker and all five setup forms). `/channels/:channelId` is `ChannelPage`: the status,
+then tabs (General, Instructions, Appearance for web and widget, and the kind's own tab) through `SettingsTabs`, with every
+panel kept mounted. Sections are the common ones (version, name, instructions) and the kind's own (`features/channels/kinds/`), each a `ChannelSection`
 or `ChannelPanel` with its own save, error and unsaved edits, so saving one never resets another. Keep the newest saved row when responses arrive out of order.
 Last activity uses the latest retained completed exchange. Slack and Gmail rotate write-only secrets through
 `PUT /channels/{channel_id}/credentials` after testing, preserving the channel and mailbox cursor. It reads the channel from
@@ -252,8 +259,11 @@ that channel only. Hosted public routes use `/api/v1/public/channels/{channel_id
 Widget uses `/api/v1/public/widgets/{channel_id}/…` and `/a/{channel_id}?embed=1`. Enforce the kind on every route.
 Only widget frames accept the saved origins. Resolve legacy embed IDs only for the frame and its launcher presentation.
 Keep channel appearance in validated config. Share ChatSurface between live chats and the read-only preview.
-The credential-free launcher route exposes only color, icon, shape and side presets. Match askbase-widget.js
-with CHAT_COLORS and ChatIcon. Never start chat, presence or model calls in the appearance preview.
+The credential-free launcher route exposes only color, icon, shape and side presets and the bounded pixel sizes (`spacing`, `button_radius`,
+`panel_radius`, whose limits and defaults match in `WidgetAppearance` and `WIDGET_SIZES`). Match askbase-widget.js
+with CHAT_COLORS, ChatIcon and the foreground choice in `chat-theme.ts`. An accent is a preset or a lowercase `#rrggbb`, checked by the server, the browser and the launcher. Never start chat, presence or model calls in the appearance preview.
+`/channels/:channelId/test?url=` (`WidgetTestPage`) runs the saved widget for real, outside `AppShell` but behind sign-in and `AdminOnly`.
+`features/channels/widget-test.ts` builds its `srcdoc` from `widgetSnippet`, over a sandboxed website. Keep it signed-in only and never proxy the website.
 Both use the same visitor UI and services. Keep new channels independent.
 
 The keyed response and OpenAI endpoints take the channel from the API key, which belongs to one API channel (`api_keys.channel_id`,
@@ -263,6 +273,11 @@ a queued or running evaluation) are never deleted or pruned. Keep answer setting
 separately and never reset one on saving the other. Preview saved knowledge, settings, chosen tools, enabled followers, disabled followers
 and pins before creating a version. Reuse VersionDialog to publish the saved draft (name required) and let the
 server freeze the configuration; the Versions table row menu opens drawers for Rename, Save as new version and Delete. Keep the embedding model and chunking read-only when saving. Answer settings has a separate drawer opened by `/channels#answers` (Tools links to it). Each existing channel has its own page.
+Web chat and Widget replies use light Markdown (`CHANNEL_FORMATTING`) and can carry a form (`FORM_CHANNELS` in `tools/prompts.py`). The model's
+reply only names a bound tool in `form`; `ToolRegistry.form` returns that tool's fields, built by `form_fields` in `tools/remote.py` from its
+saved parameters. Send labels, types and required flags only, never a tool name. `features/visitor/chat-form.tsx` submits an ordinary question
+(`form-message.ts` writes one `Label: value` line per field, with numbers as the tool call repeats them, so `stated` accepts them). Never add a
+form endpoint or send a tool's arguments from the browser, and keep the reply text usable without the form.
 Push channels use one delivery pipeline: `ChannelService.receive` filters, rate limits and inserts a
 `channel_deliveries` row (unique per organization, channel and event id; `channel_id` cascades on removal), and `ChannelDeliveryService` in the worker claims it
 with a conditional update that requires its channel to exist and be on, answers through `VisitorService.answer(org, channel_id, …, sender=)`, rechecks the channel before sending, and sends through the adapter in
@@ -288,7 +303,9 @@ A Gmail channel exists only once connected (`POST /channels/gmail` with a name, 
 checked under the organization's write lock. The worker's `poll_mailboxes` thread calls `ChannelService.check_mailbox(org, channel_id)` for each enabled
 Gmail channel about every 60 seconds under the `channels` lock without blocking. The cursor lives in `state.cursor` and is saved after each message;
 the Message-ID is the dedupe key and reply headers travel in `channel_deliveries.reply`. Mail is answered when the optional allow list is empty or matches, it is not
-automated, not from the bot, and Gmail's `Authentication-Results` shows DMARC or aligned DKIM pass. Tests use the fake IMAP/SMTP server in
+automated, not from the bot, and Gmail's `Authentication-Results` shows DMARC or aligned DKIM pass. `config.answer_addresses` (optional)
+limits it to mail with one of those addresses in To or Cc and replies from that address, and `config.sender_name` is the name shown beside it; `ChannelService.receive` applies both.
+The model writes the source list under a Slack or email reply, so `channel_formatting` asks for it only while `show_sources` is on. Tests use the fake IMAP/SMTP server in
 `backend/tests/gmail_fixture.py` and never reach Google. Browser journey E3-F covers it. E3-H exercises both push channels through the worker.
 
 Settings uses the shared tabs for Organization, Model provider, Indexing and Integrations.
@@ -319,24 +336,33 @@ one. A published turn never edits Draft connector state. The frozen web limit an
 budget. Loading a Python group for the catalog uses an empty question. Keep factories side-effect free and put network calls in handlers.
 Use a stable, unique operation ID distinct from the reserved switch names `knowledge` and `web`.
 Keep new Python and remote tools off until reviewed. A version with no chosen tools answers from its knowledge only, and Python operations are never part of a version.
+A failed tool call (502) and a missing or invalid argument go back to the model as a tool message, so it replies or asks; access and
+configuration errors still end the turn, and a service's error body never reaches the model (only its HTTP status).
+LangChain drops a dotted property from the tool schema a model reads, so `remote.model_schema` shows `name.firstName` as `name_firstName` and maps the call back.
 Use `tools/remote.py` for Custom API calls, `tools/api_request.py` for the
 Custom API request template, `tools/outbound.py` for bounded HTTPS, and `ConnectorRepository` for tenant-scoped state.
 The Custom API form supplies a name-based description when guidance is blank. Keep response tags and
-uncommitted input under the same field validation in `features/tools/connection-input.ts`.
+uncommitted input under the same field validation in `features/tools/connection-input.ts`. JSON mode (`connection-json.ts`)
+reads and writes that same form in the browser, through `use-connection.ts` in both the drawer and the saved tool's **JSON** tab. Keep its prompt example valid and secret values out of its text.
 Connections are shared by the whole organization. A Custom API operation may read or write
 (GET, POST, PUT, PATCH, DELETE): its saved `request` is the only source of the method, URL, query, body and header
-names, and parameters fill it only as typed values (a path parameter is one percent-encoded segment). The model never
+names, and parameters fill it only as typed values (a path parameter is one percent-encoded segment; a body name with dots, such as `name.firstName`, is nested into objects; an `optional` one is left out when it has no value). The model never
 supplies a URL or a free-form body. A write is never sent while connecting, follows no redirect and is never retried;
-a GET follows redirects only within its own host, rechecking the address. A write takes no boolean, and every other
-argument must be stated as a whole value in the current message (`stated` in `tools/remote.py`). Any 2xx answer to a
+a GET follows redirects only within its own host, rechecking the address. Only origins the operator lists in `ASKBASE_LOCAL_SERVICES` (this computer only, `tools/local_services.py`) may use HTTP, a custom port or a loopback address. A write takes no boolean, and every other
+argument must be stated as a whole value in the current message (`stated` in `tools/remote.py`) or, for email, in the sender's own address or name
+(`Turn.person`, set from the delivery's `reply` and placed before the email by `SENDER_DETAILS`; never put it in the system prompt or guess a missing name). Any 2xx answer to a
 write is a success. Once a write was sent, `Turn.write_sent` makes `RagService.run` answer a failed or unanswered turn
-with `CHANGE_UNCONFIRMED`; do not let a later check turn a sent write into a failure. A Custom API authenticates with
+with `CHANGE_UNCONFIRMED` (a plain `conversation` reply is kept when the service accepted every write); do not let a later check turn a sent write into a failure. A Custom API authenticates with
 secret headers only (`Authorization` included). Secret values are encrypted in
 `draft_connectors`, are write-only, and never enter a definition, version, event, log or response. Replace them with
 `PUT /tools/connectors/{id}/credentials`, which changes nothing else.
 Recheck access at dispatch and require new approval after a definition changes.
 Keep changed operation names in `draft_connectors.changed` until reviewed against the current revision.
-Never expose unfiltered API data. Keep connecting shared in
+Never expose unfiltered API data unless an administrator saved `*` as the response fields; keep the credential check and the 8,000 byte cap then too. Administrators edit a saved connection with `PUT /tools/connectors/{id}` (nothing is sent; a changed definition
+switches it off; saved secrets are kept only for the same scheme, host and port) and call it by hand with
+`POST /tools/connectors/{id}/test`, which shows the whole reply unless it holds a credential. Tool pages use tabs through `SettingsTabs` and keep
+panels mounted so edits survive. `POST /tools/knowledge/test` searches Draft knowledge and `POST /tools/web/test` runs
+one capability of a verified integration; neither saves or switches anything (`features/tools/built-in-tests.tsx`). Keep connecting shared in
 `features/tools/tool-drawer.tsx` and `features/tools/connector-form.tsx` and operations and review in `features/tools/connector-sections.tsx`
 across Tools and Settings.
 

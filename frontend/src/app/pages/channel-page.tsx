@@ -11,6 +11,7 @@ import {WidgetSections} from '@/features/channels/kinds/widget';
 import {WebSections} from '@/features/channels/kinds/web';
 import {RemoveChannelDialog} from '@/features/channels/remove-channel-dialog';
 import {CHANNEL_TYPES} from '@/features/channels/status';
+import {SettingsTabs} from '@/features/settings/settings-tabs';
 import {useChannelRows} from '@/features/channels/use-channel-rows';
 import type {Channel} from '@/lib/api';
 import {cn} from '@/lib/cn';
@@ -29,8 +30,19 @@ function tableSearch(state: unknown): string {
   return typeof search === 'string' && /^\?[\w=&%.+-]*$/.test(search) ? search : '';
 }
 
+const CONNECT_LABELS: Record<Channel['kind'], string> = {web: 'Share', widget: 'Install', api: 'API access', slack: 'Slack', gmail: 'Gmail'};
+
+function tabs(kind: Channel['kind']) {
+  return [
+    {value: 'general', label: 'General'},
+    {value: 'instructions', label: 'Instructions'},
+    ...(kind === 'web' || kind === 'widget' ? [{value: 'appearance', label: 'Appearance'}] : []),
+    {value: 'connect', label: CONNECT_LABELS[kind]},
+  ];
+}
+
 /**
- * One channel: the sections every channel has (status, version, name, instructions) and those of its kind. Each
+ * One channel: its status, then tabs for the sections every channel has and those of its kind. Each
  * section saves on its own and holds its own unsaved edits, so saving one never resets another. The channel comes
  * from the organization's own list, so an id that is not in it, including another organization's, is not found.
  */
@@ -75,13 +87,28 @@ export function ChannelPage() {
               }
             />
             <StatusSection channel={channel} onChanged={rows.apply} />
-            <VersionSection channel={channel} onChange={() => setChanging(true)} />
-            {(channel.kind === 'web' || channel.kind === 'widget') && (
-              <AppearanceSection key={channel.id} channel={channel} onChanged={rows.apply} />
-            )}
-            <NameSection channel={channel} onChanged={rows.apply} />
-            <InstructionsSection channel={channel} onChanged={rows.apply} />
-            <KindSections channel={channel} onChanged={rows.apply} onReload={rows.reload} />
+            <SettingsTabs id="channel" label="Channel sections" items={tabs(channel.kind)}>
+              {(section) => (
+                <>
+                  {/* Every tab stays mounted, so unsaved edits survive a change of tab. */}
+                  <div hidden={section !== 'general'} className="space-y-6">
+                    <VersionSection channel={channel} onChange={() => setChanging(true)} />
+                    <NameSection channel={channel} onChanged={rows.apply} />
+                  </div>
+                  <div hidden={section !== 'instructions'}>
+                    <InstructionsSection channel={channel} onChanged={rows.apply} />
+                  </div>
+                  {(channel.kind === 'web' || channel.kind === 'widget') && (
+                    <div hidden={section !== 'appearance'}>
+                      <AppearanceSection key={channel.id} channel={channel} onChanged={rows.apply} />
+                    </div>
+                  )}
+                  <div hidden={section !== 'connect'} className="space-y-6">
+                    <KindSections channel={channel} onChanged={rows.apply} onReload={rows.reload} />
+                  </div>
+                </>
+              )}
+            </SettingsTabs>
             {removing && (
               <RemoveChannelDialog
                 channel={channel}

@@ -69,7 +69,7 @@ empty Compose volumes using the same PostgreSQL major version. Do not mix versio
 ### Software releases
 
 The initial packaged version is for new installations. Each stable GitHub Release lists
-the tested Linux AMD64 image, for example `ghcr.io/muhammad-zain01/askbase:0.1.0`,
+the tested Linux AMD64 image, for example `ghcr.io/muhammad-zain01/askbase:0.2.0`,
 and its exact digest. Use the published digest for reproducible pulls once the package
 is public. The image contains the frontend, API, worker code, migrations and
 `/app/VERSION`. It still needs PostgreSQL, Redis, Qdrant, persistent storage and the
@@ -108,7 +108,7 @@ Do not track `dev` on a customer server. For release maintainers, see the
 - **Work in organizations.** Each organization has its own sources, documents, conversations, evaluations and settings, and cannot see another organization's data. Switch or create organizations from the sidebar and rename them in Settings.
 - **Publish versions.** Ingestion works on a draft. Choose **Publish version**, enter a name (required, unique in the organization) and an optional note, and check the saved settings, knowledge, tools and channel list before confirming. Channels that follow the latest version serve it at once. A version never changes except for its name and note: open its menu and choose **Rename** to edit them. To try other instructions, a different chat model or another number of passages without copying the knowledge again, choose **Save as new version**; the embedding model and chunking are shown read-only because they belong to the saved knowledge, and changing them needs a new Publish. A saved version becomes the latest, so channels that follow the latest version move to it while pinned channels stay. Owners and admins can use a version’s menu to permanently delete it unless a channel selects it (even while off) or a queued or running evaluation uses it. The saved passages are removed only when no other version still reads them. To roll back, change a channel's version on the Channels page. Chat and evaluations can target the draft or any version.
 - **Offer the assistant in channels.** Each organization has one assistant: instructions, model and passages per search, set under **Channels → Answer settings**. Turn on **Web chat** (a hosted chat link), **Widget** (embedded website chat) and **API** (an API-key protected response endpoint) separately, and add as many of each, and of Slack and Gmail, as you need. Each answers from the version it serves (the latest unless you pin it), under the name and instructions you give it. Choose whether to show citations in **Answer settings**.
-- **Review visitor conversations.** On **Conversations**, use **Threads** to see each conversation and its activity, or **Messages** to filter individual questions and feedback. Both views open a transcript with visitor bubbles on the right and assistant bubbles on the left. “Answered” means the assistant supplied an answer. Review its accuracy separately. Choose **Use as a test** below the answer, select the source and decide whether it covers the question. If it doesn’t, select **The documents do not answer it** and describe the expected response.
+- **Review visitor conversations.** On **Conversations**, use **Threads** to see each conversation and its activity, or **Messages** to filter individual questions and feedback. Both views open a transcript with visitor bubbles on the right and assistant bubbles on the left. Above each answer you see the tools that ran, in order, and the sources each one found. A failed call is shown in red. Answers from before this was recorded list only their sources. “Answered” means the assistant supplied an answer. Review its accuracy separately. Choose **Use as a test** below the answer, select the source and decide whether it covers the question. If it doesn’t, select **The documents do not answer it** and describe the expected response.
 - **Inspect a visitor reply’s sources.** Click an indexed source to open the cited passage from the version that answered. Web and tool citations identify the source without saving the raw result. The drawer keeps the source location visible if the version has been removed.
 - **Learn from visitors.** Every visitor question is kept for a period you set, with the answer, the version that gave it, and any thumbs up or down. The Conversations page lists them, flags unanswered questions, and turns a question into a draft evaluation question once you write its reference answer.
 - **Adjust the settings.** Each organization chooses its chat model, embedding model, chunk size and overlap. Indexing settings apply the next time a source is indexed.
@@ -153,11 +153,12 @@ The page lists the channels you have added. **Last activity** shows the latest c
 
 ### Customize Web chat or Widget
 
-1. Open **Channels**, choose a Web chat or Widget and find **Appearance** below Version. Pick an accent color and icon. Enter a public title and welcome message or leave them blank for the defaults.
+1. Open **Channels**, choose a Web chat or Widget and find **Appearance** below Version. Pick an accent color and icon. Choose **Custom** to use the color picker or enter your brand color, such as `#1d4ed8`. Text on it switches between white and black to stay readable. Enter a public title and welcome message or leave them blank for the defaults.
 2. For a header, choose **White** or **Accent color**. Use **Add link** for up to two public destinations, such as a help center and a contact page. Use complete HTTPS URLs without private data or credentials. Links open in a new tab. **Hidden** keeps the links saved and removes them from the visitor view.
-3. For a Widget, choose the bottom corner and button shape. You can also turn off automatic focus to avoid opening a phone keyboard.
+3. For a Widget, choose the bottom corner, how far the button sits from it, the button shape and how round the button and chat box are. You can also turn off automatic focus to avoid opening a phone keyboard.
 4. Select **Preview** to check unsaved edits, even when the channel is off. Try closing and reopening the widget in the drawer. Links and messaging are inactive. Choose **Back to editing**, then **Save changes** or **Discard changes**.
 5. Reload the hosted page or embedding website to see saved changes. Existing snippets work without recopying. If the site's content security policy blocks connections to AskBase, the button keeps its default look. The chat inside the frame still uses the saved appearance when framing is allowed.
+6. For a Widget that is on, select **Open test page** and enter your website address to try the saved widget over it in a new tab, or leave it blank to see only the widget. This is a real chat: messages are saved, use your model and can run its tools. Some websites refuse to be shown inside another page and stay blank. After installing, check the widget on your website too, because this page does not test **Allowed websites**.
 
 Use **Instructions** on that same channel to guide replies, for example “Keep replies short and ask one question at a time.” Save that section separately. Appearance preview does not run the assistant. Test replies in the enabled channel.
 
@@ -186,6 +187,7 @@ When the list has members, everyone else is ignored without a reply. A mention i
 1. Create a Google account for the assistant (a dedicated address such as `help.bot@gmail.com`; do not use a personal mailbox). Turn on **2-Step Verification**, then create an **app password** under Google Account → Security → App passwords. Keep IMAP enabled (it is on by default).
 2. Open **Channels → Add channel → Gmail**. Give the connection a name, then enter the Gmail address and the app password (Google shows it in four groups; spaces are ignored), and optionally list the senders the assistant may answer, separated by commas or lines: full addresses, or `@example.com` for a whole domain. Leave it empty to answer everyone who emails the account. Choose **Connect Gmail**. An address can be connected to one Gmail channel only. The password is stored encrypted and cannot be shown again. Save a replacement in **Credentials** on the channel. AskBase checks both logins for the same address and keeps its place in the inbox.
 3. Choose **Test connection** to confirm the login. Then turn Gmail on from the Channels list. It needs a version.
+4. If the account has several addresses, open the channel's **Gmail** tab and list the ones to answer in **Addresses to answer**, such as `hi@example.com`. Only mail with one of them in To or Cc is answered, and the reply comes from that address. Leave it empty to answer all mail in the inbox. Add and verify each address in Gmail first, under **Settings → Accounts → Send mail as**; otherwise Gmail sends the reply from the account's own address. Set **Sender name** to show a name beside the address; the name saved in Gmail is not added to these replies.
 
 AskBase checks the mailbox about every minute from the worker, so no public URL is needed. It answers mail that arrives after you connect, in the same thread, as plain text with the sources listed. It never marks, moves or deletes mail. It ignores senders that are not on the list, automated mail (bulk, mailing lists, bounces, no-reply addresses), its own messages and mail Gmail could not authenticate. Mail that arrives while Gmail is off is answered once you turn it on. **Needs attention** means the last login or reply failed (for example a revoked app password). Save a new app password and test again. **Remove channel** deletes the connection and its credentials but keeps the answers already shown in Conversations.
 
@@ -229,12 +231,16 @@ The service receives the arguments. The model provider may receive the resulting
   A GET must return a JSON object. Only selected text, number and boolean fields are used. Any 2xx answer to a
   write is a success, with or without those fields. A write is sent once, follows no redirect and is never retried.
   If it may have been made but the answer failed, the reply says to check the service before trying again.
+- To skip the typing, choose **JSON** at the top of the form, then **Copy prompt**. Paste the prompt into any AI assistant,
+  add the service's API documentation after it, and paste the reply back into the box. **Continue** fills the form and opens
+  the first step that still needs something, such as a secret value. Check the details before you save. Edits in the form or
+  the JSON show in the other when you switch. A saved tool has a **JSON** tab on its page that works the same way. Never put a key or token in the JSON or in the AI chat.
 - Use a public HTTPS address on the standard port without query strings, credentials or fragments. A GET may be
   redirected only within the same host.
   Put exact values in the current message; part of a longer word or number is not accepted. A turn can make two
   remote calls in total. To rotate a key, open the connection's page and use **Replace credentials**;
   versions keep working.
-  Use **Disconnect** on the connection's page to remove it and its tools. Reconnect to change an endpoint or its parameters.
+  Use **Disconnect** on the connection's page to remove it and its tools. Edit its tabs to change an endpoint or its parameters.
 
 #### Web tools
 
@@ -248,7 +254,7 @@ Save the connection and test a public page that matches your settings. A success
 
 Each integration remembers its own switches and limits when you switch providers. Only the saved active selection can run. General search, news and research can each return 1–5 results. Mapping allows 1–10 links and crawling allows 1–3 pages at a link depth of 1 or 2. Firecrawl research also has a per-request credit cap of 1–50, initially 50. Reducing it may stop a job before completion.
 
-Each turn allows four tool calls overall, including up to three web calls by default. Only web operations count toward the web limit. AskBase checks the entire group of parallel calls before starting any of them. Set **Web calls per turn** from one to four. A turn can include one crawl or research request, which can cost several credits. Web tools follow these settings in workspace Draft chat; a version uses only the web capabilities and call limit it froze, and evaluations never use them. **Activity settings** controls who sees tool activity.
+Each turn allows four tool calls overall, including up to three web calls by default. Only web operations count toward the web limit. AskBase checks the entire group of parallel calls before starting any of them. Set **Web calls per turn** from one to four. A turn can include one crawl or research request, which can cost several credits. Web tools follow these settings in workspace Draft chat; a version uses only the web capabilities and call limit it froze, and evaluations never use them. **Activity settings** controls who sees tool activity in chat and in Conversations.
 
 Use **Configure** in the Web search row menu to open its page and change providers or capabilities. **Save changes** updates the agent’s instructions and available actions for the next Draft message, even in an existing conversation. **Remove** disables all web capabilities and keeps the connection. Changing a key or its website settings clears that provider’s assignments until you test it and select its tools again.
 

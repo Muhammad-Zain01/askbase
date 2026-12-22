@@ -4,6 +4,7 @@ from app.channels.adapter import ChannelAdapter
 from app.core.errors import ServiceError, safe_error_message
 from app.repositories.channel_repository import DeliveryRepository
 from app.schemas.assistant import VisitorQuestion
+from app.schemas.rag import Person
 from app.services.background_jobs import BackgroundJobs
 from app.services.channel_service import ChannelService
 from app.services.visitor_service import VisitorService
@@ -42,9 +43,12 @@ class ChannelDeliveryService(BackgroundJobs):
                 self.repository.fail(org_id, delivery_id, NOT_CONFIGURED)
                 return
             previous = self.repository.previous_exchange(org_id, channel_id, delivery["thread_key"], delivery_id)
+            reply = delivery["reply"]
             answer = self.visitors.answer(
                 org_id, channel_id, VisitorQuestion(question=delivery["question"], previous_exchange_id=previous),
                 sender=delivery["sender"],
+                # Only email says who wrote it. A row queued before names were kept has an address alone.
+                person=Person(email=reply["to"], name=reply.get("name")) if reply else None,
             )
             if not self.repository.sending(org_id, delivery_id, answer.id):
                 return

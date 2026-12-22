@@ -9,7 +9,7 @@ from app.repositories.organization_repository import OrganizationRepository
 from app.core.target import Target
 from app.repositories.visitor_repository import VisitorRepository
 from app.schemas.assistant import PublicAssistant, VisitorAnswer, VisitorPresenceInput, VisitorQuestion
-from app.schemas.rag import ChatRequest, Citation
+from app.schemas.rag import ChatRequest, Citation, Person
 from app.services.channel_service import ChannelService
 from app.services.rag_service import RagService
 
@@ -18,9 +18,10 @@ UNAVAILABLE = "This assistant is not available."
 USAGE_CHANNELS = {"web": "hosted", "api": "response_api"}
 
 
-def source_of(citation: Citation) -> dict:
-    """What history keeps of a citation: where it points, not the passage text."""
-    return citation.model_dump(include={"kind", "document_id", "filename", "source_title", "source_url", "page", "chunk"})
+def source_of(citation: Citation, step: int | None) -> dict:
+    """What history keeps of a citation: where it points and the tool call that found it, not the passage text."""
+    kept = {"kind", "document_id", "filename", "source_title", "source_url", "page", "chunk"}
+    return {**citation.model_dump(include=kept), "step": step}
 
 
 class VisitorService:
@@ -63,7 +64,8 @@ class VisitorService:
                                appearance=appearance, welcome=config.get("welcome"), autofocus=config.get("autofocus"))
 
     def answer(self, org_id: str, channel_id: str, body: VisitorQuestion, events=None, *,
-               response_id: str | None = None, sender: str | None = None) -> VisitorAnswer:
+               response_id: str | None = None, sender: str | None = None,
+               person: Person | None = None) -> VisitorAnswer:
         """Answers one question through a channel: Web chat, Widget, the API, or a push channel."""
         assistant, version, channel = self.open(org_id, channel_id)
         kind = channel["kind"]
@@ -80,11 +82,13 @@ class VisitorService:
             response = self.rag.chat(org_id, ChatRequest(question=body.question, history=history),
                                      Target.of_version(version), events=events,
                                      channel=USAGE_CHANNELS.get(kind, kind), channel_id=channel_id,
-                                     instructions=channel["instructions"])
+                                     instructions=channel["instructions"], person=person,
+                                     show_sources=assistant["show_sources"])
             if events:
                 events.check()
             self.history.finish(org_id, exchange_id, response.answer, response.status,
-                                [source_of(citation) for citation in response.citations])
+                                [source_of(citation, events.found_in.get(citation.id)) for citation in response.citations],
+                                events.steps)
         except BaseException:
             self.history.discard_pending(org_id, exchange_id)
             raise
@@ -97,7 +101,7 @@ class VisitorService:
             for citation in response.citations:
                 answer = re.sub(rf"[ \t]*\[{citation.id}\](?!\()", "", answer)
         return VisitorAnswer(id=exchange_id, answer=answer, status=response.status, activity=events.activity,
-                             citations=response.citations if show_sources else [], version=version)
+                             citations=response.citations if show_sources else [], version=version, form=response.form)
 
     def owned(self, org_id: str, channel_id: str, exchange_id: str) -> dict:
         """The exchange, only if it was answered through this channel."""

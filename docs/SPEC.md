@@ -202,7 +202,7 @@ Turning one channel off leaves the others answering.
 
 A channel's name opens its own page, `/channels/{channel_id}`. The heading and settings share a centered column in the main panel.
 It has a section each for status (the switch), version, name
-and instructions, then the sections of its kind: Web chat (appearance and hosted link), Widget (appearance, focus on first open, embed code and allowed websites), API (endpoint,
+and instructions, grouped into tabs below the status, including the sections of its kind: Web chat (appearance and hosted link), Widget (appearance, focus on first open, embed code and allowed websites), API (endpoint,
 keys), Slack (event URL, credentials, allowed people, connection test) and Gmail (account, app password, allowed senders,
 connection test). Owners and admins can rotate secrets with `PUT /channels/{channel_id}/credentials`.
 For Slack, supply `bot_token` and `signing_secret` for the same app. Check the token with `auth.test`. The next signed
@@ -224,17 +224,34 @@ off and channels that stay pinned. Show the full Chat target and explain that ch
 subsequent replies. Explain indexing, passage size, overlap, embedding and search limits where
 people choose them. Show key setup and verification steps on the selected web provider’s page.
 
-One LangChain `create_agent` loop on LangGraph serves every channel and evaluation. It chooses among authorized tools by intent and can describe its available capabilities directly. It calls `retrieve_knowledge` for indexed evidence. The server binds the organization, knowledge target, settings and optional document filter. Each turn can use four tool calls and five model calls within 60 seconds. Searches share evidence IDs and a conservative 8,000-byte evidence limit. A factual answer must cite supplied evidence. Inline citations determine the displayed sources. Unknown citation markers cause abstention. Conversational replies use server-owned text and enabled capabilities. A repeated or over-budget request after useful evidence triggers a final answer attempt without tools. Greetings need no search. Unsupported models fail explicitly.
+One LangChain `create_agent` loop on LangGraph serves every channel and evaluation. It chooses among authorized tools by intent and can describe its available capabilities directly. It calls `retrieve_knowledge` for indexed evidence. The server binds the organization, knowledge target, settings and optional document filter. Each turn can use four tool calls and five model calls within 60 seconds. Searches share evidence IDs and a conservative 8,000-byte evidence limit. A factual answer must cite supplied evidence. Inline citations determine the displayed sources. Workspace chat, Web chat, Widget and Conversations list those sources and leave the `[n]` markers out of the text. Saved answers, the API, Slack and Gmail keep them. Unknown citation markers cause abstention. The model writes every reply in its own words, including greetings, thanks, clarifications, answers about what it can do and what it could not find. A question about the organization, its products or services is factual and searches the knowledge. The server replaces a reply with its fixed no-answer message only when it cannot show it: empty text, a citation the turn did not supply, a factual answer without citations, or a turn that ran out of budget. Conversational and not-found replies are not fact-checked, so they can carry uncited statements. A repeated or over-budget request after useful evidence triggers a final answer attempt without tools. Greetings need no search. Unsupported models fail explicitly.
 
 - Web chat provides a standalone page at `/a/{channel_id}` and the existing public OpenAI-compatible endpoints.
   The optional public title replaces the organization name on that page. Widget embeds a separate chat on allowed websites.
   Its welcome message replaces the default greeting. Autofocus defaults to on. Each channel serves its own selected version
   and has its own switch, instructions, history, usage and tool grants. API remains key protected.
-- Owners and admins can independently set the public title, greeting, icon, accent, header style and up to two
+- Owners and admins can independently set the public title, greeting, icon, accent (a preset or a custom `#rrggbb` color), header style and up to two
   labeled HTTPS links per Web chat or Widget. Hide the header to keep saved links out of the public response.
-  Widget also controls launcher shape and bottom corner. A drawer previews unsaved appearance with messaging and
+  Widget also controls the bottom corner, the distance from it (0 to 64 px), the button shape and the roundness of the
+  button (0 to 20 px) and chat box (0 to 32 px). An earlier Widget keeps 16, 6 and 6 px. Narrow screens cap the
+  distance so the chat keeps its width. A drawer previews unsaved appearance with messaging and
   navigation disabled, even before publication. Appearance saves leave instructions, origins and version settings intact.
-  Use fixed presets and plain text. No remote icons, custom CSS or markup.
+  Text on the accent is white or black, and accent-colored text on white uses a darker shade when needed, so both reach 4.5:1.
+  Otherwise use fixed presets and plain text. No remote icons, custom CSS or markup.
+- Owners and admins can try a saved Widget at `/channels/{channel_id}/test`, opened with Open test page beside Preview,
+  which first asks for the website.
+  `?url=` shows a website behind it, over HTTPS or on this computer. Without one the widget is alone. The page runs the
+  real embed code, so messages are saved and can use tools. It needs the widget switched on. The website cannot navigate
+  AskBase or read its address. A website that refuses framing stays blank under a working widget.
+- Replies in Web chat and Widget use light Markdown: short paragraphs, bold key terms and lists.
+- When a reply asks for the values a Custom API tool needs, Web chat and Widget show them as a form under the latest
+  answer. The model only names the tool. The server accepts a tool bound to that turn and sends its saved fields as a
+  label, a type and whether each is required, never the tool's name, address or description. The same reply may also
+  answer a question with its sources. A tool with one field or a
+  required true or false has no form, and an unknown name keeps the reply without one. Submitting sends an ordinary
+  message with one `Label: value` line per filled field, under the same limits, history and tool checks as a typed one.
+  The visitor can type instead, and the form goes away with the next message. A message that fails keeps the entered
+  values. Slack, Gmail, the API and workspace chat ask in text only.
 - Upgrading creates a Widget for every original combined channel, even when only the installation could frame it.
   Copy its switch, instructions, version pin and origins. Keep the original hosted ID and existing history.
   An old embed address resolves only to its migrated widget, independent of whether the original page still exists.
@@ -246,13 +263,13 @@ One LangChain `create_agent` loop on LangGraph serves every channel and evaluati
   Users can add and remove fields, including the last saved address. The backend serves
   the widget with a framing policy that allows its own origin and the saved websites.
   Its launcher uses accessible open and close icons.
-- The assistant's `show_sources` setting controls public citations and inline source markers. Internal chat and visitor history retain their sources.
+- The assistant's `show_sources` setting controls public citations, inline source markers and the source list under Slack and email replies. Internal chat and visitor history retain their sources.
 - API keys belong to one API channel of one organization, are shown once, and are stored as digests. A key answers only through its own channel (its switch, its version, its instructions); removing the channel deletes its keys.
 - The response endpoint returns the answer, answer status, citations and the version number.
 - The separate AskBase website hosts public guides and API examples. Key creation and
   organization-specific snippets remain in Channels.
 - Internal chat targets Draft, Latest or a fixed version. Draft can start without indexed content.
-  Safe conversational replies need no search. Without tools the assistant declines facts.
+  Conversational replies need no search. Without tools the assistant cannot give a cited factual answer.
   Each completed turn records the requested target and resolved snapshot in its trace.
   Reloading a session restores its last selection. Latest follows the newest version on the next question.
   A missing fixed version requires an explicit new choice. A new session starts on Draft.
@@ -270,7 +287,7 @@ One LangChain `create_agent` loop on LangGraph serves every channel and evaluati
   Client history and target overrides are rejected. A visitor door serves only the version its channel resolves to.
 - Only `/a/{widget_id}?embed=1` permits framing, with `frame-ancestors 'self'` plus the saved origins.
   All other pages use `frame-ancestors 'none'`. HTML and legacy embed redirects use `Cache-Control: no-store`.
-  The launcher `askbase-widget.js` takes the Widget ID in `data-assistant`. It reads only the four launcher presets
+  The launcher `askbase-widget.js` takes the Widget ID in `data-assistant`. It reads only the launcher presets and sizes
   from a credential-free cross-origin GET to `/api/v1/public/widgets/{channel_id}/launcher` before first open.
   Legacy snippets resolve to their migrated Widget here too. Disabled and unavailable IDs return empty settings.
   Embedding restrictions govern browser framing. Public channels do not authenticate visitors.
@@ -279,7 +296,7 @@ One LangChain `create_agent` loop on LangGraph serves every channel and evaluati
   minute, default 20), per caller address or per key.
 
 The AgentDock event contract carries ordered lifecycle events. The server filters activity before assigning sequence numbers.
-Workspace activity includes approved operation labels, state, count and duration when available.
+Workspace activity includes approved operation labels (a Custom API uses its connection's name), state, count and duration when available.
 Omit tool arguments from streamed and restored activity. Keep the inspector tied to one answer
 with ranked indexed passages. Tool citations remain available without an indexed search. Only validated final text and response metadata are sent to browsers.
 
@@ -326,30 +343,51 @@ Scope model names to the connection. New tools stay off until enabled.
 
 In the Custom API drawer, guidance is optional. The form supplies a description from the connection name
 and method when omitted, retaining the nonempty operation description contract. Keep the shared-service
-confirmation required. Collapsing parameters or secret headers preserves edits. Enter creates removable
-response field tags. Validate all tags and pending text together as 1–20 unique top-level field names.
+confirmation required. Moving between the form's steps preserves edits. **Form** and **JSON** show one definition: opening
+JSON writes the form as text, and going back or continuing fills the form from it. JSON holds the names of secret headers
+and never their values, and a header that keeps its name keeps the value typed in the form. Text that cannot be read, or
+that breaks a form rule, shows why and changes nothing. Continue opens the first step that still needs something.
+A saved tool's page has the same view as its **JSON** tab: leaving the tab or saving there applies the text, text that cannot be
+read keeps the tab open, **Discard JSON** restores the form's text, and a header already stored keeps its secret.
+**Copy prompt** copies instructions with an example that any AI assistant can follow; AskBase calls no model for this. Enter creates removable
+response field tags. Validate all tags and pending text together as 1–20 unique top-level field names, or `*` alone.
 
 A Custom API tool is one request an administrator defines: a method (GET, POST, PUT, PATCH or DELETE), an HTTPS URL
 template whose scheme, host and port are fixed, typed parameters, up to five secret headers and the response fields
 to share. `{name}` may stand only for a whole path segment, and its value is percent-encoded as one segment (`.`, `..`
-and empty values are refused). Every parameter goes to exactly one place: the path, the query or a JSON body (POST,
-PUT and PATCH). The parameters are the strict input schema, and the model supplies no URL or free-form body. A write
+and empty values are refused). For local development, exact origins on this computer that the operator lists in
+`ASKBASE_LOCAL_SERVICES` may use HTTP and a custom port. Every parameter goes to exactly one place: the path, the query or a JSON body (POST,
+PUT and PATCH). A body name with dots, such as `name.firstName`, is nested into objects; a name cannot be both a
+value and an object. A query or body parameter may be optional: it is left out of the request when the user gives no
+value. Path parameters are always required. The parameters are the strict input schema, and the model supplies no URL or free-form body. A write
 takes no boolean parameter. Every other value, for reads and writes, must appear in the user's current
 message as a whole: not inside a longer word or number (`45` is not stated by `4512` or `45.50`); scripts written
-without spaces are matched without word boundaries. Secret header values are encrypted, write-only and never stored
+without spaces are matched without word boundaries. An email's sender also states their own address and display name
+(see Gmail). Secret header values are encrypted, write-only and never stored
 in a definition or version (which name the headers only). `Authorization` may be one of them (`Bearer x`, `Basic x`
 or a bare key; one space at most). Reserved headers (Host, Content-Type, Content-Length, Transfer-Encoding,
 Connection, cookies and proxy headers) are refused.
+A failed tool call, and a missing or invalid argument, go back to the model, which explains it or asks for the values;
+nothing is sent for invalid arguments. The model is told a refusing service's HTTP status and never its reply.
 A GET is tested while connecting and shows a filtered preview. A write is never sent while connecting. A GET follows
 at most three redirects within its own host, checking the address each time. A write follows none, is sent once and
-is never retried. Any 2xx answer to a write is a success: the selected fields when usable, otherwise only the status
+is never retried. After a write with an unknown outcome the turn sends no other write and always says the change may have been made. Any 2xx answer to a write is a success: the selected fields when usable, otherwise only the status
 code. A write refused before it was sent, or answered with 4xx, is an ordinary failure. When a write may have been
 made (timeout, dropped connection, 3xx or 5xx), or the turn fails or has no answer after a write was sent, browser
 chat, the API and push channels all reply that the change may already have been made and to check the service before
-trying again. A turn that is stopped or whose client disconnects saves nothing, so no such reply is
+trying again. A plain conversational reply is shown as written when the service accepted every write. A turn that is stopped or whose client disconnects saves nothing, so no such reply is
 shown or kept, even if a write had already been sent.
+An admin can edit every part of a connection on its page. Saving sends nothing to the service. A change to the
+request, description, parameters or response fields switches the tool off; a new name or secret value does not.
+Saved secret values are never returned, can be left in place only while the scheme, host and port stay the same,
+and must be typed again for a new address. The same page sends a manual test request with typed values, whether or
+not the tool is on; a write really is made. It shows what was sent (without headers), the status, the service's
+reply unless it holds a credential, and what the assistant would be given.
+Each tool page is split into tabs and has a manual test. Knowledge retrieval shows the Draft passages found for a
+question. Web search runs one added capability, at the provider's cost, and shows the result.
 An admin can replace every secret header of a connection under the same names. Its id, definition, revision, switches and the versions that use it are unchanged.
-Only selected top-level scalar fields can reach the preview or evidence. Never store sample input or previews
+Only selected top-level scalar fields can reach the preview or evidence, unless the administrator saves `*`, which
+shares the whole JSON reply (at most 8,000 bytes, never one that holds a credential). Never store sample input or previews
 in the connection. Allow eight remote connections per organization and one operation per connection.
 Allow two remote calls per turn inside the shared budget. Each remote operation has a 15-second deadline,
 and a 512 KiB response budget. The remote rate counter
@@ -445,7 +483,7 @@ without an adapter cannot deliver.
   the row is deleted with it and nothing is sent, answered or reported as an error. On worker start, `queued`
   rows are dispatched again, `answering` rows older than the 60-second turn budget fail, and
   `sending` rows fail because their outcome is unknown. Failed rows are never retried.
-- A server-owned formatting line per kind (`CHANNEL_FORMATTING`) is added to that channel's turn
+- A server-owned formatting line per channel (`CHANNEL_FORMATTING`; Web chat and Widget share one) is added to that channel's turn
   prompt only. Usage records the turn under the channel's kind, never its name or id.
 - Deliveries follow the history retention period and are purged with the exchanges. The Conversations
   lists show each conversation's and message's channel name (or its kind once the channel is removed) and can be filtered by channel id; the sender id is stored on the exchange and
@@ -478,7 +516,7 @@ are never returned, logged or shown again. **Add channel → Slack** connects an
   that person. Each conversation continues from its latest exchange; another thread is
   independent.
 - **Replies** are sent with `chat.postMessage` through `tools/outbound.py` (bounded, address
-  checked, no redirects), in short Slack mrkdwn with citations as footnotes.
+  checked, no redirects), in short Slack mrkdwn with citations as footnotes while sources are shown.
 - **Test connection** calls `auth.test` and reports the bot's name and workspace. A refused token,
   or a refused reply, records `state.last_error` and the row shows Needs attention until a later
   test or reply succeeds. The row is never deleted by a failure.
@@ -497,6 +535,10 @@ mail is never answered. Removing the channel deletes the row and its credentials
 keeps its conversations and the channel's kind. Only `imap.gmail.com:993` and `smtp.gmail.com:465` are used, through the
 standard library (`imaplib`, `smtplib`, `email`) with certificate checks.
 
+- **Sender details.** The assistant gets the address Gmail authenticated and the name shown in From, as data beside
+  the email's text and never in the system prompt. A tool may use both as if the email stated them, so a lead needs no
+  second email. A missing name is never derived from the address: the assistant asks for it. The details belong to the
+  sender of that message only, also in a thread with several people. Other channels pass no sender details.
 - **Polling.** The worker's mailbox thread checks every enabled Gmail channel about every 60 seconds,
   under the `channels` organization lock (a busy lock skips the check). It opens INBOX read-only,
   searches UIDs after the saved cursor (`{uidvalidity, last_uid}` in `state.cursor`) and handles at
@@ -510,13 +552,20 @@ standard library (`imaplib`, `smtplib`, `email`) with certificate checks.
   report, or a no-reply, mailer-daemon or postmaster sender), when it is from the bot itself, or when
   Gmail did not authenticate it: the topmost `Authentication-Results` from `mx.google.com` must show
   `dmarc=pass` or `dkim=pass` for the From domain.
+- **Addresses to answer.** Optional, up to 20 full addresses of the account, in `config.answer_addresses`. When set, only
+  mail with one of them in To or Cc is answered, and the reply's From is the first one the sender used. Mail that names
+  none, or comes from one of them, is ignored. BCC and forwarded delivery headers do not count. Empty answers all mail from
+  the connected address. Each must be verified in Gmail under Send mail as, or Gmail sends from the account's own address;
+  AskBase cannot list or check them with an app password. Saving one Gmail setting keeps the others.
+- **Sender name.** Optional, up to 80 characters, in `config.sender_name`, shown beside the address on every reply of the
+  channel. SMTP does not add the name saved in Gmail. Empty shows the address alone.
 - **Threads.** The Message-ID is the dedupe key. A reply continues the conversation of the first id in
   `References` (else `In-Reply-To`); a new message starts one. Each conversation continues from its
   latest exchange.
 - **Question.** The subject and the plain text body (or HTML reduced to text) without quoted history,
   signature, scripts or attachments. Attachments are ignored.
 - **Replies** go over SMTP as plain text in the same thread (`Re:` subject, `In-Reply-To`,
-  `References`, `Auto-Submitted: auto-replied`), with citations as a numbered list. Replies are at
+  `References`, `Auto-Submitted: auto-replied`), with citations as a numbered list while sources are shown. Replies are at
   most once, as for every push channel; the reply headers are kept with the delivery and purged with it.
 - **Test connection** logs in over IMAP and SMTP and reports the address. A refused login or an
   unreachable server records `state.last_error` and the row shows Needs attention until a later check
@@ -656,7 +705,7 @@ spend. Unpriced local observations do not establish that infrastructure is free.
   Require explicit document and expectation choices, including the option that the documents
   do not answer the question. A cited file is a hint only.
 - Explain that answer status records a response outcome and does not grade correctness.
-  Keep copy and feedback actions visible without hover. Describe numbered sources and passages,
+  Keep copy and feedback actions visible without hover. Describe sources and passages,
   and explain that similarity measures the match to the search and cannot verify the answer.
 
 The Conversations page (path `/visitors`) has Threads and Messages views. Threads lists one row per session with
@@ -667,7 +716,11 @@ widget resumes presence for the same conversation. Messages
 keeps individual feedback and filters. Both views open the full-page transcript by conversation
 ID, with visitor bubbles on the right and assistant bubbles on the left. The transcript shows
 each exchange's timestamp, version, answer status, sources and feedback when available. The
-transcript omits trailing numeric citation markers. A source button opens a drawer and fetches
+transcript omits numeric citation markers. Above each answer it lists the tool calls that led to it, in order, with
+their status, result count and time, and puts each cited source under the call that first found it.
+`visitor_exchanges.steps` keeps the calls for every channel without arguments or results, whatever visitors may see.
+The workspace activity setting hides them here too. Answers saved before calls were recorded, or shown while activity
+is hidden, list their sources below the reply. A source button opens a drawer and fetches
 the cited chunk from the exchange's recorded version via `GET .../{exchange_id}/sources/{source_index}`.
 If version retention has removed that version, the drawer still shows the source location and
 reports that the text is unavailable. Hold the version read lock across snapshot lookup and passage access.

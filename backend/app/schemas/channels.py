@@ -1,5 +1,5 @@
 import re
-from typing import Literal
+from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, HttpUrl, NonNegativeInt, field_validator
@@ -10,6 +10,7 @@ MAX_NAME = 80
 MAX_INSTRUCTIONS = 2000
 
 MAX_ALLOWED_USERS = 50
+MAX_ANSWER_ADDRESSES = 20
 # A Slack member id: "U" or "W" and capital letters or digits.
 SLACK_USER = re.compile(r"[UW][A-Z0-9]{8,14}")
 
@@ -77,7 +78,8 @@ class HeaderLink(BaseModel):
 
 class ChatAppearance(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    color: Literal["indigo", "blue", "teal", "plum", "ink"]
+    # A preset, or a custom color as #rrggbb. Nothing else reaches a style.
+    color: Literal["indigo", "blue", "teal", "plum", "ink"] | Annotated[str, Field(pattern=r"^#[0-9a-f]{6}$")]
     icon: Literal["chat", "support", "help"]
     header: Literal["plain", "solid", "hidden"]
     links: list[HeaderLink] = Field(max_length=2)
@@ -86,6 +88,10 @@ class ChatAppearance(BaseModel):
 class WidgetAppearance(ChatAppearance):
     side: Literal["left", "right"]
     shape: Literal["rounded", "circle"]
+    # Pixels. The defaults are the look of a widget saved before these could be changed.
+    spacing: int = Field(default=16, ge=0, le=64, strict=True)
+    button_radius: int = Field(default=6, ge=0, le=20, strict=True)
+    panel_radius: int = Field(default=6, ge=0, le=32, strict=True)
 
 
 class WebConfig(BaseModel):
@@ -189,12 +195,32 @@ def clean_senders(value: list[str]) -> list[str]:
 
 
 class GmailConfig(BaseModel):
-    """The connected address, which only connecting again can change, and the senders the assistant answers. Everyone
-    else is ignored."""
+    """The connected address, which only connecting again can change, the senders the assistant answers, and which of
+    the account's addresses it answers for. An empty list sets no limit."""
 
     model_config = ConfigDict(extra="forbid")
     address: str = ""
     allowed_users: list[str] = Field(default_factory=list, max_length=MAX_ALLOWED_USERS)
+    # Mail written to one of these is answered, from that same address. Other mail is ignored.
+    answer_addresses: list[str] = Field(default_factory=list, max_length=MAX_ANSWER_ADDRESSES)
+    # The name shown beside the address on every reply. Empty shows the address alone.
+    sender_name: str = Field(default="", max_length=MAX_NAME)
+
+    @field_validator("sender_name")
+    @classmethod
+    def clean_sender_name(cls, value: str) -> str:
+        value = " ".join(value.split())
+        if not value.isprintable():
+            raise ValueError("Enter a sender name without special control characters.")
+        return value
+
+    @field_validator("answer_addresses")
+    @classmethod
+    def clean_addresses(cls, value: list[str]) -> list[str]:
+        addresses = list(dict.fromkeys(address.strip().lower() for address in value))
+        if not all(MAIL_ADDRESS.fullmatch(address) for address in addresses):
+            raise ValueError("Enter full email addresses such as hi@example.com.")
+        return addresses
 
     @field_validator("allowed_users")
     @classmethod

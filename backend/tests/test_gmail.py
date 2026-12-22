@@ -11,6 +11,7 @@ from sqlalchemy import inspect
 
 from app.channels.adapter import MailboxAdapter, WebhookAdapter
 from app.channels.gmail import MAX_MESSAGES, GmailAdapter, parse, question_of
+from app.tools.prompts import CHANNEL_FORMATTING, NO_SOURCE_LIST, SOURCE_LIST
 from app.workers.worker import poll_mailboxes
 from gmail_fixture import ANN, APP_PASSWORD, BOB, BOT, GOOD, STRANGER, FakeGmail, email
 from postgres import migrate_to, test_schema as isolated_schema
@@ -165,6 +166,21 @@ class SetupTests(GmailCase):
         changed = self.client.patch(self.channel_url("gmail"), json={"config": {"address": "elsewhere@gmail.com", "allowed_users": [BOB]}})
         self.assertEqual((changed.status_code, changed.json()["config"]), (200, {"address": BOT, "allowed_users": [BOB]}))
 
+    def test_answer_addresses_are_cleaned_checked_and_saved_without_touching_the_other_settings(self):
+        self.connect()
+        url = self.channel_url("gmail")
+        self.assertNotIn("answer_addresses", self.row()["config"], "a channel sets no limit until it is given one")
+        saved = self.client.patch(url, json={"config": {"answer_addresses": [" Hi@Example.com", "hi@example.com", BOT]}})
+        self.assertEqual((saved.status_code, saved.json()["config"]),
+                         (200, {"address": BOT, "allowed_users": [ANN], "answer_addresses": ["hi@example.com", BOT]}))
+        senders = self.client.patch(url, json={"config": {"allowed_users": [BOB]}})
+        self.assertEqual(senders.json()["config"], {"address": BOT, "allowed_users": [BOB], "answer_addresses": ["hi@example.com", BOT]})
+        for bad in (["@example.com"], ["hi"], ["Hi <hi@example.com>"], ["a@example.com\nBcc: b@example.com"],
+                    [f"a{n}@example.com" for n in range(21)]):
+            self.assertEqual(self.client.patch(url, json={"config": {"answer_addresses": bad}}).status_code, 422, bad)
+        self.assertEqual(self.row()["config"], senders.json()["config"])
+        self.assertEqual(self.client.patch(url, json={"config": {"answer_addresses": []}}).json()["config"]["answer_addresses"], [])
+
     def test_test_connection_reports_the_address_and_records_and_clears_attention(self):
         self.go_live()
         self.connect()
@@ -316,6 +332,21 @@ class ConversationTests(GmailCase):
         keys = self.query("select thread_key from channel_deliveries order by created_at")
         self.assertEqual(keys, [("<m1@example.com>",), ("<m1@example.com>",), ("<other@example.com>",)])
 
+    def test_the_reply_is_asked_for_a_source_list_only_while_sources_are_shown(self):
+        system = lambda: self.provider.requests[-1][1]["messages"][0]["content"]
+        self.mail.deliver()
+        self.check()
+        self.deliver_all()
+        self.assertIn(SOURCE_LIST["gmail"], system())
+        self.client.patch(f"{self.base}/assistant", json={"show_sources": False}).raise_for_status()
+        self.mail.deliver(message_id="<m2@example.com>")
+        self.check()
+        self.deliver_all()
+        self.assertEqual(len(self.mail.sent), 2)
+        self.assertIn(CHANNEL_FORMATTING["gmail"], system())
+        self.assertIn(NO_SOURCE_LIST, system())
+        self.assertNotIn(SOURCE_LIST["gmail"], system())
+
     def test_a_missing_message_id_falls_back_to_the_uid_and_still_replies(self):
         self.mail.deliver(email(message_id=None))
         self.check()
@@ -360,6 +391,93 @@ class ConversationTests(GmailCase):
         self.check()
         self.deliver_all()
         self.assertEqual(self.mail.sent[0]["to"], [ANN])
+
+
+class AnswerAddressTests(GmailCase):
+    HI, SALES = "hi@example.com", "sales@example.com"
+
+    def setUp(self):
+        super().setUp()
+        self.live(users=[])
+
+    def limit(self, *addresses, org_id=None):
+        response = self.client.patch(self.channel_url("gmail", org_id), json={"config": {"answer_addresses": list(addresses)}})
+        self.assertEqual(response.status_code, 200, response.text)
+
+    def test_only_mail_written_to_a_chosen_address_is_answered_and_from_that_address(self):
+        self.limit(self.HI, self.SALES)
+        for number, to in enumerate((BOT, "Hi <HI@Example.com>", "admin@example.com", f"{BOB}, {self.SALES}", "nothi@example.com")):
+            self.mail.deliver(email(to=to, message_id=f"<m{number}@example.com>"))
+        self.assertEqual(self.check(), 2)
+        self.deliver_all()
+        self.assertEqual([(m["user"], m["from"], m["message"]["From"], m["to"]) for m in self.mail.sent],
+                         [(BOT, BOT, self.HI, [ANN]), (BOT, BOT, self.SALES, [ANN])])
+        self.assertEqual(self.count("visitor_exchanges"), 2, "ignored mail is not stored")
+        self.assertEqual(self.state()["cursor"]["last_uid"], 5, "ignored mail is not read again")
+
+    def test_a_copied_address_counts_and_a_delivery_header_does_not(self):
+        self.limit(self.HI)
+        self.mail.deliver(email(to=BOB, message_id="<cc@example.com>", cc=self.HI))
+        self.mail.deliver(email(to=BOB, message_id="<bcc@example.com>", delivered_to=self.HI))
+        self.assertEqual(self.check(), 1)
+        self.assertEqual(self.query("select external_id from channel_deliveries"), [("<cc@example.com>",)])
+
+    def test_mail_from_one_of_the_chosen_addresses_is_never_answered(self):
+        self.limit(self.HI, self.SALES)
+        self.mail.deliver(email(sender=self.SALES, to=self.HI))
+        self.assertEqual(self.check(), 0)
+        self.nothing_happened()
+
+    def test_without_the_setting_all_mail_is_answered_from_the_connected_address(self):
+        self.limit(self.HI)
+        self.limit()
+        self.mail.deliver(email(to=self.SALES))
+        self.assertEqual(self.check(), 1)
+        self.deliver_all()
+        self.assertEqual(self.mail.sent[0]["message"]["From"], BOT)
+
+    def test_replies_show_the_sender_name_beside_the_address_they_come_from(self):
+        url = self.channel_url("gmail")
+        saved = self.client.patch(url, json={"config": {"sender_name": "  Müller,   Support "}})
+        self.assertEqual((saved.status_code, saved.json()["config"]),
+                         (200, {"address": BOT, "allowed_users": [], "sender_name": "Müller, Support"}))
+        self.mail.deliver(message_id="<own@example.com>")
+        self.check()
+        self.limit(self.HI)
+        self.mail.deliver(email(to=self.HI, message_id="<hi@example.com>"))
+        self.check()
+        self.deliver_all()
+        senders = [m["message"]["From"].addresses[0] for m in self.mail.sent]
+        self.assertEqual([(s.display_name, s.addr_spec) for s in senders], [("Müller, Support", BOT), ("Müller, Support", self.HI)])
+        self.assertEqual([(m["from"], m["to"]) for m in self.mail.sent], [(BOT, [ANN])] * 2)
+        self.assertEqual(self.client.patch(url, json={"config": {"sender_name": ""}}).json()["config"]["answer_addresses"], [self.HI])
+        self.mail.deliver(email(to=self.HI, message_id="<plain@example.com>"))
+        self.check()
+        self.deliver_all()
+        self.assertEqual(self.mail.sent[-1]["message"]["From"], self.HI)
+
+    def test_a_sender_name_cannot_add_headers_or_run_too_long(self):
+        url = self.channel_url("gmail")
+        for bad in ("x" * 81, "Support\x00", "Support\x1b[0m"):
+            self.assertEqual(self.client.patch(url, json={"config": {"sender_name": bad}}).status_code, 422, repr(bad))
+        joined = self.client.patch(url, json={"config": {"sender_name": "Support\r\nBcc: x@evil.example"}})
+        self.assertEqual(joined.json()["config"]["sender_name"], "Support Bcc: x@evil.example")
+        self.mail.deliver()
+        self.check()
+        self.deliver_all()
+        sent, = self.mail.sent
+        self.assertEqual((sent["message"]["Bcc"], sent["to"], sent["message"]["From"].addresses[0].addr_spec), (None, [ANN], BOT))
+
+    def test_one_organizations_addresses_do_not_limit_another(self):
+        other = self.create_org("Globex")
+        self.mail.accounts[OTHER_BOT] = OTHER_PASSWORD
+        self.live(other, address=OTHER_BOT, password=OTHER_PASSWORD, users=[])
+        self.limit(self.HI)
+        self.mail.deliver()
+        self.mail.deliver(to=OTHER_BOT)
+        self.assertEqual((self.check(), self.check(other)), (0, 1))
+        self.deliver_all(other)
+        self.assertEqual([(m["user"], m["message"]["From"]) for m in self.mail.sent], [(OTHER_BOT, OTHER_BOT)])
 
 
 class IgnoredTests(GmailCase):
