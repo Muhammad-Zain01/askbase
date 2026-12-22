@@ -259,8 +259,9 @@ that channel only. Hosted public routes use `/api/v1/public/channels/{channel_id
 Widget uses `/api/v1/public/widgets/{channel_id}/…` and `/a/{channel_id}?embed=1`. Enforce the kind on every route.
 Only widget frames accept the saved origins. Resolve legacy embed IDs only for the frame and its launcher presentation.
 Keep channel appearance in validated config. Share ChatSurface between live chats and the read-only preview.
-The credential-free launcher route exposes only color, icon, shape and side presets. Match askbase-widget.js
-with CHAT_COLORS and ChatIcon. Never start chat, presence or model calls in the appearance preview.
+The credential-free launcher route exposes only color, icon, shape and side presets and the bounded pixel sizes (`spacing`, `button_radius`,
+`panel_radius`, whose limits and defaults match in `WidgetAppearance` and `WIDGET_SIZES`). Match askbase-widget.js
+with CHAT_COLORS, ChatIcon and the foreground choice in `chat-theme.ts`. An accent is a preset or a lowercase `#rrggbb`, checked by the server, the browser and the launcher. Never start chat, presence or model calls in the appearance preview.
 `/channels/:channelId/test?url=` (`WidgetTestPage`) runs the saved widget for real, outside `AppShell` but behind sign-in and `AdminOnly`.
 `features/channels/widget-test.ts` builds its `srcdoc` from `widgetSnippet`, over a sandboxed website. Keep it signed-in only and never proxy the website.
 Both use the same visitor UI and services. Keep new channels independent.

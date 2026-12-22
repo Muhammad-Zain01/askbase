@@ -1,6 +1,8 @@
 // The page an owner tries a widget on: a small document of its own that holds a website and the real embed code.
 import {widgetSnippet} from './embed';
 
+export const WEBSITE_ERROR = 'Enter a website address that starts with https://.';
+
 const LOCAL_HOSTS = ['localhost', '127.0.0.1', '[::1]'];
 
 /** The address to show behind the widget, or null. A browser blocks HTTP inside an HTTPS page, except on this computer. */

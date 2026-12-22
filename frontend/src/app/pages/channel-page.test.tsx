@@ -142,10 +142,26 @@ it('identifies a migrated widget that still serves existing embed codes', () => 
   expect(render('/channels/b1')).toContain('Existing embed codes');
 });
 
-it('opens the test page of a widget only, with its first allowed website', () => {
-  const html = render('/channels/b1');
-  expect(html).toMatch(/<a href="\/channels\/b1\/test" target="_blank"[^>]*>.*?Open test page<\/a>/);
-  expect(render('/channels/w1')).not.toContain('Open test page');
-  useChannels.mockReturnValue({data: [channel({id: 'b1', kind: 'widget', name: 'Shop', allowedOrigins: ['https://techdore.com']})]});
-  expect(render('/channels/b1')).toContain('href="/channels/b1/test?url=https%3A%2F%2Ftechdore.com"');
+it('offers the test page, sizes and position for a widget only', () => {
+  const controls = ['Open test page', 'Distance from corner', 'Button roundness', 'Chat box roundness'];
+  const widget = render('/channels/b1');
+  for (const control of controls) {
+    expect(widget).toContain(control);
+    expect(render('/channels/w1')).not.toContain(control);
+  }
+  expect([...widget.matchAll(/aria-valuetext="([^"]+)"/g)].map((match) => match[1])).toEqual(['16 px', '6 px', '6 px']);
+  const appearance = {header: 'plain', icon: 'chat', color: 'blue', links: [], side: 'left', shape: 'circle', spacing: 40, button_radius: 12, panel_radius: 24};
+  useChannels.mockReturnValue({data: [channel({id: 'b1', kind: 'widget', name: 'Shop', appearance})]});
+  expect([...render('/channels/b1').matchAll(/aria-valuetext="([^"]+)"/g)].map((match) => match[1])).toEqual(['40 px', 'Circle', '24 px']);
+});
+
+it('shows the color picker only for a custom color, on a Web chat and a Widget', () => {
+  expect(render('/channels/b1')).not.toContain('Custom color');
+  const appearance = {header: 'plain', icon: 'chat', color: '#ffd400', links: [], side: 'left', shape: 'circle', spacing: 16, button_radius: 6, panel_radius: 6};
+  useChannels.mockReturnValue({data: [channel({id: 'b1', kind: 'widget', name: 'Shop', appearance}), channel({id: 'w1', kind: 'web', name: 'Docs', appearance})]});
+  for (const id of ['b1', 'w1']) {
+    const html = render(`/channels/${id}`);
+    expect(html).toContain('Custom color');
+    expect(html).toMatch(/<input type="color"[^>]*value="#ffd400"/);
+  }
 });

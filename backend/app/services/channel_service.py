@@ -14,7 +14,8 @@ from app.schemas.assistant import MAX_QUESTION
 from app.services.settings_service import SettingsService
 from app.schemas.channels import (
     CONFIGS, KINDS, MAILBOXES, WEBHOOKED, ApiKeyCreated, ApiKeyResponse, ChannelAdd, ChannelVersion, ChannelResponse,
-    ChannelStatus, ServedChannel, ChannelUpdate, GmailConnect, GmailCredentials, SlackConnect, SlackCredentials, default_config,
+    ChannelStatus, ServedChannel, ChannelUpdate, GmailConnect, GmailCredentials, SlackConnect, SlackCredentials, WidgetAppearance,
+    default_config,
 )
 
 UNAVAILABLE = "This assistant is not available."
@@ -314,11 +315,12 @@ class ChannelService:
         return channel_id, " ".join(["'self'", *origins])
 
     def widget_launcher(self, address: str) -> dict:
-        """Only these four fixed choices may cross origins before the visitor opens the frame."""
+        """Only these presets and bounded sizes may cross origins before the visitor opens the frame."""
         frame = self.channels.widget_frame(address)
         if not frame or not frame[2]:
             return {}
-        return {key: frame[2][key] for key in ("color", "icon", "side", "shape")}
+        return WidgetAppearance.model_validate(frame[2]).model_dump(
+            include={"color", "icon", "side", "shape", "spacing", "button_radius", "panel_radius"})
 
     def create_key(self, org_id: str, channel_id: str, name: str) -> ApiKeyCreated:
         if self.channels.get(org_id, channel_id)["kind"] != "api":

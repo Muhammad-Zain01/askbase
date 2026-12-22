@@ -153,12 +153,12 @@ The page lists the channels you have added. **Last activity** shows the latest c
 
 ### Customize Web chat or Widget
 
-1. Open **Channels**, choose a Web chat or Widget and find **Appearance** below Version. Pick an accent color and icon. Enter a public title and welcome message or leave them blank for the defaults.
+1. Open **Channels**, choose a Web chat or Widget and find **Appearance** below Version. Pick an accent color and icon. Choose **Custom** to use the color picker or enter your brand color, such as `#1d4ed8`. Text on it switches between white and black to stay readable. Enter a public title and welcome message or leave them blank for the defaults.
 2. For a header, choose **White** or **Accent color**. Use **Add link** for up to two public destinations, such as a help center and a contact page. Use complete HTTPS URLs without private data or credentials. Links open in a new tab. **Hidden** keeps the links saved and removes them from the visitor view.
-3. For a Widget, choose the bottom corner and button shape. You can also turn off automatic focus to avoid opening a phone keyboard.
+3. For a Widget, choose the bottom corner, how far the button sits from it, the button shape and how round the button and chat box are. You can also turn off automatic focus to avoid opening a phone keyboard.
 4. Select **Preview** to check unsaved edits, even when the channel is off. Try closing and reopening the widget in the drawer. Links and messaging are inactive. Choose **Back to editing**, then **Save changes** or **Discard changes**.
 5. Reload the hosted page or embedding website to see saved changes. Existing snippets work without recopying. If the site's content security policy blocks connections to AskBase, the button keeps its default look. The chat inside the frame still uses the saved appearance when framing is allowed.
-6. For a Widget that is on, select **Open test page** to try the saved widget in a new tab. Enter your website address and choose **Show website** to see it behind the widget, or leave it blank. This is a real chat: messages are saved, use your model and can run its tools. Some websites refuse to be shown inside another page and stay blank. After installing, check the widget on your website too, because this page does not test **Allowed websites**.
+6. For a Widget that is on, select **Open test page** and enter your website address to try the saved widget over it in a new tab, or leave it blank to see only the widget. This is a real chat: messages are saved, use your model and can run its tools. Some websites refuse to be shown inside another page and stay blank. After installing, check the widget on your website too, because this page does not test **Allowed websites**.
 
 Use **Instructions** on that same channel to guide replies, for example “Keep replies short and ask one question at a time.” Save that section separately. Appearance preview does not run the assistant. Test replies in the enabled channel.
 

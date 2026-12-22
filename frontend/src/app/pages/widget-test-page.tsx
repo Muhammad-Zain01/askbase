@@ -3,7 +3,7 @@ import {useState, type FormEvent, type ReactNode} from 'react';
 import {Link, useParams, useSearchParams} from 'react-router';
 import {channelPath} from '@/features/channels/channel-path';
 import {useChannels} from '@/features/channels/use-channels';
-import {testDocument, testWebsite} from '@/features/channels/widget-test';
+import {testDocument, testWebsite, WEBSITE_ERROR} from '@/features/channels/widget-test';
 import {Alert} from '@/ui/alert';
 import {Button} from '@/ui/button';
 import {buttonVariants} from '@/ui/button-variants';
@@ -96,7 +96,7 @@ function TestBar({asked, invalid, back}: {asked: string; invalid: boolean; back:
           <p>After installing, check the widget on your website too. This page does not test its allowed websites.</p>
         </InfoTip>
       </form>
-      {error && <p id="website-error" role="alert" className="mt-1 pl-10 text-xs text-danger">Enter a website address that starts with https://.</p>}
+      {error && <p id="website-error" role="alert" className="mt-1 pl-10 text-xs text-danger">{WEBSITE_ERROR}</p>}
     </header>
   );
 }

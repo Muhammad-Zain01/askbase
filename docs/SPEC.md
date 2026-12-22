@@ -230,12 +230,16 @@ One LangChain `create_agent` loop on LangGraph serves every channel and evaluati
   The optional public title replaces the organization name on that page. Widget embeds a separate chat on allowed websites.
   Its welcome message replaces the default greeting. Autofocus defaults to on. Each channel serves its own selected version
   and has its own switch, instructions, history, usage and tool grants. API remains key protected.
-- Owners and admins can independently set the public title, greeting, icon, accent, header style and up to two
+- Owners and admins can independently set the public title, greeting, icon, accent (a preset or a custom `#rrggbb` color), header style and up to two
   labeled HTTPS links per Web chat or Widget. Hide the header to keep saved links out of the public response.
-  Widget also controls launcher shape and bottom corner. A drawer previews unsaved appearance with messaging and
+  Widget also controls the bottom corner, the distance from it (0 to 64 px), the button shape and the roundness of the
+  button (0 to 20 px) and chat box (0 to 32 px). An earlier Widget keeps 16, 6 and 6 px. Narrow screens cap the
+  distance so the chat keeps its width. A drawer previews unsaved appearance with messaging and
   navigation disabled, even before publication. Appearance saves leave instructions, origins and version settings intact.
-  Use fixed presets and plain text. No remote icons, custom CSS or markup.
-- Owners and admins can try a saved Widget at `/channels/{channel_id}/test`, opened with Open test page beside Preview.
+  Text on the accent is white or black, and accent-colored text on white uses a darker shade when needed, so both reach 4.5:1.
+  Otherwise use fixed presets and plain text. No remote icons, custom CSS or markup.
+- Owners and admins can try a saved Widget at `/channels/{channel_id}/test`, opened with Open test page beside Preview,
+  which first asks for the website.
   `?url=` shows a website behind it, over HTTPS or on this computer. Without one the widget is alone. The page runs the
   real embed code, so messages are saved and can use tools. It needs the widget switched on. The website cannot navigate
   AskBase or read its address. A website that refuses framing stays blank under a working widget.
@@ -283,7 +287,7 @@ One LangChain `create_agent` loop on LangGraph serves every channel and evaluati
   Client history and target overrides are rejected. A visitor door serves only the version its channel resolves to.
 - Only `/a/{widget_id}?embed=1` permits framing, with `frame-ancestors 'self'` plus the saved origins.
   All other pages use `frame-ancestors 'none'`. HTML and legacy embed redirects use `Cache-Control: no-store`.
-  The launcher `askbase-widget.js` takes the Widget ID in `data-assistant`. It reads only the four launcher presets
+  The launcher `askbase-widget.js` takes the Widget ID in `data-assistant`. It reads only the launcher presets and sizes
   from a credential-free cross-origin GET to `/api/v1/public/widgets/{channel_id}/launcher` before first open.
   Legacy snippets resolve to their migrated Widget here too. Disabled and unavailable IDs return empty settings.
   Embedding restrictions govern browser framing. Public channels do not authenticate visitors.

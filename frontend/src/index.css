@@ -11,6 +11,8 @@
   --color-fg: var(--text);
   --color-muted: var(--text-muted);
   --color-primary: var(--primary);
+  /* Primary as text. A visitor chat with a light accent uses a darker shade of it (features/visitor/chat-theme.ts). */
+  --text-color-primary: var(--primary-ink, var(--primary));
   --color-primary-text: var(--primary-text);
   --color-accent: var(--accent);
   --color-success: var(--success);
@@ -124,7 +126,7 @@
 
 /* An inline text link: primary, with a soft underline that strengthens on hover. */
 @utility text-link {
-  color: var(--primary);
+  color: var(--primary-ink, var(--primary));
   text-decoration: underline;
   text-decoration-color: color-mix(in srgb, var(--primary) 30%, transparent);
   text-underline-offset: 2px;
@@ -225,6 +227,47 @@
   .bevel-neutral[data-state="open"] {
     background-color: color-mix(in srgb, var(--primary) 6%, var(--surface));
     box-shadow: none;
+  }
+
+  /* A range input (ui/slider.tsx): a thin track filled up to --filled, and a white thumb. */
+  .slider {
+    appearance: none;
+    height: 1.25rem;
+    width: 100%;
+    min-width: 0;
+    cursor: pointer;
+    background: linear-gradient(to right, var(--primary) var(--filled), var(--edge) var(--filled)) center / 100% 4px no-repeat;
+    outline: none;
+  }
+  .slider::-webkit-slider-thumb {
+    appearance: none;
+    height: 1rem;
+    width: 1rem;
+    border: 1px solid var(--edge-strong);
+    border-radius: 9999px;
+    background-color: var(--surface);
+    box-shadow: 0 1px 2px rgb(16 24 40 / 0.2);
+  }
+  .slider::-moz-range-thumb {
+    box-sizing: border-box;
+    height: 1rem;
+    width: 1rem;
+    border: 1px solid var(--edge-strong);
+    border-radius: 9999px;
+    background-color: var(--surface);
+    box-shadow: 0 1px 2px rgb(16 24 40 / 0.2);
+  }
+  .slider:focus-visible::-webkit-slider-thumb {
+    border-color: var(--primary);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 25%, transparent);
+  }
+  .slider:focus-visible::-moz-range-thumb {
+    border-color: var(--primary);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 25%, transparent);
+  }
+  .slider:disabled {
+    cursor: not-allowed;
+    opacity: 0.45;
   }
 
   /* A text field: flat, with a hairline border. */

@@ -1,5 +1,5 @@
 import re
-from typing import Literal
+from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, HttpUrl, NonNegativeInt, field_validator
@@ -78,7 +78,8 @@ class HeaderLink(BaseModel):
 
 class ChatAppearance(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    color: Literal["indigo", "blue", "teal", "plum", "ink"]
+    # A preset, or a custom color as #rrggbb. Nothing else reaches a style.
+    color: Literal["indigo", "blue", "teal", "plum", "ink"] | Annotated[str, Field(pattern=r"^#[0-9a-f]{6}$")]
     icon: Literal["chat", "support", "help"]
     header: Literal["plain", "solid", "hidden"]
     links: list[HeaderLink] = Field(max_length=2)
@@ -87,6 +88,10 @@ class ChatAppearance(BaseModel):
 class WidgetAppearance(ChatAppearance):
     side: Literal["left", "right"]
     shape: Literal["rounded", "circle"]
+    # Pixels. The defaults are the look of a widget saved before these could be changed.
+    spacing: int = Field(default=16, ge=0, le=64, strict=True)
+    button_radius: int = Field(default=6, ge=0, le=20, strict=True)
+    panel_radius: int = Field(default=6, ge=0, le=32, strict=True)
 
 
 class WebConfig(BaseModel):
