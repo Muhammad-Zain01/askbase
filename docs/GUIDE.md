@@ -69,7 +69,7 @@ empty Compose volumes using the same PostgreSQL major version. Do not mix versio
 ### Software releases
 
 The initial packaged version is for new installations. Each stable GitHub Release lists
-the tested Linux AMD64 image, for example `ghcr.io/muhammad-zain01/askbase:0.2.0`,
+the tested Linux AMD64 image, for example `ghcr.io/muhammad-zain01/askbase:0.2.1`,
 and its exact digest. Use the published digest for reproducible pulls once the package
 is public. The image contains the frontend, API, worker code, migrations and
 `/app/VERSION`. It still needs PostgreSQL, Redis, Qdrant, persistent storage and the
