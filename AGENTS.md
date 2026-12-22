@@ -205,6 +205,11 @@ keys can rate an answer by its id; `no_answer` is the unanswered flag. The Conve
 history and `HistoryService.promote` turns a question into a pending evaluation question after
 a person writes the reference answer. Visitors lists conversation summaries and individual messages. The saved
 transcript is addressed by conversation ID and shows visitor bubbles on the right and assistant bubbles on the left.
+`Events.steps` records every tool call of a visitor turn (name, label, provider, status, count, time; never arguments or results) into
+`visitor_exchanges.steps`, independent of what the visitor may see, and `sources[].step` points at the call that first found the source.
+`ExchangeSteps` shows them in order; reading follows `workspace_activity`. Never send `steps` to a visitor.
+The model keeps citing `[n]` because `answer_response` checks it. Chats and Conversations remove the markers with `withoutMarkers`; evaluations,
+stored answers, the API, Slack and Gmail keep them.
 Source buttons load passage text from the exchange's recorded version: `VersionService` maps it to its snapshot and `VectorRepository` reads that.
 Hold the version read lock through the passage lookup. Keep web and tool citations separate from indexed passages.
 The visible Use as a test action opens the evaluation question drawer for a completed exchange.

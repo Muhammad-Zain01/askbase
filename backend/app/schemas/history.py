@@ -21,6 +21,19 @@ class ExchangeSource(BaseModel):
     source_url: str | None
     page: int | None
     chunk: int
+    # The position in the exchange's `steps` of the call that found it. None when that was not recorded.
+    step: int | None = None
+
+
+class ExchangeStep(BaseModel):
+    """One tool call behind an answer, without its arguments or results."""
+
+    name: str
+    label: str | None = None
+    provider: str | None = None
+    status: Literal["complete", "failed"]
+    count: int | None = None
+    elapsed: int | None = None
 
 
 class ExchangePassage(BaseModel):
@@ -41,6 +54,9 @@ class ExchangeResponse(BaseModel):
     # True when the documents did not answer: the questions worth turning into content or into tests.
     unanswered: bool
     sources: list[ExchangeSource]
+    # The tool calls in order. Empty when the answer used none, was saved before they were recorded, or activity is
+    # hidden from the workspace.
+    steps: list[ExchangeStep]
     feedback: Literal["up", "down"] | None
     # The evaluation question this exchange was turned into, while that question exists.
     promoted_case_id: str | None

@@ -17,3 +17,8 @@ export const CHANNEL_LABEL: Record<VisitorChannel, string> = {web: 'Web chat', w
 export function channelLabel(item: {channelKind: VisitorChannel; channelName: string | null}): string {
   return item.channelName ?? `${CHANNEL_LABEL[item.channelKind]} (removed)`;
 }
+
+/** Sources with no recorded call: saved before calls were kept, or shown while workspace activity is hidden. */
+export function unplacedSources(exchange: Exchange) {
+  return exchange.sources.flatMap((source, index) => (exchange.steps[source.step ?? -1] ? [] : [index]));
+}

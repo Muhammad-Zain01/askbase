@@ -376,7 +376,8 @@ def remote_operation(turn, service, item, choice, question):
         operation_id=f"{item.kind}.{item.id}.{name}",
         name=model_name(item, name),
         schema=input_model(schema),
-        label=name,
+        # A connection has one operation with a generic name, so people see the connection's own.
+        label=item.name,
         provider=item.name,
         connection_id=item.id,
         kind="tool",

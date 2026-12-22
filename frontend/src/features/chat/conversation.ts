@@ -1,4 +1,4 @@
-// A conversation's shape, and turning an answer's [n] markers into links to its passages.
+// A conversation's shape, and the text of an answer as people read it.
 import type {Citation, RetrievalTrace} from '@/lib/api';
 
 export interface ChatMessage {
@@ -19,20 +19,10 @@ export function hasIndexedPassages(message: ChatMessage) {
 export const MAX_QUESTION_LENGTH = 1000;
 
 /**
- * Splits an answer into text and the citations its [n] markers point to, so the markers can link to their passages.
- * A marker with no matching citation stays as plain text.
+ * An answer without its [n] citation markers: the sources are listed with it instead. The model still cites inline,
+ * because the server checks each marker (`answer_response` in backend/app/services/rag_service.py), and like the server
+ * this leaves years such as [2024] and Markdown links alone.
  */
-export function splitCitationMarkers(content: string, citations: Citation[]): (string | Citation)[] {
-  const byId = new Map(citations.map((citation) => [citation.id, citation]));
-  const parts: (string | Citation)[] = [];
-  let last = 0;
-  for (const match of content.matchAll(/\[(\d+)\](?!\()/g)) {
-    const citation = byId.get(Number(match[1]));
-    if (!citation) continue;
-    if (match.index > last) parts.push(content.slice(last, match.index));
-    parts.push(citation);
-    last = match.index + match[0].length;
-  }
-  if (last < content.length) parts.push(content.slice(last));
-  return parts;
+export function withoutMarkers(content: string): string {
+  return content.replace(/[ \t]*\[(\d{1,8})\](?!\()/g, (marker, digits: string) => (Number(digits) >= 1000 && Number(digits) <= 2999 ? marker : ''));
 }

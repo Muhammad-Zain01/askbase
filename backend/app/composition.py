@@ -225,7 +225,7 @@ async def api_services(config: Settings) -> AsyncGenerator[ApiServices, None]:
             conversations=ConversationService(ConversationRepository(engine), shared.rag, config.data_dir / "locks/chat"),
             visitors=shared.visitors,
             dashboard=DashboardService(DashboardRepository(engine), shared.channels, shared.usage),
-            history=HistoryService(visitor_records, assistant_records, shared.evaluations, shared.visitors.presence, shared.vectors, shared.versions),
+            history=HistoryService(visitor_records, assistant_records, shared.evaluations, shared.visitors.presence, shared.vectors, shared.versions, shared.tools),
             updates=updates,
             visitor_limit=visitor_limit,
             chat_pool=pool,

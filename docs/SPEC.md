@@ -224,7 +224,7 @@ off and channels that stay pinned. Show the full Chat target and explain that ch
 subsequent replies. Explain indexing, passage size, overlap, embedding and search limits where
 people choose them. Show key setup and verification steps on the selected web provider’s page.
 
-One LangChain `create_agent` loop on LangGraph serves every channel and evaluation. It chooses among authorized tools by intent and can describe its available capabilities directly. It calls `retrieve_knowledge` for indexed evidence. The server binds the organization, knowledge target, settings and optional document filter. Each turn can use four tool calls and five model calls within 60 seconds. Searches share evidence IDs and a conservative 8,000-byte evidence limit. A factual answer must cite supplied evidence. Inline citations determine the displayed sources. Unknown citation markers cause abstention. The model writes every reply in its own words, including greetings, thanks, clarifications, answers about what it can do and what it could not find. A question about the organization, its products or services is factual and searches the knowledge. The server replaces a reply with its fixed no-answer message only when it cannot show it: empty text, a citation the turn did not supply, a factual answer without citations, or a turn that ran out of budget. Conversational and not-found replies are not fact-checked, so they can carry uncited statements. A repeated or over-budget request after useful evidence triggers a final answer attempt without tools. Greetings need no search. Unsupported models fail explicitly.
+One LangChain `create_agent` loop on LangGraph serves every channel and evaluation. It chooses among authorized tools by intent and can describe its available capabilities directly. It calls `retrieve_knowledge` for indexed evidence. The server binds the organization, knowledge target, settings and optional document filter. Each turn can use four tool calls and five model calls within 60 seconds. Searches share evidence IDs and a conservative 8,000-byte evidence limit. A factual answer must cite supplied evidence. Inline citations determine the displayed sources. Workspace chat, Web chat, Widget and Conversations list those sources and leave the `[n]` markers out of the text. Saved answers, the API, Slack and Gmail keep them. Unknown citation markers cause abstention. The model writes every reply in its own words, including greetings, thanks, clarifications, answers about what it can do and what it could not find. A question about the organization, its products or services is factual and searches the knowledge. The server replaces a reply with its fixed no-answer message only when it cannot show it: empty text, a citation the turn did not supply, a factual answer without citations, or a turn that ran out of budget. Conversational and not-found replies are not fact-checked, so they can carry uncited statements. A repeated or over-budget request after useful evidence triggers a final answer attempt without tools. Greetings need no search. Unsupported models fail explicitly.
 
 - Web chat provides a standalone page at `/a/{channel_id}` and the existing public OpenAI-compatible endpoints.
   The optional public title replaces the organization name on that page. Widget embeds a separate chat on allowed websites.
@@ -292,7 +292,7 @@ One LangChain `create_agent` loop on LangGraph serves every channel and evaluati
   minute, default 20), per caller address or per key.
 
 The AgentDock event contract carries ordered lifecycle events. The server filters activity before assigning sequence numbers.
-Workspace activity includes approved operation labels, state, count and duration when available.
+Workspace activity includes approved operation labels (a Custom API uses its connection's name), state, count and duration when available.
 Omit tool arguments from streamed and restored activity. Keep the inspector tied to one answer
 with ranked indexed passages. Tool citations remain available without an indexed search. Only validated final text and response metadata are sent to browsers.
 
@@ -689,7 +689,7 @@ spend. Unpriced local observations do not establish that infrastructure is free.
   Require explicit document and expectation choices, including the option that the documents
   do not answer the question. A cited file is a hint only.
 - Explain that answer status records a response outcome and does not grade correctness.
-  Keep copy and feedback actions visible without hover. Describe numbered sources and passages,
+  Keep copy and feedback actions visible without hover. Describe sources and passages,
   and explain that similarity measures the match to the search and cannot verify the answer.
 
 The Conversations page (path `/visitors`) has Threads and Messages views. Threads lists one row per session with
@@ -700,7 +700,11 @@ widget resumes presence for the same conversation. Messages
 keeps individual feedback and filters. Both views open the full-page transcript by conversation
 ID, with visitor bubbles on the right and assistant bubbles on the left. The transcript shows
 each exchange's timestamp, version, answer status, sources and feedback when available. The
-transcript omits trailing numeric citation markers. A source button opens a drawer and fetches
+transcript omits numeric citation markers. Above each answer it lists the tool calls that led to it, in order, with
+their status, result count and time, and puts each cited source under the call that first found it.
+`visitor_exchanges.steps` keeps the calls for every channel without arguments or results, whatever visitors may see.
+The workspace activity setting hides them here too. Answers saved before calls were recorded, or shown while activity
+is hidden, list their sources below the reply. A source button opens a drawer and fetches
 the cited chunk from the exchange's recorded version via `GET .../{exchange_id}/sources/{source_index}`.
 If version retention has removed that version, the drawer still shows the source location and
 reports that the text is unavailable. Hold the version read lock across snapshot lookup and passage access.

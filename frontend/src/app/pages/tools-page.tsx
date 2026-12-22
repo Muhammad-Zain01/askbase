@@ -114,7 +114,7 @@ export function ToolsPage() {
                       {(['workspace_activity', 'visitor_activity'] as const).map((field) => (
                         <label key={field} className="flex items-center gap-2 text-sm">
                           <Checkbox name={field} defaultChecked={data[field]} disabled={busy} />
-                          {field === 'workspace_activity' ? 'Show tool activity in workspace chat' : 'Show tool activity to visitors'}
+                          {field === 'workspace_activity' ? 'Show tool activity in workspace chat and Conversations' : 'Show tool activity to visitors'}
                         </label>
                       ))}
                     </div>

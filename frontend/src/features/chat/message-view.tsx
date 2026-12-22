@@ -8,7 +8,7 @@ import {toast} from '@/ui/toast';
 import {Tooltip} from '@/ui/tooltip';
 import {ToolActivity} from './tool-activity';
 import {AnswerText} from './answer-text';
-import {hasIndexedPassages, type ChatMessage} from './conversation';
+import {hasIndexedPassages, withoutMarkers, type ChatMessage} from './conversation';
 import {AssistantHeader, AssistantMessage, PendingStatus, SourceChip, UserMessage} from './message-parts';
 import {sourceDetail} from './source-detail';
 
@@ -27,7 +27,7 @@ function Sources({citations, onOpen}: {citations: Citation[]; onOpen: (citation:
     <ul className="mt-2.5 flex flex-wrap gap-1.5" aria-label="Sources">
       {citations.map((citation) => (
         <li key={citation.id} className="max-w-full">
-          <SourceChip number={citation.id} title={citation.source_title || citation.filename} detail={sourceDetail(citation)} onClick={() => onOpen(citation)} />
+          <SourceChip title={citation.source_title || citation.filename} detail={sourceDetail(citation)} onClick={() => onOpen(citation)} />
         </li>
       ))}
     </ul>
@@ -47,6 +47,7 @@ export function MessageView({message, onOpenCitation, actions, name, onInspect, 
   inspected?: boolean;
 }) {
   if (message.role === 'user') return <UserMessage content={message.content} />;
+  const answer = withoutMarkers(message.content);
   return (
     <AssistantMessage
       name={name}
@@ -59,7 +60,7 @@ export function MessageView({message, onOpenCitation, actions, name, onInspect, 
       actions={
         <>
           <Tooltip label="Copy answer">
-            <Button variant="ghost" size="icon-sm" aria-label="Copy answer" onClick={() => void copy(message.content)}>
+            <Button variant="ghost" size="icon-sm" aria-label="Copy answer" onClick={() => void copy(answer)}>
               <Copy aria-hidden />
             </Button>
           </Tooltip>
@@ -75,7 +76,7 @@ export function MessageView({message, onOpenCitation, actions, name, onInspect, 
       }
     >
       <ToolActivity items={message.retrieval?.activity ?? message.activity} />
-      <AnswerText content={message.content} citations={message.citations} onOpen={onOpenCitation} />
+      <AnswerText content={answer} />
       {message.citations.length ? <Sources citations={message.citations} onOpen={onOpenCitation} /> : null}
     </AssistantMessage>
   );

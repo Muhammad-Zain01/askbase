@@ -8,14 +8,14 @@ export function CitationSheet({citation, onClose}: {citation: Citation | null; o
   return (
     <Sheet open={citation !== null} onOpenChange={(open) => (open ? undefined : onClose())}>
       {citation ? (
-        <SheetContent title={citation.source_title || citation.filename} description={`Source ${citation.id} · ${citation.kind === 'tool' ? 'Tool result' : citation.kind === 'web' ? 'Web page' : passageLocation(citation)}`}>
+        <SheetContent title={citation.source_title || citation.filename} description={citation.kind === 'tool' ? 'Tool result' : citation.kind === 'web' ? 'Web page' : passageLocation(citation)}>
           <div className="mb-3 flex items-center gap-1.5 text-xs text-muted">
             {citation.score === null ? <span>Read {citation.fetched_at && new Date(citation.fetched_at).toLocaleString()}{citation.truncated ? ' · Excerpt' : ''}</span>
               : <><span>Similarity</span><MonoBadge className="text-fg">{citation.score.toFixed(2)}</MonoBadge></>}
           </div>
           {citation.kind !== 'tool' && citation.kind !== 'web' && (
             <p className="mb-3 text-xs text-muted">
-              Source {citation.id} matches the reference in the reply. Chunk {citation.chunk} is the numbered passage in this document.
+              Chunk {citation.chunk} is the numbered passage in this document.
               {citation.score !== null && ' Similarity measures how closely this passage matches the search. It cannot tell you whether the answer is correct.'}
             </p>
           )}

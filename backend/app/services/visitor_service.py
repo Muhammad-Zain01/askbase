@@ -18,9 +18,10 @@ UNAVAILABLE = "This assistant is not available."
 USAGE_CHANNELS = {"web": "hosted", "api": "response_api"}
 
 
-def source_of(citation: Citation) -> dict:
-    """What history keeps of a citation: where it points, not the passage text."""
-    return citation.model_dump(include={"kind", "document_id", "filename", "source_title", "source_url", "page", "chunk"})
+def source_of(citation: Citation, step: int | None) -> dict:
+    """What history keeps of a citation: where it points and the tool call that found it, not the passage text."""
+    kept = {"kind", "document_id", "filename", "source_title", "source_url", "page", "chunk"}
+    return {**citation.model_dump(include=kept), "step": step}
 
 
 class VisitorService:
@@ -84,7 +85,8 @@ class VisitorService:
             if events:
                 events.check()
             self.history.finish(org_id, exchange_id, response.answer, response.status,
-                                [source_of(citation) for citation in response.citations])
+                                [source_of(citation, events.found_in.get(citation.id)) for citation in response.citations],
+                                events.steps)
         except BaseException:
             self.history.discard_pending(org_id, exchange_id)
             raise

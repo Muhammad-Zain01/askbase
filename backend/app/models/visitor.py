@@ -25,7 +25,10 @@ class VisitorExchange(OrgOwned, Base):
     answer: Mapped[str] = mapped_column(Text)
     status: Mapped[str] = mapped_column(Text)
     # Where the answer came from: document, file, page and passage of each citation, without the passage text.
+    # `step` is the position in `steps` of the call that found it.
     sources: Mapped[list] = mapped_column(JSON)
+    # The tool calls behind the answer, in order: name, status, count and time. Never arguments or results.
+    steps: Mapped[list] = mapped_column(JSON, server_default="[]")
     feedback: Mapped[str | None] = mapped_column(Text)
     # The evaluation question made from this exchange. Deleting that question makes the exchange available again.
     promoted_case_id: Mapped[str | None] = mapped_column(Text, ForeignKey("evaluation_cases.id", ondelete="SET NULL"))

@@ -90,7 +90,7 @@ async function inspect({page, origin, org, upload, visible, checkLayout, send, o
   await ask(page, policy, /30 days/);
   await ask(page, dates, /Seven days/);
   const log = page.getByRole('log');
-  await log.getByRole('button', {name: 'Open source 1: policy.md', exact: true}).click();
+  await log.getByRole('button', {name: /^policy.md/}).click();
   const citation = page.getByRole('dialog', {name: 'policy.md'});
   await citation.getByText(/Similarity measures how closely this passage matches the search/).waitFor();
   await press(citation, 'Close');

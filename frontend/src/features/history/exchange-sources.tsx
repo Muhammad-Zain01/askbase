@@ -2,6 +2,7 @@ import {SourceChip} from '@/features/chat/message-parts';
 import {sourceDetail} from '@/features/chat/source-detail';
 import {useOrgId} from '@/features/organizations/organization-context';
 import {getExchangePassage, type Exchange} from '@/lib/api';
+import {cn} from '@/lib/cn';
 import {passageLocation} from '@/lib/format';
 import {useResource} from '@/lib/use-resource';
 import {Alert} from '@/ui/alert';
@@ -21,10 +22,13 @@ function SourcePassage({exchangeId, sourceIndex}: {exchangeId: string; sourceInd
   );
 }
 
-export function ExchangeSources({exchange}: {exchange: Exchange}) {
+/** The sources at these positions in the exchange. Each opens the passage the answer cited. */
+export function ExchangeSources({exchange, indexes, className}: {exchange: Exchange; indexes: number[]; className?: string}) {
+  if (!indexes.length) return null;
   return (
-    <ul aria-label="Sources" className="mt-2.5 flex flex-wrap gap-1.5">
-      {exchange.sources.map((source, index) => {
+    <ul aria-label="Sources" className={cn('mt-2.5 flex flex-wrap gap-1.5', className)}>
+      {indexes.map((index) => {
+        const source = exchange.sources[index]!;
         const title = source.source_title || source.filename;
         const external = source.kind === 'tool' || source.kind === 'web';
         const location = external ? sourceDetail(source) : source.page === null ? passageLocation(source) : `${passageLocation(source)} · Chunk ${source.chunk}`;
@@ -32,14 +36,14 @@ export function ExchangeSources({exchange}: {exchange: Exchange}) {
           <li key={index} className="max-w-full">
             <Sheet>
               <SheetTrigger asChild>
-                <SourceChip number={index + 1} title={title} detail={sourceDetail(source)} />
+                <SourceChip title={title} detail={sourceDetail(source)} />
               </SheetTrigger>
               <SheetContent title={title} description={`${location} · Version ${exchange.version}`}>
                 {source.source_url?.match(/^https?:\/\//i) ? (
                   <a href={source.source_url} target="_blank" rel="noreferrer" className="mb-3 block text-xs wrap-anywhere text-link">{source.source_url}</a>
                 ) : null}
                 {!external && (
-                  <p className="mb-3 text-xs text-muted">Source {index + 1} is a reference from this reply. Chunk {source.chunk} is the numbered passage in the saved document.</p>
+                  <p className="mb-3 text-xs text-muted">Chunk {source.chunk} is the numbered passage in the saved document.</p>
                 )}
                 {external
                   ? <p className="text-sm text-muted">The original result is not stored in conversation history.</p>

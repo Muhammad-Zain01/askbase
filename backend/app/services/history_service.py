@@ -11,6 +11,7 @@ from app.schemas.history import (
     ExchangeResponse, PromoteInput,
 )
 from app.services.evaluation_service import EvaluationService
+from app.services.tool_service import ToolService
 from app.services.version_service import VersionService
 
 
@@ -23,29 +24,32 @@ class HistoryService:
     into a draft question and writes its reference answer."""
 
     def __init__(self, exchanges: VisitorRepository, assistants: AssistantRepository, evaluations: EvaluationService,
-                 presence: VisitorPresence, vectors: VectorRepository, versions: VersionService):
+                 presence: VisitorPresence, vectors: VectorRepository, versions: VersionService, tools: ToolService):
         self.exchanges = exchanges
         self.assistants = assistants
         self.evaluations = evaluations
         self.presence = presence
         self.vectors = vectors
         self.versions = versions
+        self.tools = tools
 
-    @staticmethod
-    def response(item: dict) -> ExchangeResponse:
-        return ExchangeResponse(**item, unanswered=item["status"] == "no_answer")
+    def responses(self, org_id: str, items: list[dict]) -> list[ExchangeResponse]:
+        """Tool calls follow the same Activity setting as workspace chat. Sources stay either way."""
+        visible = self.tools.activity_visible(org_id)
+        hidden = {} if visible else {"steps": []}
+        return [ExchangeResponse(**{**item, **hidden}, unanswered=item["status"] == "no_answer") for item in items]
 
     def list(self, org_id: str, *, status, feedback, version, limit: int, offset: int) -> ExchangePage:
         # Old rows are removed here too, so a short retention applies even while no visitor is asking.
         self.exchanges.purge(org_id, self.assistants.get(org_id)["history_retention_days"])
         items, total = self.exchanges.search(org_id, status=status, feedback=feedback, version=version,
                                            limit=limit, offset=offset)
-        return ExchangePage(items=[self.response(item) for item in items], total=total,
+        return ExchangePage(items=self.responses(org_id, items), total=total,
                             versions=self.exchanges.versions(org_id))
 
     def get(self, org_id: str, exchange_id: str) -> ExchangeResponse:
         self.exchanges.purge(org_id, self.assistants.get(org_id)["history_retention_days"])
-        return self.response(self.exchanges.get(org_id, exchange_id))
+        return self.responses(org_id, [self.exchanges.get(org_id, exchange_id)])[0]
 
     def source_passage(self, org_id: str, exchange_id: str, source_index: int) -> ExchangePassage:
         exchange = self.get(org_id, exchange_id)
@@ -83,7 +87,7 @@ class HistoryService:
         active = self.presence.active(org_id, [conversation_id])
         status = conversation_status(present=conversation_id in active,
                                      pending=any(item["status"] == "pending" for item in items))
-        return ConversationResponse(status=status, exchanges=[self.response(item) for item in items])
+        return ConversationResponse(status=status, exchanges=self.responses(org_id, items))
 
     def promote(self, org_id: str, exchange_id: str, body: PromoteInput) -> ExchangeResponse:
         self.exchanges.purge(org_id, self.assistants.get(org_id)["history_retention_days"])
