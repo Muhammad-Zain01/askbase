@@ -125,6 +125,8 @@ module.exports = async function publishedTools({page, org, origin, api, width, p
   await secret.fill('fixture-rotated');
   await press(page, 'Save changes');
   await visible(page, 'Saved');
+  // The form is empty again once the page holds the saved revision. A switch sent before that is refused as outdated.
+  await secret.and(page.locator(':placeholder-shown')).waitFor();
   await press(page, 'Turn off Notes request');
   await page.getByRole('button', {name: 'Turn on Notes request'}).waitFor();
 
