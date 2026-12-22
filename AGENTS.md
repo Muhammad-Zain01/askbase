@@ -267,6 +267,11 @@ a queued or running evaluation) are never deleted or pruned. Keep answer setting
 separately and never reset one on saving the other. Preview saved knowledge, settings, chosen tools, enabled followers, disabled followers
 and pins before creating a version. Reuse VersionDialog to publish the saved draft (name required) and let the
 server freeze the configuration; the Versions table row menu opens drawers for Rename, Save as new version and Delete. Keep the embedding model and chunking read-only when saving. Answer settings has a separate drawer opened by `/channels#answers` (Tools links to it). Each existing channel has its own page.
+Web chat and Widget replies use light Markdown (`CHANNEL_FORMATTING`) and can carry a form (`FORM_CHANNELS` in `tools/prompts.py`). The model's
+reply only names a bound tool in `form`; `ToolRegistry.form` returns that tool's fields, built by `form_fields` in `tools/remote.py` from its
+saved parameters. Send labels, types and required flags only, never a tool name. `features/visitor/chat-form.tsx` submits an ordinary question
+(`form-message.ts` writes one `Label: value` line per field, with numbers as the tool call repeats them, so `stated` accepts them). Never add a
+form endpoint or send a tool's arguments from the browser, and keep the reply text usable without the form.
 Push channels use one delivery pipeline: `ChannelService.receive` filters, rate limits and inserts a
 `channel_deliveries` row (unique per organization, channel and event id; `channel_id` cascades on removal), and `ChannelDeliveryService` in the worker claims it
 with a conditional update that requires its channel to exist and be on, answers through `VisitorService.answer(org, channel_id, …, sender=)`, rechecks the channel before sending, and sends through the adapter in

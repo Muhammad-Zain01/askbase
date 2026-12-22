@@ -239,6 +239,15 @@ One LangChain `create_agent` loop on LangGraph serves every channel and evaluati
   `?url=` shows a website behind it, over HTTPS or on this computer. Without one the widget is alone. The page runs the
   real embed code, so messages are saved and can use tools. It needs the widget switched on. The website cannot navigate
   AskBase or read its address. A website that refuses framing stays blank under a working widget.
+- Replies in Web chat and Widget use light Markdown: short paragraphs, bold key terms and lists.
+- When a reply asks for the values a Custom API tool needs, Web chat and Widget show them as a form under the latest
+  answer. The model only names the tool. The server accepts a tool bound to that turn and sends its saved fields as a
+  label, a type and whether each is required, never the tool's name, address or description. The same reply may also
+  answer a question with its sources. A tool with one field or a
+  required true or false has no form, and an unknown name keeps the reply without one. Submitting sends an ordinary
+  message with one `Label: value` line per filled field, under the same limits, history and tool checks as a typed one.
+  The visitor can type instead, and the form goes away with the next message. A message that fails keeps the entered
+  values. Slack, Gmail, the API and workspace chat ask in text only.
 - Upgrading creates a Widget for every original combined channel, even when only the installation could frame it.
   Copy its switch, instructions, version pin and origins. Keep the original hosted ID and existing history.
   An old embed address resolves only to its migrated widget, independent of whether the original page still exists.
@@ -469,7 +478,7 @@ without an adapter cannot deliver.
   the row is deleted with it and nothing is sent, answered or reported as an error. On worker start, `queued`
   rows are dispatched again, `answering` rows older than the 60-second turn budget fail, and
   `sending` rows fail because their outcome is unknown. Failed rows are never retried.
-- A server-owned formatting line per kind (`CHANNEL_FORMATTING`) is added to that channel's turn
+- A server-owned formatting line per channel (`CHANNEL_FORMATTING`; Web chat and Widget share one) is added to that channel's turn
   prompt only. Usage records the turn under the channel's kind, never its name or id.
 - Deliveries follow the history retention period and are purged with the exchanges. The Conversations
   lists show each conversation's and message's channel name (or its kind once the channel is removed) and can be filtered by channel id; the sender id is stored on the exchange and

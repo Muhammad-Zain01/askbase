@@ -20,7 +20,7 @@ from app.services.retrieval_service import RetrievalService
 from app.schemas.rag import ChatRequest, ChatResponse, Citation, ModelAnswer
 from app.schemas.settings import PipelineSettings
 from app.services.usage_service import UsageRecorder
-from app.tools.prompts import ANSWER_PROMPT, CHANNEL_FORMATTING, KNOWLEDGE_INSTRUCTION
+from app.tools.prompts import ANSWER_PROMPT, CHANNEL_FORMATTING, FORM_INSTRUCTION, KNOWLEDGE_INSTRUCTION
 from app.services.model_service import ModelService
 from app.services.tool_service import ToolService
 from app.tools.registry import ToolRegistry
@@ -49,6 +49,8 @@ class RagService:
             prompt += "\n\nInstructions for this channel, in addition to the above:\n" + registry.turn.channel_instructions
         if line := CHANNEL_FORMATTING.get(registry.turn.channel):
             prompt += "\n\n" + line
+        if forms := registry.forms():
+            prompt += "\n\n" + FORM_INSTRUCTION.format(names=", ".join(forms))
         return prompt + registry.prompt()
 
     def evaluation_conditions(self, org_id, target, pipeline):
@@ -126,7 +128,11 @@ class RagService:
                                          ("input_token_details", "cache_creation", "cache_write_tokens"),
                                          ("output_token_details", "reasoning", "reasoning_tokens")):
                 usage[field] = sum((m.usage_metadata.get(group) or {}).get(source, 0) for m in replies)
-        return self.answer_response(output, list(turn.evidence.values())), usage
+        response = self.answer_response(output, list(turn.evidence.values()))
+        # The form belongs to the model's own words, whether or not they also answer from the knowledge.
+        if response.answer == output.answer and not turn.write_sent:
+            response.form = registry.form(output.form)
+        return response, usage
 
     def chat(
         self,

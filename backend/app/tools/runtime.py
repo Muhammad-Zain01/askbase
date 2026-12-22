@@ -8,7 +8,7 @@ from pydantic import BaseModel
 
 from app.agent_events.wire import Events
 from app.core.target import Target
-from app.schemas.rag import Citation, EvidenceKind, RetrievalTrace, RetrievedPassage
+from app.schemas.rag import Citation, EvidenceKind, FormField, RetrievalTrace, RetrievedPassage
 from app.schemas.settings import PipelineSettings
 from app.schemas.web import MAX_CALLS
 from app.services.retrieval_service import RetrievalService
@@ -34,6 +34,8 @@ class Operation:
     budgets: tuple[str, ...] = ()
     label: str | None = None
     complete_rows: bool = False
+    # The fields a web chat can show when the user has not given this tool's values.
+    form: list[FormField] | None = None
 
 
 @dataclass

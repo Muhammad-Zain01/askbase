@@ -54,6 +54,8 @@ def stream_turn(execute, *, public: bool, visible: bool, pool: ChatPool):
                     if data.get("retrieval"):
                         data["retrieval"].pop("activity", None)
                     data.pop("activity", None)
+                if data.get("form") is None:
+                    data.pop("form", None)
                 message_id = data.get("message_id") or data["id"]
                 events.finish(message_id, data.pop("answer"), data)
             except asyncio.CancelledError:

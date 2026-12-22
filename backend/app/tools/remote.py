@@ -6,6 +6,7 @@ import json
 import math
 import re
 import unicodedata
+from collections import Counter
 from urllib.parse import urljoin, urlsplit
 from app.tools.remote_schema import input_model
 
@@ -16,7 +17,7 @@ from langchain_core.tools import ToolException
 from app.core.errors import ServiceError
 from app.repositories.base import utc_now
 from app.schemas.connectors import ConnectorView, RemoteTool
-from app.schemas.rag import Citation
+from app.schemas.rag import Citation, FormField
 from app.tools import api_request
 from app.tools.outbound import Attempt, ResponseBudget, outbound
 from app.tools.runtime import Operation, ToolGroup
@@ -58,6 +59,29 @@ def model_schema(parameters):
         "properties": {saved[key]: value for key, value in parameters["properties"].items()},
         "required": [saved[key] for key in parameters.get("required", [])],
     }, names
+
+
+def words(name):
+    """`firstName`, `first_name` and `name.first` as plain words."""
+    return re.sub(r"(?<=[a-z0-9])(?=[A-Z])|[._]+", " ", name).strip().lower().capitalize()
+
+
+def form_fields(parameters) -> list[FormField] | None:
+    """The saved parameters as a form. One value is quicker to type, and a yes or no is not a value the user states, so
+    a tool with a single field or a required true or false has none."""
+    required = parameters.get("required", [])
+    kinds = {key: value["type"] for key, value in parameters["properties"].items()}
+    if any(kinds[key] == "boolean" for key in required):
+        return None
+    keys = [key for key, kind in kinds.items() if kind != "boolean"]
+    if len(keys) < 2:
+        return None
+    short = {key: words(key.rsplit(".", 1)[-1]) for key in keys}
+    uses = Counter(short.values())
+    labels = {key: label if uses[label] == 1 else words(key) for key, label in short.items()}
+    if len(set(labels.values())) < len(keys):
+        labels = {key: key for key in keys}
+    return [FormField(label=labels[key], type=kinds[key], required=key in required) for key in keys]
 
 
 def given(args, names=None) -> dict:
@@ -365,6 +389,7 @@ def remote_operation(turn, service, item, choice, question):
         execute=execute,
         identity=identity,
         budgets=("remote",),
+        form=form_fields(definition["parameters"]),
     )
 
 

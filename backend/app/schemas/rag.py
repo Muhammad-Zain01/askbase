@@ -86,6 +86,14 @@ class ChatRequest(BaseModel):
         return value
 
 
+class FormField(BaseModel):
+    """One value a tool needs, as the visitor sees it. The label is the name the submitted message uses."""
+
+    label: str
+    type: Literal["string", "integer", "number"]
+    required: bool
+
+
 class ChatResponse(BaseModel):
     message_id: str | None = None
     session_id: str | None = None
@@ -94,11 +102,21 @@ class ChatResponse(BaseModel):
     status: Literal["answered", "conversation", "no_answer"] = "answered"
     citations: list[Citation] = Field(default_factory=list)
     retrieval: RetrievalTrace | None = None
+    # Only a visitor's web answer carries it on (VisitorAnswer.form).
+    form: list[FormField] | None = Field(None, exclude=True)
 
 
 class ModelAnswer(BaseModel):
     answer: str
     citation_ids: list[int]
     kind: Literal["answer", "conversation", "insufficient_information"] = "answer"
+    # The tool whose values the reply asks for.
+    form: str | None = None
+
+    @field_validator("form", mode="before")
+    @classmethod
+    def optional_form(cls, value):
+        """A malformed form never costs the visitor the reply."""
+        return value if isinstance(value, str) else None
 
 

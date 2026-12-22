@@ -10,11 +10,12 @@ from langchain_core.tools import ToolException, tool
 from pydantic import ValidationError
 
 from app.core.errors import ServiceError
-from app.schemas.rag import Citation
+from app.schemas.rag import Citation, FormField
 from app.services.usage_service import measure_async
 from app.tools.knowledge import knowledge_operation
 from app.tools.remote import remote_group
 from app.tools.policy import ToolPolicy
+from app.tools.prompts import FORM_CHANNELS
 from app.tools.runtime import (
     MAX_CALLS,
     BudgetExceeded,
@@ -137,6 +138,22 @@ class ToolRegistry:
                 if names:
                     rules.append(f"Use at most {limit} calls per turn across {', '.join(names)}.")
         return "\n" + " ".join(rules)
+
+    def forms(self) -> dict[str, list[FormField]]:
+        """The bound tools whose values this turn's channel can ask for in a form."""
+        if self.turn.channel not in FORM_CHANNELS:
+            return {}
+        return {op.name: op.form for op in self.operations.values() if op.form}
+
+    def form(self, name: str | None) -> list[FormField] | None:
+        """The fields of the tool a reply asks values for. Another name, or a tool no longer available, has none."""
+        fields = self.forms().get(name) if name else None
+        if fields:
+            try:
+                self.check_access(self.operations[name])
+            except ServiceError:
+                return None
+        return fields
 
     def check_access(self, operation):
         if self.turn.events:

@@ -97,7 +97,7 @@ class VisitorService:
             for citation in response.citations:
                 answer = re.sub(rf"[ \t]*\[{citation.id}\](?!\()", "", answer)
         return VisitorAnswer(id=exchange_id, answer=answer, status=response.status, activity=events.activity,
-                             citations=response.citations if show_sources else [], version=version)
+                             citations=response.citations if show_sources else [], version=version, form=response.form)
 
     def owned(self, org_id: str, channel_id: str, exchange_id: str) -> dict:
         """The exchange, only if it was answered through this channel."""

@@ -11,8 +11,15 @@ def load(name: str) -> str:
 KNOWLEDGE_INSTRUCTION = load("knowledge_prompt.md")
 ANSWER_PROMPT = load("answer_prompt.md").replace("{max_calls}", str(MAX_CALLS))
 
-# One server-owned formatting line per push channel, added to that channel's turn prompt only.
+WEB_FORMATTING = (
+    "You are replying in a web chat that shows Markdown. Write short paragraphs, put key terms in **bold**, and use a "
+    "list for several items or steps. Use no headings in a short reply."
+)
+
+# One server-owned formatting line per channel, added to that channel's turn prompt only.
 CHANNEL_FORMATTING = {
+    "hosted": WEB_FORMATTING,
+    "widget": WEB_FORMATTING,
     "slack": (
         "You are replying in Slack. Keep the reply short, use Slack mrkdwn (*bold*, _italic_, `code`, "
         "bulleted lines) and no headings or tables, and list each cited source as a footnote line "
@@ -23,3 +30,11 @@ CHANNEL_FORMATTING = {
         "markup, and keep the reply short. List each cited source as a short numbered list under the reply."
     ),
 }
+
+# The channels whose chat can draw a form, and what a turn there reads when a bound tool has one.
+FORM_CHANNELS = ("hosted", "widget")
+FORM_INSTRUCTION = (
+    "When your reply asks for the values one of these tools needs, whatever its kind and even if it also answers a "
+    "question, add form to the JSON, set to that tool's exact name: {names}. The user then gets its fields to fill in under your reply. Keep the answer a short request that also makes "
+    "sense without the form, and never write the tool's name in it."
+)

@@ -18,6 +18,14 @@ describe('visitor calls', () => {
     expect(JSON.parse(String(fetch.mock.calls[0]![1]!.body))).toEqual({question: 'How long?'});
   });
 
+  it('reads the fields a reply asks for', async () => {
+    const form = [{label: 'Email', type: 'string', required: true}, {label: 'Team size', type: 'integer', required: false}];
+    respond(200, {id: 'a1', answer: 'Please share your details.', status: 'conversation', citations: [], version: 3, form});
+    expect((await askVisitorQuestion({id: 'channel-1', kind: 'web'}, 'A quote')).form).toEqual(form);
+    respond(200, {id: 'a2', answer: 'Hi', status: 'conversation', citations: [], version: 3, form: null});
+    expect((await askVisitorQuestion({id: 'channel-1', kind: 'web'}, 'Hi')).form).toBeNull();
+  });
+
   it('links a follow-up to the previous answer ID', async () => {
     const fetch = respond(200, {id: 'next', answer: 'Hello.', status: 'conversation', citations: [], version: 1});
     await askVisitorQuestion({id: 'channel-1', kind: 'web'}, 'And then?', {previousExchangeId: 'previous'});
