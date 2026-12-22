@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict');
 const channelUrl = require('./channel-url.cjs');
 const drawer = require('./drawer.cjs');
+const openTab = require('./tab.cjs');
 
 exports.createWidget = async ({page, origin, press, checkLayout}) => {
   await page.goto(origin + '/channels');
@@ -15,7 +16,10 @@ exports.createWidget = async ({page, origin, press, checkLayout}) => {
   await page.getByRole('heading', {level: 1, name: 'Shop chat'}).waitFor();
   assert.ok(await page.getByRole('switch', {name: 'Shop chat on'}).isDisabled());
   assert.equal(await page.getByLabel('Hosted link').count(), 0);
-  assert.match(await page.getByLabel('Embed code', {exact: true}).inputValue(), /askbase-widget\.js/);
+  await openTab(page, 'Install');
+  const code = page.getByLabel('Embed code', {exact: true});
+  await code.waitFor();
+  assert.match(await code.inputValue(), /askbase-widget\.js/);
   await checkLayout(page);
 };
 
@@ -56,6 +60,7 @@ exports.configureWidget = async ({page, origin, org, allowed, checkLayout, press
     assert.deepEqual(visits, []);
   };
   await page.goto(await admin('web'));
+  await openTab(page, 'Appearance');
   await page.getByLabel('Public title', {exact: true}).fill('Returns desk');
   assert.equal(await page.getByLabel('Embed code').count(), 0);
   await choose('Accent color', 'Plum');
@@ -63,16 +68,21 @@ exports.configureWidget = async ({page, origin, org, allowed, checkLayout, press
   await preview('Ask about returns', false);
   await save('Appearance');
   await page.goto(await admin('widget'));
+  await openTab(page, 'Install');
   const site = page.getByRole('textbox', {name: 'Website 1'});
   await site.fill('https://example.org/path');
   assert.equal(await site.getAttribute('aria-invalid'), 'true');
   assert.ok(await page.getByRole('region', {name: 'Allowed websites'}).getByRole('button', {name: 'Save changes'}).isDisabled());
   await site.fill(allowed);
+  // Edits in one tab survive a save in another.
+  await openTab(page, 'Appearance');
   const welcome = page.getByLabel('Welcome message', {exact: true});
   await welcome.fill('Need help with a return?');
   const focus = page.getByRole('switch', {name: /Focus the question/});
   await focus.press('Space');
+  await openTab(page, 'Install');
   await save('Allowed websites');
+  await openTab(page, 'Appearance');
   assert.equal(await welcome.inputValue(), 'Need help with a return?');
   await choose('Header', 'Accent color');
   await choose('Accent color', 'Teal');
@@ -94,11 +104,14 @@ exports.configureWidget = async ({page, origin, org, allowed, checkLayout, press
   await choose('Accent color', 'Blue');
   await press(page, 'Discard changes');
   assert.match(await page.getByRole('combobox', {name: 'Accent color'}).innerText(), /Teal/);
+  // The address keeps the open tab.
   await page.reload();
-  await site.waitFor();
-  assert.equal(await site.inputValue(), allowed);
+  await url.waitFor();
   assert.equal(await url.inputValue(), 'https://example.org/help');
   assert.equal(await focus.getAttribute('aria-checked'), 'false');
+  await openTab(page, 'Install');
+  assert.equal(await site.inputValue(), allowed);
+  await openTab(page, 'General');
   await press(page, 'Change version');
   const dialog = page.getByRole('dialog');
   await dialog.getByRole('combobox').and(page.locator(':enabled')).press('Enter');
