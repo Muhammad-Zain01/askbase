@@ -87,7 +87,9 @@ class AgentTests(AppTestCase):
                 assert answer == "I can help with what is enabled." and response["status"] == "conversation"
                 request = self.provider.requests[-1][1]
                 prompt = request["messages"][0]["content"]
-                assert ("day_count" in prompt) == dates and ("retrieve_knowledge" in prompt) == knowledge
+                assert ("day_count" in prompt) == dates
+                # The knowledge tool reaches the model as a bound tool, checked below. The prompt never offers it when off.
+                assert knowledge or "retrieve_knowledge" not in prompt
                 assert {tool["function"]["name"] for tool in request.get("tools", [])} == set(expected)
                 if calls:
                     ids = list(range(1, len(calls) + 1))
