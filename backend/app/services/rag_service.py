@@ -82,9 +82,8 @@ class RagService:
                 raise
             logger.warning("A turn failed after a change was sent (%s)", type(error).__name__)
             return unconfirmed, None
-        # A plain reply about changes the service accepted is fine. It needs no citation.
-        accepted = response.status == "conversation" and not turn.writes_unknown
-        if turn.write_sent and response.status != "answered" and not accepted:
+        # A reply about changes the service accepted is fine, cited or not. One about an uncertain change never is.
+        if turn.write_sent and (turn.writes_unknown or response.status == "no_answer"):
             return unconfirmed, usage
         return response, usage
 

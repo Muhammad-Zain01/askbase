@@ -590,7 +590,7 @@ def test_a_write_that_was_sent_marks_the_turn_and_a_later_check_cannot_fail_it()
     assert hit.text == '{"status": "Added"}' and turn.write_sent
 
 
-@pytest.mark.parametrize("outcome", [ServiceError(502, "The model returned an invalid answer."), RuntimeError("x"), "no_answer", "conversation"])
+@pytest.mark.parametrize("outcome", [ServiceError(502, "The model returned an invalid answer."), RuntimeError("x"), "no_answer", "conversation", "answered"])
 def test_a_turn_that_fails_after_a_write_says_the_change_may_have_been_made(outcome):
     from app.schemas.rag import ChatResponse
     from app.services import rag_service
@@ -617,6 +617,24 @@ def test_a_reply_about_an_accepted_write_is_shown_as_the_model_wrote_it():
         service = rag_service.RagService.__new__(rag_service.RagService)
         response, _ = asyncio.run(service.run(None, SimpleNamespace(write_sent=True, writes_unknown=0)))
     assert response.answer == "Saved."
+
+
+def test_the_same_request_is_one_call_whether_an_optional_value_is_empty_or_left_out():
+    op, _ = operation(optional=["title"])
+    left_out, empty = ({"number": 42, "priority": 2}, {"number": 42, "priority": 2, "title": ""})
+    assert op.identity(op.schema.model_validate(left_out)) == op.identity(op.schema.model_validate(empty))
+    filled = {**left_out, "title": "Gate code 1234"}
+    assert op.identity(op.schema.model_validate(filled)) != op.identity(op.schema.model_validate(left_out))
+
+
+def test_no_write_follows_one_whose_outcome_is_unknown():
+    op, service = operation()
+    args = op.schema.model_validate({"number": 42, "title": "Gate code 1234", "priority": 2})
+    with FakeApi(httpx.Response(500)).serving(), pytest.raises(ServiceError):
+        asyncio.run(op.execute(args))
+    assert service.turn.writes_unknown == 1
+    with pytest.raises(ServiceError, match="may have been made"):
+        op.identity(args)
 
 
 def test_a_refused_write_reports_only_the_status():

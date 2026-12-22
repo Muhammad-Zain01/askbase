@@ -314,6 +314,9 @@ def remote_operation(turn, service, item, choice, question):
         return service.connectors.check(turn.org_id, item.id, name, revision=choice.revision, definition=choice.definition)
 
     def identity(args):
+        # Checked before a batch starts, when every earlier call has ended. The turn then says the change may be made.
+        if write and turn.writes_unknown:
+            raise ServiceError(409, "An earlier change may have been made. Check it before trying again.")
         # Retrieved passages and tool output cannot introduce new outbound lookup strings.
         for value in given(args, names).values():
             if isinstance(value, bool):
@@ -325,7 +328,8 @@ def remote_operation(turn, service, item, choice, question):
             api_request.build(definition["request"], given(args, names))
         except ServiceError as exc:
             raise ToolException(exc.detail) from None
-        return args.model_dump_json()
+        # What is sent, so an optional value left out and one sent empty are the same call.
+        return json.dumps(given(args, names), sort_keys=True)
 
     async def execute(args):
         service.limiter.hit("connectors", turn.org_id)

@@ -371,7 +371,7 @@ A failed tool call, and a missing or invalid argument, go back to the model, whi
 nothing is sent for invalid arguments. The model is told a refusing service's HTTP status and never its reply.
 A GET is tested while connecting and shows a filtered preview. A write is never sent while connecting. A GET follows
 at most three redirects within its own host, checking the address each time. A write follows none, is sent once and
-is never retried. Any 2xx answer to a write is a success: the selected fields when usable, otherwise only the status
+is never retried. After a write with an unknown outcome the turn sends no other write and always says the change may have been made. Any 2xx answer to a write is a success: the selected fields when usable, otherwise only the status
 code. A write refused before it was sent, or answered with 4xx, is an ordinary failure. When a write may have been
 made (timeout, dropped connection, 3xx or 5xx), or the turn fails or has no answer after a write was sent, browser
 chat, the API and push channels all reply that the change may already have been made and to check the service before

@@ -278,8 +278,9 @@ class ToolRegistry:
                 # Never forward provider error text to the model.
                 raise ToolException(f"The tool request failed. {TOOL_FAILED}") from exc
             except ServiceError as exc:
-                # A failed call is the model's to explain. Access and configuration errors still end the turn.
-                if exc.status_code != 502:
+                # A failed call is the model's to explain. Access and configuration errors still end the turn, and an
+                # evaluation records the failure instead of grading a reply about it.
+                if exc.status_code != 502 or self.turn.evaluation:
                     raise
                 raise ToolException(f"{exc.detail} {TOOL_FAILED}") from exc
             self.turn.trace.latency_ms += round((perf_counter() - started) * 1000, 1)
