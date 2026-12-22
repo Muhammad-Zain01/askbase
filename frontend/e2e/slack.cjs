@@ -1,4 +1,5 @@
 const assert = require('node:assert/strict');
+const openTab = require('./tab.cjs');
 
 // Slack on the Channels page and a channel's own page: connect from the Add channel drawer, test, enable, empty and
 // refill the optional allow list, disable, remove, and a revoked token.
@@ -22,7 +23,7 @@ module.exports = async function slack({page, org, origin, press, visible, checkL
   const fill = async (token, people) => {
     await press(page, 'Add channel');
     await press(dialog, /^Slack/);
-    await dialog.getByLabel('App manifest').waitFor();
+    await dialog.getByLabel('App manifest', {exact: true}).waitFor();
     await press(dialog, 'Next');
     await dialog.getByText('Optional', {exact: true}).waitFor();
     await dialog.getByLabel('Bot token').fill(token);
@@ -51,6 +52,7 @@ module.exports = async function slack({page, org, origin, press, visible, checkL
   await press(dialog, 'Done');
   // The new channel's page opens.
   await heading('Slack').waitFor();
+  await openTab(page, 'Slack');
   await visible(page, 'No public address');
   assert.doesNotMatch(await page.locator('body').innerText(), secrets);
   assert.doesNotMatch(JSON.stringify(await row()), secrets);
@@ -84,7 +86,9 @@ module.exports = async function slack({page, org, origin, press, visible, checkL
   const people = section('Allowed people');
   await people.getByLabel('Allowed Slack users').fill('');
   await visible(page, 'Unsaved changes');
+  await openTab(page, 'General');
   assert.equal(await button(section('Name'), 'Save changes').isDisabled(), true);
+  await openTab(page, 'Slack');
   await press(people, 'Save changes');
   await visible(people, 'Saved');
   assert.deepEqual([(await row()).config, (await row()).enabled, (await row()).name, (await row()).instructions], [{allowed_users: []}, true, 'Slack', '']);
@@ -102,14 +106,18 @@ module.exports = async function slack({page, org, origin, press, visible, checkL
     await release.promise;
     await route.fulfill({response: result});
   }, {times: 1});
+  await openTab(page, 'Instructions');
   await instructions.getByLabel('Instructions for this channel').fill('Use short replies.');
   await press(instructions, 'Save changes');
   await firstCommitted.promise;
+  await openTab(page, 'Slack');
   await people.getByLabel('Allowed Slack users').fill('U02ALLOWED');
   await press(people, 'Save changes');
   await visible(people, 'Saved');
   release.resolve();
+  await openTab(page, 'Instructions');
   await visible(instructions, 'Saved');
+  await openTab(page, 'Slack');
   assert.equal(await people.getByLabel('Allowed Slack users').inputValue(), 'U02ALLOWED');
   assert.deepEqual((await row()).config, {allowed_users: ['U02ALLOWED']});
   assert.equal((await row()).instructions, 'Use short replies.');
@@ -137,6 +145,7 @@ module.exports = async function slack({page, org, origin, press, visible, checkL
   // The last step shows where the event URL goes; closing it opens the new channel's page.
   await press(dialog, 'Done');
   await heading('Slack').waitFor();
+  await openTab(page, 'Slack');
   // The channel says Off until it is on, so turn it on before the test fails.
   await flip();
   await page.waitForFunction(() => document.querySelector('[role=switch][aria-label="Slack on"]')?.getAttribute('aria-checked') === 'true');

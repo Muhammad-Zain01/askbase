@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict');
 const checkDrawer = require('./drawer.cjs');
+const openTab = require('./tab.cjs');
 
 // Exercise the real forms and key routing. Only the model and outbound HTTPS service are simulated.
 module.exports = async function publishedTools({page, org, origin, api, width, press, visible, checkLayout, upload}) {
@@ -27,12 +28,12 @@ module.exports = async function publishedTools({page, org, origin, api, width, p
   await dialog.getByLabel('Header name').fill('X-Api-Key');
   await dialog.getByLabel('Secret value').fill('fixture-original');
   assert.equal(await dialog.getByLabel('Secret value').getAttribute('type'), 'password');
-  const initial = await back.boundingBox();
   await press(dialog, 'Continue');
   await press(dialog, 'Add parameter');
   await dialog.getByLabel('Name', {exact: true}).fill('title');
   await press(dialog, 'Continue');
   await dialog.getByRole('button', {name: 'Save', exact: true}).waitFor();
+  const initial = await back.boundingBox();
   const fields = dialog.getByLabel('Allowed response fields');
   const fieldsHelp = dialog.getByRole('button', {name: 'About Allowed response fields'});
   const tip = page.getByRole('tooltip');
@@ -117,9 +118,15 @@ module.exports = async function publishedTools({page, org, origin, api, width, p
 
   // Rotate after publication. No preview write and no extra publication.
   await page.goto(connection);
-  await page.getByLabel('X-Api-Key').fill('fixture-rotated');
-  await press(page, 'Replace credentials');
-  await visible(page, 'Credentials replaced');
+  await openTab(page, 'Request');
+  assert.equal(await page.getByLabel('Header name').inputValue(), 'X-Api-Key');
+  const secret = page.getByLabel('Secret value');
+  assert.equal(await secret.inputValue(), '');
+  await secret.fill('fixture-rotated');
+  await press(page, 'Save changes');
+  await visible(page, 'Saved');
+  // The form is empty again once the page holds the saved revision. A switch sent before that is refused as outdated.
+  await secret.and(page.locator(':placeholder-shown')).waitFor();
   await press(page, 'Turn off Notes request');
   await page.getByRole('button', {name: 'Turn on Notes request'}).waitFor();
 
@@ -212,6 +219,7 @@ module.exports = async function publishedTools({page, org, origin, api, width, p
   await focused('Configure');
   await page.keyboard.press('Enter');
   await page.getByRole('heading', {level: 1, name: 'Operations'}).waitFor();
+  await openTab(page, 'API access');
   await press(page, 'New key');
   await checkDrawer(page);
   await dialog.getByLabel('Name', {exact: true}).fill('Temporary');
@@ -224,7 +232,8 @@ module.exports = async function publishedTools({page, org, origin, api, width, p
   await checkDrawer(page);
   await press(dialog, 'Revoke key');
   await visible(page, 'No keys yet.');
-  await page.goBack();
+  // Each opened tab is a step in the browser history. The link returns straight to the filtered table.
+  await page.getByRole('link', {name: 'Channels', exact: true}).last().click();
   await page.waitForURL(filtered);
   await press(page, 'Actions for Operations');
   await page.getByRole('menuitem', {name: 'Change version'}).press('Enter');
@@ -287,5 +296,5 @@ module.exports = async function publishedTools({page, org, origin, api, width, p
   await visible(page, 'Channel not found');
   await page.goto(connection);
   await visible(page, 'Tool not found');
-  assert.equal(await page.getByLabel('X-Api-Key').count(), 0);
+  assert.equal(await page.getByLabel('Secret value').count(), 0);
 };

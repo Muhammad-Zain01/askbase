@@ -1,4 +1,5 @@
 const assert = require('node:assert/strict');
+const openTab = require('./tab.cjs');
 
 // Gmail on the Channels page and a channel's own page: refuse bad input and a wrong app password in the Add channel
 // drawer, connect, test, enable, empty the allow list while it is on, disable, remove, and connect again with an app
@@ -63,6 +64,7 @@ module.exports = async function gmail({page, org, origin, press, visible, checkL
   assert.equal((await connected).status(), 201);
   // The new channel's page opens.
   await heading('Gmail').waitFor();
+  await openTab(page, 'Gmail');
   await visible(page, 'journey.bot@gmail.com');
   await button(section('Connection test'), 'Test connection').waitFor();
   assert.doesNotMatch(await page.locator('body').innerText(), secrets);
@@ -95,7 +97,9 @@ module.exports = async function gmail({page, org, origin, press, visible, checkL
   const before = lists;
   const senders = section('Allowed senders');
   await senders.getByLabel('Allowed senders').fill('');
+  await openTab(page, 'Instructions');
   assert.equal(await button(section('Instructions'), 'Save changes').isDisabled(), true);
+  await openTab(page, 'Gmail');
   assert.equal(lists, before);
   const emptied = response('PATCH');
   await press(senders, 'Save changes');
@@ -124,6 +128,7 @@ module.exports = async function gmail({page, org, origin, press, visible, checkL
   await press(dialog, 'Connect Gmail');
   assert.equal((await again).status(), 201);
   await heading('Gmail').waitFor();
+  await openTab(page, 'Gmail');
   // The channel says Off until it is on, so turn it on before the test fails.
   await flip();
   await page.waitForFunction(() => document.querySelector('[role=switch][aria-label="Gmail on"]')?.getAttribute('aria-checked') === 'true');
