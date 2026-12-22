@@ -12,7 +12,7 @@ const isPreview = (value: unknown): value is object => !!value && typeof value =
 
 const SECTIONS = [
   {value: 'test', label: 'Test'}, {value: 'details', label: 'Details'}, {value: 'request', label: 'Request'},
-  {value: 'parameters', label: 'Parameters'}, {value: 'response', label: 'Response'},
+  {value: 'parameters', label: 'Parameters'}, {value: 'response', label: 'Response'}, {value: 'json', label: 'JSON'},
 ];
 
 /**

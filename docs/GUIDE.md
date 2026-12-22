@@ -230,12 +230,16 @@ The service receives the arguments. The model provider may receive the resulting
   A GET must return a JSON object. Only selected text, number and boolean fields are used. Any 2xx answer to a
   write is a success, with or without those fields. A write is sent once, follows no redirect and is never retried.
   If it may have been made but the answer failed, the reply says to check the service before trying again.
+- To skip the typing, choose **JSON** at the top of the form, then **Copy prompt**. Paste the prompt into any AI assistant,
+  add the service's API documentation after it, and paste the reply back into the box. **Continue** fills the form and opens
+  the first step that still needs something, such as a secret value. Check the details before you save. Edits in the form or
+  the JSON show in the other when you switch. A saved tool has a **JSON** tab on its page that works the same way. Never put a key or token in the JSON or in the AI chat.
 - Use a public HTTPS address on the standard port without query strings, credentials or fragments. A GET may be
   redirected only within the same host.
   Put exact values in the current message; part of a longer word or number is not accepted. A turn can make two
   remote calls in total. To rotate a key, open the connection's page and use **Replace credentials**;
   versions keep working.
-  Use **Disconnect** on the connection's page to remove it and its tools. Reconnect to change an endpoint or its parameters.
+  Use **Disconnect** on the connection's page to remove it and its tools. Edit its tabs to change an endpoint or its parameters.
 
 #### Web tools
 

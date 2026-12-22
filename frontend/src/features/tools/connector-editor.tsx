@@ -1,4 +1,5 @@
-import {useState} from 'react';
+import {useLayoutEffect, useRef, useState} from 'react';
+import {flushSync} from 'react-dom';
 import {useLocation, useNavigate} from 'react-router';
 import {useOrgId} from '@/features/organizations/organization-context';
 import {errorMessage} from '@/lib/api';
@@ -9,9 +10,11 @@ import {Card, CardHeader} from '@/ui/card';
 import {Field, Input} from '@/ui/input';
 import {Select} from '@/ui/select';
 import {toast} from '@/ui/toast';
-import {PARAMETER_TYPES, readParameters, responseFields, rowsFor, secretHeaders, type Parameter} from './connection-input';
+import {PARAMETER_TYPES, readParameters, responseFields, rowsFor, secretHeaders, type ApiRows, type Parameter} from './connection-input';
+import {ConnectionJsonField} from './connection-json-field';
 import {HeaderRows, ParameterRows} from './request-fields';
 import {ResponseFields} from './response-fields';
+import {useConnection} from './use-connection';
 
 /** The saved connection as form state. */
 function saved(item: Connector) {
@@ -30,34 +33,52 @@ function saved(item: Connector) {
       optional: !!required && !required.includes(name),
     })),
     headers: item.headers.map((_, index) => index + 1),
-    headerNames: Object.fromEntries(item.headers.map((name, index) => [index + 1, name])),
+    url: item.url,
+    fields: item.fields,
+    savedHeaders: Object.fromEntries(item.headers.map((name, index) => [index + 1, name])),
   };
 }
 
-/** Every part of a saved Custom API, editable in place. Nothing is sent to the service while saving. */
+/**
+ * Every part of a saved Custom API, editable in place. Nothing is sent to the service while saving. The JSON tab shows
+ * the unsaved form as text, and leaving it or saving there puts the edited text back into the form.
+ */
 export function ConnectorEditor({item, reload, section}: {item: Connector; reload: () => void; section: string}) {
   const org = useOrgId();
   const navigate = useNavigate();
   const {search} = useLocation();
   const [initial] = useState(() => saved(item));
   const [method, setMethod] = useState(initial.method);
-  const [url, setUrl] = useState(item.url);
-  const [rows, setRows] = useState(initial.rows);
-  const [names, setNames] = useState<Record<number, string>>(initial.names);
-  const [headers, setHeaders] = useState(initial.headers);
+  const connection = useConnection({method, setMethod, initial});
+  const {url, setUrl, rows, setRows, names, setNames, headers, setHeaders, fields} = connection;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
-  async function save(form: FormData) {
+  const inJson = section === 'json';
+  const open = useRef(false);
+
+  useLayoutEffect(() => {
+    if (inJson === open.current) return;
+    if (inJson) connection.write();
+    else if (!connection.apply()) {
+      // Text that cannot be read keeps its tab open, with the problem beside it.
+      void navigate({search, hash: '#json'}, {replace: true, preventScrollReset: true});
+      return;
+    }
+    open.current = inJson;
+  });
+
+  async function save(form: FormData, {method, parameters: rows, headers}: ApiRows) {
     if (busy) return;
     setBusy(true);
     setError('');
     const read = (key: string) => String(form.get(key) ?? '').trim();
+    const url = read('url');
     try {
-      const {parameters, query, body, optional} = readParameters(form, url.trim(), method, rows, false);
+      const {parameters, query, body, optional} = readParameters(form, url, method, rows, false);
       const secrets = secretHeaders(form, headers);
       const updated = await updateConnector(org, item.id, {
-        kind: 'api', revision: item.revision, shared: true, method, url: url.trim(), name: read('name'),
+        kind: 'api', revision: item.revision, shared: true, method, url, name: read('name'),
         description: read('description'), parameters, query, body, optional, fields: responseFields(read('fields')),
         headers: Object.fromEntries(Object.entries(secrets).filter(([, value]) => value)),
         keep: Object.keys(secrets).filter((name) => !secrets[name]),
@@ -74,15 +95,17 @@ export function ConnectorEditor({item, reload, section}: {item: Connector; reloa
 
   /** A mistake on another tab opens that tab, where the browser can point at it. */
   function submit(form: HTMLFormElement) {
+    const current = inJson ? flushSync(() => connection.apply()) : connection.current;
+    if (!current) return;
     const invalid = [...form.querySelectorAll('input')].find((field) => !field.checkValidity());
-    if (!invalid) return void save(new FormData(form));
+    if (!invalid) return void save(new FormData(form), current);
     const target = invalid.closest('[data-section]')?.getAttribute('data-section');
     void navigate({search, hash: '#' + target}, {preventScrollReset: true});
     setTimeout(() => invalid.reportValidity());
   }
 
   return (
-    <form noValidate hidden={section === 'test'} onChange={() => setError('')} onSubmit={(event) => { event.preventDefault(); submit(event.currentTarget); }}>
+    <form ref={connection.form} noValidate hidden={section === 'test'} onChange={() => setError('')} onSubmit={(event) => { event.preventDefault(); submit(event.currentTarget); }}>
       <fieldset disabled={busy} className="min-w-0 space-y-4">
         <Card data-section="details" hidden={section !== 'details'}>
           <CardHeader title="Details" />
@@ -110,7 +133,7 @@ export function ConnectorEditor({item, reload, section}: {item: Connector; reloa
                 {(props) => <Input {...props} name="url" type="url" required maxLength={1000} value={url} onChange={(event) => setUrl(event.target.value)} />}
               </Field>
             </div>
-            <HeaderRows ids={headers} saved={initial.headerNames} onChange={setHeaders} />
+            <HeaderRows ids={headers} saved={initial.savedHeaders} onChange={setHeaders} />
           </div>
         </Card>
         <Card data-section="parameters" hidden={section !== 'parameters'}>
@@ -122,13 +145,22 @@ export function ConnectorEditor({item, reload, section}: {item: Connector; reloa
         <Card data-section="response" hidden={section !== 'response'}>
           <CardHeader title="Response" info="What the assistant may read from the reply." />
           <div className="p-(--pad)">
-            <ResponseFields initial={item.fields} onEdit={() => setError('')} />
+            <ResponseFields key={fields.key} initial={fields.initial} onEdit={() => setError('')} />
+          </div>
+        </Card>
+        <Card data-section="json" hidden={!inJson}>
+          <CardHeader title="JSON" />
+          <div className="p-(--pad)">
+            <ConnectionJsonField value={connection.text} error={connection.problem} onChange={connection.edit} />
           </div>
         </Card>
         {error && <Alert tone="danger">{error}</Alert>}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <p className="text-xs text-muted">Changing the request or response switches the tool off. Versions keep it only after you publish again.</p>
-          <Button type="submit" loading={busy}>Save changes</Button>
+          <div className="ml-auto flex gap-2">
+            {inJson && connection.edited && <Button type="button" variant="outline" onClick={connection.write}>Discard JSON</Button>}
+            <Button type="submit" loading={busy}>Save changes</Button>
+          </div>
         </div>
       </fieldset>
     </form>

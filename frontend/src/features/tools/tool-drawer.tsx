@@ -70,6 +70,7 @@ export function ToolDrawer({children, added = false, initialKind}: {children: Re
   const [method, setMethod] = useState<Method>('GET');
   const [busy, setBusy] = useState(false);
   const [step, setStep] = useState(0);
+  const [json, setJson] = useState(false);
 
   function changeOpen(next: boolean) {
     if (busy) return;
@@ -78,6 +79,7 @@ export function ToolDrawer({children, added = false, initialKind}: {children: Re
     setPrevious(undefined);
     setMethod('GET');
     setStep(0);
+    setJson(false);
   }
 
   function choose(choice: Kind | 'web') {
@@ -100,7 +102,9 @@ export function ToolDrawer({children, added = false, initialKind}: {children: Re
           closeDisabled={busy}
           footer={
             <>
-              {kind && step > 0 ? (
+              {kind && json ? (
+                <Button variant="outline" onClick={() => setJson(false)}>Discard JSON</Button>
+              ) : kind && step > 0 ? (
                 <Button variant="outline" disabled={busy} onClick={() => setStep(step - 1)}>Back</Button>
               ) : kind && !initialKind ? (
                 <Button variant="outline" disabled={busy} onClick={() => { setKind(undefined); setMethod('GET'); }}>Back</Button>
@@ -109,14 +113,14 @@ export function ToolDrawer({children, added = false, initialKind}: {children: Re
               )}
               {kind && (
                 <Button type="submit" form={formId} loading={busy}>
-                  {step < CONNECTOR_STEPS.length - 1 ? 'Continue' : method === 'GET' ? 'Test and save' : 'Save'}
+                  {json || step < CONNECTOR_STEPS.length - 1 ? 'Continue' : method === 'GET' ? 'Test and save' : 'Save'}
                 </Button>
               )}
             </>
           }
         >
           {kind ? (
-            <ConnectorForm id={formId} kind={kind} step={step} setStep={setStep} method={method} setMethod={setMethod} busy={busy} setBusy={setBusy} />
+            <ConnectorForm id={formId} kind={kind} step={step} setStep={setStep} json={json} setJson={setJson} method={method} setMethod={setMethod} busy={busy} setBusy={setBusy} />
           ) : (
             <div className="space-y-4">
               <ToolChoices added={added} previous={previous} onSelect={choose} />

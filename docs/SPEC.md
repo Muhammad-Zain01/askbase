@@ -330,7 +330,13 @@ Scope model names to the connection. New tools stay off until enabled.
 
 In the Custom API drawer, guidance is optional. The form supplies a description from the connection name
 and method when omitted, retaining the nonempty operation description contract. Keep the shared-service
-confirmation required. Moving between the form's steps preserves edits. Enter creates removable
+confirmation required. Moving between the form's steps preserves edits. **Form** and **JSON** show one definition: opening
+JSON writes the form as text, and going back or continuing fills the form from it. JSON holds the names of secret headers
+and never their values, and a header that keeps its name keeps the value typed in the form. Text that cannot be read, or
+that breaks a form rule, shows why and changes nothing. Continue opens the first step that still needs something.
+A saved tool's page has the same view as its **JSON** tab: leaving the tab or saving there applies the text, text that cannot be
+read keeps the tab open, **Discard JSON** restores the form's text, and a header already stored keeps its secret.
+**Copy prompt** copies instructions with an example that any AI assistant can follow; AskBase calls no model for this. Enter creates removable
 response field tags. Validate all tags and pending text together as 1–20 unique top-level field names, or `*` alone.
 
 A Custom API tool is one request an administrator defines: a method (GET, POST, PUT, PATCH or DELETE), an HTTPS URL

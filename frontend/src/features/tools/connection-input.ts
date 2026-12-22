@@ -21,7 +21,7 @@ export function rowsFor(rows: Parameter[], from: Method, to: Method): Parameter[
 export const nextId = (ids: number[]) => (ids.length ? Math.max(...ids) : 0) + 1;
 
 /** Where a parameter's value goes. A name written as {braces} in the URL always wins. */
-function destination(url: string, name: string, place: Parameter['place'], method: Method): 'path' | 'query' | 'body' {
+export function destination(url: string, name: string, place: Parameter['place'], method: Method): 'path' | 'query' | 'body' {
   if (url.includes(`{${name}}`)) return 'path';
   return place === 'body' && sendsBody(method) ? 'body' : 'query';
 }

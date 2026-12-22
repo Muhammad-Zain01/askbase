@@ -329,7 +329,8 @@ LangChain drops a dotted property from the tool schema a model reads, so `remote
 Use `tools/remote.py` for Custom API calls, `tools/api_request.py` for the
 Custom API request template, `tools/outbound.py` for bounded HTTPS, and `ConnectorRepository` for tenant-scoped state.
 The Custom API form supplies a name-based description when guidance is blank. Keep response tags and
-uncommitted input under the same field validation in `features/tools/connection-input.ts`.
+uncommitted input under the same field validation in `features/tools/connection-input.ts`. JSON mode (`connection-json.ts`)
+reads and writes that same form in the browser, through `use-connection.ts` in both the drawer and the saved tool's **JSON** tab. Keep its prompt example valid and secret values out of its text.
 Connections are shared by the whole organization. A Custom API operation may read or write
 (GET, POST, PUT, PATCH, DELETE): its saved `request` is the only source of the method, URL, query, body and header
 names, and parameters fill it only as typed values (a path parameter is one percent-encoded segment; a body name with dots, such as `name.firstName`, is nested into objects; an `optional` one is left out when it has no value). The model never

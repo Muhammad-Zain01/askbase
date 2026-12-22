@@ -51,7 +51,7 @@ const regions = (html: string) => [...html.matchAll(/<section aria-label="([^"]+
 it('opens a Custom API at its own address', () => {
   const api = render('/tools/custom-api/api1');
   expect(regions(api)).toEqual(['Operations', 'Test']);
-  expect(api.match(/role="tab"/g)).toHaveLength(5);
+  expect(api.match(/role="tab"/g)).toHaveLength(6);
   expect(api).toContain('Send test request');
   expect(api).toContain('Orders');
   expect(api).toContain('Allowed response fields include status');
@@ -67,6 +67,7 @@ it('edits every part of a Custom API and never fills a secret in', () => {
   expect(html).toContain('Saved. Leave empty to keep it.');
   expect(html).not.toMatch(/type="password"[^>]*value="[^"]/);
   expect(html).toContain('Save changes');
+  expect(html).toContain('Connection JSON');
 });
 
 it('shows the review step only for an operation whose definition changed', () => {
