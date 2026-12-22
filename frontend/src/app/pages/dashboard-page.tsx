@@ -115,7 +115,7 @@ export function DashboardPage() {
           options={[{value: '7', label: '7 days'}, {value: '30', label: '30 days'}]} />} />
       {summary.loading && <Skeleton className="h-40" role="status" aria-label="Loading dashboard" />}
       {summary.error && <Alert tone="danger" title="Could not load dashboard" action={<Button variant="outline" size="sm" onClick={summary.reload}>Try again</Button>}>{summary.error}</Alert>}
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
         {summary.data && !summary.error && <Summary data={summary.data} />}
         {admin && <UsageCard days={days} />}
         {summary.data && !summary.error && <ServingCard serving={summary.data.serving} admin={admin} />}

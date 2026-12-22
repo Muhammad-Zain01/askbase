@@ -59,7 +59,7 @@ export function VersionsTable({versions, onRename, onSave, onDelete}: {
               </TableCell>
               <TableCell data-label="Tools">
                 <span className="flex flex-wrap gap-1">
-                  {toolSummary(version.tools).map((item) => <Badge key={item} tone="neutral">{item}</Badge>)}
+                  {toolSummary(version.tools).map((item) => <Badge key={item} tone="neutral" className="max-w-full" title={item}><span className="truncate">{item}</span></Badge>)}
                   {version.tools.web.length || version.tools.operations.length ? <span className="sr-only">, up to {version.tools.webCallLimit} web calls per answer</span> : null}
                 </span>
               </TableCell>

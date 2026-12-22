@@ -16,13 +16,14 @@ module.exports = async function tools({page, origin, org, journey, press, visibl
     await page.getByRole('option', {name: option}).press('Enter');
   };
 
-  async function centered(title) {
+  async function fillsPanel(title) {
     const heading = page.getByRole('heading', {name: title, exact: true}).first();
     await heading.waitFor();
     assert.ok(await heading.evaluate(el => {
       const main = el.closest('main').getBoundingClientRect();
-      const frame = el.closest('.max-w-3xl').getBoundingClientRect();
-      return Math.abs((frame.left - main.left) - (main.right - frame.right)) < 3;
+      const card = el.closest('main').querySelector('.rounded-lg.border').getBoundingClientRect();
+      const gutter = innerWidth < 640 ? 16 : 32;
+      return Math.abs(card.left - main.left - gutter) < 2 && Math.abs(main.right - card.right - gutter) < 2;
     }));
   }
 
@@ -152,9 +153,9 @@ module.exports = async function tools({page, origin, org, journey, press, visibl
     await press(dialog, 'Save changes');
     await dialog.waitFor({state: 'hidden'});
     await page.goto(origin + '/evaluations/settings');
-    await centered('Evaluation defaults');
+    await fillsPanel('Evaluation defaults');
     await page.goto(origin + '/settings#integrations');
-    await centered('Settings');
+    await fillsPanel('Settings');
     for (const label of ['Connect custom API']) {
       await press(page, label);
       await checkDrawer(page);
@@ -184,7 +185,7 @@ module.exports = async function tools({page, origin, org, journey, press, visibl
     }
     await page.getByRole('link', {name: 'Connect Firecrawl'}).click();
     await page.getByPlaceholder('Enter API key').waitFor();
-    await centered('Web search');
+    await fillsPanel('Web search');
     assert.equal(await page.getByRole('link', {name: 'Firecrawl dashboard'}).getAttribute('href'), 'https://www.firecrawl.dev/app/api-keys');
     await page.goto(origin + '/tools');
     await web();

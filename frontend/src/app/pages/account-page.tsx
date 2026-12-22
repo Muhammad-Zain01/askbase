@@ -96,22 +96,20 @@ export function AccountPage() {
   const {user} = useAuth();
   return (
     <ScrollPage>
-      <div className="max-w-3xl space-y-5">
-        <PageHeader title="My account" info="Check your sign-in details and manage your password." />
-        <Card>
-          <CardHeader title="Profile" />
-          <dl className="divide-y divide-border">
-            {[['Name', user.name], ['Email', user.email]].map(([label, value]) => (
-              <div key={label} className="grid gap-x-8 gap-y-1 px-(--pad) py-3 md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
-                <dt className="text-sm font-medium">{label}</dt>
-                <dd className="min-w-0 break-words text-sm">{value}</dd>
-              </div>
-            ))}
-          </dl>
-        </Card>
-        <Card><CardHeader title="Change password" description="Other browsers are signed out when you change it." /><PasswordForm /></Card>
-        <RecentSignIns />
-      </div>
+      <PageHeader title="My account" info="Check your sign-in details and manage your password." />
+      <Card>
+        <CardHeader title="Profile" />
+        <dl className="divide-y divide-border">
+          {[['Name', user.name], ['Email', user.email]].map(([label, value]) => (
+            <div key={label} className="grid gap-x-8 gap-y-1 px-(--pad) py-3 md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
+              <dt className="text-sm font-medium">{label}</dt>
+              <dd className="min-w-0 break-words text-sm">{value}</dd>
+            </div>
+          ))}
+        </dl>
+      </Card>
+      <Card><CardHeader title="Change password" description="Other browsers are signed out when you change it." /><PasswordForm /></Card>
+      <RecentSignIns />
     </ScrollPage>
   );
 }

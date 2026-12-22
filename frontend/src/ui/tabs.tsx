@@ -51,7 +51,7 @@ export function Tabs<T extends string>({id, value, onValueChange, items, classNa
 
 export function TabPanel({id, value, children}: {id: string; value: string; children: ReactNode}) {
   return (
-    <div role="tabpanel" aria-labelledby={tabId(id, value)} className="space-y-4">
+    <div role="tabpanel" aria-labelledby={tabId(id, value)} className="space-y-6">
       {children}
     </div>
   );

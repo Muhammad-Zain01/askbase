@@ -1,6 +1,6 @@
 import {useState} from 'react';
 import {Link, useNavigate, useSearchParams} from 'react-router';
-import {ArrowLeft, RotateCw, Trash2} from 'lucide-react';
+import {RotateCw, Trash2} from 'lucide-react';
 import {useDocuments} from '@/features/documents/documents-context';
 import {CompareSection} from '@/features/evaluations/compare-section';
 import {DeleteEvaluationDialog} from '@/features/evaluations/delete-evaluation-dialog';
@@ -29,6 +29,7 @@ import {Segmented} from '@/ui/segmented';
 import {Skeleton} from '@/ui/skeleton';
 import {TabPanel, Tabs} from '@/ui/tabs';
 import {toast} from '@/ui/toast';
+import {BackLink} from '../shell/back-link';
 import {PageHeader} from '../shell/page-header';
 import {ScrollPage} from '../shell/scroll-page';
 import {useOrgId} from '@/features/organizations/organization-context';
@@ -106,10 +107,7 @@ export function EvaluationReportPage({runId}: {runId: string}) {
 
   return (
     <ScrollPage>
-      <Link to="/evaluations/reports" className={`${buttonVariants({variant: 'ghost', size: 'sm'})} -mb-3 -ml-2 w-fit`}>
-        <ArrowLeft aria-hidden />
-        Reports
-      </Link>
+      <BackLink to="/evaluations/reports">Reports</BackLink>
       <PageHeader
         title={data ? documentName : 'Report'}
         description={

@@ -26,7 +26,7 @@ it('lists what each version answers with, and nothing for a tool it does not hav
   expect(html).toContain('News search');
   expect(html).toContain('Orders: lookup');
   expect(html).toContain('up to 2 web calls per answer');
-  expect(html.match(/Knowledge/g)).toHaveLength(2);
+  expect(html.match(/>Knowledge</g)).toHaveLength(2);
   expect(html.match(/up to \d web calls/g)).toHaveLength(1);
 });
 

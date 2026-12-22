@@ -98,8 +98,9 @@ no glow, no illustration or decorative imagery, no emoji, no oversized hero type
   commands. Checkboxes are always `ui/checkbox.tsx` (Radix, 16px, primary when checked, `checked="indeterminate"`
   for a partial select-all); never use a native `<input type="checkbox">` or `accent-*` styling.
 - **Layout.** The sidebar (15rem) sits on the canvas with the logo at the top; each page renders in the bordered
-  `rounded-xl` panel beside it. Use `ScrollPage` and `PageHeader` for pages, with the same left edge everywhere: cap
-  settings-style content with `max-w-3xl`. Centre the column on channel details, tool pages, Settings and Evaluation defaults. Keep text left-aligned. Cards have a 20px pad (`--pad`), a header bar with a
+  `rounded-xl` panel beside it. Use `ScrollPage` and `PageHeader` for pages. `ScrollPage` alone sets the width and
+  padding: every page fills the panel with 32px gutters (16px on narrow screens) and 24px between blocks. Never cap or centre a page's
+  content. Use `BackLink` above the title of a page opened from a list. Only the Chat column and message text keep a reading width. Keep text left-aligned. Cards have a 20px pad (`--pad`), a header bar with a
   rule below and an optional tinted footer. Do not nest cards.
 - **Drawers.** Use `ui/sheet.tsx` for modal tasks across the workspace. Open at the right edge with a fixed header,
   scrolling body and fixed footer for actions. Mobile navigation opens on the left. Use `SheetChoice` for setup

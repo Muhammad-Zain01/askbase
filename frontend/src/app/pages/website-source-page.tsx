@@ -1,6 +1,6 @@
 import {useState, type ReactNode} from 'react';
-import {ArrowLeft, ExternalLink, Globe, RotateCw, Trash2} from 'lucide-react';
-import {Link, useParams} from 'react-router';
+import {ExternalLink, Globe, RotateCw, Trash2} from 'lucide-react';
+import {useParams} from 'react-router';
 import {useDocuments} from '@/features/documents/documents-context';
 import {useJobs} from '@/features/jobs/jobs-context';
 import {DeleteSourceDialog} from '@/features/sources/delete-source-dialog';
@@ -21,6 +21,7 @@ import {Skeleton} from '@/ui/skeleton';
 import {Table, TableBody, TableCell, TableHead, TableHeaderCell, TableRow} from '@/ui/table';
 import {toast} from '@/ui/toast';
 import {Tooltip} from '@/ui/tooltip';
+import {BackLink} from '../shell/back-link';
 import {PageHeader} from '../shell/page-header';
 import {ScrollPage} from '../shell/scroll-page';
 import {useOrgId} from '@/features/organizations/organization-context';
@@ -63,9 +64,7 @@ export function WebsiteSourcePage() {
 
   return (
     <ScrollPage>
-      <Link to="/knowledge" className={cn(buttonVariants({variant: 'ghost', size: 'sm'}), '-mb-2 -ml-2.5 w-fit')}>
-        <ArrowLeft aria-hidden /> Knowledge
-      </Link>
+      <BackLink to="/knowledge">Knowledge</BackLink>
       <PageHeader
         title={source ? new URL(source.url).hostname : 'Website source'}
         description={source ? WEBSITE_MODE[source.mode] : undefined}

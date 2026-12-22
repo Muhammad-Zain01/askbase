@@ -80,7 +80,7 @@ See the [engineering checklist](PROCESS.md) for code review, testing and verific
 - The sidebar groups workspace tools, evaluations and organization management. It can be
   hidden and opens as a drawer on small screens. The header shows the current location.
   My account and Sign out open from the bottom of the sidebar or navigation drawer.
-  Centre the content column on Settings, Evaluation defaults and individual tool pages.
+  Every page except Chat fills the main panel with the same gutters, so its edges stay in place between pages.
 - Dashboard is home for every workspace member. The logo, root, successful setup and
   default sign-in lead to `/dashboard`. Preserve authorized deep links including queries
   and fragments. Public chat and membership-free setup stay outside the workspace.
@@ -200,7 +200,7 @@ returning from a channel shows the same view. On narrow screens each row stacks.
 assistant request. A channel serves only while it is on and a version exists, and it cannot be turned on before one does.
 Turning one channel off leaves the others answering.
 
-A channel's name opens its own page, `/channels/{channel_id}`. The heading and settings share a centered column in the main panel.
+A channel's name opens its own page, `/channels/{channel_id}`. The heading and settings fill the main panel like every other page.
 It has a section each for status (the switch), version, name
 and instructions, grouped into tabs below the status, including the sections of its kind: Web chat (appearance and hosted link), Widget (appearance, focus on first open, embed code and allowed websites), API (endpoint,
 keys), Slack (event URL, credentials, allowed people, connection test) and Gmail (account, app password, allowed senders,

@@ -28,24 +28,22 @@ export function SettingsPage() {
   const {current, rename} = useOrganizations();
   return (
     <ScrollPage>
-      <div className="mx-auto max-w-3xl space-y-5">
-        <PageHeader title="Settings" info="Manage preferences and connected services for your organization." />
-        <SettingsTabs id="settings" label="Settings" items={sections}>
-          {(section) => (
-            <>
-              {/* Keep unfinished edits local to their own form when switching tabs. */}
-              <div hidden={section !== 'organization'}>
-                <Card>
-                  <CardHeader title="Organization" info="The name your team sees across AskBase." />
-                  <OrganizationNameForm key={current.name} initialName={current.name} submitLabel="Save" onSubmit={rename} />
-                </Card>
-              </div>
-              <ModelSettings key={current.id} section={section} />
-              {section === 'integrations' && <Integrations />}
-            </>
-          )}
-        </SettingsTabs>
-      </div>
+      <PageHeader title="Settings" info="Manage preferences and connected services for your organization." />
+      <SettingsTabs id="settings" label="Settings" items={sections}>
+        {(section) => (
+          <>
+            {/* Keep unfinished edits local to their own form when switching tabs. */}
+            <div hidden={section !== 'organization'}>
+              <Card>
+                <CardHeader title="Organization" info="The name your team sees across AskBase." />
+                <OrganizationNameForm key={current.name} initialName={current.name} submitLabel="Save" onSubmit={rename} />
+              </Card>
+            </div>
+            <ModelSettings key={current.id} section={section} />
+            {section === 'integrations' && <Integrations />}
+          </>
+        )}
+      </SettingsTabs>
     </ScrollPage>
   );
 }

@@ -1,4 +1,4 @@
-import {ArrowLeft, Radio, Trash2} from 'lucide-react';
+import {Radio, Trash2} from 'lucide-react';
 import {useState} from 'react';
 import {Link, useLocation, useNavigate, useParams} from 'react-router';
 import {AppearanceSection} from '@/features/channels/appearance-section';
@@ -14,13 +14,13 @@ import {CHANNEL_TYPES} from '@/features/channels/status';
 import {SettingsTabs} from '@/features/settings/settings-tabs';
 import {useChannelRows} from '@/features/channels/use-channel-rows';
 import type {Channel} from '@/lib/api';
-import {cn} from '@/lib/cn';
 import {Alert} from '@/ui/alert';
 import {Button} from '@/ui/button';
 import {buttonVariants} from '@/ui/button-variants';
 import {Card} from '@/ui/card';
 import {EmptyState} from '@/ui/empty-state';
 import {Skeleton} from '@/ui/skeleton';
+import {BackLink} from '../shell/back-link';
 import {PageHeader} from '../shell/page-header';
 import {ScrollPage} from '../shell/scroll-page';
 
@@ -58,68 +58,64 @@ export function ChannelPage() {
 
   return (
     <ScrollPage>
-      <div className="mx-auto max-w-3xl space-y-6">
-        <Link to={back} className={cn(buttonVariants({variant: 'ghost', size: 'sm'}), '-mb-2 -ml-2.5 w-fit')}>
-          <ArrowLeft aria-hidden /> Channels
-        </Link>
-        {rows.error ? (
-          <Alert tone="danger" title="Could not load this channel" action={<Button variant="outline" size="sm" onClick={rows.reload}>Try again</Button>}>
-            {rows.error}
-          </Alert>
-        ) : !rows.list ? (
-          <Skeleton role="status" aria-label="Loading channel" className="h-56 rounded-lg" />
-        ) : !channel ? (
-          <Card>
-            <EmptyState icon={<Radio aria-hidden />} title="Channel not found" description="This organization has no channel with this address. It may have been removed.">
-              <Link to={back} className={buttonVariants({variant: 'outline', size: 'sm'})}>Back to channels</Link>
-            </EmptyState>
-          </Card>
-        ) : (
-          <>
-            <PageHeader
-              title={channel.name}
-              description={`${CHANNEL_TYPES[channel.kind].label} · ${CHANNEL_TYPES[channel.kind].detail}`}
-              actions={
-                <Button variant="outline" onClick={() => setRemoving(true)}>
-                  <Trash2 aria-hidden />
-                  Remove channel
-                </Button>
-              }
-            />
-            <StatusSection channel={channel} onChanged={rows.apply} />
-            <SettingsTabs id="channel" label="Channel sections" items={tabs(channel.kind)}>
-              {(section) => (
-                <>
-                  {/* Every tab stays mounted, so unsaved edits survive a change of tab. */}
-                  <div hidden={section !== 'general'} className="space-y-6">
-                    <VersionSection channel={channel} onChange={() => setChanging(true)} />
-                    <NameSection channel={channel} onChanged={rows.apply} />
+      <BackLink to={back}>Channels</BackLink>
+      {rows.error ? (
+        <Alert tone="danger" title="Could not load this channel" action={<Button variant="outline" size="sm" onClick={rows.reload}>Try again</Button>}>
+          {rows.error}
+        </Alert>
+      ) : !rows.list ? (
+        <Skeleton role="status" aria-label="Loading channel" className="h-56 rounded-lg" />
+      ) : !channel ? (
+        <Card>
+          <EmptyState icon={<Radio aria-hidden />} title="Channel not found" description="This organization has no channel with this address. It may have been removed.">
+            <Link to={back} className={buttonVariants({variant: 'outline', size: 'sm'})}>Back to channels</Link>
+          </EmptyState>
+        </Card>
+      ) : (
+        <>
+          <PageHeader
+            title={channel.name}
+            description={`${CHANNEL_TYPES[channel.kind].label} · ${CHANNEL_TYPES[channel.kind].detail}`}
+            actions={
+              <Button variant="outline" onClick={() => setRemoving(true)}>
+                <Trash2 aria-hidden />
+                Remove channel
+              </Button>
+            }
+          />
+          <StatusSection channel={channel} onChanged={rows.apply} />
+          <SettingsTabs id="channel" label="Channel sections" items={tabs(channel.kind)}>
+            {(section) => (
+              <>
+                {/* Every tab stays mounted, so unsaved edits survive a change of tab. */}
+                <div hidden={section !== 'general'} className="space-y-6">
+                  <VersionSection channel={channel} onChange={() => setChanging(true)} />
+                  <NameSection channel={channel} onChanged={rows.apply} />
+                </div>
+                <div hidden={section !== 'instructions'}>
+                  <InstructionsSection channel={channel} onChanged={rows.apply} />
+                </div>
+                {(channel.kind === 'web' || channel.kind === 'widget') && (
+                  <div hidden={section !== 'appearance'}>
+                    <AppearanceSection key={channel.id} channel={channel} onChanged={rows.apply} />
                   </div>
-                  <div hidden={section !== 'instructions'}>
-                    <InstructionsSection channel={channel} onChanged={rows.apply} />
-                  </div>
-                  {(channel.kind === 'web' || channel.kind === 'widget') && (
-                    <div hidden={section !== 'appearance'}>
-                      <AppearanceSection key={channel.id} channel={channel} onChanged={rows.apply} />
-                    </div>
-                  )}
-                  <div hidden={section !== 'connect'} className="space-y-6">
-                    <KindSections channel={channel} onChanged={rows.apply} onReload={rows.reload} />
-                  </div>
-                </>
-              )}
-            </SettingsTabs>
-            {removing && (
-              <RemoveChannelDialog
-                channel={channel}
-                onClose={() => setRemoving(false)}
-                onRemoved={(removed) => { rows.drop(removed.id); void navigate(back, {replace: true}); }}
-              />
+                )}
+                <div hidden={section !== 'connect'} className="space-y-6">
+                  <KindSections channel={channel} onChanged={rows.apply} onReload={rows.reload} />
+                </div>
+              </>
             )}
-            {changing && <ChangeVersionDialog channel={channel} onClose={() => setChanging(false)} onChanged={rows.apply} />}
-          </>
-        )}
-      </div>
+          </SettingsTabs>
+          {removing && (
+            <RemoveChannelDialog
+              channel={channel}
+              onClose={() => setRemoving(false)}
+              onRemoved={(removed) => { rows.drop(removed.id); void navigate(back, {replace: true}); }}
+            />
+          )}
+          {changing && <ChangeVersionDialog channel={channel} onClose={() => setChanging(false)} onChanged={rows.apply} />}
+        </>
+      )}
     </ScrollPage>
   );
 }

@@ -28,14 +28,14 @@ export function Integrations() {
         }
       />
       {loading ? (
-        <p className="p-4 text-xs" role="status">
+        <p className="p-(--pad) text-xs" role="status">
           Loading integrations…
         </p>
       ) : null}
       {error ? <Alert tone="danger">{error}</Alert> : null}
       <div className="divide-y divide-border">
         {data?.integrations.map((row) => (
-          <div key={row.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
+          <div key={row.id} className="flex flex-wrap items-center gap-3 px-(--pad) py-3">
             <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
               <span className="text-sm font-medium">{row.name}</span>
               <Badge dot tone={row.verified ? 'success' : 'neutral'}>
@@ -49,7 +49,7 @@ export function Integrations() {
           </div>
         ))}
         {data?.connectors.map((connector) => (
-          <div key={connector.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
+          <div key={connector.id} className="flex flex-wrap items-center gap-3 px-(--pad) py-3">
             <span className="break-all text-sm font-medium">{connector.name}</span>
             <span className="text-xs text-muted">Custom API</span>
             <Badge dot tone="neutral">{connector.tools.filter((t) => t.enabled).length} of {connector.tools.length} on</Badge>

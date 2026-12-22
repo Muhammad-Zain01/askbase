@@ -64,7 +64,7 @@ export function EvaluationSettings({saved, onSave}: {saved: EvalSettings; onSave
   const toggle = (metric: MetricId, on: boolean) => change({metrics: on ? [...form.metrics, metric] : form.metrics.filter((m) => m !== metric)});
 
   return (
-    <form onSubmit={(event) => void submit(event)} noValidate className="space-y-4">
+    <form onSubmit={(event) => void submit(event)} noValidate className="space-y-6">
       <Card>
         <CardHeader title="Models" info="Two models do two jobs. Generating and judging use paid model calls through your OpenRouter key." />
         <div className="divide-y divide-border">
