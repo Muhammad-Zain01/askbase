@@ -265,6 +265,24 @@ The service receives the arguments. The model provider may receive the resulting
   versions keep working.
   Use **Disconnect** on the connection's page to remove it and its tools. Edit its tabs to change an endpoint or its parameters.
 
+#### Twenty
+
+Connect [Twenty](https://twenty.com) to let your team find and add CRM records in chat.
+
+1. In Twenty, open **Settings**, go to the API page and choose **Create API key**. Give the key a role that covers only the records your assistant needs.
+2. In AskBase, open **Settings → Integrations** and choose **Connect** beside Twenty.
+3. Enter the **Base URL**. Use `https://api.twenty.com` for Twenty Cloud or the public address of your own server, without a path.
+4. Paste the **API key** and choose **Connect Twenty**. AskBase checks both and says which records the key can read.
+5. Choose **Choose its tools** and turn on the ones you want. Try “Find Ann Example” in Draft chat.
+
+To use the tools in a version, select them when you publish. Only signed-in members can use them. To let people on your public
+channels add themselves, check **Allow visitors** under **Create a person** and include that tool in the version.
+
+For a Twenty server on the same computer as `./run.sh`, add its address to `ASKBASE_LOCAL_SERVICES`, for example
+`http://localhost:3001`. When AskBase runs in Docker, `localhost` is the container itself, so use a public address.
+
+Use **Manage connection** on Twenty's page to replace the key, test it or disconnect.
+
 #### Web tools
 
 Owners and admins choose **Connect** for Firecrawl or Context.dev in **Settings → Integrations**. Use the provider dashboard link in the drawer to create or copy a key, save it and test a public page. **Allowed websites** is off for new connections, so the provider can read any public HTTPS site. To limit access, turn it on and use **+ Add website** for each additional site. Enter up to 20 exact origins such as `https://docs.example.org` without paths, queries or wildcards. Turning it off keeps your saved list.
@@ -297,6 +315,7 @@ To keep a page, choose **Knowledge → Add source → Web pages** and opt into t
 | LangGraph retrieval and generation | [`RagService`](../backend/app/services/rag_service.py) |
 | Per-turn authorization, prompts and limits | [Tool registry](../backend/app/tools/registry.py) |
 | Tool definitions and shared evidence | [Tool runtime](../backend/app/tools/runtime.py) |
+| Apps with their own tools | [Twenty](../backend/app/tools/apps/twenty.py) |
 | Custom APIs | [Remote tools](../backend/app/tools/remote.py), [API request template](../backend/app/tools/api_request.py) and [HTTPS transport](../backend/app/tools/outbound.py) |
 | AgentDock event contract | [Event mapper](../backend/app/agent_events/wire.py) |
 | Celery job execution | [`backend/app/workers`](../backend/app/workers) |

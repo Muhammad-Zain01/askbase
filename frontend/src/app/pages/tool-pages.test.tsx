@@ -2,6 +2,7 @@ import * as Tooltip from '@radix-ui/react-tooltip';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {MemoryRouter, Route, Routes} from 'react-router';
 import {beforeEach, expect, it, vi} from 'vitest';
+import {twentyConnector} from '@/features/tools/own-app-fixture';
 import {ToolNotFound, ToolPage} from '@/features/tools/tool-page';
 import type {Connector, Integration, ToolCatalog} from '@/lib/api/tools';
 import {ConnectorPage} from './connector-page';
@@ -135,4 +136,18 @@ it('offers model instructions for knowledge, every web capability and each conne
   for (const path of ['/tools/custom-api/api1', '/tools/custom-api/api2']) {
     expect(render(path)).toContain('Model instructions for lookup');
   }
+});
+
+it('gives an app with its own tools their switches, a test that only reads and guidance', () => {
+  expect(render('/tools/apps/twenty')).toContain('Connect Twenty to use its tools.');
+  resource.mockReturnValue({data: {...catalog, connectors: [twentyConnector]}, error: undefined, loading: false, refreshing: false, reload: vi.fn()});
+  const html = render('/tools/apps/twenty');
+  expect(html).toContain('Manage connection');
+  expect(html.match(/role="switch"/g)).toHaveLength(4);
+  expect(html.match(/Allow visitors/g)).toHaveLength(1);
+  expect(html.match(/Model instructions for /g)).toHaveLength(4);
+  expect(html).toContain('Nothing is changed.');
+  expect(html).not.toContain('This sends a real');
+  // An app is never a Custom API, even by its id.
+  expect(render('/tools/custom-api/crm')).toContain('Tool not found');
 });

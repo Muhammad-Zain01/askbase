@@ -37,7 +37,8 @@ export type Method = (typeof METHODS)[number];
 
 const ConnectorSchema = z.object({
   id: z.string(), name: z.string(), revision: z.string(), url: z.string(),
-  kind: z.enum(['api']), fields: z.array(z.string()),
+  /** A Custom API, or the app whose own tools these are. */
+  kind: z.enum(['api', 'twenty']), fields: z.array(z.string()),
   /** The names of a Custom API's secret headers. Their values are never returned. */
   headers: z.array(z.string()),
   query: z.array(z.string()), body: z.array(z.string()),
@@ -48,6 +49,8 @@ const ConnectorSchema = z.object({
     instructions: z.string().max(400).optional(),
     name: z.string(), method: z.enum(METHODS).nullable(), description: z.string(), model_name: z.string(), enabled: z.boolean(), changed: z.boolean(),
     parameters: z.record(z.string(), z.unknown()),
+    /** Set for an app's tools: what people see, the kind of record, who can use it and whether visitors may. */
+    label: z.string().nullish(), group: z.string().nullish(), audience: z.enum(['workspace', 'optional']).nullish(), visitors: z.boolean().optional(),
   })),
 });
 const ResultSchema = z.object({
@@ -111,8 +114,20 @@ export const updateConnector = (org: string, id: string, body: ConnectorUpdate) 
   request(connectors(org) + '/' + encodeURIComponent(id), json('PUT', body), ConnectorSchema);
 const TestSchema = z.object({sent: z.unknown(), status: z.number(), reply: z.unknown(), shared: z.unknown(), problem: z.string().nullable()});
 export type TestResult = z.infer<typeof TestSchema>;
-export const testConnector = (org: string, id: string, args: Record<string, string | number | boolean>) =>
-  request(connectors(org) + '/' + encodeURIComponent(id) + '/test', json('POST', {args}), TestSchema);
+export const testConnector = (org: string, id: string, args: Record<string, string | number | boolean>, name?: string) =>
+  request(connectors(org) + '/' + encodeURIComponent(id) + '/test', json('POST', {args, name}), TestSchema);
+
+/** Which kinds of record an app's key can read. */
+const ReachSchema = z.object({reach: z.record(z.string(), z.boolean())});
+export type Reach = z.infer<typeof ReachSchema>['reach'];
+const appUrl = (org: string, app: string) => orgBase(org) + '/tools/apps/' + encodeURIComponent(app);
+/** Connects an app, or gives a connected one a new address and key. The server tests the key before it saves anything. */
+export const connectApp = async (org: string, app: string, body: {url: string; api_key: string}, replace: boolean) =>
+  ReachSchema.parse((await request(appUrl(org, app), json(replace ? 'PUT' : 'POST', body), ResultSchema)).preview).reach;
+export const checkApp = async (org: string, app: string) =>
+  (await request(appUrl(org, app) + '/test', {method: 'POST'}, ReachSchema)).reach;
+export const allowVisitors = (org: string, connector: Connector, name: string, allowed: boolean) =>
+  requestNoContent(connectors(org) + '/' + encodeURIComponent(connector.id) + '/visitors', json('PATCH', {name, allowed, revision: connector.revision}));
 const OutputSchema = z.object({results: z.unknown()});
 export const testKnowledge = (org: string, query: string) =>
   request(`${orgBase(org)}/tools/knowledge/test`, json('POST', {query}), OutputSchema);

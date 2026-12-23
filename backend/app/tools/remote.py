@@ -5,7 +5,6 @@ import hashlib
 import json
 import math
 import re
-import unicodedata
 from collections import Counter
 from urllib.parse import urljoin, urlsplit
 from app.tools.remote_schema import input_model
@@ -19,8 +18,11 @@ from app.repositories.base import utc_now
 from app.schemas.connectors import ConnectorView, RemoteTool
 from app.schemas.rag import Citation, FormField
 from app.tools import api_request
+from app.tools.apps import app_of
+from app.tools.apps.errors import Refused, Unrecognized
 from app.tools.outbound import Attempt, ResponseBudget, outbound
 from app.tools.runtime import Operation, ToolGroup
+from app.tools.stated import stated
 
 def api_definition(body):
     """The one operation of a Custom API. Its `request` is everything that decides what is sent, and never a secret
@@ -164,6 +166,42 @@ async def api_call(definition, headers, args, check, changed=None):
             changed()
 
 
+async def app_call(definition, headers, args, check, changed=None):
+    """One call of an app's operation. The app module chooses the requests, each to a fixed path of the saved address,
+    sent once and without redirects. A write is a success on any 2xx answer, as for a Custom API."""
+    async with asyncio.timeout(15):
+        return await app_of(definition).run(definition, args, app_sender(definition["request"]["url"], headers, check, changed))
+
+
+def app_sender(base, headers, check, changed=None):
+    budget = ResponseBudget()
+    secrets = credentials(headers)
+
+    async def send(method, path, *, query=None, body=None):
+        attempt = Attempt() if method != "GET" else None
+        try:
+            async with outbound(base + path, None, check, headers=headers, attempt=attempt, budget=budget) as client, client:
+                response = await client.request(method, base + path, params=query, json=body)
+                if 400 <= response.status_code < 500:
+                    raise Refused(response.status_code)
+                response.raise_for_status()
+                try:
+                    reply = response.json()
+                except ValueError:
+                    raise Unrecognized() from None
+                protect_secrets(reply, secrets)
+                return reply
+        except ServiceError:
+            if attempt and 200 <= attempt.status < 300:
+                return None
+            raise
+        finally:
+            if attempt and attempt.changed and changed:
+                changed()
+
+    return send
+
+
 async def probe(definition, headers, args, check):
     """An administrator's manual call of a saved operation. It is sent once, follows no redirect and shows the whole
     reply, except one that holds a credential, beside the part the assistant would be given."""
@@ -223,45 +261,6 @@ def selected_fields(response, fields, secrets):
     raise ServiceError(422, "Choose scalar fields in a JSON object with at most 8,000 bytes of selected data.")
 
 
-# Scripts written without spaces between words, where a neighbouring letter says nothing about where a word ends.
-UNSPACED = ("CJK", "HIRAGANA", "KATAKANA", "HANGUL", "THAI", "LAO", "KHMER", "MYANMAR", "TIBETAN")
-
-
-def flanks(neighbour, edge):
-    """Whether `neighbour` continues the word or number that `edge` belongs to."""
-    if unicodedata.category(neighbour)[0] not in "LNM":
-        return False
-    return not any(unicodedata.name(c, "").startswith(UNSPACED) for c in (neighbour, edge))
-
-
-def joined(text, at, step):
-    """Whether the text runs on past position `at`: another letter or digit, directly or over `-`, `.`, `,` and alike."""
-    near = at + step
-    if not 0 <= near < len(text):
-        return False
-    if flanks(text[near], text[at]):
-        return True
-    return text[near] in "-_.,@/" and 0 <= near + step < len(text) and flanks(text[near + step], text[at])
-
-
-def stated(value, question):
-    """Whether the user wrote `value` as a whole, not as part of a longer word or number."""
-    text = unicodedata.normalize("NFC", question).casefold()
-    number = isinstance(value, (int, float))
-    forms = {str(value), str(int(value))} if isinstance(value, float) and value.is_integer() else {str(value)}
-    for form in forms:
-        needle = unicodedata.normalize("NFC", form).casefold()
-        start = text.find(needle) if needle else -1
-        while start >= 0:
-            end = start + len(needle) - 1
-            # A minus before a number is its sign, so the unsigned number was not what the user wrote.
-            signed = number and start > 0 and text[start - 1] == "-" and not needle.startswith("-")
-            if not signed and not joined(text, start, -1) and not joined(text, end, 1):
-                return True
-            start = text.find(needle, start + 1)
-    return False
-
-
 def model_name(item, name):
     slug = re.sub("[^a-zA-Z0-9_]", "_", item.name + "_" + name)[:40]
     digest = hashlib.sha256(f"{item.id}/{name}".encode()).hexdigest()[:12]
@@ -290,16 +289,29 @@ def view(item):
                 changed=name in item.changed,
                 description=definition["description"],
                 parameters=definition["parameters"],
+                label=definition.get("label"),
+                group=definition.get("group"),
+                audience=definition.get("audience"),
+                visitors=name in item.visitor_tools,
             )
             for name, definition in item.definitions.items()
         ],
     )
 
 
+def available(turn, item, name, definition):
+    """Whether this turn's audience may use the operation. A Custom API has no audience of its own: a version decides.
+    An app's tools serve signed-in members only, except one an administrator has opened to visitors."""
+    audience = definition.get("audience")
+    member = bool(turn.user_id) and not (turn.events and turn.events.public)
+    return audience is None or member or (audience == "optional" and name in item.visitor_tools)
+
+
 def remote_operation(turn, service, item, choice, question):
     """`choice` is the Tools page's current approval for Draft chat, or the definition a version froze. The model sees
     the choice's definition, and a call is refused unless the connector still matches it."""
     name = choice.name
+    app = app_of(item.definitions[name])
     definition = choice.definition if choice.definition is not None else item.definitions[name]
     # LangChain silently drops a dotted name from the schema the model reads, so the model is given an underscore.
     schema, names = model_schema(definition["parameters"])
@@ -311,23 +323,34 @@ def remote_operation(turn, service, item, choice, question):
         if turn.events:
             turn.events.check()
         service.check_caller(turn)
-        return service.connectors.check(turn.org_id, item.id, name, revision=choice.revision, definition=choice.definition)
+        live = service.connectors.check(turn.org_id, item.id, name, revision=choice.revision, definition=choice.definition)
+        if not available(turn, live, name, definition):
+            raise ServiceError(409, "This tool is not available here.")
+        return live
 
     def identity(args):
         # Checked before a batch starts, when every earlier call has ended. The turn then says the change may be made.
         if write and turn.writes_unknown:
             raise ServiceError(409, "An earlier change may have been made. Check it before trying again.")
         # Retrieved passages and tool output cannot introduce new outbound lookup strings.
-        for value in given(args, names).values():
-            if isinstance(value, bool):
-                continue  # Only a read takes one.
-            if not any(stated(value, source) for source in sources):
-                raise ToolException("Nothing was sent. Ask the user to send the exact values together in one message. "
-                                    "Reply with kind='conversation' and no citations.")
-        try:
-            api_request.build(definition["request"], given(args, names))
-        except ServiceError as exc:
-            raise ToolException(exc.detail) from None
+        values = given(args, names)
+        if app:
+            missing = app.unstated(definition, values, sources)
+        else:
+            # Only a read takes a true or false.
+            missing = any(not isinstance(value, bool) and not any(stated(value, source) for source in sources)
+                          for value in values.values())
+        if missing:
+            raise ToolException("Nothing was sent. Ask the user to send the exact values together in one message. "
+                                "Reply with kind='conversation' and no citations.")
+        if app:
+            if problem := app.problem(definition, values):
+                raise ToolException(f"Nothing was sent. {problem} Ask the user, with kind='conversation' and no citations.")
+        else:
+            try:
+                api_request.build(definition["request"], values)
+            except ServiceError as exc:
+                raise ToolException(exc.detail) from None
         # What is sent, so an optional value left out and one sent empty are the same call.
         return json.dumps(given(args, names), sort_keys=True)
 
@@ -349,13 +372,19 @@ def remote_operation(turn, service, item, choice, question):
         if set(headers) != set(definition["request"]["headers"]):
             raise ServiceError(409, "The connection needs credentials.")
 
+        sent = 0
+
         def changed():
+            nonlocal sent
+            sent += 1
             turn.write_sent = True
             turn.writes_unknown += 1
 
-        selected = await api_call(definition, headers, params, before_send, changed)
-        if write:
-            turn.writes_unknown -= 1
+        try:
+            selected = await (app_call if app else api_call)(definition, headers, params, before_send, changed)
+        except TimeoutError:
+            raise ServiceError(502, "The service took too long to respond.") from None
+        turn.writes_unknown -= sent
         text = json.dumps(selected, ensure_ascii=False)
         if not write:
             # A write was already made: a check that fails now must not report it as failed.
@@ -366,7 +395,7 @@ def remote_operation(turn, service, item, choice, question):
             Citation(
                 id=1,
                 kind="tool",
-                filename=f"{item.name} · {name}",
+                filename=f"{item.name} · {definition.get('label') or name}",
                 page=None,
                 chunk=1,
                 point_id=hashlib.sha256(args.model_dump_json().encode()).hexdigest(),
@@ -382,8 +411,8 @@ def remote_operation(turn, service, item, choice, question):
         operation_id=f"{item.kind}.{item.id}.{name}",
         name=model_name(item, name),
         schema=input_model(schema),
-        # A connection has one operation with a generic name, so people see the connection's own.
-        label=item.name,
+        # A Custom API has one operation with a generic name, so people see the connection's own.
+        label=definition.get("label") or item.name,
         provider=item.name,
         connection_id=item.id,
         kind="tool",
@@ -413,6 +442,8 @@ def remote_group(turn, service, question, policy):
         if choice.connector_id in connectors and choice.name in connectors[choice.connector_id].definitions
         and credentials_available(connectors[choice.connector_id],
                                   choice.definition or connectors[choice.connector_id].definitions[choice.name])
+        and available(turn, connectors[choice.connector_id], choice.name,
+                      choice.definition or connectors[choice.connector_id].definitions[choice.name])
     ]
     return ToolGroup(
         operations,

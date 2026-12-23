@@ -30,6 +30,45 @@ class ConnectorRepository(OrgRepository):
             db.flush()
             db.expunge(item)
 
+    def save_app(self, org_id, kind, name, url, definitions, encrypted_headers, *, replace):
+        """An organization connects an app once. A new key keeps every switch. A new address, or a definition this
+        release changed, turns the tools it concerns off until they are switched on again."""
+        with self.write(org_id) as db:
+            items = db.scalars(select(DraftConnector).where(DraftConnector.org_id == org_id)).all()
+            item = next((item for item in items if item.kind == kind), None)
+            if replace and item is None:
+                raise ServiceError(404, "Connection not found.")
+            if item is None:
+                if len(items) >= 8:
+                    raise ServiceError(409, "Remove a connection before adding another. The limit is eight.")
+                if name.casefold() in {other.name.casefold() for other in items}:
+                    raise ServiceError(409, f"A Custom API is already called {name}. Rename it first.")
+                item = DraftConnector(org_id=org_id, id=uuid4().hex, kind=kind, name=name, url=url,
+                                      definitions=definitions, enabled=[], revision=uuid4().hex)
+                db.add(item)
+            elif not replace:
+                raise ServiceError(409, f"{name} is already connected.")
+            elif definitions != item.definitions:
+                same = {key for key, value in definitions.items() if item.definitions.get(key) == value}
+                item.enabled = [key for key in item.enabled if key in same]
+                item.changed = [key for key in item.changed if key in same]
+                item.visitor_tools = [key for key in item.visitor_tools if key in same]
+                item.instructions = {key: text for key, text in item.instructions.items() if key in definitions}
+                item.definitions, item.url, item.revision = definitions, url, uuid4().hex
+            item.encrypted_headers = encrypted_headers
+            db.flush()
+            db.refresh(item)
+            db.expunge(item)
+            return item
+
+    def allow_visitors(self, org_id, identifier, change):
+        with self.write(org_id) as db:
+            item = self._get(db, org_id, identifier, change.revision)
+            if item.definitions.get(change.name, {}).get("audience") != "optional":
+                raise ServiceError(404, "Tool not found.")
+            item.visitor_tools = sorted({*item.visitor_tools, change.name} if change.allowed
+                                        else {*item.visitor_tools} - {change.name})
+
     @staticmethod
     def _get(db, org_id, identifier, revision=None):
         item = db.get(DraftConnector, (org_id, identifier))

@@ -147,7 +147,7 @@ export function VersionDialog({action, onClose, onSuccess, tools, channels, assi
         <ToolFields options={options} loading={catalog.loading} defaultLimit={catalog.data?.web_call_limit} tools={values.tools} onChange={(tools) => change({tools})} />
         {source && unconfirmed.length > 0 && (
           <Alert tone="warning" title="Confirm tools that can change data">
-            {versionLabel(source)} uses {unconfirmed.map((item) => `${item.connectorName}: ${item.method} ${item.name}`).join(', ')}. Select it again above to keep it in the new version.
+            {versionLabel(source)} uses {unconfirmed.map((item) => item.group === 'Custom' ? `${item.connectorName}: ${item.method} ${item.name}` : `${item.group}: ${item.label}`).join(', ')}. Select it again above to keep it in the new version.
           </Alert>
         )}
         {source && pinned.length > 0 && (

@@ -1,17 +1,22 @@
 // The tools a version freezes. Mirrors backend/app/services/version_tools.py: knowledge is on by default, and each active
 // web capability and each reviewed remote operation is off until the person chooses it.
+import {APPS} from '@/features/integrations/apps';
 import {capabilities} from '@/features/tools/web-tools';
 import type {Version, VersionToolChoice} from '@/lib/api/versions';
-import type {ToolCatalog, WebTool} from '@/lib/api/tools';
+import type {Connector, ToolCatalog, WebTool} from '@/lib/api/tools';
 
 export interface OperationOption {
   key: string;
   connectorId: string;
   connectorName: string;
   name: string;
+  /** What people see, and the app it comes from or "Custom". */
+  label: string;
+  group: string;
   /** What the operation does to the service: an HTTP method. */
   method: string;
   detail: string;
+  badge?: string;
 }
 
 export interface ToolOptions {
@@ -29,6 +34,12 @@ export interface ToolSelection {
   operations: string[];
 }
 
+const appName = (kind: Connector['kind']) => APPS.find(({id}) => id === kind)?.name;
+
+/** An app's tools have names of their own. A Custom API's operation is known by its connection. */
+const operationLabel = (kind: Connector['kind'], connectorName: string, name: string, label?: string | null) =>
+  appName(kind) ? label ?? name : `${connectorName}: ${name}`;
+
 export const operationKey = (connectorId: string, name: string, method?: string | null) =>
   JSON.stringify([connectorId, name, method ?? null]);
 
@@ -41,14 +52,22 @@ export function toolOptions(catalog: ToolCatalog | undefined, source?: Version):
   const active = new Set<WebTool>(frozen?.web);
   if (catalog) for (const {id} of capabilities) if (catalog[id] && catalog.integrations.some((item) => item.id === catalog[id] && item.verified)) active.add(id);
   const operations = new Map<string, OperationOption>();
-  const add = (connectorId: string, connectorName: string, method: string | null, name: string, detail: string) =>
-    operations.set(operationKey(connectorId, name), {key: operationKey(connectorId, name, method), connectorId, connectorName, name, method: method ?? 'Read-only', detail});
+  const add = (kind: Connector['kind'], item: Omit<OperationOption, 'key' | 'label' | 'group' | 'method'> & {method: string | null; label?: string | null}) => {
+    const {connectorId, connectorName, name, method} = item;
+    operations.set(operationKey(connectorId, name), {
+      ...item, key: operationKey(connectorId, name, method), method: method ?? 'Read-only', group: appName(kind) ?? 'Custom',
+      label: operationLabel(kind, connectorName, name, item.label), badge: appName(kind) ? item.badge : method ?? 'Read-only',
+    });
+  };
   for (const connector of catalog?.connectors ?? []) {
     for (const tool of connector.tools) {
-      if (tool.enabled && !tool.changed) add(connector.id, connector.name, tool.method, tool.name, tool.description);
+      if (tool.enabled && !tool.changed) add(connector.kind, {
+        connectorId: connector.id, connectorName: connector.name, method: tool.method, name: tool.name, label: tool.label, detail: tool.description,
+        badge: tool.visitors ? 'Visitors allowed' : 'Members only',
+      });
     }
   }
-  for (const item of frozen?.operations ?? []) if (!operations.has(operationKey(item.connectorId, item.name))) add(item.connectorId, item.connectorName, item.method, item.name, 'Frozen with the source version.');
+  for (const item of frozen?.operations ?? []) if (!operations.has(operationKey(item.connectorId, item.name))) add(item.kind, {...item, detail: 'Frozen with the source version.'});
   const web = capabilities.filter(({id}) => active.has(id)).map(({id, name, detail}) => ({
     id, name, detail, group: catalog?.integrations.find((item) => item.id === catalog[id])?.name ?? 'Web tools',
   }));
@@ -111,6 +130,7 @@ export function toolSummary(tools: Version['tools']): string[] {
   return [
     ...(tools.knowledge ? ['Knowledge'] : []),
     ...tools.web.map((id) => names.get(id) ?? id),
-    ...tools.operations.map((item) => `${item.connectorName}: ${item.method ? item.method + " " : ""}${item.name}`),
+    ...tools.operations.map((item) => appName(item.kind) ? `${item.connectorName}: ${item.label ?? item.name}`
+      : `${item.connectorName}: ${item.method ? item.method + ' ' : ''}${item.name}`),
   ];
 }

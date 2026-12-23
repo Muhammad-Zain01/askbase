@@ -193,7 +193,41 @@ class ApiUpdate(ApiInput):
     keep: list[str] = Field(default_factory=list, max_length=5)
 
 
+class AppInput(StrictInput):
+    """An app's address and key. The key is tested before it is saved and never returned."""
+
+    url: str = Field(min_length=1, max_length=300)
+    api_key: Annotated[SecretStr, Field(min_length=1, max_length=2048), AfterValidator(bearer_token)]
+
+    @field_validator("url")
+    @classmethod
+    def origin(cls, value):
+        parts = urlsplit(value.strip())
+        if parts.path.strip("/") or "?" in value or "#" in value or "@" in parts.netloc:
+            raise ValueError("Enter the base URL only, such as https://crm.example.com.")
+        origin = f"{parts.scheme}://{parts.netloc}".lower()
+        if local_address(origin):
+            return origin
+        if parts.scheme != "https":
+            raise ValueError("Use an address that starts with https://, or one listed in ASKBASE_LOCAL_SERVICES.")
+        return normalize_url(origin).rstrip("/")
+
+
+class AppConnection(BaseModel):
+    """What the key can read, by kind of record."""
+
+    reach: dict[str, bool]
+
+
+class VisitorAccess(StrictInput):
+    name: str = Field(min_length=1, max_length=128)
+    allowed: StrictBool
+    revision: str = Field(pattern="^[a-f0-9]{32}$")
+
+
 class TestInput(StrictInput):
+    # Which tool to run, for an app that has several.
+    name: str | None = Field(default=None, max_length=128)
     args: dict[BodyParameter, Scalar] = Field(default_factory=dict, max_length=12)
 
 
@@ -232,6 +266,11 @@ class RemoteTool(BaseModel):
     parameters: dict
     enabled: bool
     changed: bool
+    # Set for an app's tools: what people see, the kind of record, and who may use it.
+    label: str | None = None
+    group: str | None = None
+    audience: Literal["workspace", "optional"] | None = None
+    visitors: bool = False
 
 
 class ConnectorView(BaseModel):
@@ -239,7 +278,7 @@ class ConnectorView(BaseModel):
     revision: str
     name: str
     url: str
-    kind: Literal["api"]
+    kind: Literal["api", "twenty"]
     fields: list[str]
     headers: list[str]
     query: list[str]

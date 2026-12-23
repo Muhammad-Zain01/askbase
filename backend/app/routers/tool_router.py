@@ -6,6 +6,8 @@ from app.http_providers import ToolsDep
 from app.schemas.connectors import (
     ApiInput,
     ApiUpdate,
+    AppConnection,
+    AppInput,
     ConnectionResult,
     ConnectorView,
     CredentialsInput,
@@ -17,6 +19,7 @@ from app.schemas.connectors import (
     TestResult,
     ToolInstructions,
     ToolOutput,
+    VisitorAccess,
     WebTest,
 )
 from app.schemas.tools import Connection, ConnectionCheck, Policy
@@ -59,6 +62,26 @@ def connect_remote(
     access: AdminAccess, tools: ToolsDep, body: ApiInput
 ):
     return tools.connect_remote(access.org_id, access.user["id"], body)
+
+
+@router.post("/tools/apps/{app}", status_code=201, response_model=ConnectionResult)
+def connect_app(access: AdminAccess, app: str, body: AppInput, tools: ToolsDep):
+    return tools.connect_app(access.org_id, access.user["id"], app, body)
+
+
+@router.put("/tools/apps/{app}", response_model=ConnectionResult)
+def reconnect_app(access: AdminAccess, app: str, body: AppInput, tools: ToolsDep):
+    return tools.connect_app(access.org_id, access.user["id"], app, body, replace=True)
+
+
+@router.post("/tools/apps/{app}/test", response_model=AppConnection)
+def check_app(access: AdminAccess, app: str, tools: ToolsDep):
+    return tools.check_app(access.org_id, access.user["id"], app)
+
+
+@router.patch("/tools/connectors/{identifier}/visitors", status_code=204)
+def allow_visitors(org_id: AdminOrgId, identifier: str, body: VisitorAccess, tools: ToolsDep):
+    tools.allow_visitors(org_id, identifier, body)
 
 
 @router.put("/tools/connectors/{identifier}", response_model=ConnectorView)

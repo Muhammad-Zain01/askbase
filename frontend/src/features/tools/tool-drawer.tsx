@@ -2,8 +2,8 @@ import {Plug} from 'lucide-react';
 import {useId, useState, type ReactElement} from 'react';
 import {useNavigate} from 'react-router';
 import {AppLogo} from '@/features/integrations/app-logo';
-import {byCategory, type App} from '@/features/integrations/apps';
-import {ConnectionEditor} from '@/features/settings/connection-editor';
+import {appStatus, byCategory, type App} from '@/features/integrations/apps';
+import {ConnectApp} from '@/features/integrations/connect-drawer';
 import type {Method, ToolCatalog} from '@/lib/api/tools';
 import {Badge} from '@/ui/badge';
 import {Button} from '@/ui/button';
@@ -12,8 +12,6 @@ import {SheetChoice} from '@/ui/sheet-choice';
 import {ConnectorForm} from './connector-form';
 import {CONNECTOR_STEPS} from './connector-steps';
 import {appPath} from './tool-path';
-import {WebSetup} from './web-setup';
-import {connectionStatus} from './web-tools';
 
 type Choice = App | 'api';
 
@@ -26,11 +24,11 @@ export function ToolChoices({catalog, previous, onSelect}: {catalog: ToolCatalog
           <h3 className="text-xs font-medium text-muted">{category}</h3>
           <ul className="space-y-2">
             {apps.map((app) => {
-              const item = catalog.integrations.find(({id}) => id === app.id);
-              return item && (
+              const status = appStatus(catalog, app);
+              return (
                 <li key={app.id}>
                   <SheetChoice logo={<AppLogo app={app} />} description={app.description} autoFocus={previous === app} onSelect={() => onSelect(app)}
-                    label={<>{app.name} {item.connected && <Badge tone={item.verified ? 'success' : 'warning'} dot>{connectionStatus(item)}</Badge>}</>} />
+                    label={<>{app.name} {status && <Badge tone={status.tone} dot>{status.label}</Badge>}</>} />
                 </li>
               );
             })}
@@ -58,7 +56,6 @@ export function ToolDrawer({children, catalog, reload}: {children: ReactElement;
   const [json, setJson] = useState(false);
   const api = choice === 'api';
   const app = choice && choice !== 'api' ? choice : undefined;
-  const item = catalog.integrations.find(({id}) => id === app?.id);
 
   function changeOpen(next: boolean) {
     if (busy) return;
@@ -71,7 +68,7 @@ export function ToolDrawer({children, catalog, reload}: {children: ReactElement;
   }
 
   function choose(next: Choice) {
-    if (next !== 'api' && catalog.integrations.find(({id}) => id === next.id)?.verified) {
+    if (next !== 'api' && appStatus(catalog, next)?.tone === 'success') {
       changeOpen(false);
       void navigate(appPath(next.id));
       return;
@@ -109,11 +106,8 @@ export function ToolDrawer({children, catalog, reload}: {children: ReactElement;
         >
           {api ? (
             <ConnectorForm id={formId} kind="api" step={step} setStep={setStep} json={json} setJson={setJson} method={method} setMethod={setMethod} busy={busy} setBusy={setBusy} />
-          ) : item ? (
-            <div className="space-y-5">
-              {!item.verified && <WebSetup selected={item.id} />}
-              <ConnectionEditor key={item.id} item={item} reload={reload} close={() => changeOpen(false)} onBusy={setBusy} />
-            </div>
+          ) : app ? (
+            <ConnectApp app={app} catalog={catalog} reload={reload} close={() => changeOpen(false)} onBusy={setBusy} />
           ) : (
             <div className="space-y-4">
               <ToolChoices catalog={catalog} previous={previous} onSelect={choose} />

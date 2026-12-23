@@ -7,6 +7,7 @@ import type {Integration, ToolCatalog} from '@/lib/api/tools';
 import {assign, newsUnavailable, usualTools} from './web-tools';
 import {ToolChoices} from './tool-drawer';
 import {ToolGroups} from './tool-groups';
+import {twentyConnector} from './own-app-fixture';
 import {WebAppTools} from './web-app-tools';
 
 const firecrawl: Integration = {
@@ -41,8 +42,8 @@ const titles = (html: string) => [...html.matchAll(/<section aria-label="([^"]+)
 
 it('offers each app under its category, then a Custom API', () => {
   const html = wrap(<ToolChoices catalog={{...catalog, integrations: [firecrawl, {...context, connected: false, verified: false}]}} onSelect={() => {}} />);
-  expect(titles(html)).toEqual(['Website crawling', 'Custom']);
-  expect(html.match(/<button/g)).toHaveLength(3);
+  expect(titles(html)).toEqual(['Website crawling', 'CRM', 'Custom']);
+  expect(html.match(/<button/g)).toHaveLength(4);
   expect(html.match(/Connected/g)).toHaveLength(1);
   expect(html).not.toContain('Web search');
 });
@@ -142,4 +143,15 @@ it('shows independent draft switches for built-in, Python and remote tools with 
   expect(control(html, 'Day count')).toContain('aria-checked="true"');
   expect(html).toContain('Model instructions for Day count');
   expect(html).toContain('Definition changed');
+});
+
+it('groups a connected app’s own tools by record, apart from the web pause and Custom APIs', () => {
+  const html = groups({...catalog, search_web: firecrawl.id, connectors: [twentyConnector]});
+  expect(titles(html)).toEqual(['Built-in', 'Website crawling', 'CRM', 'Twenty People', 'Twenty Tasks']);
+  expect(control(html, 'Twenty Find people')).toContain('aria-checked="true"');
+  expect(control(html, 'Twenty Create a person')).toContain('aria-checked="false"');
+  expect(control(html, 'CRM')).toBe('');
+  expect(html.match(/Visitors allowed/g)).toHaveLength(1);
+  expect(html).not.toContain('Allow visitors');
+  expect(html).toContain('Actions for Twenty');
 });

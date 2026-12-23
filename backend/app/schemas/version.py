@@ -103,8 +103,10 @@ class VersionOperation(BaseModel):
     connector_name: str
     kind: str
     name: str
-    # The HTTP method of a Custom API operation.
+    # The HTTP method of the operation, which tells a read from a change.
     method: str | None
+    # What people call an app's tool.
+    label: str | None
 
 
 class VersionToolsView(BaseModel):
@@ -120,7 +122,8 @@ class VersionToolsView(BaseModel):
         frozen = VersionTools.model_validate(tools)
         return cls(knowledge=frozen.knowledge, web=list(frozen.web), web_call_limit=frozen.web_call_limit,
                    operations=[VersionOperation(**item.model_dump(exclude={"definition", "instructions"}),
-                                                method=item.definition.get("request", {}).get("method"))
+                                                method=item.definition.get("request", {}).get("method"),
+                                                label=item.definition.get("label"))
                                for item in frozen.operations])
 
 

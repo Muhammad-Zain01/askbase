@@ -345,7 +345,7 @@ Publishing freezes the instructions for selected tools. Saving a version again r
 including an absent override. New or re-reviewed definitions use the current Draft guidance. Evaluations use the standard retrieval
 description and never inherit chat tool guidance.
 
-Settings → Integrations connects external apps. Tools → Add tool connects Custom APIs. Both are trusted, organization-wide services.
+Settings → Integrations connects external apps, including Twenty with its own tools. Tools → Add tool connects those apps and Custom APIs. Both are trusted, organization-wide services.
 Use public HTTPS endpoints. A Custom API authenticates with secret headers only. Pin a checked address for TLS and refuse
 private, loopback, link-local and metadata addresses. Services with individual rights need per-user authorization and are outside this scope.
 Scope model names to the connection. New tools stay off until enabled.
@@ -413,6 +413,29 @@ Draft chat offers optional web search, news search, page reads, site maps, crawl
 A turn allows one to four web calls (default three) within the overall four-call limit, including at most one crawl or research operation. Each organization has 20 web attempts per minute across tests, chat and ingestion. Limits apply before scheduling parallel calls. General search, news and research each allow 1–5 results. Maps allow 1–10 links and crawls 1–3 pages with depth 1–2. Firecrawl Agent allows a 1–50 credit cap. Defaults are the upper bounds except depth, which defaults to one. The backend enforces result limits even if the provider returns extra rows. Changing limits invalidates stale in-flight checks before a paid operation or job poll.
 
 Each connection has its own optional Allowed websites switch. New connections default to off. Existing lists remain enabled on upgrade. When on, 1–20 exact HTTPS origins govern tests, draft reads, returned evidence and single-page imports. Context.dev news allows at most three restricted sites. Topic queries use a publication date filter for freshness and the default relevance ranking. A rejected news request reports HTTP 400 or 422 without exposing the provider response. Turning the switch off preserves the list. Direct reads and starting URLs undergo local public address and robots checks. External providers control their own network routing. Web evidence records the source URL and fetch time. Workspace activity shows the operation, provider, result count and duration without exposing raw web requests or responses.
+
+### Apps with their own tools
+
+Twenty, an open-source CRM, connects with a base URL and an API key. AskBase already holds its tools, so there is nothing
+else to describe. An organization connects it once, from Settings → Integrations or Tools → Add tool.
+
+- **Address.** An origin only: a public HTTPS address, or one listed in `ASKBASE_LOCAL_SERVICES`. A path, query, login or
+  private network address is refused.
+- **Test before saving.** AskBase reads one record of each kind (people, companies, opportunities, tasks and notes) and
+  saves only when at least one read succeeds. It then says what the key can and cannot read. A refused key, a site that is
+  not Twenty and an unreachable server each get their own message, and nothing is saved.
+- **Key.** Encrypted, write only and never returned, logged or frozen. Changing the key or the address needs a key, which is
+  tested first. A new key keeps every switch and version working. A new address turns the tools off, and versions stop using them.
+- **Tools.** Find and create for each of the five kinds, listed by kind in Tools with their own switches, all off at first.
+  Finding returns at most five records, newest first, with a fixed set of fields, and says when there are more. The server
+  builds the search, so punctuation in a name is only text. Creating sends the values the user wrote in the current message
+  once and never retries. It uses the same unconfirmed reply as a Custom API write. A note is not linked to a record.
+- **Who can use them.** Signed-in members only, in Draft chat and on a version. Visitors, API keys, Slack, Gmail and Telegram
+  never get them, even from a version that includes them. The one exception is **Create a person**, once an owner or admin
+  checks **Allow visitors** on its page. That choice is live: it applies at once to every version that has the tool. Web chat
+  and Widget can show its form. A refused request never says whether a person already exists.
+- **Testing.** The app's page can run the tools that read. It never creates a record.
+- Custom objects and other fields need a Custom API.
 
 ## Channels
 

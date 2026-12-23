@@ -25,7 +25,7 @@ const VersionSchema = z
       knowledge: z.boolean(),
       web: z.array(z.enum(WEB_TOOLS)),
       web_call_limit: z.number().int().positive(),
-      operations: z.array(z.object({connector_id: z.string(), connector_name: z.string(), kind: z.enum(['api']), name: z.string(), method: z.string().nullable()})),
+      operations: z.array(z.object({connector_id: z.string(), connector_name: z.string(), kind: z.enum(['api', 'twenty']), name: z.string(), method: z.string().nullable(), label: z.string().nullish()})),
     }),
   })
   .transform((row) => ({
@@ -52,7 +52,7 @@ const VersionSchema = z
       knowledge: row.tools.knowledge,
       web: row.tools.web as WebTool[],
       webCallLimit: row.tools.web_call_limit,
-      operations: row.tools.operations.map((item) => ({connectorId: item.connector_id, connectorName: item.connector_name, kind: item.kind, name: item.name, method: item.method})),
+      operations: row.tools.operations.map((item) => ({connectorId: item.connector_id, connectorName: item.connector_name, kind: item.kind, name: item.name, method: item.method, ...(item.label ? {label: item.label} : {})})),
     },
   }));
 

@@ -39,7 +39,7 @@ export function PublishSummary({assistant, channels, moving, source, values, opt
   const tools = [
     ...(values.tools.knowledge ? ['Knowledge'] : []),
     ...options.web.filter(item => values.tools.web.includes(item.id)).map(item => item.name),
-    ...options.operations.filter(item => values.tools.operations.includes(item.key)).map(item => `${item.connectorName} · ${item.method} ${item.name}`),
+    ...options.operations.filter(item => values.tools.operations.includes(item.key)).map(item => item.group === 'Custom' ? `${item.connectorName} · ${item.method} ${item.name}` : `${item.group} · ${item.label}`),
   ];
   return (
     <section aria-label="Publication summary" className="space-y-2 rounded-lg border border-border bg-surface-alt p-4 text-xs text-muted wrap-anywhere">

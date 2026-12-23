@@ -1,23 +1,27 @@
 import {Navigate, useParams, useSearchParams} from 'react-router';
-import {APPS} from '@/features/integrations/apps';
+import {appConnector, APPS, appStatus, type App} from '@/features/integrations/apps';
 import {ConnectDrawer} from '@/features/integrations/connect-drawer';
 import {useOrgId} from '@/features/organizations/organization-context';
 import {SettingsTabs} from '@/features/settings/settings-tabs';
 import {WebTest} from '@/features/tools/built-in-tests';
+import {ConnectorTest} from '@/features/tools/connector-test';
 import {ModelInstructions} from '@/features/tools/model-instructions';
+import {OwnAppTools} from '@/features/tools/own-app-tools';
 import {ToolNotFound, ToolPage} from '@/features/tools/tool-page';
 import {appPath} from '@/features/tools/tool-path';
 import {useAssign} from '@/features/tools/use-assign';
 import {useToolAction} from '@/features/tools/use-tool-action';
 import {WebAppTools} from '@/features/tools/web-app-tools';
 import {appTools, connectionStatus} from '@/features/tools/web-tools';
-import {updateTools, type Integration, type ToolCatalog} from '@/lib/api/tools';
+import {allowVisitors, switchTool, updateTools, type Connector, type Integration, type ToolCatalog} from '@/lib/api/tools';
 import {Alert} from '@/ui/alert';
 import {Badge} from '@/ui/badge';
 import {Button} from '@/ui/button';
 import {Card, CardFooter, CardHeader} from '@/ui/card';
 import {Select} from '@/ui/select';
 import {PageHeader} from '../shell/page-header';
+
+const SECTIONS = [{value: 'tools', label: 'Tools'}, {value: 'test', label: 'Test'}, {value: 'instructions', label: 'Model instructions'}];
 
 /** `/tools/apps/:app`: one integrated app with its tools, limits, a test and the guidance for the model. */
 export function AppPage() {
@@ -26,13 +30,16 @@ export function AppPage() {
   return (
     <ToolPage>
       {(catalog, reload) => {
-        const item = catalog.integrations.find((integration) => integration.id === app?.id);
-        if (!app || !item) return <ToolNotFound />;
+        if (!app) return <ToolNotFound />;
+        const header = <PageHeader title={app.name} description={app.description}
+          actions={<ConnectDrawer app={app} catalog={catalog} reload={reload}><Button variant="outline">{appStatus(catalog, app) ? 'Manage connection' : 'Connect'}</Button></ConnectDrawer>} />;
+        if (app.ownTools) return <>{header}<OwnApp app={app} item={appConnector(catalog, app)} reload={reload} /></>;
+        const item = catalog.integrations.find((integration) => integration.id === app.id);
+        if (!item) return <ToolNotFound />;
         return (
           <>
-            <PageHeader title={app.name} description={app.description}
-              actions={<ConnectDrawer item={item} reload={reload}><Button variant="outline">{item.connected ? 'Manage connection' : 'Connect'}</Button></ConnectDrawer>} />
-            <SettingsTabs id="app" label="Tool sections" items={[{value: 'tools', label: 'Tools'}, {value: 'test', label: 'Test'}, {value: 'instructions', label: 'Model instructions'}]}>
+            {header}
+            <SettingsTabs id="app" label="Tool sections" items={SECTIONS}>
               {(section) => (
                 <>
                   <div hidden={section !== 'tools'}><WebTools catalog={catalog} item={item} reload={reload} /></div>
@@ -58,6 +65,48 @@ export function AppPage() {
         );
       }}
     </ToolPage>
+  );
+}
+
+/** An app that brings its own tools: its switches, a test of the ones that read, and the guidance for the model. */
+function OwnApp({app, item, reload}: {app: App; item?: Connector; reload: () => void}) {
+  const org = useOrgId();
+  const {busy, error, run} = useToolAction(reload);
+  if (!item) return <Alert>Connect {app.name} to use its tools.</Alert>;
+  return (
+    <SettingsTabs id="app" label="Tool sections" items={SECTIONS}>
+      {(section) => (
+        <>
+          <div hidden={section !== 'tools'}>
+            <Card>
+              <CardHeader title="Tools" info="Changes apply to the next Draft chat message. A published version keeps the tools it was made with."
+                actions={<Badge dot tone="success">Connected</Badge>} />
+              {error && <Alert tone="danger" title="Changes were not saved" className="m-(--pad)">{error}</Alert>}
+              <OwnAppTools item={item} busy={busy}
+                onToggle={(name, enabled) => void run(() => switchTool(org, name, enabled, item))}
+                onVisitors={(name, allowed) => void run(() => allowVisitors(org, item, name, allowed))} />
+              <CardFooter>
+                <p className="text-xs text-muted">Only signed-in members can use these tools, unless you allow visitors. Adding a record needs every value written in the message.</p>
+              </CardFooter>
+            </Card>
+          </div>
+          <div hidden={section !== 'test'}><ConnectorTest key={item.revision} item={item} /></div>
+          <div hidden={section !== 'instructions'}>
+            <Card>
+              <CardHeader title="Model instructions" description="Guidance for each tool, sent to the model with its description." />
+              <div className="divide-y divide-border px-(--pad)">
+                {item.tools.map((tool) => (
+                  <div key={tool.name} className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm">
+                    <span>{tool.label}</span>
+                    <ModelInstructions connector={item} name={tool.name} label={tool.label ?? tool.name} saved={tool.instructions} description={tool.description} reload={reload} />
+                  </div>
+                ))}
+              </div>
+            </Card>
+          </div>
+        </>
+      )}
+    </SettingsTabs>
   );
 }
 

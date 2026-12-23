@@ -1,5 +1,6 @@
 import {describe, expect, it} from 'vitest';
 import type {ToolCatalog} from '@/lib/api/tools';
+import {twentyConnector} from '@/features/tools/own-app-fixture';
 import {version} from './version-fixtures';
 import {frozenSelection, operationKey, sameSelection, selectionFromVersion, selectionToSave, toolChoice, toolOptions, toolSummary} from './version-tools';
 
@@ -98,4 +99,17 @@ describe('the tools of a saved version', () => {
     expect(sameSelection(saved, {...saved, webCallLimit: 4})).toBe(false);
     expect(sameSelection({...saved, web: []}, {...saved, web: [], webCallLimit: 4})).toBe(true);
   });
+});
+
+it('names an app’s tools, groups them under the app and says who can use them', () => {
+  const live = catalog({connectors: [{...twentyConnector, tools: twentyConnector.tools.map((tool) => ({...tool, enabled: true}))}]});
+  expect(toolOptions(live).operations.map(({group, label, badge, method}) => [group, label, badge, method])).toEqual([
+    ['Twenty', 'Find people', 'Members only', 'GET'], ['Twenty', 'Create a person', 'Visitors allowed', 'POST'],
+    ['Twenty', 'Find tasks', 'Members only', 'GET'], ['Twenty', 'Create a task', 'Members only', 'POST'],
+  ]);
+  const frozen = {connectorId: 'gone', connectorName: 'Twenty', kind: 'twenty' as const, name: 'create_person', method: 'POST', label: 'Create a person'};
+  const source = version(1, {tools: {knowledge: true, web: [], webCallLimit: 2, operations: [frozen]}});
+  expect(toolOptions(undefined, source).operations[0]).toMatchObject({group: 'Twenty', label: 'Create a person'});
+  expect(selectionFromVersion(source).operations).toEqual([]);
+  expect(toolSummary(source.tools)).toEqual(['Knowledge', 'Twenty: Create a person']);
 });

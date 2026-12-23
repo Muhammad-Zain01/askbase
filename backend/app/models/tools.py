@@ -80,6 +80,8 @@ class DraftConnector(Base):
     gateway: Mapped[dict | None] = mapped_column(JSON)
     metadata_page: Mapped[dict | None] = mapped_column(JSON, deferred=True)
     changed: Mapped[list[str]] = mapped_column(JSON, server_default="[]")
+    # An app's operations an administrator opened to visitors. It applies at once, to every version that has them.
+    visitor_tools: Mapped[list[str]] = mapped_column(JSON, server_default="[]", default=list)
 
 
 class SupabaseAction(Base):

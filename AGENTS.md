@@ -379,6 +379,13 @@ one capability of a verified integration; neither saves or switches anything (`f
 `features/tools/tool-drawer.tsx` and `features/tools/connector-form.tsx` and operations and review in `features/tools/connector-sections.tsx`
 across Tools and Settings.
 
+An app with its own tools (Twenty) is one `draft_connectors` row per organization with `kind` set to the app and one definition per operation, built by its module in
+`tools/apps/` and listed in `APPS` there. The module owns paths, filters, returned fields and the check that each value was stated; `remote.app_call` does the sending, so
+an app module never opens a connection. Bump an operation's `version` whenever it would send something else. `POST` and `PUT /tools/apps/{app}` test the key before saving and
+`POST /tools/apps/{app}/test` tests the saved one. A definition's `audience` is `workspace` or `optional`; `remote.available` applies it when tools are bound and again before sending.
+Only `create_person` is optional, and `draft_connectors.visitor_tools` holds what an admin opened to visitors, live and outside versions. Never give visitors a tool that reads, changes or deletes CRM records.
+In the browser, `ownTools` in `APPS` marks these apps, `AppConnection` is their form and `OwnAppTools` their list. `backend/tests/twenty_fixture.py` follows Twenty's own server rules; tests never reach a real one.
+
 Register web adapters in `services/tool_service.py` and implement them in `tools/scrapers.py`. Normalize provider evidence in `tools/web_results.py`. Context.dev natural-language news queries use date filters for freshness. Omit the company-only newest sort. Only the reader verifies the connection and serves authorized single-page ingestion. Other capability checks must leave activation unchanged. A failed probe must not revoke a working connection. Recheck the active provider per capability at execution time. Keep web calls within the per-turn budget, including parallel batches. Only saved draft web evidence from the same organization and session may authorize a follow-up read in Draft chat; a published answer may read only pages its own turn found.
 
 ## Reliability rules

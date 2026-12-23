@@ -74,7 +74,7 @@ def final(answer, ids, kind="answer"):
     return {"role": "assistant", "content": json.dumps({"kind": kind, "answer": answer, "citation_ids": ids})}
 
 
-def call(name, call_id="call_1", **arguments):
+def call(name, call_id="call_1", /, **arguments):
     return {"role": "assistant", "content": None, "tool_calls": [
         {"id": call_id, "type": "function", "function": {"name": name, "arguments": json.dumps(arguments)}}]}
 

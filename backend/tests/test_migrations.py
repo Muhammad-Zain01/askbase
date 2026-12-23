@@ -248,7 +248,7 @@ def test_supabase_upgrade_and_rollback_preserve_existing_connectors():
         with pytest.raises(RuntimeError, match="definitions remain"):
             migrate_to(engine, "pg_0006", downgrade=True)
         with engine.connect() as db:
-            assert db.exec_driver_sql("select version_num from alembic_version").scalar() == "pg_0014"
+            assert db.exec_driver_sql("select version_num from alembic_version").scalar() == "pg_0015"
 
 
 def test_remote_upgrade_separates_identity_without_rewriting_pins():

@@ -28,13 +28,13 @@ export function ToolChoices({options, tools, defaultLimit, disabled, className, 
           ))}
         </ToolGroup>
       ))}
-      {options.operations.length > 0 && (
-        <ToolGroup title="Custom" className={className}>
-          {options.operations.map((item) => (
-            <ToolRow key={item.key} label={`${item.connectorName}: ${item.name}`} detail={item.detail} badge={item.method} disabled={disabled} checked={tools.operations.includes(item.key)} onChange={(on) => toggle('operations', item.key, on)} />
+      {[...new Set(options.operations.map(({group}) => group))].map((title) => (
+        <ToolGroup key={title} title={title} className={className}>
+          {options.operations.filter(({group}) => group === title).map((item) => (
+            <ToolRow key={item.key} label={item.label} detail={item.detail} badge={item.badge} disabled={disabled} checked={tools.operations.includes(item.key)} onChange={(on) => toggle('operations', item.key, on)} />
           ))}
         </ToolGroup>
-      )}
+      ))}
       {tools.web.length > 0 && (
         <div className="max-w-60"><Field label="Web calls per turn">{(props) => <Select {...props} disabled={disabled} value={String(tools.webCallLimit ?? defaultLimit ?? 3)}
           options={[1, 2, 3, 4].map((value) => ({value: String(value), label: String(value)}))}

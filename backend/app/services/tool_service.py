@@ -19,6 +19,7 @@ from app.services.member_service import MemberService
 from app.services.retrieval_service import RetrievalService
 from app.services.usage_service import UsageRecorder
 from app.tools import registry, remote
+from app.tools.apps import APPS
 from app.tools.remote_schema import input_model
 from app.tools.knowledge import DESCRIPTION as KNOWLEDGE_DESCRIPTION
 from app.tools.web import TOOLS as WEB_TOOLS
@@ -174,10 +175,58 @@ class ToolService:
         self.connectors.add(org_id, item)
         return ConnectionResult(connector=remote.view(item), preview=preview)
 
+    def connect_app(self, org_id, user_id, kind, body, *, replace=False):
+        """Connects an app, or gives a connected one a new address or key. Nothing is saved until the app has answered
+        with this key."""
+        def check():
+            self.admin_check(org_id, user_id)
+
+        check()
+        app = self.app(kind)
+        headers = {"Authorization": "Bearer " + body.api_key.get_secret_value()}
+        remote.protect_secrets(body.url, remote.credentials(headers))
+        reach = self.reach(org_id, app, body.url, headers, check)
+        check()
+        item = self.connectors.save_app(org_id, kind, app.NAME, body.url, app.definitions(body.url),
+                                        self.providers.encrypt(json.dumps(headers)), replace=replace)
+        return {"connector": remote.view(item), "preview": {"reach": reach}}
+
+    def check_app(self, org_id, user_id, kind):
+        """Tests the saved key."""
+        app = self.app(kind)
+        item = next((item for item in self.connectors.catalog(org_id) if item.kind == kind), None)
+        if item is None:
+            raise ServiceError(404, "Connection not found.")
+        return {"reach": self.reach(org_id, app, item.url, json.loads(self.providers.decrypt(item.encrypted_headers)),
+                                    lambda: self.admin_check(org_id, user_id))}
+
+    @staticmethod
+    def app(kind):
+        if kind not in APPS:
+            raise ServiceError(404, "Integration not found.")
+        return APPS[kind]
+
+    def reach(self, org_id, app, url, headers, check):
+        async def ask():
+            async with asyncio.timeout(15):
+                return await app.reach(remote.app_sender(url, headers, check))
+
+        self.limiter.hit("connectors", org_id)
+        with self.usage.scope(org_id, "probe"):
+            try:
+                return asyncio.run(ask())
+            except TimeoutError:
+                raise ServiceError(502, f"{app.NAME} took too long to respond.") from None
+
+    def allow_visitors(self, org_id, identifier, change):
+        self.connectors.allow_visitors(org_id, identifier, change)
+
     def update_remote(self, org_id, user_id, identifier, body):
         """Saves an edit without calling the service. A saved secret is never sent to a new address unasked."""
         self.admin_check(org_id, user_id)
         item = self.connectors.get(org_id, identifier)
+        if item.kind != "api":
+            raise ServiceError(404, "Connection not found.")
         saved = json.loads(self.providers.decrypt(item.encrypted_headers)) if item.encrypted_headers else {}
         if body.keep:
             old, new = urlsplit(item.url), urlsplit(body.url)
@@ -220,7 +269,12 @@ class ToolService:
         check()
         self.limiter.hit("connectors", org_id)
         item = self.connectors.get(org_id, identifier)
-        ((_, definition),) = item.definitions.items()
+        name = body.name or (next(iter(item.definitions)) if len(item.definitions) == 1 else "")
+        definition = item.definitions.get(name)
+        if definition is None:
+            raise ServiceError(404, "Tool not found.")
+        if item.kind != "api" and definition["request"]["method"] != "GET":
+            raise ServiceError(422, "Only tools that read can be tested here.")
         try:
             args = remote.given(input_model(definition["parameters"]).model_validate(body.args))
         except ValueError:
@@ -229,12 +283,22 @@ class ToolService:
         if set(headers) != set(definition["request"]["headers"]):
             raise ServiceError(409, "The connection needs credentials.")
         with self.usage.scope(org_id, "probe"):
-            return asyncio.run(remote.probe(definition, headers, args, check))
+            if item.kind == "api":
+                return asyncio.run(remote.probe(definition, headers, args, check))
+            if problem := self.app(item.kind).problem(definition, args):
+                raise ServiceError(422, problem)
+            try:
+                shared = asyncio.run(remote.app_call(definition, headers, args, check))
+            except TimeoutError:
+                raise ServiceError(502, "The service took too long to respond.") from None
+            return {"sent": {"method": "GET", "url": item.url}, "status": 200, "reply": None, "shared": shared, "problem": None}
 
     def replace_credentials(self, org_id, user_id, identifier, body):
         """Only the secrets change, so switches and the versions that froze this operation stay as they are."""
         self.admin_check(org_id, user_id)
         item = self.connectors.get(org_id, identifier)
+        if item.kind != "api":
+            raise ServiceError(404, "Connection not found.")
         headers = {name: secret.get_secret_value() for name, secret in body.headers.items()}
         (operation,) = item.definitions.values()
         if not headers or set(headers) != set(operation["request"]["headers"]):

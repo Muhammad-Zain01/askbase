@@ -1,6 +1,6 @@
 import {Link} from 'react-router';
 import {AppLogo} from '@/features/integrations/app-logo';
-import {byCategory} from '@/features/integrations/apps';
+import {appStatus, byCategory} from '@/features/integrations/apps';
 import {ConnectDrawer} from '@/features/integrations/connect-drawer';
 import {useOrgId} from '@/features/organizations/organization-context';
 import {getTools} from '@/lib/api/tools';
@@ -30,20 +30,19 @@ export function Integrations() {
           <h3 className="px-(--pad) pt-4 pb-1 text-xs font-medium text-muted">{category}</h3>
           <ul className="divide-y divide-border">
             {apps.map((app) => {
-              const item = data.integrations.find(({id}) => id === app.id);
-              if (!item) return null;
-              const action = item.connected ? 'Manage' : 'Connect';
+              const status = appStatus(data, app);
+              const action = status ? 'Manage' : 'Connect';
               return (
                 <li key={app.id} className="flex items-center gap-3.5 px-(--pad) py-3.5">
                   <AppLogo app={app} />
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-medium">
                       {app.name}
-                      {item.connected && <Badge dot tone={item.verified ? 'success' : 'warning'}>{item.verified ? 'Connected' : 'Needs test'}</Badge>}
+                      {status && <Badge dot tone={status.tone}>{status.label}</Badge>}
                     </div>
                     <p className="mt-0.5 text-xs text-muted">{app.description}</p>
                   </div>
-                  <ConnectDrawer item={item} reload={reload}>
+                  <ConnectDrawer app={app} catalog={data} reload={reload}>
                     <Button variant="outline" size="sm" aria-label={`${action} ${app.name}`}>{action}</Button>
                   </ConnectDrawer>
                 </li>

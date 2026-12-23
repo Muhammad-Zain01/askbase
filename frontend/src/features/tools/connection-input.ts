@@ -1,4 +1,4 @@
-import {type Connector, type ConnectorInput, type Method, type ParameterType} from '@/lib/api/tools';
+import {type ConnectorInput, type Method, type ParameterType} from '@/lib/api/tools';
 
 export type Parameter = {id: number; type: ParameterType; place: 'query' | 'body'; optional?: boolean};
 export const PARAMETER_TYPES: ParameterType[] = ['string', 'integer', 'number', 'boolean'];
@@ -105,7 +105,7 @@ export function readParameters(form: FormData, url: string, method: Method, rows
 }
 
 /** What the connect form sends: the typed fields of a connection, checked here before the service is tested. */
-export function connectionInput(kind: Connector['kind'], form: FormData, {method, parameters: rows, headers: headerRows}: ApiRows): ConnectorInput {
+export function connectionInput(kind: ConnectorInput['kind'], form: FormData, {method, parameters: rows, headers: headerRows}: ApiRows): ConnectorInput {
   const read = (key: string) => String(form.get(key) ?? '').trim();
   const base = {name: read('name'), url: read('url'), shared: form.has('shared')};
   const headers = secretHeaders(form, headerRows);
