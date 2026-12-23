@@ -138,7 +138,9 @@ module.exports = async function dashboard({page, origin, width, journey, passwor
   if (journey === 'E1-B') {
     await metric('Channels on', '1');
     await visible(page, 'Version 1 · Follows latest');
-    await visible(page, 'Sharing on');
+    const recent = page.getByRole('list', {name: 'Recent conversations'});
+    await recent.getByRole('listitem').first().waitFor();
+    assert.equal(await recent.getByText('foreign-marker').count(), 0);
     const chart = page.getByRole('group', {name: 'Exchanges by day'});
     const selected = chart.getByRole('button', {pressed: true});
     const outcomes = page.getByRole('group', {name: 'Reply status'});

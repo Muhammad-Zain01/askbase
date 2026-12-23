@@ -91,15 +91,16 @@ Do not track `dev` on a customer server. For release maintainers, see the
 
 - **Import documents and websites.** Upload text-based PDF (up to 100 pages), Word (`.docx`), Markdown or plain text files up to 2 MiB each. Save older `.doc` files as `.docx` first. Word imports use paragraphs and table text from the main document. Images, headers and attachments are excluded. Split large files if the main Word XML exceeds 8 MiB. For websites, enter a full HTTP or HTTPS URL to import one page or discover pages to scrape. The drawer flags invalid addresses next to the URL field. Review the sources before sending them for indexing.
 - **Check activity.** Dashboard opens after setup or sign-in. Choose 7 or 30 days.
+  Select **Review unanswered** or **Review not helpful** on a card to open those messages, or a recent conversation to read it.
   Hover or tap a day, or focus the chart and use the arrow keys, Home or End.
   The chart shows the selected day’s values. A dash marks unavailable history.
   A clock marks a partial UTC day. A zero counts exchanges during the observed time. A longer retention setting cannot bring back deleted history.
   A conversation that spans two days counts once. Votes belong to the date of the
-  exchange. Sharing and the current version are shown separately.
+  exchange. **Live channels** shows the version each channel answers with.
 - **Review usage.** Owners and admins can open **Usage details** on Dashboard
   and group recorded attempts by operation, channel, provider, model or UTC day. Totals cover recorded
   attempts in the selected period. Use the currency selector when multiple currencies appear.
-  Select a day to see reported amounts, estimates and missing prices. A dash means no amount is available.
+  Select a day to see its spend and missing prices. A dash means no amount is available. The information icon explains the marks on the chart.
   When prices are unavailable, the chart shows recorded attempts. Switch between **By operation** and
   **By day** to compare tasks or inspect the daily counts. Some cancelled
   requests can still cost money. Check the provider's records before retrying.
@@ -120,9 +121,9 @@ Do not track `dev` on a customer server. For release maintainers, see the
 
 ## Navigation
 
-Use the header to hide or show the sidebar, or open the navigation drawer on a phone.
+Use the header to collapse the sidebar to its icons or expand it again, or open the navigation drawer on a phone.
 The sidebar groups pages under Workspace, Evaluations and Organization. Open your account at the bottom of the sidebar or navigation drawer to visit **My account**
-or sign out. New installations open guided setup at `/setup`. After setup, private links
+(your profile, password and recent sign-ins, each in its own tab) or sign out. New installations open guided setup at `/setup`. After setup, private links
 take you to `/login` and return you to the requested page once you sign in. Choose **Create
 organization** in the sidebar to open the full-page wizard at `/organizations/new`.
 
@@ -436,7 +437,6 @@ npm --prefix frontend ci
 Vite serves [the app](http://127.0.0.1:5173). FastAPI serves [API docs](http://127.0.0.1:8000/docs).
 Ctrl+C stops local processes and leaves PostgreSQL, Redis and Qdrant running.
 
-## Recover a failed request
 ### Trace answers in Langfuse
 
 Connect your own [Langfuse](https://langfuse.com) project to follow each answer through its model and tool calls.
@@ -456,6 +456,7 @@ A self-hosted server needs Langfuse 3.63.0 or later. If it uses HTTP, another po
 `ASKBASE_LANGFUSE_ORIGINS` in `.env`, for example `http://langfuse:3000`, and run `./setup.sh restart`. The API and the worker must both
 be able to reach it. Inside Docker, `localhost` is the container itself.
 
+## Recover a failed request
 
 A model key error leaves your session active. An administrator can check the
 connection in Settings. Check Jobs for upload or evaluation progress and the
@@ -487,10 +488,10 @@ npm --prefix frontend run build
 
 Set `TEST_WORKER_REDIS_URL` to a separate disposable broker for the Celery process test. To run paid web checks, supply dedicated `FIRECRAWL_API_KEY` and `CONTEXTDEV_API_KEY` environment variables and run `ASKBASE_TEST_LIVE_WEB=1 backend/.venv/bin/python -m pytest backend/tests/test_live_web.py`. These twelve checks include crawls and research and can spend credits.
 
-### Workspace browser tests
 To check traces in a real Langfuse project, set `LANGFUSE_TEST_URL`, `LANGFUSE_TEST_PUBLIC_KEY` and `LANGFUSE_TEST_SECRET_KEY` to an empty test project in
 your own shell and run `ASKBASE_TEST_LIVE_LANGFUSE=1 backend/.venv/bin/python -m pytest backend/tests/test_answer_tracing.py -k live`. The model is scripted, so it costs no model credits.
 
+### Workspace browser tests
 
 Use a disposable checkout without a real `.env`, provider keys or tracing configuration.
 Build the frontend first. The runner needs Node, a locally available Playwright module

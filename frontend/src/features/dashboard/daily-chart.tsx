@@ -43,21 +43,11 @@ export function DailyChart({label, rows, grouped = false}: {label: string; rows:
 
   return (
     <div role="group" aria-label={label} className="@container space-y-3 text-xs tabular-nums">
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-2xs text-muted" id={hint}>
-        <span className="inline-flex items-center gap-1"><Clock3 aria-hidden className="size-3.5" />Partial day</span>
-        {rows.some(r => r.coverage === 'unavailable') && <span className="inline-flex items-center gap-1">
-          <span aria-hidden>—</span>Unavailable
-        </span>}
-        {rows.some(r => r.warning) && <span className="inline-flex items-center gap-1">
-          <CircleDashed className="size-3.5 text-warning" aria-hidden />Incomplete costs
-        </span>}
-        <span className="ml-auto">{month && <span className="hidden @max-[47rem]:inline">Scroll for more days · </span>}Select a day · UTC</span>
-        <span className="sr-only">Use left and right arrows, Home or End to inspect days.</span>
-      </div>
+      <p className="sr-only" id={hint}>Days are in UTC. Use left and right arrows, Home or End to inspect days.</p>
       <div className="flex gap-1">
         {peak > 0 && (
           <div aria-hidden className="flex max-w-16 shrink-0 flex-col justify-between pt-5 pb-6 text-right text-2xs text-muted">
-            <span>{peak.toString().length > 7 ? '≈' + peak.toExponential(1) : peak}</span>
+            <span>{peak.toString().length > 7 ? '≈' + Number(peak.toPrecision(2)) : peak}</span>
             <span>0</span>
           </div>
         )}
@@ -115,10 +105,11 @@ export function DailyChart({label, rows, grouped = false}: {label: string; rows:
         </div>
       </div>
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-md bg-surface-alt px-3 py-2.5">
-        <div className="min-w-0">
-          <div className="font-medium">{shortDate.format(new Date(current.day))} · {labels[current.coverage]}</div>
-          <div className="text-muted">{current.summary}</div>
-          {current.warning && <div className="text-warning">{current.warning}</div>}
+        <div className="flex min-w-0 flex-wrap gap-x-3 gap-y-0.5">
+          <span className="font-medium">{shortDate.format(new Date(current.day))}</span>
+          <span className="text-muted">{current.summary}</span>
+          {current.warning && <span className="text-warning">{current.warning}</span>}
+          {current.coverage === 'partial' && <span className="text-muted">{labels.partial}</span>}
         </div>
         <div className="flex flex-wrap gap-x-4 gap-y-1">
           {current.series.map(({label, color, value}) => (

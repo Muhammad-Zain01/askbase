@@ -277,7 +277,7 @@ module.exports = async function publishedTools({page, org, origin, api, width, p
   const chart = page.getByRole('group', {name: 'Attempts by day'});
   const selected = chart.getByRole('button', {pressed: true});
   const today = ledger.daily.at(-1);
-  assert.ok((await selected.getAttribute('aria-label')).includes(today.attempts + ' recorded attempt'));
+  assert.ok((await selected.getAttribute('aria-label')).includes(today.attempts + ' attempt'));
   await selected.press('Home');
   await visible(chart, 'Before tracking began');
   await checkLayout(page);

@@ -37,6 +37,8 @@ draft or any version. Visitor history can be promoted into evaluation questions.
   `useDashboard` request per organization and period. Aggregate in `DashboardRepository`,
   read the version each enabled channel serves from one keys-free `ChannelService.serving` call, and keep daily chart
   values available by keyboard, touch and mouse with `features/dashboard/daily-chart.tsx`.
+  Recent conversations use the Conversations list endpoint, so the dashboard summary carries no visitor content.
+  Keep each stat in its own `Card` (`stat-cards.tsx`), and link counts that need a look to the messages behind them.
   Use the Usage details drawer for grouped breakdowns and keep the dashboard free of tables. Keep unavailable history distinct from zero and label partial days.
   When there are attempts without any amounts, use the existing usage response to chart counts and keep missing spend explicit. Never count pending exchanges or sum daily distinct visitors.
 - Only owners and admins may request Dashboard usage. Bind a UsageRecorder scope at
@@ -101,7 +103,7 @@ no glow, no illustration or decorative imagery, no emoji, no oversized hero type
   text inputs are flat fields with a primary focus border and a 3px primary ring. Use `ui/menu.tsx` for drop-down
   commands. Checkboxes are always `ui/checkbox.tsx` (Radix, 16px, primary when checked, `checked="indeterminate"`
   for a partial select-all); never use a native `<input type="checkbox">` or `accent-*` styling.
-- **Layout.** The sidebar (15rem) sits on the canvas with the logo at the top; each page renders in the bordered
+- **Layout.** The sidebar (15rem, or a 3.75rem strip of icons when collapsed; never hidden on desktop) sits on the canvas with the logo at the top; each page renders in the bordered
   `rounded-xl` panel beside it. Use `ScrollPage` and `PageHeader` for pages. `ScrollPage` alone sets the width and
   padding: every page fills the panel with 32px gutters (16px on narrow screens) and 24px between blocks. Never cap or centre a page's
   content. Use `BackLink` above the title of a page opened from a list. Only the Chat column and message text keep a reading width. Keep text left-aligned. Cards have a 20px pad (`--pad`), a header bar with a
@@ -212,10 +214,10 @@ a person writes the reference answer. Visitors lists conversation summaries and 
 transcript is addressed by conversation ID and shows visitor bubbles on the right and assistant bubbles on the left.
 `Events.steps` records every tool call of a visitor turn (name, label, provider, status, count, time, `response` and `reply`; never arguments) into
 `visitor_exchanges.steps`, independent of what the visitor may see, and `sources[].step` points at the call that first found the source.
-`ExchangeSteps` shows them in order; reading follows `workspace_activity`. Never send `steps` to a visitor.
-The model keeps citing `[n]` because `answer_response` checks it. Chats and Conversations remove the markers with `withoutMarkers`; evaluations,
 `response` is the text the model was given. `reply` is a refusing service's status and bounded body, saved by `keep_reply` in `tools/remote.py` through `current_step`: owners and admins only, never with a credential, never in the graph's state, an event or a prompt.
 `GET /visitors/{exchange_id}/steps/{step_index}` is the one way to read either, when a call's drawer opens (`step-response.tsx`); keep them out of every list.
+`ExchangeSteps` shows them in order; reading follows `workspace_activity`. Never send `steps` to a visitor.
+The model keeps citing `[n]` because `answer_response` checks it. Chats and Conversations remove the markers with `withoutMarkers`; evaluations,
 stored answers, the API, Slack, Gmail and Telegram keep them.
 Source buttons load passage text from the exchange's recorded version: `VersionService` maps it to its snapshot and `VectorRepository` reads that.
 Hold the version read lock through the passage lookup. Keep web and tool citations separate from indexed passages.
@@ -255,7 +257,7 @@ or `ChannelPanel` with its own save, error and unsaved edits, so saving one neve
 Last activity uses the latest retained completed exchange. Slack, Gmail and Telegram rotate write-only secrets through
 `PUT /channels/{channel_id}/credentials` after testing, preserving the channel and its cursor. It reads the channel from
 the organization's own `useChannels` list, so an unknown or another organization's id is "not found"; table links hand
-over their query string in router state so Back keeps the filters. Slack, Gmail and Telegram marks are local SVGs in `src/ui/icons/`.
+over their query string in router state so Back keeps the filters. Slack, Gmail and Telegram marks are local SVGs in `src/ui/icons/` in the vendors' own colours, the one place outside `themes.ts` with hex values. Draw a channel's icon with `ChannelIcon`; never tint a vendor's mark.
 Channels are rows with ids, as many of a kind (Web chat, Widget, API,
 Slack, Gmail, Telegram) as the organization adds: a `channels` row holds a name that is unique in the organization, `instructions`,
 `enabled` and `config`; `assistants` keeps answer settings only. Everything addresses a channel by its id, never by its kind.
@@ -330,7 +332,7 @@ one check per channel; the event id `<chat id>:<message id>` stops duplicates, a
 `Inbound.handle` is for the allow list only. `ReplyRefused` fails one delivery without marking the channel. `TypingAdapter` shows typing while the model writes and
 must end before the reply. The model answers `/start`. Tests use `backend/tests/telegram_fixture.py` and never reach Telegram. Browser journey E3-I covers it.
 
-Settings uses the shared tabs for Organization, Model provider, Indexing, Integrations and Observability.
+Settings uses the shared tabs for Organization, Model provider, Indexing, Integrations and Observability. My account uses them for Profile, Password and Recent sign-ins.
 Preserve independent drafts and the `/settings#integrations` link from Tools.
 
 Settings → Integrations manages encrypted web service credentials and an optional Allowed websites switch per provider. Keep saved origins when switched off. Use one HTTPS origin per field and enforce enabled lists for tests, draft chat and single-page imports. Widget and integration settings share `WebsiteInputs`. Widget origins are independent and allow HTTP localhost with a port and an empty list. Keep test progress and results in `features/settings/connection-test.tsx`. Show safe errors only and clear page-specific feedback when the URL changes. Tools (`features/tools/tool-groups.tsx`) lists Built-in, connected apps, Python and Custom. A connected app is one row that links to its page and shows how many tools are on; never list or switch its tools there. The other tools have their switch in the list. `PATCH /tools` changes only the capabilities it names, and `limits` must name their `provider`. `useAssign` is the one way the UI moves or turns off a web tool, and it confirms before page reading is turned off. Version tool choices are grouped by the app serving each capability now; a version never stores the app. Each tool has its own page: `/tools/knowledge-retrieval`, `/tools/apps/:app` (`app-page.tsx`; `/tools/web-search` only redirects) and `/tools/custom-api/:id`, found from an app's row or another row menu's Configure (the only place Configure lives). Settings → Integrations (`features/settings/integrations.tsx`) shows external apps only, never Custom APIs: `APPS` in `features/integrations/apps.ts` is the one list of names, categories, one-line descriptions and logos, and `ConnectDrawer` holds the key, test and disconnecting. Logos are the vendors' official files stored in `features/integrations/logos/`; never load one from another site. The pages read the organization's own tool catalog, so an unknown or other organization's id is not found, and unknown `/tools/*` addresses are not found too. Add tool uses `ToolDrawer`. A connected app opens its page; any other is connected in the drawer. Custom API uses `ConnectorForm` in the same drawer and then opens its page with the preview. Reuse `features/settings/connection-editor.tsx` for website restrictions, key entry, testing and disconnecting in both drawers. Require verification before activation. Keep provider preferences separate from active assignments and validate request limits with `schemas/web.py`. Generate the agent prompt and callable tools from the same per-turn settings. Use Activity settings for visibility. Removing a tool preserves its connection. Both require admin access. Keep the server responsible for visibility, never expose credentials or raw provider results, and keep source visibility independent.
@@ -407,10 +409,6 @@ inspected, inspect only what was found, `MAX_RUNS` runs, `RUN_WAIT` for one run 
 `private_text.copied` refuses values worded like private evidence or private earlier replies (`Turn.private_replies`) unless the user (`Turn.said`) or Monid supplied them. It compares wording only.
 The agent's instructions are `tools/monid_prompt.md`, at most 1,000 characters. Tests use `backend/tests/monid_fixture.py` and never reach Monid. Browser journey E3-J covers it.
 
-Register web adapters in `services/tool_service.py` and implement them in `tools/scrapers.py`. Normalize provider evidence in `tools/web_results.py`. Context.dev natural-language news queries use date filters for freshness. Omit the company-only newest sort. Only the reader verifies the connection and serves authorized single-page ingestion. Other capability checks must leave activation unchanged. A failed probe must not revoke a working connection. Recheck the active provider per capability at execution time. Keep web calls within the per-turn budget, including parallel batches. Only saved draft web evidence from the same organization and session may authorize a follow-up read in Draft chat; a published answer may read only pages its own turn found.
-
-## Reliability rules
-
 Observability sends one Langfuse trace per answer to the organization's own project (`langfuse_connections`, one row, admins only,
 `/orgs/{org_id}/observability`). `AgentService.chat` and `evaluate` wrap the whole turn in `AnswerTracing.answer`, and every `ainvoke` passes `trace.callbacks()`;
 a new way to run the agent must do both. `services/answer_tracing.py` owns it all: one SDK client per process that holds no key and has no network, a `Recorder` that
@@ -420,6 +418,10 @@ With content off the SDK must not hold any message (`mask`, `plain`). The connec
 Tracing may never fail an answer or make it wait. Upgrading `langfuse` or OpenTelemetry needs `test_answer_tracing.py` and `test_traced_answers.py`. Only
 origins in `ASKBASE_LANGFUSE_ORIGINS` may be private or use HTTP. The form is `features/settings/observability.tsx`; keep the content warning visible, never in an `InfoTip`.
 Tests use `backend/tests/langfuse_fixture.py` and never reach Langfuse. Browser journey E3-K covers it.
+
+Register web adapters in `services/tool_service.py` and implement them in `tools/scrapers.py`. Normalize provider evidence in `tools/web_results.py`. Context.dev natural-language news queries use date filters for freshness. Omit the company-only newest sort. Only the reader verifies the connection and serves authorized single-page ingestion. Other capability checks must leave activation unchanged. A failed probe must not revoke a working connection. Recheck the active provider per capability at execution time. Keep web calls within the per-turn budget, including parallel batches. Only saved draft web evidence from the same organization and session may authorize a follow-up read in Draft chat; a published answer may read only pages its own turn found.
+
+## Reliability rules
 
 - Construct services in `app/composition.py`. Each API lifespan and worker owns its own
   resources through `shared_services`. Add HTTP-only resources in `api_services`. Register

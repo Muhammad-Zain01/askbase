@@ -29,7 +29,7 @@ it('labels both partial UTC boundaries and keeps untracked dates distinct from n
   const days = [13, 14, 15, 16].map(day => costDay({...empty, label: '2026-12-' + day}, period, 'USD'));
   expect(days.map(row => row.coverage)).toEqual(['unavailable', 'partial', 'full', 'partial']);
   expect(days[0]?.summary).toBe('Before tracking began');
-  expect(days[2]?.summary).toBe('0 recorded attempts');
+  expect(days[2]?.summary).toBe('0 attempts');
   expect(days.every(row => row.series.every(part => part.value === null))).toBe(true);
 });
 
@@ -50,7 +50,7 @@ it('retains true zeros and exact priced portions while warning about unavailable
 it('plots recorded work when no prices exist and leaves earlier dates unavailable', () => {
   const row = {...empty, label: '2026-12-16', attempts: 20, local: 7, unpriced: 20};
   const day = attemptDay(row, period);
-  expect(day.summary).toBe('20 recorded attempts');
+  expect(day.summary).toBe('20 attempts');
   expect(day.series.map(item => item.value)).toEqual(['7', '13']);
   expect(day.coverage).toBe('partial');
   expect(attemptDay({...empty, label: '2026-12-13'}, period).series.every(item => item.value === null)).toBe(true);

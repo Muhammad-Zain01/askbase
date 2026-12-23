@@ -2,7 +2,6 @@ import {useState} from 'react';
 import {Menu, PanelLeft} from 'lucide-react';
 import {Outlet, useLocation} from 'react-router';
 import {ReleaseProvider} from '@/features/release/release-provider';
-import {cn} from '@/lib/cn';
 import {Breadcrumb} from '@/ui/breadcrumb';
 import {Button} from '@/ui/button';
 import {Sheet, SheetContent, SheetTrigger} from '@/ui/sheet';
@@ -31,13 +30,13 @@ export function AppShell() {
   return (
     <ReleaseProvider>
       <div className="flex h-full bg-background">
-        {expanded && <Sidebar />}
-        <div className={cn('flex min-w-0 flex-1 flex-col md:py-3 md:pr-3', !expanded && 'md:pl-3')}>
+        <Sidebar collapsed={!expanded} />
+        <div className="flex min-w-0 flex-1 flex-col md:py-3 md:pr-3">
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-surface md:rounded-xl md:border md:border-border md:shadow-xs">
             <header className="flex h-12 shrink-0 items-center gap-2 border-b border-border px-3 sm:px-4">
               <MobileNavigation />
               <Button variant="ghost" size="icon-sm" className="hidden md:inline-flex [&_svg]:size-4"
-                aria-label={expanded ? 'Hide sidebar' : 'Show sidebar'} aria-expanded={expanded} aria-controls={expanded ? 'sidebar' : undefined}
+                aria-label={expanded ? 'Collapse sidebar' : 'Expand sidebar'} aria-expanded={expanded} aria-controls="sidebar"
                 onClick={() => setExpanded(!expanded)}>
                 <PanelLeft aria-hidden />
               </Button>

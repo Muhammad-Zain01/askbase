@@ -15,6 +15,7 @@ import {SlackCreateSteps, SlackEventSteps} from './kinds/slack-setup';
 import {TelegramConnectionFields, type TelegramFields} from './kinds/telegram';
 import {parseSenders} from './senders';
 import {parseUsers} from './slack-users';
+import {ChannelIcon} from './channel-icon';
 import {CHANNEL_TYPES, suggestedName} from './status';
 import {parseTelegramUsers} from './telegram-users';
 import {useSectionSave} from './use-section-save';
@@ -151,10 +152,10 @@ export function AddChannelDrawer({channels, onAdded}: {
         ) : (
           <ul className="space-y-2">
             {CHANNEL_KINDS.map((option) => {
-              const {label, about, icon: Icon} = CHANNEL_TYPES[option];
+              const {label, about} = CHANNEL_TYPES[option];
               return (
                 <li key={option}>
-                  <SheetChoice icon={<Icon />} label={label} description={about} autoFocus={option === previous} onSelect={() => choose(option)} />
+                  <SheetChoice logo={<ChannelIcon kind={option} size="lg" />} label={label} description={about} autoFocus={option === previous} onSelect={() => choose(option)} />
                 </li>
               );
             })}

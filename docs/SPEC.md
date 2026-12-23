@@ -83,7 +83,7 @@ See the [engineering checklist](PROCESS.md) for code review, testing and verific
   Setup pickers use the same icon tiles, labels and descriptions. Mobile navigation opens from the left.
 
 - The sidebar groups workspace tools, evaluations and organization management. It can be
-  hidden and opens as a drawer on small screens. The header shows the current location.
+  collapsed to a narrow strip of icons with tooltips and opens as a drawer on small screens. The header shows the current location.
   My account and Sign out open from the bottom of the sidebar or navigation drawer.
   Every page except Chat fills the main panel with the same gutters, so its edges stay in place between pages.
 - Dashboard is home for every workspace member. The logo, root, successful setup and
@@ -96,10 +96,17 @@ See the [engineering checklist](PROCESS.md) for code review, testing and verific
   over the window, each outcome by creation day and the latest votes on included exchanges.
   Only `no_answer` is unanswered. Report each enabled channel’s name, kind, id, version and pin status in
   `serving`. Read pins and latest together in one PostgreSQL query. Set `published` when that list has entries. Omit content, keys and identities.
+- Dashboard opens with four separate cards: active conversations, unanswered questions out of all questions (greetings
+  excluded), the share of rated replies marked helpful, and the channels that are on. Unanswered and not helpful counts link to those messages
+  (`/visitors?view=messages&show=unanswered` or `show=down`). Below are daily exchanges with reply status, the five latest
+  conversations with live channels, and usage for owners and admins. Recent conversations come from the existing
+  Conversations list and do not follow the selected period.
 - Show daily values directly on the interactive charts by pointer, touch or keyboard. Keep tables and disclosure rows off the dashboard. The Usage details drawer groups already-loaded attempts by operation, channel, provider, model or UTC date.
   Distinguish unavailable history, measured zeros and partial days. Show cost coverage separately
   from the completeness of the day. Keep provider amounts, estimates and currencies distinct.
-  When no monetary amounts are available, chart recorded attempts by operation or UTC day.
+  When no monetary amounts are available, chart recorded attempts by operation or UTC day. Otherwise list the busiest operations beside the daily spend.
+  Keep the usage card short: spend, attempts and one warning, for missing prices or else uncertain outcomes. The selected day and Usage details show both. Show Reported or Estimated only when the
+  period used it. Free and local counts stay in Usage details, and the meaning of chart marks sits behind the information button.
   Distinguish free usage from missing prices. Derive the reply ring solely from retained daily outcomes.
 - Show supported formats and limits before file selection. Accept text PDFs (100 pages maximum),
   Word (`.docx`), Markdown and plain text up to 2 MiB each. Read paragraphs and table text from
@@ -760,13 +767,6 @@ a monthly bill, energy use or shared infrastructure overhead from these observat
 Database administration, broker traffic, DNS and storage maintenance are outside vendor
 spend. Unpriced local observations do not establish that infrastructure is free.
 
-## Evaluations
-
-- Questions, reference answers and evidence belong to an organization.
-- Suggest one question per indexed passage up to the saved count, within 1–50. Changing the source
-  resets the suggestion. Keep edits when moving between steps. Show paid-call guidance and a link
-  to the provider’s pricing before generation. Show metric questions alongside the scores.
-- Generation uses saved passages and AskBase grounding instructions, with most candidates
 ## Observability
 
 Owners and admins can connect the organization's own Langfuse project under **Settings → Observability**: Langfuse Cloud in
@@ -793,6 +793,13 @@ chat, every channel and evaluations. It is not an integration, because it gives 
 
 Indexing, embeddings, question generation, grading and visitor ratings are not traced.
 
+## Evaluations
+
+- Questions, reference answers and evidence belong to an organization.
+- Suggest one question per indexed passage up to the saved count, within 1–50. Changing the source
+  resets the suggestion. Keep edits when moving between steps. Show paid-call guidance and a link
+  to the provider’s pricing before generation. Show metric questions alongside the scores.
+- Generation uses saved passages and AskBase grounding instructions, with most candidates
   focused on a single passage when possible. An evidence review checks
   premises in the question, claims in the expected answer, and answer coverage using only those
   passages. The app verifies every returned quote verbatim. Accepted questions wait for approval,
@@ -891,7 +898,7 @@ history retention to every exchange.
   Queries require a matching profile. Failed rebuilds keep the prior settings available for recovery.
   The API and worker use those credentials for chat, embeddings and evaluations. Versions keep their
   provider and model settings when the draft changes.
-- **My account.** A dedicated page shows account information, password change, and recent sign-ins.
+- **My account.** A dedicated page has separate Profile, Password and Recent sign-ins tabs.
 - **Passwords** are 10 to 200 characters and stored as salted scrypt hashes. A sign-in with an
   unknown email takes as long as one with a wrong password and gives the same message.
 - **Sessions** are a random token in an `HttpOnly`, `SameSite=Lax` cookie (`Secure` when
