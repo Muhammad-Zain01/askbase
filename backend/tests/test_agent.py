@@ -125,9 +125,12 @@ class AgentTests(AppTestCase):
     def test_parallel_budget_checked_before_dispatch_and_failed_turn_is_atomic(self):
         batch = call("retrieve_knowledge", query="policy")
         batch["tool_calls"] = [call("retrieve_knowledge", str(i), query=str(i))["tool_calls"][0] for i in range(5)]
-        self.provider.scripts["Parallel"] = [batch]
+        self.provider.scripts["Parallel"] = [batch, *[None] * 4, final("Ask me one of these first.", [], "conversation")]
+        self.provider.requests.clear()
         response = self.client.post(self.base + "/chat", json={"question": "Parallel"})
-        assert chat_result(response)["status"] == "no_answer"
+        assert (chat_result(response)["status"], chat_result(response)["answer"]) == ("conversation", "Ask me one of these first.")
+        told = self.provider.requests[-1][1]
+        assert len(self.provider.requests) == 2 and not told.get("tools") and "were not run" in told["messages"][-1]["content"]
         assert "tool.called" not in response.text
         failed = self.client.post(self.base + "/chat", json={"question": "Invalid JSON?"})
         assert chat_frames(failed)[-1]["type"] == "run.failed"
@@ -231,6 +234,18 @@ class AgentTests(AppTestCase):
         result = chat_result(self.client.post(self.base + "/chat", json={"question": "Check"}))
         assert result["status"] == "answered"
         assert len(result["citations"]) == 1 and "[2024]" in result["answer"]
+
+    def test_a_reply_that_names_its_source_without_a_marker_is_cited(self):
+        self.upload()
+        for text, ids, kind, shown in (
+            ("30 days.", [1, 1], "answer", True), ("30 days.", ["1"], "conversation", True),
+            ("30 days.", [], "answer", False), ("30 days.", [1, 9], "answer", False), ("30 days [9].", [1], "answer", False),
+        ):
+            with self.subTest(text=text, ids=ids, kind=kind):
+                self.provider.scripts["Check"] = [call("retrieve_knowledge", query="policy"), final(text, ids, kind)]
+                result = chat_result(self.client.post(self.base + "/chat", json={"question": "Check"}))
+                assert (result["answer"], result["status"]) == ((text, "answered") if shown else (NO_ANSWER, "no_answer"))
+                assert [c["id"] for c in result["citations"]] == ([1] if shown else [])
 
     def test_replies_without_evidence_are_the_models_own_words(self):
         for kind, status in (("conversation", "conversation"), ("insufficient_information", "no_answer")):

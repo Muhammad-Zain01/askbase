@@ -313,8 +313,8 @@ class RegistryTests(AppTestCase):
             call("retrieve_knowledge", "five", query="c"),
         )
         with patch("app.tools.knowledge.search") as search:
-            response = self.ask("Too many", mixed)
-            assert chat_result(response)["status"] == "no_answer"
+            response = self.ask("Too many", mixed, *[None] * 4, final("Ask for less.", [], "conversation"))
+            assert chat_result(response)["answer"] == "Ask for less."
             search.assert_not_called()
         assert not self.adapter.calls
 
@@ -399,8 +399,9 @@ class GuidedToolTests(AppTestCase):
             assert len(self.told()) == 6 and "tools" not in self.provider.requests[-1][1]
             # The seventh is refused whether it is asked for alone or in one batch with the others.
             assert chat_result(self.ask("Seven?", *steps))["status"] == "no_answer"
-            assert chat_result(self.ask("Batch?", batch(*steps), final("x", [])))["status"] == "no_answer"
-            assert not self.told()
+            asked = self.ask("Batch?", batch(*steps), *[None] * 6, final("Ask for less.", [], "conversation"))
+            assert chat_result(asked)["answer"] == "Ask for less." and "tool.called" not in asked.text
+            assert len(self.told()) == 7 and all("were not run" in str(text) for text in self.told())
         with self.allow(False):
             self.ask("Off?", nothing)
             assert self.provider.requests[0][1]["messages"][0]["content"] == plain

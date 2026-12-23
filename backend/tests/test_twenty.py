@@ -448,6 +448,22 @@ class ChatTests(TwentyCase):
             reply = self.update("Set the job title of ann@example.com to CTO", "update_person", record="ann@example.com", jobTitle="CTO")
         assert reply["answer"] == CHANGE_UNCONFIRMED and len(self.crm.writes) == 1
 
+    def test_a_created_record_is_reported_in_the_models_own_words(self):
+        for reply in (final("Acme was created.", [1]), final("Acme was created. [1]", [1]), final("Acme was created.", []),
+                      final("Acme was created.", [], "conversation")):
+            result = chat_result(self.ask("Add the company Acme", call(self.names["create_company"], name="Acme"), reply))
+            assert result["answer"].startswith("Acme was created.") and len(self.crm.writes) == 1
+        # A source this turn did not supply is still not shown, and the change is not reported as failed.
+        result = chat_result(self.ask("Add the company Acme", call(self.names["create_company"], name="Acme"), final("Done [9]", [9])))
+        assert result["answer"] == CHANGE_UNCONFIRMED
+
+    def test_a_record_named_from_a_result_is_corrected_without_asking_again(self):
+        name = self.names["update_person"]
+        question = "Set the job title of ann@example.com to CTO"
+        reply = self.ask(question, call(name, record="Ann Example", jobTitle="CTO"),
+                         call(name, "again", record="ann@example.com", jobTitle="CTO"), final("Updated.", []))
+        assert chat_result(reply)["answer"] == "Updated." and len(self.crm.writes) == 1
+
     def test_a_create_that_times_out_is_unconfirmed_and_not_repeated(self):
         self.crm.fail = [httpx.ReadTimeout("private")]
         name = self.names["create_company"]
@@ -617,6 +633,26 @@ class DeleteTests(TwentyCase):
         for private in (self.ann["id"], self.item["id"], "definition", "revision"):
             assert private not in done.text and private not in json.dumps(reply["retrieval"]["confirmation"])
 
+    def test_the_card_is_shown_however_the_model_labels_its_reply(self):
+        for ids in ([], [1]):
+            reply = chat_result(self.ask(self.question, call(self.names["delete_person"], record="ann@example.com"), final("Press Delete.", ids)))
+            assert reply["answer"] == "Press Delete." and reply["retrieval"]["confirmation"]["status"] == "waiting"
+        reply = chat_result(self.ask(self.question, call(self.names["delete_person"], record="ann@example.com"), final("Gone [9]", [9])))
+        assert reply["retrieval"]["confirmation"] is None and not self.crm.writes
+
+    def test_a_yes_is_pointed_to_the_card(self):
+        reply = self.request()
+        again = self.ask("yes", call(self.names["delete_person"], record="ann@example.com"),
+                         final("Press Delete on the card.", [], "conversation"), session_id=reply["session_id"])
+        assert chat_result(again)["retrieval"]["confirmation"] is None
+        assert "press Delete or Cancel on that earlier card" in self.provider.requests[-1][1]["messages"][-1]["content"] and not self.crm.requests
+
+    def test_a_record_named_from_a_result_still_gets_its_card(self):
+        name = self.names["delete_person"]
+        reply = chat_result(self.ask(self.question, call(name, record="Ann Example"), call(name, "again", record="ann@example.com"),
+                                     final("Press Delete.", [])))
+        assert reply["retrieval"]["confirmation"]["status"] == "waiting" and not self.crm.writes
+
     def test_many_clicks_at_once_delete_once(self):
         reply = self.request()
         with ThreadPoolExecutor(4) as pool:
@@ -640,7 +676,7 @@ class DeleteTests(TwentyCase):
         for name, args in (("delete_person", {}), ("update_person", {"jobTitle": "Owner"})):
             reply = chat_result(self.ask("Find ann@example.com", call(self.names["find_people"], query="ann@example.com"),
                                          call(self.names[name], "two", record="bo@example.com", **args), final("Found her.", [], "conversation")))
-            assert "Nothing was sent" in self.provider.requests[-1][1]["messages"][-1]["content"]
+            assert "Nothing was" in self.provider.requests[-1][1]["messages"][-1]["content"]
             assert not self.crm.writes and not reply["retrieval"]["confirmation"]
 
     def test_an_expired_card_deletes_nothing(self):

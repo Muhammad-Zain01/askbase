@@ -26,7 +26,8 @@ class Page(BaseModel):
 class Topic(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     query: str = Field(
-        min_length=2, max_length=500, description="Public search terms taken from this user's current message."
+        min_length=2, max_length=500,
+        description="Public search terms copied word for word from this user's current message. A query with any other word is refused.",
     )
 
 
@@ -109,9 +110,11 @@ def public_query(query, question):
     visible = re.sub(r"(?i)https?://\S+|\S+@\S+|\S{48,}", " ", question)
     words = set(re.findall(r"\w+", visible.casefold()))
     terms = re.findall(r"\w+", query.casefold())
-    if not terms or any(not any(spelling_variant(t, w) for w in words) for t in set(terms) - words) or re.search(r"[@/?#=\\]|\S{48,}", query):
+    added = [t for t in dict.fromkeys(terms) if t not in words and not any(spelling_variant(t, w) for w in words)]
+    if not terms or added or re.search(r"[@/?#=\\]|\S{48,}", query):
         raise ToolException(
-            "Use only short public search terms from the current user message, without links or private data."
+            "Nothing was sent. Use only short public search terms from the current user message, without links or private data."
+            + (f" Not in the message: {', '.join(added)[:200]}. Call again without them." if added else "")
         )
     return query
 

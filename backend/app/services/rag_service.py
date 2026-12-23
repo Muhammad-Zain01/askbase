@@ -138,7 +138,8 @@ class RagService:
                                          ("input_token_details", "cache_creation", "cache_write_tokens"),
                                          ("output_token_details", "reasoning", "reasoning_tokens")):
                 usage[field] = sum((m.usage_metadata.get(group) or {}).get(source, 0) for m in replies)
-        response = self.answer_response(output, list(turn.evidence.values()))
+        acted = turn.confirmation is not None or (turn.write_sent and not turn.writes_unknown)
+        response = self.answer_response(output, list(turn.evidence.values()), acted=acted)
         # The form belongs to the model's own words, whether or not they also answer from the knowledge.
         if response.answer == output.answer and not turn.write_sent:
             response.form = registry.form(output.form)
@@ -182,25 +183,28 @@ class RagService:
         return response.model_copy(update={"retrieval": turn.trace})
 
     @staticmethod
-    def answer_response(output: ModelAnswer, context: list[Citation]) -> ChatResponse:
+    def answer_response(output: ModelAnswer, context: list[Citation], *, acted: bool = False) -> ChatResponse:
         """The model's own words are the reply. NO_ANSWER replaces them only when they cannot be shown: empty text, a
-        citation this turn did not supply, or a factual answer that cites nothing."""
+        citation this turn did not supply, or a factual answer that cites nothing. A reply that names its sources only
+        in `citation_ids` is cited too: models often leave the marker out of a short one. When the turn
+        made changes the service accepted, or asks to confirm a delete (`acted`), "Task created" needs no source."""
         by_id = {citation.id: citation for citation in context}
         inline = list(dict.fromkeys(
             int(n) for n in re.findall(r"\[(\d{1,8})\](?!\()", output.answer)
             if not 1000 <= int(n) <= 2999 or int(n) in by_id
         ))
+        cited = inline or list(dict.fromkeys(output.citation_ids))
         status = None
         if output.answer.strip() and set(inline) <= by_id.keys():
             if output.kind == "insufficient_information":
-                status = "no_answer"
-            elif inline:
+                status, cited = "no_answer", inline
+            elif cited and set(cited) <= by_id.keys():
                 status = "answered"
-            elif output.kind == "conversation" and not output.citation_ids:
+            elif not cited and (acted or output.kind == "conversation"):
                 status = "conversation"
         if status is None:
             return ChatResponse(answer=NO_ANSWER, status="no_answer")
-        return ChatResponse(answer=output.answer, status=status, citations=[by_id[i] for i in inline])
+        return ChatResponse(answer=output.answer, status=status, citations=[by_id[i] for i in cited])
 
     def evaluate(self, org_id, target, question, settings, document_id=None):
         started = perf_counter()

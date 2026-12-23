@@ -82,8 +82,8 @@ class WebAgentTests(AppTestCase):
         self.configure(web_call_limit=1)
         batch = call("search_news", query="news")
         batch["tool_calls"].extend(call("scrape_page", "two", url=FIRST)["tool_calls"])
-        result = self.ask("Find news " + FIRST, batch)
-        assert chat_result(result)["status"] == "no_answer"
+        result = self.ask("Find news " + FIRST, batch, None, final("One at a time.", [], "conversation"))
+        assert chat_result(result)["answer"] == "One at a time."
         self.news.assert_not_called()
         self.read.assert_not_called()
         with self.database() as db:
@@ -96,6 +96,8 @@ class WebAgentTests(AppTestCase):
         self.ask("What tools do you have?", final("Tools available", [], "conversation"))
         tools = {t["function"]["name"] for t in self.provider.requests[-1][1]["tools"]}
         assert tools == {"retrieve_knowledge", "search_news", "search_web", "map_site", "crawl_site", "research_web", "scrape_page", "lookup_company"}
+        prompt = self.provider.requests[-1][1]["messages"][0]["content"]
+        assert "Questions about the organization, its services, prices, policies or documents need retrieve_knowledge." in prompt
         other = self.base_of(self.create_org("Other"))
         self.client.post(other + "/chat", json={"question": "Hi"})
         assert len(self.provider.requests[-1][1]["tools"]) == 1
@@ -151,8 +153,8 @@ class WebAgentTests(AppTestCase):
         batch = call("crawl_site", url=FIRST)
         batch["tool_calls"].extend(call("research_web", "extra", query="news")["tool_calls"])
         with patch.object(SCRAPERS["firecrawl"], "send") as send:
-            denied = self.ask("Crawl " + FIRST + " and research news", batch)
-            assert chat_result(denied)["status"] == "no_answer"
+            denied = self.ask("Crawl " + FIRST + " and research news", batch, None, final("One of them.", [], "conversation"))
+            assert chat_result(denied)["answer"] == "One of them."
             send.assert_not_called()
             self.news.assert_not_called()
 
@@ -176,7 +178,8 @@ class WebAgentTests(AppTestCase):
         batch = call("lookup_company", domain="example.org")
         batch["tool_calls"].extend(call("search_web", "two", query="example")["tool_calls"])
         with patch("app.tools.scrapers.httpx.stream") as sent:
-            assert chat_result(self.ask("Look up example.org and search example", batch))["status"] == "no_answer"
+            denied = self.ask("Look up example.org and search example", batch, None, final("One of them.", [], "conversation"))
+            assert chat_result(denied)["answer"] == "One of them."
             sent.assert_not_called()
 
     def test_company_lookup_never_sends_a_domain_the_user_did_not_write(self):
@@ -271,6 +274,20 @@ class WebAgentTests(AppTestCase):
                           final("Latest news [1]", [1]))
         assert chat_result(result)["status"] == "answered"
         assert self.news.call_count == 2
+
+    def test_a_refused_research_request_leaves_the_one_allowed_call(self):
+        self.configure(research_web="contextdev")
+        question = "Research how PostgreSQL and MySQL differ in replication"
+        found = {"status": "ok", "json_content": {"findings": [{"url": FIRST, "title": "Study", "description": "Synthetic finding"}]}, "sources": [FIRST]}
+        with patch.object(SCRAPERS["contextdev"], "send", return_value=found) as send:
+            response = self.ask(question, call("research_web", query="PostgreSQL MySQL replication contrasts tradeoffs"),
+                                call("research_web", "again", query="PostgreSQL MySQL differ replication"), final("Found [1]", [1]))
+        assert chat_result(response)["retrieval"]["status"] == "answered"
+        assert send.call_count == 1
+        # The model is told which of its own words to drop.
+        refused = next(m["content"] for path, body in self.provider.requests if path.endswith("chat/completions")
+                       for m in body["messages"] if m["role"] == "tool")
+        assert "contrasts, tradeoffs" in refused
 
     def test_recover_from_invalid_page_without_dispatching_it(self):
         result = self.ask("Read " + FIRST, call("scrape_page", url="http://invalid.example"),

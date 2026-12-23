@@ -104,9 +104,9 @@ class ConnectorTests(ConnectorCase):
         assert len(self.sent) == 1
         batch = call(name, code="A")
         batch["tool_calls"] = [call(name, value, code=value)["tool_calls"][0] for value in "ABC"]
-        self.provider.scripts["Orders A B C"] = [batch]
+        self.provider.scripts["Orders A B C"] = [batch, None, None, final("Send two at a time.", [], "conversation")]
         answer = chat_result(self.client.post(self.base + "/chat", json={"question": "Orders A B C"}))
-        assert answer["status"] == "no_answer" and len(self.sent) == 1
+        assert answer["answer"] == "Send two at a time." and len(self.sent) == 1
 
     def test_custom_api_filters_preview_and_evidence(self):
         result = self.connect(
