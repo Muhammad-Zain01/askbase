@@ -17,25 +17,6 @@ const REMOTE = {
   api: {icon: Plug, label: 'Custom API', description: 'Call one HTTPS endpoint to read or change data.'},
 };
 
-export function ConnectorChoices() {
-  return (
-    <div className="@container px-(--pad) py-4">
-      <h4 className="mb-3 text-sm font-medium">Add a connection</h4>
-      <div className="grid gap-3 @2xl:grid-cols-2">
-        {KINDS.map(kind => {
-          const {icon: Icon, description} = REMOTE[kind];
-          const label = 'Connect custom API';
-          return (
-            <ToolDrawer key={kind} initialKind={kind}>
-              <SheetChoice icon={<Icon />} label={label} aria-label={label} description={description} />
-            </ToolDrawer>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
-
 export function ToolChoices({added, previous, onSelect}: {added: boolean; previous?: Kind; onSelect: (kind: Kind | 'web') => void}) {
   return (
     <ul className="space-y-2">
@@ -60,12 +41,12 @@ export function ToolChoices({added, previous, onSelect}: {added: boolean; previo
   );
 }
 
-/** Tools starts at the picker. Settings opens the same drawer directly on a connector. */
-export function ToolDrawer({children, added = false, initialKind}: {children: ReactElement; added?: boolean; initialKind?: Kind}) {
+/** The picker, then the form of the chosen tool in the same drawer. */
+export function ToolDrawer({children, added = false}: {children: ReactElement; added?: boolean}) {
   const navigate = useNavigate();
   const formId = useId();
   const [open, setOpen] = useState(false);
-  const [kind, setKind] = useState(initialKind);
+  const [kind, setKind] = useState<Kind>();
   const [previous, setPrevious] = useState<Kind>();
   const [method, setMethod] = useState<Method>('GET');
   const [busy, setBusy] = useState(false);
@@ -75,7 +56,7 @@ export function ToolDrawer({children, added = false, initialKind}: {children: Re
   function changeOpen(next: boolean) {
     if (busy) return;
     setOpen(next);
-    setKind(initialKind);
+    setKind(undefined);
     setPrevious(undefined);
     setMethod('GET');
     setStep(0);
@@ -106,7 +87,7 @@ export function ToolDrawer({children, added = false, initialKind}: {children: Re
                 <Button variant="outline" onClick={() => setJson(false)}>Discard JSON</Button>
               ) : kind && step > 0 ? (
                 <Button variant="outline" disabled={busy} onClick={() => setStep(step - 1)}>Back</Button>
-              ) : kind && !initialKind ? (
+              ) : kind ? (
                 <Button variant="outline" disabled={busy} onClick={() => { setKind(undefined); setMethod('GET'); }}>Back</Button>
               ) : (
                 <SheetClose asChild><Button variant="outline" disabled={busy}>Cancel</Button></SheetClose>

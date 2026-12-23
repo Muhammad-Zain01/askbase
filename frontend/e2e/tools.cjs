@@ -156,11 +156,21 @@ module.exports = async function tools({page, origin, org, journey, press, visibl
     await fillsPanel('Evaluation defaults');
     await page.goto(origin + '/settings#integrations');
     await fillsPanel('Settings');
-    for (const label of ['Connect custom API']) {
-      await press(page, label);
+    await page.getByRole('button', {name: 'Connect Firecrawl'}).waitFor();
+    assert.equal(await page.getByRole('button', {name: /custom API/i}).count(), 0);
+    await press(page, 'Connect Firecrawl');
+    await checkDrawer(page);
+    await dialog.getByPlaceholder('Enter API key').waitFor();
+    assert.equal(await dialog.getByRole('link', {name: 'Firecrawl dashboard'}).getAttribute('href'), 'https://www.firecrawl.dev/app/api-keys');
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({state: 'hidden'});
+    await page.goto(origin + '/tools');
+    {
+      await press(page, 'Add tool');
+      await press(dialog, /^Custom API/);
       await checkDrawer(page);
       await dialog.getByLabel('Connection name').fill('Unsaved');
-      if (label === 'Connect custom API') {
+      {
         await press(dialog, 'Continue');
         await dialog.getByLabel('Endpoint URL').fill('https://orders.example.org/');
         await press(dialog, 'Continue');
@@ -180,13 +190,9 @@ module.exports = async function tools({page, origin, org, journey, press, visibl
         await remove.press('Enter');
         assert.equal(await test.count(), 0);
       }
-      await press(dialog, 'Cancel');
+      await page.keyboard.press('Escape');
       await dialog.waitFor({state: 'hidden'});
     }
-    await page.getByRole('link', {name: 'Connect Firecrawl'}).click();
-    await page.getByPlaceholder('Enter API key').waitFor();
-    await fillsPanel('Web search');
-    assert.equal(await page.getByRole('link', {name: 'Firecrawl dashboard'}).getAttribute('href'), 'https://www.firecrawl.dev/app/api-keys');
     await page.goto(origin + '/tools');
     await web();
     await customApi();

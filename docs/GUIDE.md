@@ -237,7 +237,7 @@ and credentials out. Clear the field and save to restore the default. Try the re
 Draft with the tool selected. Copies of existing versions retain instructions for unchanged tools.
 
 Choose **Tools → Add tool** and pick **Custom API** in the drawer. **Back** clears the form and returns to the tool list.
-You can also open the form directly from **Settings → Integrations** with **Connect custom API**. Use only trusted services that grant the
+Use only trusted services that grant the
 same access to everyone in this organization. If the service requires a token or key, issue a dedicated one with
 no more rights than the tool needs. Personal credentials and services with per-user permissions are unsupported.
 The service receives the arguments. The model provider may receive the resulting evidence.
@@ -267,7 +267,7 @@ The service receives the arguments. The model provider may receive the resulting
 
 #### Web tools
 
-Owners and admins choose **Connect** for Firecrawl or Context.dev in **Settings → Integrations**. This opens the same Web search page as **Tools → Add tool → Web search** with that provider selected. Use the provider dashboard link to create or copy a key and enter it on the Web search page. **Allowed websites** is off for new connections, so the provider can read any public HTTPS site. To limit access, turn it on and use **+ Add website** for each additional site. Enter up to 20 exact origins such as `https://docs.example.org` without paths, queries or wildcards. Turning it off keeps your saved list.
+Owners and admins choose **Connect** for Firecrawl or Context.dev in **Settings → Integrations**. Use the provider dashboard link in the drawer to create or copy a key, save it and test a public page. **Allowed websites** is off for new connections, so the provider can read any public HTTPS site. To limit access, turn it on and use **+ Add website** for each additional site. Enter up to 20 exact origins such as `https://docs.example.org` without paths, queries or wildcards. Turning it off keeps your saved list.
 
 Save the connection and test a public page that matches your settings. A successful **Page reading** test confirms the provider returned Markdown and verifies the connection for activation. Choose another **Test capability** to check a search query, map, crawl or research request with the saved limits. A failed check leaves working tools enabled. Tests and tool calls may use credits. The picker shows both providers and their connection status. After a successful test choose **Continue to capabilities**. For an existing connection, use **Edit** beside **Allowed websites** to change its list. Review the switches and limits before activating a provider. General search, news search and page reading start selected for a new tool. Choose **Add web search** to activate them. Existing configurations retain their saved capabilities.
 

@@ -11,8 +11,10 @@ import {AllowedWebsites} from './allowed-websites';
 import {ConnectionTest, type TestState} from './connection-test';
 import {websiteFields, websiteList} from './website-fields';
 
-/** A web provider's connection: key, allowed websites, a test and disconnecting. It lives on the web search page. */
-export function ConnectionEditor({item, reload, close, onBusy}: {
+/** A web provider's connection: key, allowed websites, a test and disconnecting. */
+export function ConnectionEditor({item, reload, close, onBusy, inDrawer = false}: {
+  /** In the Integrations drawer the next step is a link to Tools. */
+  inDrawer?: boolean;
   item: Integration;
   reload: () => void;
   close: () => void;
@@ -92,7 +94,7 @@ export function ConnectionEditor({item, reload, close, onBusy}: {
         <>
           <ConnectionTest
             item={item}
-            inline
+            inline={!inDrawer}
             edited={edited}
             state={test}
             capability={capability}
@@ -113,7 +115,7 @@ export function ConnectionEditor({item, reload, close, onBusy}: {
           </Button>
         </>
       )}
-      {item.verified && !edited && test.status !== 'failed' && (
+      {!inDrawer && item.verified && !edited && test.status !== 'failed' && (
         <Button variant="outline" onClick={close}>Continue to capabilities</Button>
       )}
       {error ? <Alert tone="danger">{error}</Alert> : null}
