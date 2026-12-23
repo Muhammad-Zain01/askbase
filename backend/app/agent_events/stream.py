@@ -2,8 +2,9 @@
 
 import asyncio
 import logging
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
-from threading import BoundedSemaphore
+from threading import BoundedSemaphore, Lock
 
 from fastapi.responses import StreamingResponse
 
@@ -15,20 +16,33 @@ logger = logging.getLogger(__name__)
 
 class ChatPool:
     """Separate chat generation from FastAPI's shared I/O workers. Do not queue unbounded turns."""
-    def __init__(self, capacity):
+    def __init__(self, capacity, share=None):
         self.slots = BoundedSemaphore(capacity)
+        # How many slots one owner may hold, so a busy one leaves some for the others.
+        self.share = share or capacity
+        self.held = Counter()
+        self.lock = Lock()
         self.executor = ThreadPoolExecutor(max_workers=capacity, thread_name_prefix="chat")
 
-    def submit(self, work):
-        if not self.slots.acquire(blocking=False):
-            return None
+    def submit(self, work, owner=""):
+        with self.lock:
+            if self.held[owner] >= self.share or not self.slots.acquire(blocking=False):
+                return None
+            self.held[owner] += 1
         try:
             task = self.executor.submit(work)
         except BaseException:
-            self.slots.release()
+            self.release(owner)
             raise
-        task.add_done_callback(lambda _: self.slots.release())
+        task.add_done_callback(lambda _: self.release(owner))
         return task
+
+    def release(self, owner):
+        with self.lock:
+            self.held[owner] -= 1
+            if not self.held[owner]:
+                del self.held[owner]
+        self.slots.release()
 
     def close(self):
         self.executor.shutdown(wait=True, cancel_futures=True)

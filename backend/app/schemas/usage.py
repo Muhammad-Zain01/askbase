@@ -12,7 +12,7 @@ from app.core.providers import PROVIDERS
 
 Channel = Literal[
     "draft", "version", "hosted", "widget", "response_api", "evaluation", "generation", "ingestion",
-    "reindex", "import", "probe", "publication", "slack", "gmail", "telegram",
+    "reindex", "import", "probe", "publication", "slack", "gmail", "telegram", "vapi",
 ]
 Operation = Literal[
     "answer", "embed_query", "embed_document", "embed_generation", "generate", "review", "judge",

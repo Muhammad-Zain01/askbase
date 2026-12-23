@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from pydantic import BaseModel
 
 from app.agent_events.wire import Events
+from app.core.errors import TURN_SECONDS
 from app.core.target import Target
 from app.schemas.rag import Citation, EvidenceKind, FormField, PendingDelete, Person, RetrievalTrace, RetrievedPassage
 from app.schemas.settings import PipelineSettings
@@ -95,6 +96,8 @@ class Turn:
     channel_instructions: str = ""
     # Whether visitors may see the sources. Off, a channel's prompt asks for no source list under the reply.
     show_sources: bool = True
+    # How long the whole turn may take. A phone call allows less than a chat.
+    seconds: float = TURN_SECONDS
     # Who wrote the message, when the channel knows. A tool may use these details as if the message stated them.
     person: Person | None = None
     # What the user wrote earlier in this conversation, and earlier replies that may repeat private information.

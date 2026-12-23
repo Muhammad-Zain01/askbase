@@ -123,7 +123,7 @@ class AgentService:
             messages.append({"role": "user", "content": details})
         messages.append({"role": "user", "content": request.question})
         try:
-            async with model.root_async_client, asyncio.timeout(TURN_SECONDS):
+            async with model.root_async_client, asyncio.timeout(turn.seconds):
                 given = {"messages": messages, "answer": {
                     "given": len(messages), "conditions": self.conditions(turn, prompt, registry)}}
                 if turn.delivery_id:
@@ -201,7 +201,7 @@ class AgentService:
         target: Target,
         *,
         events=None,
-        channel: Literal["hosted", "widget", "response_api", "slack", "gmail", "telegram"] | None = None,
+        channel: Literal["hosted", "widget", "response_api", "slack", "gmail", "telegram", "vapi"] | None = None,
         channel_id: str | None = None,
         instructions: str = "",
         previous_urls=(),
@@ -212,6 +212,7 @@ class AgentService:
         public_replies=(),
         delivery_id: str | None = None,
         conversation_id: str | None = None,
+        seconds: float = TURN_SECONDS,
     ) -> ChatResponse:
         """`public_replies` are the earlier replies that rest on public data alone. Any other may repeat private text.
         `delivery_id` is the received channel message this answers, which a worker may have to answer a second time."""
@@ -220,7 +221,7 @@ class AgentService:
             pipeline = self.versions.pipeline(org_id, target)
             turn = Turn(org_id, target, pipeline, target.version, None, self.retrieval, events, user_id=user_id,
                         channel=channel, channel_id=channel_id, channel_instructions=instructions, person=person,
-                        show_sources=show_sources, can_confirm=can_confirm, delivery_id=delivery_id,
+                        show_sources=show_sources, can_confirm=can_confirm, delivery_id=delivery_id, seconds=seconds,
                         said=tuple(m.content for m in request.history if m.role == "user"),
                         private_replies=tuple(m.content for m in request.history
                                               if m.role == "assistant" and m.content not in public_replies))

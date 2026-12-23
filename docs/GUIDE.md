@@ -152,7 +152,7 @@ The page lists the channels you have added. **Last activity** shows the latest c
 
 - **Web chat** provides the standalone hosted link once enabled. **Public title** replaces the organization name in the header and chat. Anyone with the link can ask questions.
 - **Widget** provides a chat button. Add the exact origins of the sites that will embed it under **Allowed websites**, for example `https://shop.example.org` or `http://localhost:3000`. Include the port when needed. Leave out page paths and wildcards. An empty list allows framing only on the AskBase site itself. Save, copy **Embed code** before the closing `</body>` on your site, enable the widget and reload the page. Set a welcome message or turn off automatic focus on the question box to avoid opening a mobile keyboard immediately. The website list controls framing. Treat the channel as public and allow only tools and data safe for anonymous visitors.
-- **API** shows the endpoint and creates and revokes keys for server applications. Copy a new key when it appears. A key works only through the API channel it was created on, so removing that channel revokes its keys.
+- **API** shows the endpoint and creates and revokes keys for server applications. Copy a new key when it appears. A key works only through the API channel it was created on, so removing that channel revokes its keys. [API keys](#api-keys) lists the keys of every channel.
 - **Slack** answers direct messages and mentions from the people you allow. See **Connect Slack** below.
 - **Gmail** answers email sent to a Gmail address you own, optionally only from the senders you allow, with no public address needed. See **Connect Gmail** below.
 - **Telegram** answers private messages to your bot, optionally only from the people you allow, with no public address needed. See **Connect Telegram** below.
@@ -215,9 +215,38 @@ curl -sS -m 10 -o /dev/null -w '%{http_code}\n' https://api.telegram.org
 
 A number means Telegram answers. A timeout means the network blocks it. **Remove channel** deletes the connection and its token but keeps the answers already shown in Conversations. The bot itself stays in Telegram; delete it in BotFather.
 
+### Connect Vapi
+
+Answer phone calls with [Vapi](https://vapi.ai). Vapi handles the voice and AskBase writes the answers. Vapi must be able to reach
+AskBase at a public HTTPS address, so set `ASKBASE_PUBLIC_URL` and restart first.
+
+1. Publish a version, then choose **Channels → Add channel → Vapi** and name it.
+2. Copy the key. It is shown only once. In Vapi, open **Integrations → Custom LLM**, paste it into **API Key** and save.
+3. In your Vapi assistant's model settings choose **Custom LLM**, then paste the **Model** and **Custom LLM URL** from AskBase.
+4. Set Vapi's **First Message** and save the same text as the **Greeting** on the channel's **Vapi** tab, so the assistant knows how the call opened. Leave Vapi's system prompt and tools empty.
+5. Publish in Vapi, turn the channel on in AskBase, then choose **Talk** in Vapi.
+
+Turn the channel off to pause it. Callers then hear the paused message, and nothing changes in Vapi. Removing the channel revokes its
+keys, and calls end with an error. To hang up while paused, add the paused message to **End Call Phrases** in Vapi.
+
+Calls use the version's knowledge and its tools that only read. The channel stops at 1,000 answers in 24 hours; change or clear this under
+**Daily limit**. Each call is one conversation in Conversations. Vapi keeps its own recordings and transcripts under your Vapi settings.
+
 ### Settings tabs
 
-**Organization** changes the workspace name. **Model provider** manages the provider, API key and chat model. **Indexing** controls the embedding provider, credential, model, chunk size and overlap. **Integrations** connects external tools. Switching tabs keeps unfinished edits while Settings is open. Each form saves only its own changes.
+**Organization** changes the workspace name. **Model provider** manages the provider, API key and chat model. **Indexing** controls the embedding provider, credential, model, chunk size and overlap. **Integrations** connects external tools. **API keys** lists every key and what it can reach. **Observability** sends traces to Langfuse. Switching tabs keeps unfinished edits while Settings is open. Each form saves only its own changes.
+
+### API keys
+
+A key lets an app or server ask one channel. It opens nothing else in AskBase. Owners and admins manage every key under **Settings → API keys**; the page of an API or Vapi channel shows its own keys too.
+
+1. Add an API or Vapi channel under **Channels** if you have none.
+2. Open **Settings → API keys**, choose **New key**, name the app that will use it and choose the channel.
+3. Copy the key when it appears. It is shown only once.
+
+**Last used** is up to five minutes behind. To replace a key, create a new one, switch your app to it, check that the new key shows a recent **Last used**, then revoke the old one. A revoked key stops at once and stays under **Revoked** with who revoked it and when. Conversations names the key behind each API answer. Removing a channel deletes its keys and their records, so revoke a key instead when you want to keep the record.
+
+A key keeps working when the person who created it leaves. **Team → Remove from organization** tells you how many working keys they created; replace any they may have copied.
 
 ### Tools and integrations
 
@@ -380,7 +409,7 @@ OpenAI services. Existing browser chat and `/api/v1/responses` retain their own 
 
 ## Configuration and storage
 
-- `CHAT_CONCURRENCY` defaults to 16 simultaneous browser turns. Excess turns receive a busy response. `WORKER_CONCURRENCY` defaults to 4 background threads. Jobs within an organization run one at a time. `WEB_RATE_LIMIT` defaults to 20 web attempts per organization per minute.
+- `CHAT_CONCURRENCY` defaults to 16 simultaneous browser turns. Excess turns receive a busy response. `VOICE_CONCURRENCY` defaults to 16 simultaneous phone call turns, and one Vapi channel uses at most half. `WORKER_CONCURRENCY` defaults to 4 background threads. Jobs within an organization run one at a time. `WEB_RATE_LIMIT` defaults to 20 web attempts per organization per minute.
 - `.env.example` lists the environment settings. `VERSION_RETENTION` (default 5) is how many of the newest versions are kept; any version a channel serves or an evaluation is using is always kept. The default embedding model is `openai/text-embedding-3-small`; each organization can choose another supported one in Settings. Every organization's vectors live in Qdrant collections named `org_<id>_...`.
 - The launchers generate `ASKBASE_DB_PASSWORD` once in the private root `.env`. Keep it with your volumes. PostgreSQL 17 stores the application data in `postgres_data`. The API and worker use the `askbase` role and database. Local development connects on `127.0.0.1:5433` by default. Containers use `postgres:5432`.
 - Both launchers run `alembic upgrade head` before starting AskBase. The initial PostgreSQL schema starts empty. Any previous SQLite files stay untouched. Create a new owner and enter your provider key again.
@@ -516,7 +545,7 @@ switch, or `E1-D` for empty and populated activity.
 For Knowledge select `E2-A` for uploads, jobs and filters, `E2-B` for the saved page reader, `E2-C` for Draft
 retrieval, or `E2-D` for organization isolation. For Channels and Tools select `E3-A` for answer settings,
 `E3-B` for tool switches and racing turns, `E3-C` for web and connector setup, `E3-D` for roles and key scope,
-`E3-E` for Slack, `E3-F` for Gmail, `E3-I` for Telegram, `E3-J` for Monid or `E3-K` for Langfuse. Choose `E3-G` to publish a Custom API write, rotate credentials, save a
+`E3-E` for Slack, `E3-F` for Gmail, `E3-I` for Telegram, `E3-J` for Monid, `E3-K` for Langfuse, `E3-L` for API keys or `E3-M` for Vapi. Choose `E3-G` to publish a Custom API write, rotate credentials, save a
 read-only version and check channel pins, filters and organization isolation. Choose `E3-H` for Slack, Gmail and Telegram
 delivery through the worker and the Conversations page. These journeys use local fakes for external services.
 Use `E4-A` for a first turn without files, `E4-B` for the inspector and activity

@@ -257,8 +257,8 @@ or `ChannelPanel` with its own save, error and unsaved edits, so saving one neve
 Last activity uses the latest retained completed exchange. Slack, Gmail and Telegram rotate write-only secrets through
 `PUT /channels/{channel_id}/credentials` after testing, preserving the channel and its cursor. It reads the channel from
 the organization's own `useChannels` list, so an unknown or another organization's id is "not found"; table links hand
-over their query string in router state so Back keeps the filters. Slack, Gmail and Telegram marks are local SVGs in `src/ui/icons/` in the vendors' own colours, the one place outside `themes.ts` with hex values. Draw a channel's icon with `ChannelIcon`; never tint a vendor's mark.
-Channels are rows with ids, as many of a kind (Web chat, Widget, API,
+over their query string in router state so Back keeps the filters. Slack, Gmail, Telegram and Vapi marks are local SVGs in `src/ui/icons/` in the vendors' own colours, the one place outside `themes.ts` with hex values. Draw a channel's icon with `ChannelIcon`; never tint a vendor's mark.
+Channels are rows with ids, as many of a kind (Web chat, Widget, API, Vapi,
 Slack, Gmail, Telegram) as the organization adds: a `channels` row holds a name that is unique in the organization, `instructions`,
 `enabled` and `config`; `assistants` keeps answer settings only. Everything addresses a channel by its id, never by its kind.
 A channel serves only while enabled, and `VisitorService.open(org, channel_id)` is the one gate;
@@ -275,8 +275,11 @@ with CHAT_COLORS, ChatIcon and the foreground choice in `chat-theme.ts`. An acce
 `features/channels/widget-test.ts` builds its `srcdoc` from `widgetSnippet`, over a sandboxed website. Keep it signed-in only and never proxy the website.
 Both use the same visitor UI and services. Keep new channels independent.
 
-The keyed response and OpenAI endpoints take the channel from the API key, which belongs to one API channel (`api_keys.channel_id`,
-cascade). A wrong-kind browser id looks like an off channel. History keeps `visitor_exchanges.channel_kind` and
+The keyed response and OpenAI endpoints take the channel from the API key, which belongs to one API or Vapi channel (`api_keys.channel_id`,
+cascade). `KeyService` (`services/key_service.py`) is the only code that creates, revokes or authenticates a key, and `key_for(kind)` in `http_providers.py`
+is the only way a route accepts one; `test_api_keys.py` reads every route from the app, so a new open or keyed route must be added to its lists on purpose. `KEYED` names the kinds that have keys.
+Revoking keeps the row, sets `revoked_at` and `revoked_by`, and replaces the digest. `visitor_exchanges.key_id` has no foreign key and grants nothing. Settings → API keys and an API channel's page share `features/keys/`.
+A wrong-kind browser id looks like an off channel. History keeps `visitor_exchanges.channel_kind` and
 `channel_id` (set null when the channel is removed). The usage ledger records the kind only, never a channel name or id. Versions in use (served or targeted by
 a queued or running evaluation) are never deleted or pruned. Keep answer settings and channel settings saved
 separately and never reset one on saving the other. Preview saved knowledge, settings, chosen tools, enabled followers, disabled followers
@@ -307,7 +310,7 @@ Slack (`channels/slack.py`, registered in `channel_adapters()`) only verifies, p
 `url_verification` and queues events through `ChannelService.receive`. The Add channel drawer connects Slack in three steps (app manifest, keys, then the new channel's event URL); the manifest and
 event instructions live in `features/channels/kinds/slack-setup.tsx`, shared with the channel page. A Slack channel exists only once connected
 (`POST /channels/slack` with a name, `POST /channels/{channel_id}/test`). The list returns added rows only: `POST /channels` with
-`{kind: web|widget|api, name}` adds one and `DELETE /channels/{channel_id}` removes any (removing an `api` channel also deletes its keys).
+`{kind: web|widget|api|vapi, name}` adds one and `DELETE /channels/{channel_id}` removes any (removing an `api` or `vapi` channel also deletes its keys).
 An organization can connect several Slack workspaces. Its token and
 signing secret are write-only and encrypted with `ProviderRepository.encrypt`. Its allow list is optional: empty answers everyone who can message the bot.
 `ChannelService.record` keeps `state.last_error` for the Needs attention status. Browser journey E3-E covers it with a local fake Slack.
@@ -331,8 +334,14 @@ read and again under the write lock. Never delete a bot's webhook. The worker's 
 one check per channel; the event id `<chat id>:<message id>` stops duplicates, and `check` writes state only when it changes. Only private text chats are answered, none older than an hour.
 `Inbound.handle` is for the allow list only. `ReplyRefused` fails one delivery without marking the channel. `TypingAdapter` shows typing while the model writes and
 must end before the reply. The model answers `/start`. Tests use `backend/tests/telegram_fixture.py` and never reach Telegram. Browser journey E3-I covers it.
+Vapi (`vapi_router.py`, `controllers/vapi_controller.py`) is a phone call's Custom LLM. `schemas/vapi.py` is the only code that knows Vapi's fields: read the caller's words and
+`call.id`, and never log or save the rest. The key is checked before the body is read. After that every outcome is a 200 that says something, because Vapi ends a call on an
+HTTP error: `paused_message`, `trouble_message` or `waiting_message` from `VapiConfig`, never new fixed text. Keep `CALL_SECONDS` under Vapi's 20 second default. `agent_events/speech.py` makes an answer
+fit to be read aloud; the saved one keeps its markers. History comes from `visitor_exchanges.thread_key`, matched with the organization and channel, never from the request.
+Calls have their own `ChatPool` (`VOICE_CONCURRENCY`, half per channel). `ToolPolicy.on_a_call` drops every tool that changes data and slow web tools for `VOICE_CHANNELS`; keep a new write or slow tool out of it.
+`tools/phone_prompt.md` is the phone prompt, at most 1,000 characters. Tests are `test_vapi.py` and `test_speech.py` and never reach Vapi. Browser journey E3-M covers it.
 
-Settings uses the shared tabs for Organization, Model provider, Indexing, Integrations and Observability. My account uses them for Profile, Password and Recent sign-ins.
+Settings uses the shared tabs for Organization, Model provider, Indexing, Integrations, API keys and Observability. My account uses them for Profile, Password and Recent sign-ins.
 Preserve independent drafts and the `/settings#integrations` link from Tools.
 
 Settings → Integrations manages encrypted web service credentials and an optional Allowed websites switch per provider. Keep saved origins when switched off. Use one HTTPS origin per field and enforce enabled lists for tests, draft chat and single-page imports. Widget and integration settings share `WebsiteInputs`. Widget origins are independent and allow HTTP localhost with a port and an empty list. Keep test progress and results in `features/settings/connection-test.tsx`. Show safe errors only and clear page-specific feedback when the URL changes. Tools (`features/tools/tool-groups.tsx`) lists Built-in, connected apps, Python and Custom. A connected app is one row that links to its page and shows how many tools are on; never list or switch its tools there. The other tools have their switch in the list. `PATCH /tools` changes only the capabilities it names, and `limits` must name their `provider`. `useAssign` is the one way the UI moves or turns off a web tool, and it confirms before page reading is turned off. Version tool choices are grouped by the app serving each capability now; a version never stores the app. Each tool has its own page: `/tools/knowledge-retrieval`, `/tools/apps/:app` (`app-page.tsx`; `/tools/web-search` only redirects) and `/tools/custom-api/:id`, found from an app's row or another row menu's Configure (the only place Configure lives). Settings → Integrations (`features/settings/integrations.tsx`) shows external apps only, never Custom APIs: `APPS` in `features/integrations/apps.ts` is the one list of names, categories, one-line descriptions and logos, and `ConnectDrawer` holds the key, test and disconnecting. Logos are the vendors' official files stored in `features/integrations/logos/`; never load one from another site. The pages read the organization's own tool catalog, so an unknown or other organization's id is not found, and unknown `/tools/*` addresses are not found too. Add tool uses `ToolDrawer`. A connected app opens its page; any other is connected in the drawer. Custom API uses `ConnectorForm` in the same drawer and then opens its page with the preview. Reuse `features/settings/connection-editor.tsx` for website restrictions, key entry, testing and disconnecting in both drawers. Require verification before activation. Keep provider preferences separate from active assignments and validate request limits with `schemas/web.py`. Generate the agent prompt and callable tools from the same per-turn settings. Use Activity settings for visibility. Removing a tool preserves its connection. Both require admin access. Keep the server responsible for visibility, never expose credentials or raw provider results, and keep source visibility independent.

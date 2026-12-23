@@ -20,7 +20,7 @@ export function ExchangeDetails({exchange, onPromoted}: {exchange: Exchange; onP
         label="Assistant message"
         meta={
           <>
-            <span><time dateTime={exchange.createdAt}>{formatDateTime(exchange.createdAt)}</time> · Version {exchange.version}</span>
+            <span><time dateTime={exchange.createdAt}>{formatDateTime(exchange.createdAt)}</time> · Version {exchange.version}{exchange.keyName ? ` · Key “${exchange.keyName}”` : null}</span>
             <Badge tone={status.tone}>{status.label}</Badge>
             {exchange.feedback ? (
               <Badge tone={exchange.feedback === 'up' ? 'neutral' : 'danger'}>

@@ -1,11 +1,14 @@
 from collections.abc import Sequence
+from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import exists, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import aliased
 
 from app.core.errors import ServiceError
 from app.core.ids import new_id
+from app.models.auth import Membership, User
 from app.models.channel import ApiKey, Channel, ChannelDelivery
 from app.models.version import Version
 from app.models.visitor import VisitorExchange
@@ -14,11 +17,18 @@ from app.schemas.channels import IDENTITY
 
 HIDDEN = ("secret",)
 ACCOUNTS = {"gmail": "Gmail address", "telegram": "Telegram bot"}
+# How far behind a key's last use may be, so a busy key does not write a row for every request.
+USE_INTERVAL = timedelta(minutes=5)
 
 
 def view(item: Channel) -> dict:
     """The row without its secret, and whether it has one."""
     return {**row(item, exclude=HIDDEN), "has_secret": item.secret is not None}
+
+
+def person(email: str | None, member_id: str | None) -> dict | None:
+    """Who did something with a key. The account outlives the membership, so the name is known after they left."""
+    return {"email": email, "member": member_id is not None} if email else None
 
 
 class ChannelRepository(OrgRepository):
@@ -113,7 +123,7 @@ class ChannelRepository(OrgRepository):
                 self.require_free_name(session, org_id, changes["name"])
             for key, value in changes.items():
                 # Section saves are patches. Merge under the same organization lock as the write.
-                if key == "config" and item.kind in ("web", "widget", "telegram"):
+                if key == "config" and item.kind in ("web", "widget", "telegram", "vapi"):
                     value = {**item.config, **value}
                 setattr(item, key, value)
             if "secret" in changes:
@@ -160,36 +170,66 @@ class ChannelRepository(OrgRepository):
 class ApiKeyRepository(OrgRepository):
     DIGEST_FIELDS = ("digest",)
 
-    def list(self, org_id: str) -> dict[str, Sequence[dict]]:
-        """Every key of the organization, grouped by the channel it belongs to."""
+    def list(self, org_id: str, *, active: bool = False) -> Sequence[dict]:
+        """The organization's keys with their channel and the people who created and revoked them, in one query. The
+        working ones come first, then the newest."""
+        creator, revoker = aliased(User), aliased(User)
+        creating, revoking = aliased(Membership), aliased(Membership)
+        query = (select(ApiKey, Channel.name, Channel.kind, creator.email, creating.user_id, revoker.email, revoking.user_id)
+                 .join(Channel, (Channel.id == ApiKey.channel_id) & (Channel.org_id == ApiKey.org_id))
+                 .outerjoin(creator, creator.id == ApiKey.created_by)
+                 .outerjoin(creating, (creating.user_id == ApiKey.created_by) & (creating.org_id == ApiKey.org_id))
+                 .outerjoin(revoker, revoker.id == ApiKey.revoked_by)
+                 .outerjoin(revoking, (revoking.user_id == ApiKey.revoked_by) & (revoking.org_id == ApiKey.org_id))
+                 .where(ApiKey.org_id == org_id)
+                 .order_by(ApiKey.revoked_at.is_not(None), ApiKey.created_at.desc(), ApiKey.id))
+        if active:
+            query = query.where(ApiKey.revoked_at.is_(None))
         with self.read() as session:
-            grouped: dict[str, list] = {}
-            for item in session.scalars(select(ApiKey).where(ApiKey.org_id == org_id)
-                                        .order_by(ApiKey.created_at.desc(), ApiKey.id)):
-                grouped.setdefault(item.channel_id, []).append(row(item, exclude=self.DIGEST_FIELDS))
-            return grouped
+            return [{**row(key, exclude=self.DIGEST_FIELDS), "channel_name": name, "channel_kind": kind,
+                     "created_by": person(created, creates), "revoked_by": person(revoked, revokes)}
+                    for key, name, kind, created, creates, revoked, revokes in session.execute(query)]
 
-    def create(self, org_id: str, channel_id: str, name: str, prefix: str, digest: str) -> dict:
+    def create(self, org_id: str, actor_id: str, channel_id: str, name: str, prefix: str, digest: str) -> dict:
         with self.write() as session:
             item = ApiKey(id=new_id(), org_id=org_id, channel_id=channel_id, name=name, prefix=prefix, digest=digest,
-                          created_at=utc_now())
+                          created_at=utc_now(), created_by=actor_id)
             session.add(item)
             session.flush()
-            return row(item, exclude=self.DIGEST_FIELDS)
+            email = session.scalar(select(User.email).where(User.id == actor_id))
+            return {**row(item, exclude=self.DIGEST_FIELDS), "created_by": person(email, actor_id)}
 
-    def delete(self, org_id: str, channel_id: str, key_id: str) -> None:
+    def revoke(self, org_id: str, actor_id: str, channel_id: str, key_id: str) -> None:
+        """Keeps the row as a record and drops its digest: a release that knows nothing of revoked rows cannot
+        accept the key either."""
         with self.write() as session:
-            item = self.require(session, ApiKey, org_id, key_id, "API key not found.")
-            if item.channel_id != channel_id:
+            revoked = session.scalar(update(ApiKey).where(
+                ApiKey.org_id == org_id, ApiKey.channel_id == channel_id, ApiKey.id == key_id, ApiKey.revoked_at.is_(None),
+            ).values(revoked_at=utc_now(), revoked_by=actor_id, digest="revoked:" + key_id).returning(ApiKey.id))
+            if revoked is None:
                 raise ServiceError(404, "API key not found.")
-            session.delete(item)
 
-    def channel_of(self, digest: str) -> tuple[str, str] | None:
-        """The organization and API channel a key belongs to. This is how a request that carries only a key gets its
-        channel, so it is the one lookup that does not start from an organization."""
+    def find(self, digest: str) -> dict | None:
+        """The working key with this digest and the kind of its channel. A request that carries only a key gets its
+        organization here, so it is the one lookup that does not start from one."""
         with self.read() as session:
-            found = session.execute(select(ApiKey.org_id, ApiKey.channel_id).where(ApiKey.digest == digest)).first()
-            return (found.org_id, found.channel_id) if found else None
+            found = session.execute(
+                select(ApiKey.id, ApiKey.org_id, ApiKey.channel_id, ApiKey.last_used_at, Channel.kind.label("channel_kind"))
+                .join(Channel, (Channel.id == ApiKey.channel_id) & (Channel.org_id == ApiKey.org_id))
+                .where(ApiKey.digest == digest, ApiKey.revoked_at.is_(None))).mappings().first()
+            return dict(found) if found else None
+
+    def touch(self, org_id: str, key_id: str, last_used_at: str | None) -> None:
+        """Notes that the key was used, unless that was noted a moment ago. The condition is checked again in the
+        statement, so requests that arrive together write once."""
+        now = datetime.now(timezone.utc)
+        stale = (now - USE_INTERVAL).isoformat()
+        if last_used_at is not None and last_used_at >= stale:
+            return
+        with self.write() as session:
+            session.execute(update(ApiKey).where(
+                ApiKey.org_id == org_id, ApiKey.id == key_id,
+                ApiKey.last_used_at.is_(None) | (ApiKey.last_used_at < stale)).values(last_used_at=now.isoformat()))
 
 
 INTERRUPTED = "The answer was interrupted twice. It was not tried again."

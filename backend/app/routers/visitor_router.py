@@ -1,10 +1,9 @@
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, Header, Request, Response
+from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import StreamingResponse
 
-from app.core.errors import ServiceError
-from app.http_providers import ChannelControllerDep, VisitorControllerDep
+from app.http_providers import ApiKeyDep, ChannelControllerDep, VisitorControllerDep
 from app.schemas.assistant import (
     PublicAssistant,
     VisitorAnswer,
@@ -56,19 +55,11 @@ def rate(org: BrowserOrg, channel_id: str, exchange_id: str, body: FeedbackInput
     controller.rate(org, channel_id, exchange_id, body, caller_of(request))
 
 
-def bearer_key(authorization: str | None) -> str:
-    scheme, _, key = (authorization or "").partition(" ")
-    if scheme.lower() != "bearer" or not key.strip():
-        raise ServiceError(401, "Send your API key as: Authorization: Bearer <key>.")
-    return key.strip()
-
-
 @router.post("/responses", response_model=VisitorAnswer, response_model_exclude_defaults=True)
-def respond(body: VisitorQuestion, controller: VisitorControllerDep, authorization: Annotated[str | None, Header()] = None):
-    return controller.answer_for_key(bearer_key(authorization), body)
+def respond(access: ApiKeyDep, body: VisitorQuestion, controller: VisitorControllerDep):
+    return controller.answer_for_key(access, body)
 
 
 @router.post("/responses/{exchange_id}/feedback", status_code=204)
-def rate_response(exchange_id: str, body: FeedbackInput, controller: VisitorControllerDep,
-                  authorization: Annotated[str | None, Header()] = None):
-    controller.rate_for_key(bearer_key(authorization), exchange_id, body)
+def rate_response(access: ApiKeyDep, exchange_id: str, body: FeedbackInput, controller: VisitorControllerDep):
+    controller.rate_for_key(access, exchange_id, body)

@@ -4,6 +4,7 @@ import {CHANNEL_KINDS, type Channel, type ChannelKind} from '@/lib/api';
 import {GmailIcon} from '@/ui/icons/gmail';
 import {SlackIcon} from '@/ui/icons/slack';
 import {TelegramIcon} from '@/ui/icons/telegram';
+import {VapiIcon} from '@/ui/icons/vapi';
 
 type Icon = ComponentType<SVGProps<SVGSVGElement>>;
 
@@ -29,6 +30,13 @@ export const CHANNEL_TYPES: Record<ChannelKind, {label: string; detail: string; 
     about: 'Ask the assistant from your own server with an API key.',
     removal: 'Every key of this API channel is revoked and its requests are refused at once.',
     icon: TerminalSquare,
+  },
+  vapi: {
+    label: 'Vapi',
+    detail: 'Phone calls answered through Vapi',
+    about: 'Answer phone calls. Vapi handles the voice and AskBase writes the answers.',
+    removal: 'Its keys are revoked, so calls through Vapi end with an error. Turn the channel off instead if callers should hear your paused message.',
+    icon: VapiIcon,
   },
   slack: {
     label: 'Slack',

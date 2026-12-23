@@ -1,8 +1,7 @@
 from app.agent_events.stream import ChatPool, stream_turn
-from app.core.errors import ServiceError
 from app.core.rate_limit import RateLimiter
-from app.core.security import digest_of
 from app.services.channel_service import ChannelService
+from app.services.key_service import KeyAccess
 from app.services.visitor_service import VisitorService
 
 
@@ -33,20 +32,12 @@ class VisitorController:
         self.limiter.hit(f"feedback:{channel_id}", caller)
         self.service.rate(org_id, channel_id, exchange_id, body.value)
 
-    def channel_of_key(self, key):
-        found = self.channels.channel_of_key(key)
-        if found is None:
-            raise ServiceError(401, "The API key is not valid.")
-        return found
+    def answer_for_key(self, access: KeyAccess, body):
+        self.service.open(access.org_id, access.channel_id)
+        self.limiter.hit("key", access.key_id)
+        return self.service.answer(access.org_id, access.channel_id, body, key_id=access.key_id)
 
-    def answer_for_key(self, key, body):
-        org_id, channel_id = self.channel_of_key(key)
-        self.service.open(org_id, channel_id)
-        self.limiter.hit("key", digest_of(key))
-        return self.service.answer(org_id, channel_id, body)
-
-    def rate_for_key(self, key, exchange_id, body):
-        org_id, channel_id = self.channel_of_key(key)
-        self.service.open(org_id, channel_id)
-        self.limiter.hit("key", digest_of(key))
-        self.service.rate(org_id, channel_id, exchange_id, body.value)
+    def rate_for_key(self, access: KeyAccess, exchange_id, body):
+        self.service.open(access.org_id, access.channel_id)
+        self.limiter.hit("key", access.key_id)
+        self.service.rate(access.org_id, access.channel_id, exchange_id, body.value)

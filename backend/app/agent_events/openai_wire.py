@@ -11,11 +11,17 @@ from app.schemas.rag import ChatResponse
 Answer = ChatResponse | VisitorAnswer
 RequestBody = ChatCompletionRequest | ResponseRequest
 DONE = "data: [DONE]\n\n"
+HEADERS = {"Cache-Control": "no-store, no-transform", "X-Accel-Buffering": "no"}
 
 
 def frame(data: dict, event: str = "") -> str:
     prefix = f"event: {event}\n" if event else ""
     return prefix + "data: " + json.dumps(data, separators=(",", ":")) + "\n\n"
+
+
+def chat_object(identifier: str, model: str, created: int, *, stream: bool, choices: list[dict]) -> dict:
+    return dict(id="chatcmpl-" + identifier, model=model, created=created,
+                object="chat.completion.chunk" if stream else "chat.completion", choices=choices)
 
 
 def usage_data(counts: dict[str, int] | None, chat: bool) -> dict | None:
@@ -38,8 +44,7 @@ class Output:
     created: int
 
     def chat(self, choices: list[dict]) -> dict:
-        return dict(id="chatcmpl-" + self.identifier, model=self.body.model, created=self.created,
-                    object="chat.completion.chunk" if self.body.stream else "chat.completion", choices=choices)
+        return chat_object(self.identifier, self.body.model, self.created, stream=bool(self.body.stream), choices=choices)
 
     def response(self, output: list[dict]) -> dict:
         return dict(id="resp_" + self.identifier, model=self.body.model, created_at=self.created, object="response",

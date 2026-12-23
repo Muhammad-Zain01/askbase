@@ -8,6 +8,10 @@ def load(name: str) -> str:
 # The base prompt is written in the .md files beside this module.
 KNOWLEDGE_INSTRUCTION = load("knowledge_prompt.md")
 ANSWER_PROMPT = load("answer_prompt.md")
+PHONE_PROMPT = load("phone_prompt.md")
+
+# How a phone call began. Vapi speaks the greeting, so the conversation does not hold it.
+CALL_OPENING = 'You opened this call by saying: "{greeting}"'
 
 WEB_FORMATTING = (
     "You are replying in a web chat that shows Markdown. Write short paragraphs, put key terms in **bold**, and use a "
@@ -26,6 +30,7 @@ CHANNEL_FORMATTING = {
         "You are replying to an email. Write plain text only: no markdown, headings, tables or links in "
         "markup, and keep the reply short."
     ),
+    "vapi": PHONE_PROMPT,
     "telegram": (
         "You are replying in a Telegram chat. Write short plain text only: no markdown, headings or tables. The message "
         "/start only means the person just opened the chat: greet them, say what you can help with and ask what they need."

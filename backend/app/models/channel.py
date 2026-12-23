@@ -12,7 +12,7 @@ class Channel(OrgOwned, Base):
     __tablename__ = "channels"
     __table_args__ = (
         UniqueConstraint("org_id", "name", name="uq_channel_org_name"),
-        CheckConstraint("kind IN ('web', 'widget', 'api', 'slack', 'gmail', 'telegram')", name="ck_channel_kind"),
+        CheckConstraint("kind IN ('web', 'widget', 'api', 'slack', 'gmail', 'telegram', 'vapi')", name="ck_channel_kind"),
     )
     id: Mapped[str] = mapped_column(Text, primary_key=True)
     kind: Mapped[str] = mapped_column(Text)
@@ -34,7 +34,7 @@ class Channel(OrgOwned, Base):
 
 
 class ApiKey(OrgOwned, Base):
-    """A key for one API channel. Only the digest is stored: the key itself is shown once, when created. Removing the
+    """A key for one API or Vapi channel. Only the digest is stored: the key itself is shown once, when created. Removing the
     channel removes its keys."""
 
     __tablename__ = "api_keys"
@@ -43,8 +43,15 @@ class ApiKey(OrgOwned, Base):
     name: Mapped[str] = mapped_column(Text)
     # The first characters of the key, so a person can tell keys apart.
     prefix: Mapped[str] = mapped_column(Text)
+    # Revoking replaces it, so no lookup can find a revoked key again.
     digest: Mapped[str] = mapped_column(Text, unique=True)
     created_at: Mapped[str] = mapped_column(Text)
+    # Empty for keys made before these were recorded.
+    created_by: Mapped[str | None] = mapped_column(Text, ForeignKey("users.id", ondelete="SET NULL"))
+    # Written at most once every few minutes, so it is a little behind.
+    last_used_at: Mapped[str | None] = mapped_column(Text)
+    revoked_at: Mapped[str | None] = mapped_column(Text)
+    revoked_by: Mapped[str | None] = mapped_column(Text, ForeignKey("users.id", ondelete="SET NULL"))
 
 
 class ChannelDelivery(OrgOwned, Base):

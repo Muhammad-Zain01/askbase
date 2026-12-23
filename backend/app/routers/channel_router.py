@@ -3,7 +3,7 @@ from fastapi import APIRouter
 from app.dependencies import ORG_PREFIX, AdminOrgId
 from app.http_providers import ChannelControllerDep
 from app.schemas.channels import (
-    ApiKeyCreated, ApiKeyInput, ChannelAdd, ChannelResponse, ChannelTest, ChannelUpdate, ChannelVersion, GmailConnect,
+    ChannelAdd, ChannelResponse, ChannelTest, ChannelUpdate, ChannelVersion, GmailConnect,
     GmailCredentials, GmailTest, SlackConnect, SlackCredentials, TelegramConnect, TelegramCredentials, TelegramTest,
 )
 
@@ -59,13 +59,3 @@ def replace_credentials(org_id: AdminOrgId, channel_id: str,
 @router.post("/{channel_id}/test", response_model=ChannelTest | GmailTest | TelegramTest)
 def test_channel(org_id: AdminOrgId, channel_id: str, controller: ChannelControllerDep):
     return controller.test(org_id, channel_id)
-
-
-@router.post("/{channel_id}/keys", response_model=ApiKeyCreated, status_code=201)
-def create_key(org_id: AdminOrgId, channel_id: str, body: ApiKeyInput, controller: ChannelControllerDep):
-    return controller.create_key(org_id, channel_id, body)
-
-
-@router.delete("/{channel_id}/keys/{key_id}", status_code=204)
-def delete_key(org_id: AdminOrgId, channel_id: str, key_id: str, controller: ChannelControllerDep):
-    controller.delete_key(org_id, channel_id, key_id)

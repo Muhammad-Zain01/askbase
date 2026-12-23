@@ -8,7 +8,7 @@ const exchange: Exchange = {
   conversationId: 'conversation-1',
   channelKind: 'web',
   channelId: 'channel-1',
-  channelName: 'Web chat',
+  channelName: 'Web chat', keyName: null,
   question: 'How long is the trial?',
   answer: 'The trial lasts **30 days**. [1][3][4]\n\nIt began in [2024]. What are you building?',
   version: 2,

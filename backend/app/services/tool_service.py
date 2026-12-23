@@ -26,7 +26,7 @@ from app.tools.apps.errors import Refused
 from app.tools.remote_schema import input_model
 from app.tools.knowledge import DESCRIPTION as KNOWLEDGE_DESCRIPTION
 from app.tools.web import TOOLS as WEB_TOOLS
-from app.tools.policy import KNOWLEDGE_ONLY, RemoteChoice, ToolPolicy
+from app.tools.policy import KNOWLEDGE_ONLY, VOICE_CHANNELS, RemoteChoice, ToolPolicy
 from app.tools.runtime import MAX_CALLS, Turn
 from app.tools.scrapers import ContextDev, Firecrawl
 
@@ -79,7 +79,8 @@ class ToolService:
         if turn.workspace_draft:
             return self.draft_policy(turn.org_id)
         if turn.target.kind == "version":
-            return ToolPolicy.frozen(self.retrieval.versions.tools(turn.org_id, turn.target.version))
+            policy = ToolPolicy.frozen(self.retrieval.versions.tools(turn.org_id, turn.target.version))
+            return policy.on_a_call() if turn.channel in VOICE_CHANNELS else policy
         return KNOWLEDGE_ONLY
 
     def draft_policy(self, org_id) -> ToolPolicy:

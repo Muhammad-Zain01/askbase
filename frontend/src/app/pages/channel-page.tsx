@@ -8,6 +8,7 @@ import {ApiSections} from '@/features/channels/kinds/api';
 import {GmailSections} from '@/features/channels/kinds/gmail';
 import {SlackSections} from '@/features/channels/kinds/slack';
 import {TelegramSections} from '@/features/channels/kinds/telegram';
+import {VapiSections} from '@/features/channels/kinds/vapi';
 import {WidgetSections} from '@/features/channels/kinds/widget';
 import {WebSections} from '@/features/channels/kinds/web';
 import {RemoveChannelDialog} from '@/features/channels/remove-channel-dialog';
@@ -31,7 +32,7 @@ function tableSearch(state: unknown): string {
   return typeof search === 'string' && /^\?[\w=&%.+-]*$/.test(search) ? search : '';
 }
 
-const CONNECT_LABELS: Record<Channel['kind'], string> = {web: 'Share', widget: 'Install', api: 'API access', slack: 'Slack', gmail: 'Gmail', telegram: 'Telegram'};
+const CONNECT_LABELS: Record<Channel['kind'], string> = {web: 'Share', widget: 'Install', api: 'API access', vapi: 'Vapi', slack: 'Slack', gmail: 'Gmail', telegram: 'Telegram'};
 
 function tabs(kind: Channel['kind']) {
   return [
@@ -126,6 +127,7 @@ function KindSections({channel, onChanged, onReload}: {channel: Channel; onChang
     case 'web': return <WebSections channel={channel} />;
     case 'widget': return <WidgetSections channel={channel} onChanged={onChanged} />;
     case 'api': return <ApiSections channel={channel} onKeysChanged={onReload} />;
+    case 'vapi': return <VapiSections channel={channel} onChanged={onChanged} onReload={onReload} />;
     case 'slack': return <SlackSections channel={channel} onChanged={onChanged} onReload={onReload} />;
     case 'gmail': return <GmailSections channel={channel} onChanged={onChanged} onReload={onReload} />;
     case 'telegram': return <TelegramSections channel={channel} onChanged={onChanged} onReload={onReload} />;

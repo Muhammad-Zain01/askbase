@@ -6,22 +6,19 @@ from pydantic import ValidationError
 from app.channels.adapter import ChannelAdapter, Inbound, PolledAdapter, WebhookAdapter
 from app.core.errors import ServiceError
 from app.core.rate_limit import RateLimiter
-from app.core.security import digest_of, new_secret
 from app.repositories.channel_repository import ApiKeyRepository, ChannelRepository, DeliveryRepository
 from app.repositories.base import utc_now
 from app.repositories.version_repository import VersionRepository
 from app.schemas.assistant import MAX_QUESTION
 from app.services.settings_service import SettingsService
 from app.schemas.channels import (
-    CONFIGS, IDENTITY, KINDS, WEBHOOKED, ApiKeyCreated, ApiKeyResponse, ChannelAdd, ChannelVersion, ChannelResponse,
+    CONFIGS, IDENTITY, KEYED, KINDS, WEBHOOKED, ApiKeyResponse, ChannelAdd, ChannelVersion, ChannelResponse,
     ChannelStatus, ServedChannel, ChannelUpdate, GmailConnect, GmailCredentials, SlackConnect, SlackCredentials,
     TelegramConnect, TelegramCredentials, WidgetAppearance,
     default_config,
 )
 
 UNAVAILABLE = "This assistant is not available."
-KEY_PREFIX = "ab_"
-SHOWN_CHARS = 10
 
 
 def status_of(item: dict) -> ChannelStatus:
@@ -31,7 +28,7 @@ def status_of(item: dict) -> ChannelStatus:
 
 
 class ChannelService:
-    """Where the assistant is offered: each channel's switch and settings, and each API channel's keys."""
+    """Where the assistant is offered: each channel's switch and settings. `KeyService` owns the keys."""
 
     def __init__(self, channels: ChannelRepository, keys: ApiKeyRepository, versions: VersionRepository,
                  settings: SettingsService, deliveries: DeliveryRepository, sender_limit: RateLimiter,
@@ -51,7 +48,7 @@ class ChannelService:
     def list(self, org_id: str) -> Sequence[ChannelResponse]:
         """Every channel the organization has, in the page's order: by kind, then name."""
         latest = self.versions.latest_number(org_id)
-        keys = self.keys.list(org_id)
+        keys = self.keys_by_channel(org_id)
         rows = sorted(self.channels.with_activity(org_id), key=lambda item: (KINDS.index(item["kind"]), item["name"]))
         return [self.present(item, latest, keys.get(item["id"], [])) for item in rows]
 
@@ -67,7 +64,13 @@ class ChannelService:
         if not rows:
             raise ServiceError(404, "Channel not found.")
         return self.present(rows[0], self.versions.latest_number(org_id),
-                            self.keys.list(org_id).get(channel_id, []))
+                            self.keys_by_channel(org_id).get(channel_id, []))
+
+    def keys_by_channel(self, org_id: str) -> dict[str, Sequence[dict]]:
+        grouped: dict[str, list] = {}
+        for key in self.keys.list(org_id, active=True):
+            grouped.setdefault(key["channel_id"], []).append(key)
+        return grouped
 
     def add(self, org_id: str, body: ChannelAdd) -> ChannelResponse:
         """Adds a channel that needs no credentials. It starts off, with its default settings."""
@@ -79,10 +82,11 @@ class ChannelService:
         return ChannelResponse(id=item["id"], kind=item["kind"], name=item["name"], instructions=item["instructions"],
                                enabled=item["enabled"], status=status_of(item), config=item["config"],
                                accepts_legacy_embed=bool(item.get("legacy_embed_id")),
-                               keys=[ApiKeyResponse(**key) for key in keys] if item["kind"] == "api" else None,
+                               keys=[ApiKeyResponse(**key) for key in keys] if item["kind"] in KEYED else None,
                                updated_at=item["updated_at"], last_activity_at=item.get("last_activity_at"),
                                version_pin=pin, version=latest if pin is None else pin,
-                               error=item["state"].get("last_error"), webhook_url=self.webhook_url(item))
+                               error=item["state"].get("last_error"), webhook_url=self.webhook_url(item),
+                               endpoint_url=f"{self.public_url}/api/v1/vapi" if item["kind"] == "vapi" and self.public_url else None)
 
     def webhook_url(self, item: dict) -> str | None:
         if item["kind"] not in WEBHOOKED or not self.public_url:
@@ -122,7 +126,7 @@ class ChannelService:
                 account = {key: current["config"][key] for key in IDENTITY[kind]}
                 changes["config"] = {**current["config"], **changes["config"], **account}
             try:
-                changes["config"] = CONFIGS[kind](**changes["config"]).model_dump(exclude_unset=kind in ("widget", "web", "gmail"))
+                changes["config"] = CONFIGS[kind](**changes["config"]).model_dump(exclude_unset=kind in ("widget", "web", "gmail", "vapi"))
             except ValidationError as error:
                 raise ServiceError(422, error.errors()[0]["msg"].removeprefix("Value error, ")) from None
         if changes.get("enabled") and self.versions.latest_number(org_id) is None:
@@ -349,17 +353,3 @@ class ChannelService:
             return {}
         return WidgetAppearance.model_validate(frame[2]).model_dump(
             include={"color", "icon", "side", "shape", "spacing", "button_radius", "panel_radius"})
-
-    def create_key(self, org_id: str, channel_id: str, name: str) -> ApiKeyCreated:
-        if self.channels.get(org_id, channel_id)["kind"] != "api":
-            raise ServiceError(404, "Channel not found.")  # Keys belong to API channels.
-        key = new_secret(KEY_PREFIX)
-        item = self.keys.create(org_id, channel_id, name, key[:SHOWN_CHARS], digest_of(key))
-        return ApiKeyCreated(**item, key=key)
-
-    def delete_key(self, org_id: str, channel_id: str, key_id: str) -> None:
-        self.keys.delete(org_id, channel_id, key_id)
-
-    def channel_of_key(self, key: str) -> tuple[str, str] | None:
-        """The organization and API channel a key answers through."""
-        return self.keys.channel_of(digest_of(key))

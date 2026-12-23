@@ -15,6 +15,7 @@ const channels = [
   channel({id: 'w1', kind: 'web', name: 'Docs', instructions: 'Be brief.'}),
   channel({id: 'b1', kind: 'widget', name: 'Shop'}),
   channel({id: 'a1', kind: 'api', name: 'Backend'}),
+  channel({id: 'v1', kind: 'vapi', name: 'Phone'}),
   channel({id: 's1', kind: 'slack', name: 'Support Slack', webhookUrl: 'https://ask.example.com/api/v1/channels/s1/webhook'}),
   channel({id: 'g1', kind: 'gmail', name: 'Help desk', address: 'help@example.org'}),
   channel({id: 't1', kind: 'telegram', name: 'Bot'}),
@@ -41,6 +42,7 @@ it.each([
   ['w1', ['Status', 'Version', 'Name', 'Instructions', 'Appearance', 'Hosted page']],
   ['b1', ['Status', 'Version', 'Name', 'Instructions', 'Appearance', 'Install widget', 'Allowed websites']],
   ['a1', ['Status', 'Version', 'Name', 'Instructions', 'Endpoint', 'API keys']],
+  ['v1', ['Status', 'Version', 'Name', 'Instructions', 'Connection', 'API keys', 'Messages', 'Daily limit', 'Set up in Vapi']],
   ['s1', ['Status', 'Version', 'Name', 'Instructions', 'Set up in Slack', 'Allowed people', 'Credentials', 'Connection test']],
   ['g1', ['Status', 'Version', 'Name', 'Instructions', 'Account', 'Addresses to answer', 'Sender name', 'Allowed senders', 'Credentials', 'Connection test']],
   ['t1', ['Status', 'Version', 'Name', 'Instructions', 'Bot', 'Allowed people', 'Credentials', 'Connection test']],
@@ -52,6 +54,7 @@ it.each([
   ['w1', ['Public title', 'Welcome message']],
   ['b1', ['Widget title', 'Welcome message', 'Allowed websites']],
   ['a1', []],
+  ['v1', ['Greeting', 'While looking something up', 'Answers in 24 hours']],
   ['s1', ['Allowed Slack users']],
   ['g1', ['Your addresses', 'Sender name', 'Allowed senders']],
   ['t1', ['Allowed Telegram users']],
@@ -66,6 +69,7 @@ it.each([
   ['w1', ['General', 'Instructions', 'Appearance', 'Share']],
   ['b1', ['General', 'Instructions', 'Appearance', 'Install']],
   ['a1', ['General', 'Instructions', 'API access']],
+  ['v1', ['General', 'Instructions', 'Vapi']],
   ['s1', ['General', 'Instructions', 'Slack']],
   ['g1', ['General', 'Instructions', 'Gmail']],
   ['t1', ['General', 'Instructions', 'Telegram']],
@@ -168,4 +172,20 @@ it('shows the color picker only for a custom color, on a Web chat and a Widget',
     expect(html).toContain('Custom color');
     expect(html).toMatch(/<input type="color"[^>]*value="#ffd400"/);
   }
+});
+
+it('gives Vapi its address and says what callers hear, and shows no address that cannot work', () => {
+  const page = (fields: Record<string, unknown>) => {
+    useChannels.mockReturnValue({data: [channel({id: 'v1', kind: 'vapi', name: 'Phone', ...fields})], error: undefined, reload: vi.fn()});
+    return render('/channels/v1');
+  };
+  const used = {id: 'k', name: 'Vapi', prefix: 'ab_1', createdAt: '2026-12-12T10:00:00Z', createdBy: null, lastUsedAt: '2026-12-13T10:00:00Z'};
+  expect(page({})).toContain('value="https://ask.example.com/api/v1/vapi"');
+  expect(page({})).toContain('Waiting for the first call');
+  expect(page({keys: [used]})).toContain('Callers get answers now');
+  expect(page({enabled: false, status: 'off'})).toContain('Paused. Callers hear your paused message');
+  const local = page({endpointUrl: null});
+  expect(local).toContain('Set ASKBASE_PUBLIC_URL');
+  expect(local).not.toContain('Custom LLM URL');
+  expect(page({greeting: 'Hello from the shop'}).match(/value="Hello from the shop"/g)).toHaveLength(1);
 });

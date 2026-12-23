@@ -248,7 +248,7 @@ def test_supabase_upgrade_and_rollback_preserve_existing_connectors():
         with pytest.raises(RuntimeError, match="definitions remain"):
             migrate_to(engine, "pg_0006", downgrade=True)
         with engine.connect() as db:
-            assert db.exec_driver_sql("select version_num from alembic_version").scalar() == "pg_0018"
+            assert db.exec_driver_sql("select version_num from alembic_version").scalar() == "pg_0020"
 
 
 def test_remote_upgrade_separates_identity_without_rewriting_pins():
@@ -327,3 +327,62 @@ def test_company_lookup_upgrade_keeps_settings_and_refuses_to_drop_a_frozen_choi
             migrate_to(engine, "pg_0013", downgrade=True)
         with engine.connect() as db:
             assert "lookup_company" in {column["name"] for column in inspect(db).get_columns("tool_settings")}
+
+
+def test_api_key_use_upgrade_keeps_keys_working_and_the_rollback_never_revives_one():
+    from app.core.security import digest_of
+    from app.repositories.channel_repository import ApiKeyRepository, ChannelRepository
+    from app.services.key_service import KeyService
+
+    with isolated_schema(initialize=False) as engine:
+        migrate_to(engine, "pg_0018")
+        with engine.begin() as db:
+            db.exec_driver_sql("""
+                insert into organizations (id,name,created_at,updated_at) values ('a','A','t','t');
+                insert into users (id,email,name,password_hash,created_at) values ('u','u@example.com','U','h','t');
+                insert into channels (id,org_id,kind,name,enabled,config,state,updated_at) values ('c','a','api','API',true,'{}','{}','t');
+                insert into visitor_exchanges (id,org_id,conversation_id,version,question,answer,status,sources,channel_kind,created_at)
+                values ('e','a','e',1,'Q','A','answered','[]','api','t')
+            """)
+            for name in ("old", "leaked"):
+                db.exec_driver_sql("insert into api_keys (id,org_id,channel_id,name,prefix,digest,created_at) "
+                                   "values (%s,'a','c',%s,'ab_',%s,'t')", (name, name, digest_of(name)))
+        migrate(engine)
+        keys = KeyService(ApiKeyRepository(engine), ChannelRepository(engine))
+        listed = {key.id: key for key in keys.list("a")}
+        assert listed["old"].created_by is None and listed["old"].last_used_at is None
+        assert keys.authenticate("old").channel_id == "c"
+        assert {key.id: key.last_used_at for key in keys.list("a")}["old"] is not None
+        keys.revoke("a", "u", "c", "leaked")
+        migrate_to(engine, "pg_0018", downgrade=True)
+        with engine.connect() as db:
+            assert db.exec_driver_sql("select id, digest from api_keys").all() == [("old", digest_of("old"))]
+            assert db.exec_driver_sql("select answer from visitor_exchanges").scalar() == "A"
+        migrate(engine)
+
+
+def test_vapi_upgrade_keeps_conversations_and_the_downgrade_refuses_while_calls_remain():
+    import pytest
+    from sqlalchemy.exc import IntegrityError
+
+    exchange = ("insert into visitor_exchanges (id,org_id,conversation_id,version,question,answer,status,sources,"
+                "channel_kind,created_at) values (%s,'a',%s,1,'Q','A','answered','[]',%s,'t')")
+    with isolated_schema(initialize=False) as engine:
+        migrate_to(engine, "pg_0019")
+        with engine.begin() as db:
+            db.exec_driver_sql("insert into organizations (id,name,created_at,updated_at) values ('a','A','t','t')")
+            db.exec_driver_sql(exchange, ("old", "old", "web"))
+        with pytest.raises(IntegrityError), engine.begin() as db:
+            db.exec_driver_sql(exchange, ("call", "call", "vapi"))
+        migrate(engine)
+        with engine.begin() as db:
+            assert db.exec_driver_sql("select answer, thread_key from visitor_exchanges").all() == [("A", None)]
+            db.exec_driver_sql(exchange, ("call", "call", "vapi"))
+        with pytest.raises(RuntimeError, match="Vapi channels or conversations remain"):
+            migrate_to(engine, "pg_0019", downgrade=True)
+        with engine.begin() as db:
+            db.exec_driver_sql("delete from visitor_exchanges where id = 'call'")
+        migrate_to(engine, "pg_0019", downgrade=True)
+        with engine.connect() as db:
+            assert db.exec_driver_sql("select id from visitor_exchanges").scalars().all() == ["old"]
+        migrate(engine)

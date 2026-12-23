@@ -37,7 +37,7 @@ See the [engineering checklist](PROCESS.md) for code review, testing and verific
    conversations and Qdrant data. Organizations are fully isolated from one another.
 2. **One assistant per organization.** The assistant is settings only: instructions, chat
    model, top-k, source visibility and history retention. It is offered through channels
-   (Web chat, Widget, API, Slack, Gmail and Telegram, as many of each as the organization adds), each with its own
+   (Web chat, Widget, API, Vapi, Slack, Gmail and Telegram, as many of each as the organization adds), each with its own
    name, on/off switch, version and instructions. It does not own knowledge.
 3. **Draft and versions.** Ingestion and experiments happen on the draft. Publishing creates
    an immutable, named version over a new knowledge snapshot. Saving a version as a new version
@@ -73,7 +73,7 @@ See the [engineering checklist](PROCESS.md) for code review, testing and verific
 | Snapshot | An immutable copy of the draft's points and vectors, made by a Publish and numbered by the version it was published as. Versions saved from that version share it. |
 | Channel pin | A channel's `version_pin`: the version it serves, or empty to follow the latest version. PostgreSQL is the only source of truth for what is served. |
 | Assistant | The organization's single answering configuration. |
-| Channel | One way visitors reach the assistant: a row with an id, a kind (Web chat, Widget, API, Slack, Gmail, Telegram), a name that is unique in the organization, its own switch, version pin, instructions and settings. An organization can have several of a kind. |
+| Channel | One way visitors reach the assistant: a row with an id, a kind (Web chat, Widget, API, Vapi, Slack, Gmail, Telegram), a name that is unique in the organization, its own switch, version pin, instructions and settings. An organization can have several of a kind. |
 | Evaluation target | The draft or a specific version that an evaluation run tests. |
 
 ## Workspace interface
@@ -208,7 +208,7 @@ See the [engineering checklist](PROCESS.md) for code review, testing and verific
 
 ## Assistant and delivery
 
-The Channels page replaces the Assistant page. It is a table of the channels the organization has added (Web chat, Widget, API, Slack, Gmail, Telegram),
+The Channels page replaces the Assistant page. It is a table of the channels the organization has added (Web chat, Widget, API, Vapi, Slack, Gmail, Telegram),
 however many there are of a kind: name, kind, status, the version it serves ("Follows latest · Version 8" or "Pinned · Version 7"),
 the date of its most recent retained completed exchange (Last activity), an on/off switch and a row menu (Configure, Change version, Remove). A search box and kind and
 status filters narrow the loaded list without another request; they are kept in the address (`?q=`, `?kind=`, `?status=`), so
@@ -219,14 +219,14 @@ Turning one channel off leaves the others answering.
 A channel's name opens its own page, `/channels/{channel_id}`. The heading and settings fill the main panel like every other page.
 It has a section each for status (the switch), version, name
 and instructions, grouped into tabs below the status, including the sections of its kind: Web chat (appearance and hosted link), Widget (appearance, focus on first open, embed code and allowed websites), API (endpoint,
-keys), Slack (event URL, credentials, allowed people, connection test), Gmail (account, app password, allowed senders,
+keys), Vapi (address, keys, messages, daily limit, setup steps), Slack (event URL, credentials, allowed people, connection test), Gmail (account, app password, allowed senders,
 connection test) and Telegram (bot link, allowed people, token, connection test). Owners and admins can rotate secrets with `PUT /channels/{channel_id}/credentials`.
 For Slack, supply `bot_token` and `signing_secret` for the same app. Check the token with `auth.test`. The next signed
 event verifies the signing secret. For Gmail, supply `app_password` for the existing address. Test both logins
 and keep the mailbox cursor. For Telegram, supply `bot_token` for the same bot; a token of another bot is refused. Store replacements encrypted only after validation and never return them. Each section
 that has something to save has its own Save button and keeps its own unsaved edits and errors, so saving one never resets
 another. An id that is not in the organization's channels, including another organization's, shows "Channel not found".
-**Add channel** opens a right-side drawer with a fixed header and actions. Choose a kind, then enter a name (Web chat, Widget, API)
+**Add channel** opens a right-side drawer with a fixed header and actions. Choose a kind, then enter a name (Web chat, Widget, API, Vapi)
 or a name and credentials (Slack, Gmail, Telegram) in the same drawer. Going back or closing clears the form. Channel
 settings and answer settings save independently, and neither resets the other's pending edits.
 The Answer settings drawer holds the instructions, answer model, passages per search, source
@@ -280,7 +280,10 @@ One LangChain `create_agent` loop on LangGraph serves every channel and evaluati
   the widget with a framing policy that allows its own origin and the saved websites.
   Its launcher uses accessible open and close icons.
 - The assistant's `show_sources` setting controls public citations, inline source markers and the source list under Slack, email and Telegram replies. Internal chat and visitor history retain their sources.
-- API keys belong to one API channel of one organization, are shown once, and are stored as digests. A key answers only through its own channel (its switch, its version, its instructions); removing the channel deletes its keys.
+- API keys belong to one API or Vapi channel of one organization, are shown once, and are stored as digests. A key answers only through its own channel (its switch, its version, its instructions) and is never a sign-in for the workspace.
+- Settings → API keys lists every key of the organization for owners and admins: name, channel, creator and last use (recorded at most every five minutes). Creating a key here asks for its channel; the channel's own page shows the same keys.
+- Revoking a key stops it at once and keeps its record with who revoked it and when. History names the key that asked. Removing a channel deletes its keys and their records.
+- A key keeps working after its creator leaves the organization. Removing someone tells an admin how many working keys they created.
 - The response endpoint returns the answer, answer status, citations and the version number.
 - The separate AskBase website hosts public guides and API examples. Key creation and
   organization-specific snippets remain in Channels.
@@ -308,7 +311,9 @@ One LangChain `create_agent` loop on LangGraph serves every channel and evaluati
   Legacy snippets resolve to their migrated Widget here too. Disabled and unavailable IDs return empty settings.
   Embedding restrictions govern browser framing. Public channels do not authenticate visitors.
 - API keys are `ab_` plus random characters; only a SHA-256 digest and the first ten characters
-  are stored. Visitors and keys are rate limited in Redis (`VISITOR_RATE_LIMIT` questions per
+  are stored. Revoking replaces the digest, so the key can never match again. `KeyService.authenticate` is the only code
+  that turns a key into access (`KeyAccess`: organization, key and channel), and `key_for(kind)` is the only dependency routes use.
+  A key of another channel kind gets 403. Visitors and keys are rate limited in Redis (`VISITOR_RATE_LIMIT` questions per
   minute, default 20), per caller address or per key.
 
 The AgentDock event contract carries ordered lifecycle events. The server filters activity before assigning sequence numbers.
@@ -482,8 +487,8 @@ through one API key.
 
 ## Channels
 
-Status: the Channels page, the Web chat, Widget, API, Slack, Gmail and Telegram channels, their per-channel switches and
-the delivery pipeline are built (see Assistant and delivery, Delivery pipeline, Slack, Gmail and Telegram below).
+Status: the Channels page, the Web chat, Widget, API, Vapi, Slack, Gmail and Telegram channels, their per-channel switches and
+the delivery pipeline are built (see Assistant and delivery, Delivery pipeline, Slack, Gmail, Telegram and Vapi below).
 Slack, Gmail and Telegram are the only push channels; every other channel in the priority list is direction only. The
 hard rules in `AGENTS.md` apply to all of them. A channel is a delivery door for the one
 assistant. It is not a second agent.
@@ -494,12 +499,12 @@ adds a channel layer on top of the existing visitor pipeline.
 
 The page lists the channels an organization has added, as many of a kind as it needs, each with
 its own name (unique in the organization, up to 80 characters). New organizations start with Web
-chat and API, both off. **Add channel** adds one of any kind: Web chat, Widget and API are added with a name
+chat and API, both off. **Add channel** adds one of any kind: Web chat, Widget, API and Vapi are added with a name
 (`POST /channels` with `{kind, name}`, off with default settings); Slack, Gmail and Telegram are added by
 connecting them with a name and their credentials (`POST /channels/slack`, `POST /channels/gmail`, `POST /channels/telegram`).
 A channel is changed, tested and removed by its id (`PATCH`, `POST …/test`, `DELETE
 /channels/{channel_id}`). **Remove channel** deletes the row with its settings and credentials after
-a confirmation, and removing an API channel also revokes its keys. A removed channel stops
+a confirmation, and removing an API or Vapi channel also revokes its keys. A removed channel stops
 answering at once, and a message it had queued is never answered or sent. Conversation history keeps
 its conversations and the kind of the channel, and shows them as removed. Statuses are Live, Off and
 Needs attention.
@@ -688,6 +693,27 @@ goes through `tools/outbound.py`, and errors name only the cause.
 - **Test connection** reports the bot's username. A rejected token, another program reading the same bot, or an unreachable
   server records `state.last_error` and the row shows Needs attention until a later check or test succeeds.
 
+### Vapi
+
+Vapi runs a phone call: it listens, speaks and keeps the line. AskBase is its Custom LLM and answers one turn at a time at
+`POST /api/v1/vapi/chat/completions`, with the channel's own key. The channel page shows the address once
+`ASKBASE_PUBLIC_URL` is set. Only `schemas/vapi.py` knows Vapi's field names.
+
+- **What is read.** The caller's words since the last real answer, joined, and `call.id`. Everything else Vapi sends (phone
+  numbers, its own prompt and tools, live call addresses) is dropped and never saved or logged. Earlier turns come from
+  AskBase's own history, matched by the call id within the channel, never from the request.
+- **What is said.** The answer without citation markers, Markdown, links or anything Vapi would obey as markup. Conversations keeps the answer as written.
+- **Always a reply.** Vapi ends a call on an HTTP error, so once the key is accepted every outcome is a 200 with speech. A bad key is a 401, and an unreadable or larger than 2 MiB body is refused.
+- **Allowed fixed text.** An admin can edit all three. *Paused*: the channel is off or has no version, so nothing may be read or
+  asked. *Trouble*: an answer failed, took too long or reached a limit. *Waiting*: said once after 2.5 seconds, before the model's
+  reply and never instead of it. A silent phone line sounds broken, and there is no other way to show an error in speech.
+- **Pause.** The switch. The next turn hears the paused message with no model call, no search and no saved row, and so does a turn that was being answered.
+- **Time.** An answer has 18 seconds, under Vapi's own default of 20. A tool that runs longer keeps its slot until it ends and its result is dropped. A caller who hangs up or interrupts ends the turn.
+- **Limits.** The visitor limit per call, five times that per channel, and a daily limit per channel (1,000 answers in 24 hours by default, blank for none). `VOICE_CONCURRENCY` slots are separate from chat, and one channel uses at most half.
+- **Tools.** The version's knowledge, page reading, search and news, and operations that only read. Nothing that changes data is offered, because a misheard word would be written.
+- **Prompt.** `tools/phone_prompt.md`, on phone channels only: short sentences for the ear, one question at a time, and no claim of having done something. The saved greeting is passed on as how the call opened.
+- **Problems.** A provider error, a time-out or a reached daily limit marks the channel Needs attention until the next good answer.
+
 ### Channel priority
 
 Priority reflects business value against build and approval effort.
@@ -702,7 +728,7 @@ Priority reflects business value against build and approval effort.
 | 4 | Discord | Community | Cheap once the adapter exists. Good for communities and developer support. |
 | 4 | SMS | Messaging | Provider-dependent and costly per message. Plain text only. |
 | 5 | Facebook Messenger, Instagram DMs | Social | Review and policy overhead. Consider after demand appears. |
-| 5 | Voice and phone | Voice | Different pipeline (speech in and out). Out of scope until text channels are solid. |
+| 5 | Voice and phone (Vapi built) | Voice | Vapi handles speech and the phone line, and AskBase writes the answers. Speech in AskBase itself stays out of scope. |
 | 5 | Helpdesk tools (Zendesk, Intercom, Freshdesk) | Business | Inbound tickets or a bridge to existing support teams. |
 
 Business-specific channels are Email, WhatsApp, Slack, Microsoft Teams, SMS and helpdesk
@@ -829,7 +855,7 @@ Indexing, embeddings, question generation, grading and visitor ratings are not t
 - Visitors can give feedback, and unanswered questions are flagged.
 - Every visitor answer (hosted page, widget, response endpoint) is stored as one
   `visitor_exchanges` row: question, answer, status, the version that answered, its channel
-  (`web`, `widget`, `api`, `slack`, `gmail` or `telegram`), the sources (document, file, page, passage; no passage text) and
+  (`web`, `widget`, `api`, `vapi`, `slack`, `gmail` or `telegram`), the sources (document, file, page, passage; no passage text) and
   nothing about the visitor except the sender id of a push channel, which is never returned. The response
   carries the row's `id`; `POST /api/v1/public/channels/{channel_id}/answers/{id}/feedback` and
   `POST /api/v1/responses/{id}/feedback` (with a key) set a thumbs up or down, and rating again

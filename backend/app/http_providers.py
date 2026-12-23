@@ -1,7 +1,7 @@
 """FastAPI owns request-scoped controller construction and caches each provider per request."""
 from typing import Annotated
 
-from fastapi import Depends, Request
+from fastapi import Depends, Header, Request
 
 from app.composition import ApiServices
 from app.controllers.assistant_controller import AssistantController
@@ -18,10 +18,14 @@ from app.controllers.version_controller import VersionController
 from app.controllers.session_controller import SessionController
 from app.controllers.settings_controller import SettingsController
 from app.controllers.source_controller import SourceController
+from app.controllers.vapi_controller import VapiController
 from app.controllers.visitor_controller import VisitorController
 from app.core.config import Settings
+from app.core.errors import ServiceError
 from app.core.visitor_updates import VisitorUpdates
+from app.schemas.channels import ChannelKind
 from app.services.dashboard_service import DashboardService
+from app.services.key_service import KeyAccess, KeyService
 from app.services.observability_service import ObservabilityService
 from app.services.release_service import ReleaseService
 from app.services.tool_service import ToolService
@@ -49,6 +53,14 @@ async def get_tools(api: Api) -> ToolService:
 
 async def get_observability(api: Api) -> ObservabilityService:
     return api.shared.observability
+
+
+async def get_vapi_controller(api: Api) -> VapiController:
+    return VapiController(api.visitors, api.channels, api.visitor_limit, api.daily_limit, api.call_pool)
+
+
+async def get_keys(api: Api) -> KeyService:
+    return api.keys
 
 
 async def get_releases(api: Api) -> ReleaseService:
@@ -122,6 +134,8 @@ async def get_visitor_controller(api: Api) -> VisitorController:
 ConfigDep = Annotated[Settings, Depends(get_config)]
 VisitorUpdatesDep = Annotated[VisitorUpdates, Depends(get_visitor_updates)]
 ObservabilityDep = Annotated[ObservabilityService, Depends(get_observability)]
+VapiControllerDep = Annotated[VapiController, Depends(get_vapi_controller)]
+KeysDep = Annotated[KeyService, Depends(get_keys)]
 ReleasesDep = Annotated[ReleaseService, Depends(get_releases)]
 ToolsDep = Annotated[ToolService, Depends(get_tools)]
 AssistantControllerDep = Annotated[AssistantController, Depends(get_assistant_controller)]
@@ -140,3 +154,22 @@ SessionControllerDep = Annotated[SessionController, Depends(get_session_controll
 SettingsControllerDep = Annotated[SettingsController, Depends(get_settings_controller)]
 SourceControllerDep = Annotated[SourceController, Depends(get_source_controller)]
 VisitorControllerDep = Annotated[VisitorController, Depends(get_visitor_controller)]
+
+
+def key_for(kind: ChannelKind):
+    def resolve(keys: KeysDep, authorization: Annotated[str | None, Header()] = None) -> KeyAccess:
+        """The channel an API key belongs to, or a refusal. Every route that takes a key depends on this and says which
+        kind of channel it serves. No route takes both a key and a signed-in user."""
+        scheme, _, key = (authorization or "").partition(" ")
+        if scheme.lower() != "bearer" or not key.strip():
+            raise ServiceError(401, "Send your API key as: Authorization: Bearer <key>.")
+        access = keys.authenticate(key.strip())
+        if access.channel_kind != kind:
+            raise ServiceError(403, "This key belongs to a different kind of channel.")
+        return access
+
+    return resolve
+
+
+VapiKeyDep = Annotated[KeyAccess, Depends(key_for("vapi"))]
+ApiKeyDep = Annotated[KeyAccess, Depends(key_for("api"))]

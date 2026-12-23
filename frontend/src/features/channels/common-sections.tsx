@@ -14,6 +14,12 @@ import {useSectionSave} from './use-section-save';
 import {channelStatus, channelVersion} from './status';
 import {useChannelToggle} from './use-channel-toggle';
 
+function statusText(channel: Channel): string {
+  if (channel.kind !== 'vapi') return channel.enabled ? 'On. People can use this channel now.' : 'Off. Nobody can use this channel until it is turned on.';
+  if (!channel.enabled) return 'Paused. Callers hear your paused message, and no answer is written.';
+  return channel.keys.some((key) => key.lastUsedAt) ? 'On. Callers get answers now.' : 'On. Waiting for the first call.';
+}
+
 /** The switch. It acts at once and saves nothing else. A channel needs a version to be turned on. */
 export function StatusSection({channel, onChanged}: {channel: Channel; onChanged: (channel: Channel) => void}) {
   const {pending, failure, toggle} = useChannelToggle(onChanged);
@@ -27,7 +33,7 @@ export function StatusSection({channel, onChanged}: {channel: Channel; onChanged
         <p className="min-w-0 flex-1 basis-56 text-sm text-muted">
           {blocked
             ? <><Link to="/versions" className="text-link">Publish a version</Link> before turning this channel on.</>
-            : channel.enabled ? 'On. People can use this channel now.' : 'Off. Nobody can use this channel until it is turned on.'}
+            : statusText(channel)}
         </p>
         <Switch
           checked={channel.enabled}

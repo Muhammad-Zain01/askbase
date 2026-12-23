@@ -34,6 +34,8 @@ class Settings:
     web_rate_limit: int = 20
     worker_concurrency: int = 4
     chat_concurrency: int = 16
+    # Phone calls have their own slots, so a busy line cannot block web chat. One channel uses at most half of them.
+    voice_concurrency: int = 16
     # How many days visitor questions and answers are kept, for a new organization.
     history_retention_days: int = 90
     frontend_dir: Path = Path(__file__).resolve().parents[3] / "frontend" / "dist"
@@ -90,6 +92,7 @@ class Settings:
             web_rate_limit=positive_int("WEB_RATE_LIMIT", cls.web_rate_limit),
             worker_concurrency=positive_int("WORKER_CONCURRENCY", cls.worker_concurrency),
             chat_concurrency=positive_int("CHAT_CONCURRENCY", cls.chat_concurrency),
+            voice_concurrency=positive_int("VOICE_CONCURRENCY", cls.voice_concurrency),
             visitor_rate_limit=positive_int("VISITOR_RATE_LIMIT", cls.visitor_rate_limit),
             history_retention_days=positive_int("HISTORY_RETENTION_DAYS", cls.history_retention_days),
             session_days=positive_int("SESSION_DAYS", cls.session_days),

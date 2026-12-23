@@ -205,7 +205,8 @@ The reply a person reads is the model's. Server code checks it. It does not writ
       intent label that picks one. This covers greetings, thanks, clarifications, "what can
       you do" and "not found". Search the diff for string literals that reach `answer`.
 - [ ] **Allowed fixed text.** Only errors, safety notices (`CHANGE_UNCONFIRMED`) and
-      `NO_ANSWER` for a reply that cannot be shown. A new one needs its reason in
+      `NO_ANSWER` for a reply that cannot be shown, and on phone calls the paused, trouble and
+      waiting messages ([why](SPEC.md#vapi)). A new one needs its reason in
       [SPEC.md](SPEC.md) and in the change summary.
 - [ ] **No silent overrides.** List every branch that drops, rewrites or reroutes a
       question or reply. Each needs a test and a stated reason. Prompt wording must not

@@ -26,7 +26,7 @@ const StepSchema = z.object({
 }));
 
 /** The kind of door a visitor's question came through. Matches `channels` kinds on the backend and outlives the channel. */
-const ChannelSchema = z.enum(['web', 'widget', 'api', 'slack', 'gmail', 'telegram']);
+const ChannelSchema = z.enum(['web', 'widget', 'api', 'vapi', 'slack', 'gmail', 'telegram']);
 export type VisitorChannel = z.infer<typeof ChannelSchema>;
 
 const ExchangeSchema = z
@@ -37,6 +37,8 @@ const ExchangeSchema = z
     // Null once the channel is removed; the kind stays.
     channel_id: z.string().nullable(),
     channel_name: z.string().nullable(),
+    // The API key that asked. Null for people, and once its record is gone.
+    key_name: z.string().nullish(),
     version: z.number().int().positive(),
     question: z.string(),
     answer: z.string(),
@@ -54,6 +56,7 @@ const ExchangeSchema = z
     channelKind: row.channel_kind,
     channelId: row.channel_id,
     channelName: row.channel_name,
+    keyName: row.key_name ?? null,
     /** The version that answered. */
     version: row.version,
     question: row.question,
