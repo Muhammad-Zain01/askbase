@@ -66,7 +66,7 @@ Draft chat follows those switches. A published version uses only the web and API
 | --- | --- |
 | **Dashboard** | See the version each enabled channel serves, daily visitor activity, unanswered questions and feedback. Owners and admins can also review usage and spend. |
 | **Versions** | Work on a private draft, publish a fixed copy and pin a channel to an earlier one when needed. |
-| **Channels** | Turn on a hosted chat page, a website widget, OpenAI-compatible Chat Completions and Responses for text, and Slack and Gmail for allowed people, each with its own switch. |
+| **Channels** | Turn on a hosted chat page, a website widget, OpenAI-compatible Chat Completions and Responses for text, and Slack, Gmail and Telegram for allowed people, each with its own switch. |
 | **Visitor history** | Review conversations and feedback, and turn questions into test cases. |
 | **Teams** | Each organization has its own sources, settings and member roles. |
 | **Models** | Choose OpenAI, Anthropic, Gemini or OpenRouter for chat. Configure indexing and evaluation models separately. |

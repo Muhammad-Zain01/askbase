@@ -37,7 +37,7 @@ See the [engineering checklist](PROCESS.md) for code review, testing and verific
    conversations and Qdrant data. Organizations are fully isolated from one another.
 2. **One assistant per organization.** The assistant is settings only: instructions, chat
    model, top-k, source visibility and history retention. It is offered through channels
-   (Web chat, Widget, API, Slack and Gmail, as many of each as the organization adds), each with its own
+   (Web chat, Widget, API, Slack, Gmail and Telegram, as many of each as the organization adds), each with its own
    name, on/off switch, version and instructions. It does not own knowledge.
 3. **Draft and versions.** Ingestion and experiments happen on the draft. Publishing creates
    an immutable, named version over a new knowledge snapshot. Saving a version as a new version
@@ -73,7 +73,7 @@ See the [engineering checklist](PROCESS.md) for code review, testing and verific
 | Snapshot | An immutable copy of the draft's points and vectors, made by a Publish and numbered by the version it was published as. Versions saved from that version share it. |
 | Channel pin | A channel's `version_pin`: the version it serves, or empty to follow the latest version. PostgreSQL is the only source of truth for what is served. |
 | Assistant | The organization's single answering configuration. |
-| Channel | One way visitors reach the assistant: a row with an id, a kind (Web chat, Widget, API, Slack, Gmail), a name that is unique in the organization, its own switch, version pin, instructions and settings. An organization can have several of a kind. |
+| Channel | One way visitors reach the assistant: a row with an id, a kind (Web chat, Widget, API, Slack, Gmail, Telegram), a name that is unique in the organization, its own switch, version pin, instructions and settings. An organization can have several of a kind. |
 | Evaluation target | The draft or a specific version that an evaluation run tests. |
 
 ## Workspace interface
@@ -201,7 +201,7 @@ See the [engineering checklist](PROCESS.md) for code review, testing and verific
 
 ## Assistant and delivery
 
-The Channels page replaces the Assistant page. It is a table of the channels the organization has added (Web chat, Widget, API, Slack, Gmail),
+The Channels page replaces the Assistant page. It is a table of the channels the organization has added (Web chat, Widget, API, Slack, Gmail, Telegram),
 however many there are of a kind: name, kind, status, the version it serves ("Follows latest · Version 8" or "Pinned · Version 7"),
 the date of its most recent retained completed exchange (Last activity), an on/off switch and a row menu (Configure, Change version, Remove). A search box and kind and
 status filters narrow the loaded list without another request; they are kept in the address (`?q=`, `?kind=`, `?status=`), so
@@ -212,15 +212,15 @@ Turning one channel off leaves the others answering.
 A channel's name opens its own page, `/channels/{channel_id}`. The heading and settings fill the main panel like every other page.
 It has a section each for status (the switch), version, name
 and instructions, grouped into tabs below the status, including the sections of its kind: Web chat (appearance and hosted link), Widget (appearance, focus on first open, embed code and allowed websites), API (endpoint,
-keys), Slack (event URL, credentials, allowed people, connection test) and Gmail (account, app password, allowed senders,
-connection test). Owners and admins can rotate secrets with `PUT /channels/{channel_id}/credentials`.
+keys), Slack (event URL, credentials, allowed people, connection test), Gmail (account, app password, allowed senders,
+connection test) and Telegram (bot link, allowed people, token, connection test). Owners and admins can rotate secrets with `PUT /channels/{channel_id}/credentials`.
 For Slack, supply `bot_token` and `signing_secret` for the same app. Check the token with `auth.test`. The next signed
 event verifies the signing secret. For Gmail, supply `app_password` for the existing address. Test both logins
-and keep the mailbox cursor. Store replacements encrypted only after validation and never return them. Each section
+and keep the mailbox cursor. For Telegram, supply `bot_token` for the same bot; a token of another bot is refused. Store replacements encrypted only after validation and never return them. Each section
 that has something to save has its own Save button and keeps its own unsaved edits and errors, so saving one never resets
 another. An id that is not in the organization's channels, including another organization's, shows "Channel not found".
 **Add channel** opens a right-side drawer with a fixed header and actions. Choose a kind, then enter a name (Web chat, Widget, API)
-or a name and credentials (Slack, Gmail) in the same drawer. Going back or closing clears the form. Channel
+or a name and credentials (Slack, Gmail, Telegram) in the same drawer. Going back or closing clears the form. Channel
 settings and answer settings save independently, and neither resets the other's pending edits.
 The Answer settings drawer holds the instructions, answer model, passages per search, source
 visibility and visitor history retention, and shows the saved Draft turn. Answer changes apply
@@ -260,7 +260,7 @@ One LangChain `create_agent` loop on LangGraph serves every channel and evaluati
   required true or false has no form, and an unknown name keeps the reply without one. Submitting sends an ordinary
   message with one `Label: value` line per filled field, under the same limits, history and tool checks as a typed one.
   The visitor can type instead, and the form goes away with the next message. A message that fails keeps the entered
-  values. Slack, Gmail, the API and workspace chat ask in text only.
+  values. Slack, Gmail, Telegram, the API and workspace chat ask in text only.
 - Upgrading creates a Widget for every original combined channel, even when only the installation could frame it.
   Copy its switch, instructions, version pin and origins. Keep the original hosted ID and existing history.
   An old embed address resolves only to its migrated widget, independent of whether the original page still exists.
@@ -272,7 +272,7 @@ One LangChain `create_agent` loop on LangGraph serves every channel and evaluati
   Users can add and remove fields, including the last saved address. The backend serves
   the widget with a framing policy that allows its own origin and the saved websites.
   Its launcher uses accessible open and close icons.
-- The assistant's `show_sources` setting controls public citations, inline source markers and the source list under Slack and email replies. Internal chat and visitor history retain their sources.
+- The assistant's `show_sources` setting controls public citations, inline source markers and the source list under Slack, email and Telegram replies. Internal chat and visitor history retain their sources.
 - API keys belong to one API channel of one organization, are shown once, and are stored as digests. A key answers only through its own channel (its switch, its version, its instructions); removing the channel deletes its keys.
 - The response endpoint returns the answer, answer status, citations and the version number.
 - The separate AskBase website hosts public guides and API examples. Key creation and
@@ -416,9 +416,9 @@ Each connection has its own optional Allowed websites switch. New connections de
 
 ## Channels
 
-Status: the Channels page, the Web chat, Widget, API, Slack and Gmail channels, their per-channel switches and
-the delivery pipeline are built (see Assistant and delivery, Delivery pipeline, Slack and Gmail below).
-Slack and Gmail are the only push channels; every other channel in the priority list is direction only. The
+Status: the Channels page, the Web chat, Widget, API, Slack, Gmail and Telegram channels, their per-channel switches and
+the delivery pipeline are built (see Assistant and delivery, Delivery pipeline, Slack, Gmail and Telegram below).
+Slack, Gmail and Telegram are the only push channels; every other channel in the priority list is direction only. The
 hard rules in `AGENTS.md` apply to all of them. A channel is a delivery door for the one
 assistant. It is not a second agent.
 
@@ -429,8 +429,8 @@ adds a channel layer on top of the existing visitor pipeline.
 The page lists the channels an organization has added, as many of a kind as it needs, each with
 its own name (unique in the organization, up to 80 characters). New organizations start with Web
 chat and API, both off. **Add channel** adds one of any kind: Web chat, Widget and API are added with a name
-(`POST /channels` with `{kind, name}`, off with default settings); Slack and Gmail are added by
-connecting them with a name and their credentials (`POST /channels/slack`, `POST /channels/gmail`).
+(`POST /channels` with `{kind, name}`, off with default settings); Slack, Gmail and Telegram are added by
+connecting them with a name and their credentials (`POST /channels/slack`, `POST /channels/gmail`, `POST /channels/telegram`).
 A channel is changed, tested and removed by its id (`PATCH`, `POST …/test`, `DELETE
 /channels/{channel_id}`). **Remove channel** deletes the row with its settings and credentials after
 a confirmation, and removing an API channel also revokes its keys. A removed channel stops
@@ -450,14 +450,14 @@ Needs attention.
   questions. There is no channel-specific evaluation.
 - **One assistant, many connections.** An organization can connect several channels to its
   single assistant, including several of one kind (two Slack workspaces, two mailboxes). A Gmail
-  address can be connected to one channel of an organization only.
+  address or a Telegram bot can be connected to one channel of an organization only.
 - **Asynchronous by default.** Webhooks acknowledge quickly. The worker generates and sends
   the reply with at-most-once delivery per inbound message.
 - **Conversation identity per channel.** An email thread, Slack thread, chat ID or phone
   number maps to a conversation and to the existing follow-up chain (previous exchange ID,
   at most four ancestors).
-- **Per-channel formatting.** Replies fit the channel: plain short text for WhatsApp and SMS,
-  markdown for Slack, Discord and Telegram, threaded text with quoted context for email.
+- **Per-channel formatting.** Replies fit the channel: plain short text for Telegram, WhatsApp and SMS,
+  markdown for Slack and Discord, threaded text with quoted context for email.
 - **Authenticity and abuse limits.** Verify webhook signatures or poll authenticated APIs.
   Rate limit per sender as well as per organization.
 - **Credentials.** Channel tokens are encrypted per organization and shown once, like provider
@@ -581,13 +581,43 @@ standard library (`imaplib`, `smtplib`, `email`) with certificate checks.
   or test succeeds; errors name only the cause (wrong app password, unreachable, refused), never
   provider text.
 
+### Telegram
+
+Telegram answers private messages to a bot. AskBase connects out to `api.telegram.org`, so it needs no public address and
+works on a local installation. A person creates a bot with @BotFather and connects it with a name, the bot token and,
+optionally, the people the assistant may answer (`POST /channels/telegram`). Connecting asks Telegram which bot the token
+belongs to, stores `bot_id` and `username` in `config` and the token encrypted with `ProviderRepository.encrypt`
+(write-only, never returned, logged or shown again), and starts after the newest message, so earlier ones are never
+answered. A bot is connected to one Telegram channel of an organization only. A bot that already has a webhook belongs to
+another service: it is refused and its webhook is never removed. The token is part of every request address, so every call
+goes through `tools/outbound.py`, and errors name only the cause.
+
+- **Polling.** The worker's chat thread (`poll_chats`) reads every enabled Telegram channel all the time, up to eight at
+  once and one check per channel. Telegram holds each check open for up to 5 seconds. A check takes no organization lock;
+  the unique event id (`<chat id>:<message id>`) keeps a message from being stored twice. A check that fails waits 30
+  seconds. The cursor (`{offset, read_at}` in `state.cursor`) is saved after each message, and state is written only when
+  it changes. An offset without an update for six days is dropped, because Telegram restarts its ids after a week.
+- **Who is answered.** Text messages in private chats. Groups, channels, edits, media, voice messages, bots and messages
+  more than an hour old are ignored, stored nowhere and sent no reply. The allow list is optional: numeric user ids and
+  `@usernames`, compared in lowercase. A username can change hands; a user id cannot. History keeps the id.
+- **Threads.** A chat is one conversation, and a topic in it is its own.
+- **Starting a chat.** The Start button sends `/start`. The model writes that reply too, and a payload in the link is dropped.
+- **Typing.** While the answer is written the bot shows that it is typing, about every four seconds. A failure to show it
+  changes nothing.
+- **Replies** are plain text without link previews, with citations as a numbered list while sources are shown. A reply over
+  4,000 UTF-16 units is sent in parts, broken at a paragraph, line or word. A part that fails ends the reply, and nothing is
+  sent twice. A reply Telegram refuses for one person, for example someone who blocked the bot, fails that delivery and
+  does not mark the channel.
+- **Test connection** reports the bot's username. A rejected token, another program reading the same bot, or an unreachable
+  server records `state.last_error` and the row shows Needs attention until a later check or test succeeds.
+
 ### Channel priority
 
 Priority reflects business value against build and approval effort.
 
 | Priority | Channel | Type | Why |
 |---|---|---|---|
-| 1 | Telegram | Messaging | Simplest bot API, no business approval. Proves the adapter design. |
+| 1 | Telegram (built) | Messaging | Simplest bot API, no business approval. Private chats only; groups come later. |
 | 1 | Slack (built) | Team chat | Internal helpdesk, IT, HR and sales enablement. Common first business use. |
 | 2 | Email (Gmail built) | Business | Highest business value: support and sales inboxes. Gmail replies automatically to allowed, authenticated senders, with loop protection. Other mail hosts and draft-and-approve come later. |
 | 3 | WhatsApp | Business | Where many customers are, but needs Meta business verification, message templates and the 24-hour reply window. Use the Meta Cloud API or a provider such as Twilio. |
@@ -696,7 +726,7 @@ spend. Unpriced local observations do not establish that infrastructure is free.
 - Visitors can give feedback, and unanswered questions are flagged.
 - Every visitor answer (hosted page, widget, response endpoint) is stored as one
   `visitor_exchanges` row: question, answer, status, the version that answered, its channel
-  (`web`, `api`, `slack` or `gmail`), the sources (document, file, page, passage; no passage text) and
+  (`web`, `widget`, `api`, `slack`, `gmail` or `telegram`), the sources (document, file, page, passage; no passage text) and
   nothing about the visitor except the sender id of a push channel, which is never returned. The response
   carries the row's `id`; `POST /api/v1/public/channels/{channel_id}/answers/{id}/feedback` and
   `POST /api/v1/responses/{id}/feedback` (with a key) set a thumbs up or down, and rating again

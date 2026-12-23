@@ -214,7 +214,7 @@ transcript is addressed by conversation ID and shows visitor bubbles on the righ
 `visitor_exchanges.steps`, independent of what the visitor may see, and `sources[].step` points at the call that first found the source.
 `ExchangeSteps` shows them in order; reading follows `workspace_activity`. Never send `steps` to a visitor.
 The model keeps citing `[n]` because `answer_response` checks it. Chats and Conversations remove the markers with `withoutMarkers`; evaluations,
-stored answers, the API, Slack and Gmail keep them.
+stored answers, the API, Slack, Gmail and Telegram keep them.
 Source buttons load passage text from the exchange's recorded version: `VersionService` maps it to its snapshot and `VectorRepository` reads that.
 Hold the version read lock through the passage lookup. Keep web and tool citations separate from indexed passages.
 The visible Use as a test action opens the evaluation question drawer for a completed exchange.
@@ -250,12 +250,12 @@ and Remove; Add channel uses one right-side drawer for the picker and all five s
 then tabs (General, Instructions, Appearance for web and widget, and the kind's own tab) through `SettingsTabs`, with every
 panel kept mounted. Sections are the common ones (version, name, instructions) and the kind's own (`features/channels/kinds/`), each a `ChannelSection`
 or `ChannelPanel` with its own save, error and unsaved edits, so saving one never resets another. Keep the newest saved row when responses arrive out of order.
-Last activity uses the latest retained completed exchange. Slack and Gmail rotate write-only secrets through
-`PUT /channels/{channel_id}/credentials` after testing, preserving the channel and mailbox cursor. It reads the channel from
+Last activity uses the latest retained completed exchange. Slack, Gmail and Telegram rotate write-only secrets through
+`PUT /channels/{channel_id}/credentials` after testing, preserving the channel and its cursor. It reads the channel from
 the organization's own `useChannels` list, so an unknown or another organization's id is "not found"; table links hand
-over their query string in router state so Back keeps the filters. Slack and Gmail marks are local SVGs in `src/ui/icons/`.
+over their query string in router state so Back keeps the filters. Slack, Gmail and Telegram marks are local SVGs in `src/ui/icons/`.
 Channels are rows with ids, as many of a kind (Web chat, Widget, API,
-Slack, Gmail) as the organization adds: a `channels` row holds a name that is unique in the organization, `instructions`,
+Slack, Gmail, Telegram) as the organization adds: a `channels` row holds a name that is unique in the organization, `instructions`,
 `enabled` and `config`; `assistants` keeps answer settings only. Everything addresses a channel by its id, never by its kind.
 A channel serves only while enabled, and `VisitorService.open(org, channel_id)` is the one gate;
 `ChannelService.resolve_version(org, channel_id)` is the only code that turns a channel into a version number
@@ -302,16 +302,24 @@ signing secret are write-only and encrypted with `ProviderRepository.encrypt`. I
 `ChannelService.record` keeps `state.last_error` for the Needs attention status. Browser journey E3-E covers it with a local fake Slack.
 Gmail (`channels/gmail.py`, registered in `channel_adapters()`) uses the standard library only (`imaplib`, `smtplib`, `email`) against
 `imap.gmail.com:993` and `smtp.gmail.com:465`; hosts and ports are constructor arguments that only tests change. Adapters split into
-`WebhookAdapter` (Slack) and `MailboxAdapter` (`fetch(credentials, cursor)`); `ChannelAdapter` keeps `test` and `send(..., reply=)`.
+`WebhookAdapter` (Slack) and `PolledAdapter` (Gmail and Telegram, `fetch(credentials, cursor)`); `ChannelAdapter` keeps `test` and `send(..., reply=)`.
 A Gmail channel exists only once connected (`POST /channels/gmail` with a name, `POST /channels/{channel_id}/test`; the address is in
 `config`, the app password encrypted with `ProviderRepository.encrypt`). An address is connected to one Gmail channel of an organization,
-checked under the organization's write lock. The worker's `poll_mailboxes` thread calls `ChannelService.check_mailbox(org, channel_id)` for each enabled
+checked under the organization's write lock. The worker's `poll_mailboxes` thread calls `ChannelService.check(org, channel_id)` for each enabled
 Gmail channel about every 60 seconds under the `channels` lock without blocking. The cursor lives in `state.cursor` and is saved after each message;
 the Message-ID is the dedupe key and reply headers travel in `channel_deliveries.reply`. Mail is answered when the optional allow list is empty or matches, it is not
 automated, not from the bot, and Gmail's `Authentication-Results` shows DMARC or aligned DKIM pass. `config.answer_addresses` (optional)
 limits it to mail with one of those addresses in To or Cc and replies from that address, and `config.sender_name` is the name shown beside it; `ChannelService.receive` applies both.
 The model writes the source list under a Slack or email reply, so `channel_formatting` asks for it only while `show_sources` is on. Tests use the fake IMAP/SMTP server in
-`backend/tests/gmail_fixture.py` and never reach Google. Browser journey E3-F covers it. E3-H exercises both push channels through the worker.
+`backend/tests/gmail_fixture.py` and never reach Google. Browser journey E3-F covers it. E3-H exercises every push channel through the worker.
+Telegram (`channels/telegram.py`, registered in `channel_adapters()`) long polls the Bot API through `tools/outbound.py`; its base URL and clock are
+constructor arguments that only tests change. The token is part of the URL, so never call Telegram any other way or put a URL in an error or a log.
+A channel exists only once connected (`POST /channels/telegram` with a name and token); `config` holds `bot_id`, `username` and `allowed_users`, and
+`IDENTITY` in `schemas/channels.py` names the keys only connecting may set. One bot belongs to one channel of an organization, checked before its messages are
+read and again under the write lock. Never delete a bot's webhook. The worker's `poll_chats` thread calls `ChannelService.check` with no organization lock,
+one check per channel; the event id `<chat id>:<message id>` stops duplicates, and `check` writes state only when it changes. Only private text chats are answered, none older than an hour.
+`Inbound.handle` is for the allow list only. `ReplyRefused` fails one delivery without marking the channel. `TypingAdapter` shows typing while the model writes and
+must end before the reply. The model answers `/start`. Tests use `backend/tests/telegram_fixture.py` and never reach Telegram. Browser journey E3-I covers it.
 
 Settings uses the shared tabs for Organization, Model provider, Indexing and Integrations.
 Preserve independent drafts and the `/settings#integrations` link from Tools.
