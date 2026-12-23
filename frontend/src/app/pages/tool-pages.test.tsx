@@ -19,14 +19,14 @@ const connector = (id: string, kind: Connector['kind'], name: string): Connector
 });
 const firecrawl = {
   id: 'firecrawl', name: 'Firecrawl', connected: true, verified: true, restrict_websites: false, origins: [], tested_at: null,
-  max_calls: 4, saved_capabilities: [],
+  max_calls: 4, saved_capabilities: [], tools: ['search_web', 'search_news', 'scraper', 'map_site', 'crawl_site', 'research_web'],
   limits: {search_results: 5, news_results: 5, map_links: 10, crawl_pages: 3, crawl_depth: 1, research_sources: 5, firecrawl_credits: 50},
   maxima: {search_results: 5, news_results: 5, map_links: 10, crawl_pages: 3, crawl_depth: 2, research_sources: 5, firecrawl_credits: 50},
 } as Integration;
 const catalog: ToolCatalog = {
   knowledge_enabled: true, web_enabled: true, python_tools: [], integrations: [firecrawl], workspace_activity: true, visitor_activity: false,
   connectors: [connector('api1', 'api', 'Orders'), connector('api2', 'api', 'Support'), connector('changed', 'api', 'Drift')],
-  scraper: null, search_web: null, search_news: null, map_site: null, crawl_site: null, research_web: null, web_call_limit: 3,
+  scraper: null, search_web: null, search_news: null, map_site: null, crawl_site: null, research_web: null, lookup_company: null, web_call_limit: 3,
 };
 
 beforeEach(() => resource.mockReset().mockReturnValue({data: catalog, error: undefined, loading: false, refreshing: false, reload: vi.fn()}));

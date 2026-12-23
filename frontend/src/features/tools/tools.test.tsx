@@ -11,6 +11,7 @@ import {WebAppTools} from './web-app-tools';
 
 const firecrawl: Integration = {
   id: 'firecrawl',
+  tools: ['search_web', 'search_news', 'scraper', 'map_site', 'crawl_site', 'research_web'],
   max_calls: 4, maxima: {search_results: 5, news_results: 5, map_links: 10, crawl_pages: 3, crawl_depth: 2, research_sources: 5, firecrawl_credits: 50}, saved_capabilities: [],
   limits: {search_results: 5, news_results: 5, map_links: 10, crawl_pages: 3, crawl_depth: 1, research_sources: 5, firecrawl_credits: 50},
   name: 'Firecrawl',
@@ -20,12 +21,12 @@ const firecrawl: Integration = {
   origins: ['https://docs.example.org'],
   tested_at: '2026-12-13',
 };
-const context = {...firecrawl, id: 'contextdev', name: 'Context.dev', restrict_websites: false};
+const context: Integration = {...firecrawl, id: 'contextdev', name: 'Context.dev', restrict_websites: false, tools: [...firecrawl.tools, 'lookup_company']};
 
 const catalog: ToolCatalog = {
   knowledge_enabled: true, web_enabled: true, python_tools: [], connectors: [],
   integrations: [firecrawl, context], workspace_activity: true, visitor_activity: false,
-  scraper: null, search_web: null, search_news: null, crawl_site: null, map_site: null, research_web: null, web_call_limit: 3,
+  scraper: null, search_web: null, search_news: null, crawl_site: null, map_site: null, research_web: null, lookup_company: null, web_call_limit: 3,
 };
 
 vi.mock('@/features/organizations/organization-context', () => ({useOrgId: () => 'demo'}));
@@ -56,8 +57,10 @@ it('shows only the built-in tool while nothing is connected', () => {
 it('lists every tool of each connected app with its own switch', () => {
   const html = groups({...catalog, search_web: firecrawl.id, search_news: context.id});
   expect(titles(html)).toEqual(['Built-in', 'Website crawling']);
-  // Knowledge, the pause for web tools and six tools for each app.
-  expect(html.match(/role="switch"/g)).toHaveLength(14);
+  // Knowledge, the pause for web tools, six Firecrawl tools and seven from Context.dev.
+  expect(html.match(/role="switch"/g)).toHaveLength(15);
+  expect(control(html, 'Context.dev Company lookup')).toContain('aria-checked="false"');
+  expect(control(html, 'Firecrawl Company lookup')).toBe('');
   expect(control(html, 'Firecrawl General search')).toContain('aria-checked="true"');
   expect(control(html, 'Context.dev General search')).toContain('aria-checked="false"');
   expect(control(html, 'Context.dev News search')).toContain('aria-checked="true"');

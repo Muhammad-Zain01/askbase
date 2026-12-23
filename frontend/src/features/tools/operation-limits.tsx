@@ -11,6 +11,7 @@ const controls: Record<WebTool, LimitControl[]> = {
     {key: 'crawl_pages', label: 'Crawl pages'},
     {key: 'crawl_depth', label: 'Link depth'},
   ],
+  lookup_company: [],
   research_web: [
     {key: 'research_sources', label: 'Research sources'},
     {key: 'firecrawl_credits', label: 'Firecrawl credits'},

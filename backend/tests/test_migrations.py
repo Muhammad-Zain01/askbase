@@ -248,7 +248,7 @@ def test_supabase_upgrade_and_rollback_preserve_existing_connectors():
         with pytest.raises(RuntimeError, match="definitions remain"):
             migrate_to(engine, "pg_0006", downgrade=True)
         with engine.connect() as db:
-            assert db.exec_driver_sql("select version_num from alembic_version").scalar() == "pg_0013"
+            assert db.exec_driver_sql("select version_num from alembic_version").scalar() == "pg_0014"
 
 
 def test_remote_upgrade_separates_identity_without_rewriting_pins():
@@ -301,3 +301,29 @@ def test_exchange_steps_upgrade_keeps_saved_answers():
         migrate_to(engine, "pg_0011", downgrade=True)
         with engine.connect() as db:
             assert db.exec_driver_sql(saved).all() == before
+
+
+def test_company_lookup_upgrade_keeps_settings_and_refuses_to_drop_a_frozen_choice():
+    with isolated_schema(initialize=False) as engine:
+        migrate_to(engine, "pg_0013")
+        with engine.begin() as db:
+            db.exec_driver_sql("""
+                insert into organizations (id,name,created_at,updated_at) values ('a','A','t','t'),('b','B','t','t');
+                insert into tool_settings (org_id,workspace_activity,visitor_activity,search_web) values ('a',true,false,'contextdev')
+            """)
+            before = db.exec_driver_sql("select org_id,search_web,web_call_limit from tool_settings").all()
+        for revision in ("pg_0014", "pg_0013", "pg_0014"):
+            migrate_to(engine, revision, downgrade=revision == "pg_0013")
+            with engine.connect() as db:
+                assert db.exec_driver_sql("select org_id,search_web,web_call_limit from tool_settings").all() == before
+        with engine.connect() as db:
+            assert db.exec_driver_sql("select lookup_company from tool_settings").scalar() is None
+        with engine.begin() as db:
+            db.exec_driver_sql("""
+                insert into versions (id,name,number,snapshot,settings,tools,point_count,created_at,org_id)
+                values ('v','One',1,1,'{}','{"knowledge":true,"web":["lookup_company"],"web_call_limit":3,"operations":[]}',0,'t','b')
+            """)
+        with pytest.raises(RuntimeError, match="company lookup"):
+            migrate_to(engine, "pg_0013", downgrade=True)
+        with engine.connect() as db:
+            assert "lookup_company" in {column["name"] for column in inspect(db).get_columns("tool_settings")}

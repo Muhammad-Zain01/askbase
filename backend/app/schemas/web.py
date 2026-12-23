@@ -9,7 +9,7 @@ from app.models.tools import WEB_FIELDS
 # Tool calls one answering turn may make, whatever the tool. A version freezes a web limit within it.
 MAX_CALLS = 4
 
-WebCapability = Literal["scraper", "search_web", "search_news", "map_site", "crawl_site", "research_web"]
+WebCapability = Literal["scraper", "search_web", "search_news", "map_site", "crawl_site", "research_web", "lookup_company"]
 
 
 class WebLimits(BaseModel):

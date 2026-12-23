@@ -10,7 +10,7 @@ import {appPath} from '@/features/tools/tool-path';
 import {useAssign} from '@/features/tools/use-assign';
 import {useToolAction} from '@/features/tools/use-tool-action';
 import {WebAppTools} from '@/features/tools/web-app-tools';
-import {capabilities, connectionStatus} from '@/features/tools/web-tools';
+import {appTools, connectionStatus} from '@/features/tools/web-tools';
 import {updateTools, type Integration, type ToolCatalog} from '@/lib/api/tools';
 import {Alert} from '@/ui/alert';
 import {Badge} from '@/ui/badge';
@@ -41,7 +41,7 @@ export function AppPage() {
                     <Card>
                       <CardHeader title="Model instructions" description="Guidance for each web tool. It applies whichever app serves the tool." />
                       <div className="divide-y divide-border px-(--pad)">
-                        {capabilities.map(({id: key, name, detail}) => (
+                        {appTools(item).map(({id: key, name, detail}) => (
                           <div key={key} className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm">
                             <span>{name}</span>
                             <ModelInstructions name={'web.' + key} label={name} saved={catalog.instructions?.['web.' + key]}

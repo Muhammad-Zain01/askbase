@@ -12,6 +12,7 @@ const labels: Record<string, string> = {
   map_site: 'Map website',
   crawl_site: 'Crawl website',
   research_web: 'Research web',
+  lookup_company: 'Look up company',
 };
 
 /** One tool call: what ran, through which provider, and how it ended. Shared by the live chats and saved conversations. */

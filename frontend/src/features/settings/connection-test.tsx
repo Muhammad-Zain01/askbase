@@ -2,7 +2,7 @@ import {ArrowRight, Globe, Play, RotateCw} from 'lucide-react';
 import {Link} from 'react-router';
 import {Select} from '@/ui/select';
 import {appPath} from '@/features/tools/tool-path';
-import {capabilities} from '@/features/tools/web-tools';
+import {appTools, capabilities, testInput} from '@/features/tools/web-tools';
 import {usesQuery, type WebTool, type Integration} from '@/lib/api/tools';
 import {formatDateTime, formatElapsed} from '@/lib/format';
 import {useNow} from '@/lib/use-now';
@@ -79,10 +79,10 @@ export function ConnectionTest({item, edited, state, url, onChange, onTest, capa
     <section aria-label="Connection test" className="space-y-3 border-y border-border py-4">
       <Field label="Test capability" hint={!item.verified ? 'Test Page reading to verify this connection before activating it.' : undefined}>
         {(props) => <Select {...props} disabled={testing || edited} value={capability}
-          options={capabilities.map(({id, name}) => ({value: id, label: name}))}
+          options={appTools(item).map(({id, name}) => ({value: id, label: name}))}
           onValueChange={(value) => onSelect(value as WebTool)} />}
       </Field>
-      <Field label={query ? 'Test query' : 'Test page'} hint={edited ? 'Save your changes before testing the connection.' : `Use ${query ? 'public search terms' : page}. Each test may use credits.`}>
+      <Field label={query ? testInput(capability).label : 'Test page'} hint={edited ? 'Save your changes before testing the connection.' : `Use ${query ? 'public search terms' : page}. Each test may use credits.`}>
         {(props) => (
           <div className="flex flex-col gap-2 min-[440px]:flex-row">
             <Input
@@ -91,7 +91,7 @@ export function ConnectionTest({item, edited, state, url, onChange, onTest, capa
               className="min-w-0 min-[440px]:flex-1"
               type={query ? 'text' : 'url'}
               disabled={testing}
-              placeholder={query ? 'Open source software' : 'https://example.org'}
+              placeholder={query ? testInput(capability).placeholder : 'https://example.org'}
               value={url}
               onChange={(event) => onChange(event.target.value)}
             />

@@ -185,7 +185,7 @@ Docker app and API: `127.0.0.1:8000`. Development URLs: app `127.0.0.1:5173`, AP
 
 ## Current status
 
-Use LangChain `create_agent` on LangGraph for all chat and evaluation turns. Each web capability in Draft chat is served by one verified provider at a time, and different capabilities may use different providers. Firecrawl and Context.dev each support search, news, reading, mapping, crawling and research. Register only assigned tools and let the agent choose by intent. A published answer uses only its version's frozen tools, and an evaluation reads the knowledge only.
+Use LangChain `create_agent` on LangGraph for all chat and evaluation turns. Each web capability in Draft chat is served by one verified provider at a time, and different capabilities may use different providers. Firecrawl and Context.dev each support search, news, reading, mapping, crawling and research; only Context.dev has `lookup_company`. An adapter's `operations` lists what it offers, and the catalog and `PATCH /tools` follow it. Register only assigned tools and let the agent choose by intent. A published answer uses only its version's frozen tools, and an evaluation reads the knowledge only.
 
 Phase 7 (real login) is complete. Users sign in with an email and
 password (`AuthService`, cookie `askbase_session`, digest-only storage). `memberships` give a

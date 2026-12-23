@@ -14,7 +14,7 @@ export interface App {
 /** The external applications an organization can connect, in the order they are shown. */
 export const APPS: App[] = [
   {id: 'firecrawl', name: 'Firecrawl', category: 'Website crawling', description: 'Search the web, read pages and crawl websites.', logo: firecrawl},
-  {id: 'contextdev', name: 'Context.dev', category: 'Website crawling', description: 'Search the web and news, and read or map websites.', logo: contextdev},
+  {id: 'contextdev', name: 'Context.dev', category: 'Website crawling', description: 'Search the web and news, read websites and look up companies.', logo: contextdev},
 ];
 
 /** Apps under their category, both in the order of `APPS`. */

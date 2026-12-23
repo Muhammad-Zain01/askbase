@@ -18,6 +18,7 @@ PROGRESS = {
     "map_site": "Mapping website",
     "crawl_site": "Crawling website",
     "research_web": "Researching the web",
+    "lookup_company": "Looking up a company",
 }
 
 

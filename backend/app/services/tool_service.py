@@ -258,6 +258,7 @@ class ToolService:
                     "id": name,
                     "maxima": WEB_MAXIMA, "max_calls": MAX_CALLS,
                     "name": adapter.name,
+                    "tools": adapter.operations,
                     "connected": name in connections,
                     "limits": connections.get(name, {}).get("limits", WebLimits().model_dump()),
                     "saved_capabilities": connections.get(name, {}).get("saved_capabilities", []),
@@ -273,7 +274,9 @@ class ToolService:
     def update(self, org_id, changes):
         for field in (*WEB_FIELDS, "provider"):
             if changes.get(field) is not None:
-                self.provider(changes[field])
+                adapter = self.provider(changes[field])
+                if field in WEB_FIELDS and field not in adapter.operations:
+                    raise ServiceError(422, f"{adapter.name} does not offer this tool.")
         self.repository.set_policy(org_id, changes)
 
     def configure(self, org_id, name, body=None):

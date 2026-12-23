@@ -10,7 +10,7 @@ from tests.version_names import named
 
 class ToolTests(AssistantCase):
     def test_connections_are_encrypted_separate_and_opt_in(self):
-        fake = SimpleNamespace(name="Example", scrape=Mock())
+        fake = SimpleNamespace(name="Example", operations=("scraper",), scrape=Mock())
         with patch.dict(SCRAPERS, {"example": fake}, clear=True):
             path = self.base + "/settings/integrations/example"
             settings = self.base + "/tools"
@@ -84,6 +84,9 @@ class ToolTests(AssistantCase):
         assert self.client.get(other + "/tools").json()["search_web"] is None
         assert self.client.patch(settings, json={"web_call_limit": 5}).status_code == 422
         assert self.client.patch(settings, json={"scraper": None, "map_site": "missing"}).status_code == 404
+        # Only Context.dev looks companies up.
+        assert self.client.patch(settings, json={"lookup_company": "firecrawl"}).status_code == 422
+        assert self.client.get(settings).json()["lookup_company"] is None
         assert self.client.delete(path + "contextdev").status_code == 204
         state = self.client.get(settings).json()
         assert state["search_web"] is state["search_news"] is None

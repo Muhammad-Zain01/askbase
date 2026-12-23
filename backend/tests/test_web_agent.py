@@ -1,5 +1,8 @@
 import json
+from contextlib import nullcontext
 from unittest.mock import patch
+
+import httpx
 
 from app.core.target import Target
 from app.services.tool_service import SCRAPERS
@@ -89,10 +92,10 @@ class WebAgentTests(AppTestCase):
             """, (self.org_id,)).fetchone() == (0,)
 
     def test_every_tool_is_bound_only_to_the_authorized_draft(self):
-        self.configure(map_site="contextdev", crawl_site="contextdev", research_web="contextdev")
+        self.configure(map_site="contextdev", crawl_site="contextdev", research_web="contextdev", lookup_company="contextdev")
         self.ask("What tools do you have?", final("Tools available", [], "conversation"))
         tools = {t["function"]["name"] for t in self.provider.requests[-1][1]["tools"]}
-        assert tools == {"retrieve_knowledge", "search_news", "search_web", "map_site", "crawl_site", "research_web", "scrape_page"}
+        assert tools == {"retrieve_knowledge", "search_news", "search_web", "map_site", "crawl_site", "research_web", "scrape_page", "lookup_company"}
         other = self.base_of(self.create_org("Other"))
         self.client.post(other + "/chat", json={"question": "Hi"})
         assert len(self.provider.requests[-1][1]["tools"]) == 1
@@ -153,6 +156,36 @@ class WebAgentTests(AppTestCase):
             send.assert_not_called()
             self.news.assert_not_called()
 
+    def test_company_lookup_uses_a_domain_from_the_message_and_counts_once(self):
+        self.configure(lookup_company="contextdev", web_call_limit=1)
+        profile = {"partial": False, "brand": {"name": "Example Labs", "description": "Makes test tools.", "email": "private@example.org"}}
+        body = httpx.Response(200, json={**profile, "key_metadata": {"credits_consumed": 10, "credits_remaining": 5}},
+                              request=httpx.Request("POST", "https://api.context.dev/v1/brand"))
+        self.news.side_effect = SCRAPERS["contextdev"].__class__.send.__get__(SCRAPERS["contextdev"])
+        with patch("app.tools.scrapers.httpx.stream", return_value=nullcontext(body)) as sent:
+            answer = self.ask("What does www.example.org do?", call("lookup_company", domain="example.org"), final("Test tools [1]", [1]))
+        (source,) = chat_result(answer)["citations"]
+        assert (source["source_url"], source["kind"]) == ("https://example.org/", "web")
+        assert "Makes test tools." in source["text"] and "private@" not in answer.text
+        assert sent.call_count == 1
+        with self.database() as db:
+            assert db.execute("""
+                select operation, quantities->>'credits' from usage_attempts where org_id=%s and provider='contextdev'
+            """, (self.org_id,)).fetchall() == [("lookup_company", "10")]
+        # A second web call is over the limit of one, so neither is sent.
+        batch = call("lookup_company", domain="example.org")
+        batch["tool_calls"].extend(call("search_web", "two", query="example")["tool_calls"])
+        with patch("app.tools.scrapers.httpx.stream") as sent:
+            assert chat_result(self.ask("Look up example.org and search example", batch))["status"] == "no_answer"
+            sent.assert_not_called()
+
+    def test_company_lookup_never_sends_a_domain_the_user_did_not_write(self):
+        self.configure(lookup_company="contextdev")
+        for question in ("What does Example Labs do?", "Write to ann.lee@example.org", "Compare notexample.org"):
+            answer = self.ask(question, call("lookup_company", domain="example.org"), final("Which domain?", [], "conversation"))
+            assert chat_result(answer)["answer"] == "Which domain?"
+        self.news.assert_not_called()
+
     def test_settings_replace_prompt_and_callable_tools_on_next_message_in_same_chat(self):
         session = None
 
@@ -165,7 +198,7 @@ class WebAgentTests(AppTestCase):
             prompt = body["messages"][0]["content"]
             names = {t["function"]["name"] for t in body["tools"]}
             assert "retrieve_knowledge" in names
-            for name in ("search_news", "search_web", "scrape_page", "crawl_site", "map_site", "research_web"):
+            for name in ("search_news", "search_web", "scrape_page", "crawl_site", "map_site", "research_web", "lookup_company"):
                 assert (name in names) == (name in prompt)
             return prompt, names - {"retrieve_knowledge"}
 

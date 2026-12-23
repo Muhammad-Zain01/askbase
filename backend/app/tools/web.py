@@ -15,7 +15,7 @@ from app.repositories.base import utc_now
 from app.schemas.rag import Citation
 from app.tools.policy import ToolPolicy
 from app.tools.runtime import Operation, ToolGroup, Turn
-from app.tools.web_results import WebResult, approved_url
+from app.tools.web_results import WebResult, approved_url, company_domain
 
 
 class Page(BaseModel):
@@ -32,6 +32,11 @@ class Topic(BaseModel):
 
 class WebSearch(Topic):
     freshness: Literal["day", "week", "month"] | None = Field(None, description="Use day for today's news.")
+
+
+class Company(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    domain: str = Field(min_length=3, max_length=253, description="The company's website domain, as written in this message.")
 
 
 TOOLS = {
@@ -57,6 +62,11 @@ TOOLS = {
         Topic,
         "Request sourced findings for an explicit in-depth web research task.",
     ),
+    "lookup_company": (
+        "lookup_company",
+        Company,
+        "Get a company's description, industry, size and links from its website domain.",
+    ),
 }
 
 
@@ -68,6 +78,17 @@ def question_urls(question):
         except ServiceError:
             continue
     return urls
+
+
+def question_domains(question):
+    """Domains and addresses the user wrote. The domain of an email address is not one of them."""
+    domains = set()
+    for candidate in re.findall(r"(?<![@\w.-])(?:https?://)?((?:[\w-]+\.)+[\w-]{2,})(?![\w.-]*@)", question, flags=re.IGNORECASE):
+        try:
+            domains.add(company_domain(candidate, None))
+        except ServiceError:
+            continue
+    return domains
 
 
 def spelling_variant(word, original):
@@ -169,6 +190,9 @@ def web_prompt(active, limit):
         )
     if "research_web" in active:
         rules.append("Reserve research_web for explicit in-depth research requests.")
+    if "lookup_company" in active:
+        rules.append("Use lookup_company for a company whose website domain is in this message. "
+                     "If the domain is missing, ask for it as conversation.")
     expensive = [name for name in ("crawl_site", "research_web") if name in active]
     if expensive:
         rules.append("Make at most one call total to " + " or ".join(expensive) + ".")
@@ -194,11 +218,20 @@ def web_operation(turn, service, question, supplied, capability, connection):
             if value not in supplied and not (capability == "scraper" and value in turn.web_urls):
                 raise ToolException("Use a URL from your message or open a verified web result.")
             return value
+        if isinstance(args, Company):
+            try:
+                domain = company_domain(args.domain, origins)
+            except ServiceError as exc:
+                raise ToolException(exc.detail) from exc
+            if domain not in question_domains(question):
+                raise ToolException("Use a company domain from the user's message, or ask for it.")
+            return domain
         query = " ".join(public_query(args.query, question).casefold().split())
         return (query, args.freshness) if isinstance(args, WebSearch) else query
 
     async def execute(args):
-        value = approved_url(args.url, origins) if isinstance(args, Page) else args.query
+        value = (approved_url(args.url, origins) if isinstance(args, Page)
+                 else args.domain if isinstance(args, Company) else args.query)
 
         def check_caller():
             service.check_caller(turn)

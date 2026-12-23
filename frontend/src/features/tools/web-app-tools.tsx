@@ -1,7 +1,7 @@
 import type {Integration, ToolCatalog, WebLimits, WebTool} from '@/lib/api/tools';
 import {OperationLimits} from './operation-limits';
 import {ToolRow} from './tool-row';
-import {capabilities, newsUnavailable} from './web-tools';
+import {appTools, newsUnavailable} from './web-tools';
 
 /** Every tool of one web app. A tool that another app serves now says so before it is moved here. */
 export function WebAppTools({catalog, item, busy, onAssign, onLimits}: {
@@ -14,7 +14,7 @@ export function WebAppTools({catalog, item, busy, onAssign, onLimits}: {
 }) {
   return (
     <ul className="divide-y divide-border">
-      {capabilities.map(({id, name, detail, icon}) => {
+      {appTools(item).map(({id, name, detail, icon}) => {
         const on = catalog[id] === item.id;
         const other = on ? undefined : catalog.integrations.find((app) => app.id === catalog[id]);
         const blocked = id === 'search_news' && newsUnavailable(item);

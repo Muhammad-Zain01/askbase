@@ -24,6 +24,7 @@ class Policy(BaseModel):
     map_site: str | None = None
     crawl_site: str | None = None
     research_web: str | None = None
+    lookup_company: str | None = None
     limits: WebLimits = Field(default_factory=WebLimits)
     provider: str | None = Field(None, max_length=64)
     web_call_limit: int = Field(3, ge=1, le=MAX_CALLS, strict=True)

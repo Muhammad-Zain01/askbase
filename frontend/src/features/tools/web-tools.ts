@@ -1,4 +1,4 @@
-import {BookOpenText, Globe, Network, Newspaper, ScanSearch, Search, type LucideIcon} from 'lucide-react';
+import {BookOpenText, Building2, Globe, Network, Newspaper, ScanSearch, Search, type LucideIcon} from 'lucide-react';
 import type {Integration, ToolCatalog, WebTool} from '@/lib/api/tools';
 
 export const capabilities: {id: WebTool; name: string; detail: string; icon: LucideIcon}[] = [
@@ -8,7 +8,15 @@ export const capabilities: {id: WebTool; name: string; detail: string; icon: Luc
   {id: 'map_site', name: 'Website mapping', detail: 'Discover links on the supplied site.', icon: Network},
   {id: 'crawl_site', name: 'Website crawling', detail: 'Read pages on the same site. Depth counts links from the starting page.', icon: BookOpenText},
   {id: 'research_web', name: 'Web research', detail: 'Request sourced findings for in-depth questions.', icon: ScanSearch},
+  {id: 'lookup_company', name: 'Company lookup', detail: 'Get a company’s description, industry and links from its domain.', icon: Building2},
 ];
+
+/** The web tools one app offers, in the shared order. */
+export const appTools = (provider: Integration) => capabilities.filter(({id}) => provider.tools.includes(id));
+
+/** What a test needs for each tool that takes text instead of an address. */
+export const testInput = (tool: WebTool) => tool === 'lookup_company'
+  ? {label: 'Company domain', placeholder: 'example.com'} : {label: 'Test query', placeholder: 'Open source software'};
 
 export function activeCapabilities(catalog: ToolCatalog) {
   return capabilities.filter(({id}) => catalog[id] !== null);

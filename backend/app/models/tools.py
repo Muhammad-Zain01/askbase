@@ -4,7 +4,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from app.db.base import Base
 
 
-WEB_FIELDS = ("scraper", "search_web", "search_news", "map_site", "crawl_site", "research_web")
+WEB_FIELDS = ("scraper", "search_web", "search_news", "map_site", "crawl_site", "research_web", "lookup_company")
 
 
 def with_instruction(current: dict | None, name: str, text: str) -> dict:
@@ -29,6 +29,7 @@ class ToolSettings(Base):
     map_site: Mapped[str | None] = mapped_column(Text)
     crawl_site: Mapped[str | None] = mapped_column(Text)
     research_web: Mapped[str | None] = mapped_column(Text)
+    lookup_company: Mapped[str | None] = mapped_column(Text)
     web_call_limit: Mapped[int] = mapped_column(Integer, server_default="3")
 
     def deactivate(self, provider):

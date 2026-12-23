@@ -6,6 +6,7 @@ import {ConnectionTest, type TestState} from './connection-test';
 
 const item: Integration = {
   id: 'firecrawl',
+  tools: ['search_web', 'search_news', 'scraper', 'map_site', 'crawl_site', 'research_web'],
   max_calls: 4, maxima: {search_results: 5, news_results: 5, map_links: 10, crawl_pages: 3, crawl_depth: 2, research_sources: 5, firecrawl_credits: 50}, saved_capabilities: [],
   limits: {search_results: 5, news_results: 5, map_links: 10, crawl_pages: 3, crawl_depth: 1, research_sources: 5, firecrawl_credits: 50},
   name: 'Firecrawl',

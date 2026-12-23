@@ -2,7 +2,7 @@ import {z} from 'zod';
 import {json, orgBase, request, requestNoContent} from './http';
 import type {WebTool} from './tools';
 
-const WEB_TOOLS = ['search_web', 'search_news', 'scraper', 'map_site', 'crawl_site', 'research_web'] as const;
+const WEB_TOOLS = ['search_web', 'search_news', 'scraper', 'map_site', 'crawl_site', 'research_web', 'lookup_company'] as const;
 
 const VersionSchema = z
   .object({

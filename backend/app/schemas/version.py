@@ -2,6 +2,7 @@ from typing import Self
 
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, field_validator, model_validator
 
+from app.models.tools import WEB_FIELDS
 from app.schemas.settings import PipelineSettings
 from app.schemas.web import MAX_CALLS, VersionTools, WebCapability
 
@@ -40,7 +41,7 @@ class ToolChoice(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
     knowledge: bool = Field(default=True, strict=True)
-    web: list[WebCapability] = Field(default_factory=list, max_length=6)
+    web: list[WebCapability] = Field(default_factory=list, max_length=len(WEB_FIELDS))
     # Web calls per turn. Left out, a version takes the source's limit or the one set in Tools.
     web_call_limit: StrictInt | None = Field(None, ge=1, le=MAX_CALLS)
     operations: list[OperationChoice] = Field(default_factory=list, max_length=20)

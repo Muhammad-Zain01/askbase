@@ -1,7 +1,7 @@
 import {z} from 'zod';
 import {json, orgBase, request, requestNoContent} from './http';
 
-const WebToolSchema = z.enum(['search_web', 'search_news', 'scraper', 'map_site', 'crawl_site', 'research_web']);
+const WebToolSchema = z.enum(['search_web', 'search_news', 'scraper', 'map_site', 'crawl_site', 'research_web', 'lookup_company']);
 export type WebTool = z.infer<typeof WebToolSchema>;
 const LimitsSchema = z.object({
   search_results: z.number().int().min(1),
@@ -17,6 +17,8 @@ export type WebLimits = z.infer<typeof LimitsSchema>;
 const IntegrationSchema = z.object({
   id: z.string(),
   name: z.string(),
+  /** The web tools this app offers. */
+  tools: z.array(WebToolSchema),
   connected: z.boolean(),
   verified: z.boolean(),
   limits: LimitsSchema,
@@ -76,6 +78,7 @@ const Catalog = z.object({
   map_site: z.string().nullable(),
   crawl_site: z.string().nullable(),
   research_web: z.string().nullable(),
+  lookup_company: z.string().nullable(),
   web_call_limit: z.number().int().positive(),
 });
 export type Integration = z.infer<typeof IntegrationSchema>;
@@ -91,7 +94,7 @@ export const updateTools = (org: string, change: Partial<Policy>) => requestNoCo
 export const connect = (org: string, provider: string, key: string, sites: Pick<Integration, 'origins' | 'restrict_websites'>) =>
   requestNoContent(path(org, provider), json('POST', {api_key: key.trim() || undefined, ...sites}));
 export const disconnect = (org: string, provider: string) => requestNoContent(path(org, provider), {method: 'DELETE'});
-export const usesQuery = (tool: WebTool) => ['search_web', 'search_news', 'research_web'].includes(tool);
+export const usesQuery = (tool: WebTool) => ['search_web', 'search_news', 'research_web', 'lookup_company'].includes(tool);
 export const testConnection = (org: string, provider: string, value: string, capability: WebTool = 'scraper') =>
   requestNoContent(path(org, provider) + '/test', json('POST', {capability, [usesQuery(capability) ? 'query' : 'url']: value}));
 

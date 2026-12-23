@@ -7,7 +7,7 @@ import {Button} from '@/ui/button';
 import {Card, CardHeader} from '@/ui/card';
 import {Field, Input} from '@/ui/input';
 import {Select} from '@/ui/select';
-import {capabilities} from './web-tools';
+import {capabilities, testInput} from './web-tools';
 
 interface Passage {filename: string; page: number | null; score: number | null; text: string}
 const isPassage = (value: unknown): value is Passage => !!value && typeof value === 'object' && 'filename' in value && 'text' in value;
@@ -91,8 +91,8 @@ export function WebTest({catalog, item}: {catalog: ToolCatalog; item: Integratio
           }}>
             <Field label="Tool">{(props) => <Select {...props} value={capability} options={active.map(({id, name}) => ({value: id, label: name}))}
               onValueChange={(value) => setChosen(capabilities.find(({id}) => id === value)?.id)} />}</Field>
-            <Field label={usesAddress(capability) ? 'Page address' : 'Search query'}>
-              <Input key={capability} name="value" type={usesAddress(capability) ? 'url' : 'text'} required minLength={2} maxLength={1000} placeholder={usesAddress(capability) ? 'https://example.org' : 'Latest product news'} />
+            <Field label={usesAddress(capability) ? 'Page address' : testInput(capability).label}>
+              <Input key={capability} name="value" type={usesAddress(capability) ? 'url' : 'text'} required minLength={2} maxLength={1000} placeholder={usesAddress(capability) ? 'https://example.org' : testInput(capability).placeholder} />
             </Field>
             <Button type="submit" variant="outline" loading={busy}>Run test</Button>
             {error && <Alert tone="danger">{error}</Alert>}

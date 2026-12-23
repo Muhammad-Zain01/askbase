@@ -90,3 +90,48 @@ def crawl_results(rows, origins, limit):
         pages.append(dict(url=url, title=meta.get("title"),
                           description=row["markdown"]))
     return results(pages, origins, limit=limit)
+
+
+def company_domain(value: str, origins: list[str] | None) -> str:
+    """The public host in a domain or address, without `www.`. With an allowed list, its website must be on it."""
+    host = urlsplit(value if "://" in value else "https://" + value).hostname or ""
+    url = public_result_url("https://" + host.removeprefix("www."), None) if "@" not in value else None
+    if not url:
+        raise ServiceError(422, "Use a public company domain, such as example.com.")
+    domain = urlsplit(url).hostname
+    if origins is not None and not {f"https://{domain}", f"https://www.{domain}"} & set(origins):
+        raise ServiceError(422, "Choose a company on an allowed website.")
+    return domain
+
+
+def company_profile(brand, domain, partial) -> list[WebResult]:
+    """Only what describes the company. Its email address, phone number and street are left out."""
+    def words(row, *names):
+        values = [row.get(name) for name in names] if isinstance(row, dict) else []
+        return [value.strip()[:1000] for value in values if isinstance(value, str) and value.strip()]
+
+    def links(row):
+        return [value for value in (row.values() if isinstance(row, dict) else []) if public_result_url(value, None)]
+
+    if not isinstance(brand, dict):
+        raise ServiceError(502, "The web service returned an invalid company profile.")
+    industries = brand.get("industries")
+    staff = brand.get("employees") if isinstance(brand.get("employees"), dict) else {}
+    count, low, high = (value if type(value) is int else None for value in map(staff.get, ("count", "min", "max")))
+    rows = {
+        "Description": words(brand, "description"),
+        "Slogan": words(brand, "slogan"),
+        "Industry": [" / ".join(pair) for row in (industries if isinstance(industries, list) else [])[:5]
+                     if (pair := words(row, "industry", "subindustry"))],
+        "Employees": [str(count)] if count is not None else [f"{low}-{high}" if high else f"{low} or more"] if low else [],
+        "Headquarters": words(brand.get("address"), "city", "region", "country"),
+        "Stock": words(brand.get("stock"), "ticker", "exchange"),
+        "Links": [*links(brand.get("links")), *links(brand.get("socials"))][:12],
+    }
+    lines = [f"{label}: {', '.join(values)}" for label, values in rows.items() if values]
+    if not lines:
+        return []
+    if partial:
+        lines.append("Some details could not be found in time.")
+    title = (words(brand, "name") or [domain])[0][:180]
+    return [WebResult(approved_url("https://" + domain, None), title, "\n".join(lines))]

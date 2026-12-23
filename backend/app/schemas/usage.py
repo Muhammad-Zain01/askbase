@@ -16,7 +16,7 @@ Channel = Literal[
 ]
 Operation = Literal[
     "answer", "embed_query", "embed_document", "embed_generation", "generate", "review", "judge",
-    "scraper", "search_web", "search_news", "map_site", "crawl_site", "research_web", "poll", "cancel",
+    "scraper", "search_web", "search_news", "map_site", "crawl_site", "research_web", "lookup_company", "poll", "cancel",
 
     "api_get", "api_write", "fetch", "python", "extract", "vector_search", "vector_write",
 ]
@@ -144,4 +144,6 @@ def web_usage(operation: Operation, payload: object) -> Quantities:
         markdown = payload.get("markdown")
         success = markdown.get("success") if isinstance(markdown, dict) else payload.get("success")
         pages = 1 if success is True else None
+    if operation == "lookup_company":
+        return Quantities(credits=_count(payload.get("key_metadata"), "credits_consumed"))
     return Quantities(pages=pages, credits=_count(payload, "creditsUsed"))
