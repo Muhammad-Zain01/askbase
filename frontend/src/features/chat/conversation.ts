@@ -20,7 +20,7 @@ export const MAX_QUESTION_LENGTH = 1000;
 
 /**
  * An answer without its [n] citation markers: the sources are listed with it instead. The model still cites inline,
- * because the server checks each marker (`answer_response` in backend/app/services/rag_service.py), and like the server
+ * because the server checks each marker (`answer_response` in backend/app/services/agent_service.py), and like the server
  * this leaves years such as [2024] and Markdown links alone.
  */
 export function withoutMarkers(content: string): string {

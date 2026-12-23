@@ -10,7 +10,7 @@ import httpx
 import pytest
 
 from app.core.errors import ServiceError
-from app.services.rag_service import CHANGE_UNCONFIRMED
+from app.services.agent_service import CHANGE_UNCONFIRMED
 from app.tools import remote
 from app.tools.apps import twenty
 from support import call, chat_result, final

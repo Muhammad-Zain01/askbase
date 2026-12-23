@@ -339,7 +339,7 @@ To keep a page, choose **Knowledge → Add source → Web pages** and opt into t
 | --- | --- |
 | React, TypeScript, and Vite interface | [`frontend/src`](../frontend/src) |
 | FastAPI routers, controllers, and services | [`backend/app`](../backend/app) |
-| LangGraph retrieval and generation | [`RagService`](../backend/app/services/rag_service.py) |
+| LangGraph retrieval and generation | [`AgentService`](../backend/app/services/agent_service.py) |
 | Per-turn authorization, prompts and limits | [Tool registry](../backend/app/tools/registry.py) |
 | Tool definitions and shared evidence | [Tool runtime](../backend/app/tools/runtime.py) |
 | Apps with their own tools | [Twenty](../backend/app/tools/apps/twenty.py) and [Monid](../backend/app/tools/monid.py) |

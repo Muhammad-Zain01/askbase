@@ -3,7 +3,7 @@ from unittest.mock import patch
 
 import httpx
 from api_fixture import KEY, TOKEN, FakeApi
-from app.services.rag_service import CHANGE_UNCONFIRMED
+from app.services.agent_service import CHANGE_UNCONFIRMED
 from support import AppTestCase, call, chat_frames, chat_result, final
 from tool_adapters import day_tool
 
@@ -157,31 +157,31 @@ class ConnectorTests(ConnectorCase):
         assert switch("test.days", False) == 204
         chat_result(self.client.post(self.base + "/chat", json={"question": "Hi"}))
         assert not self.provider.requests[-1][1].get("tools")
-        rag = self.services.rag
+        agent = self.services.agent
         target = Target.draft()
         turn = Turn(
             self.org_id,
             target,
-            rag.versions.pipeline(self.org_id, target),
+            agent.versions.pipeline(self.org_id, target),
             None,
             None,
-            rag.retrieval,
+            agent.retrieval,
             evaluation=True,
         )
-        assert list(ToolRegistry(turn, rag.tools, "").operations) == ["retrieve_knowledge"]
+        assert list(ToolRegistry(turn, agent.tools, "").operations) == ["retrieve_knowledge"]
 
     def test_production_registers_no_python_tools_and_ignores_a_stored_switch_for_a_removed_one(self):
         from app.core.target import Target
         from app.tools.registry import ToolRegistry
         from app.tools.runtime import Turn
 
-        self.services.rag.tools.repository.switch(self.org_id, "dates.difference", True)
+        self.services.agent.tools.repository.switch(self.org_id, "dates.difference", True)
         assert self.client.get(self.path).json()["python_tools"] == []
         target = Target.draft()
-        rag = self.services.rag
-        turn = Turn(self.org_id, target, rag.versions.pipeline(self.org_id, target), None, None,
-                    rag.retrieval, user_id=self.client.get("/api/v1/auth/me").json()["id"])
-        assert list(ToolRegistry(turn, rag.tools, "").operations) == ["retrieve_knowledge"]
+        agent = self.services.agent
+        turn = Turn(self.org_id, target, agent.versions.pipeline(self.org_id, target), None, None,
+                    agent.retrieval, user_id=self.client.get("/api/v1/auth/me").json()["id"])
+        assert list(ToolRegistry(turn, agent.tools, "").operations) == ["retrieve_knowledge"]
         chat_result(self.client.post(self.base + "/chat", json={"question": "Hi"}))
         request = self.provider.requests[-1][1]
         assert {tool["function"]["name"] for tool in request["tools"]} == {"retrieve_knowledge"}
@@ -197,18 +197,18 @@ class ConnectorTests(ConnectorCase):
         item = self.connect()["connector"]
         assert self.toggle(item).status_code == 204
         user_id = self.client.get("/api/v1/auth/me").json()["id"]
-        rag = self.services.rag
+        agent = self.services.agent
         target = Target.draft()
         turn = Turn(
             self.org_id,
             target,
-            rag.versions.pipeline(self.org_id, target),
+            agent.versions.pipeline(self.org_id, target),
             None,
             None,
-            rag.retrieval,
+            agent.retrieval,
             user_id=user_id,
         )
-        bound = ToolRegistry(turn, rag.tools, "")
+        bound = ToolRegistry(turn, agent.tools, "")
         assert self.toggle(item, False).status_code == 204
         with self.assertRaises(ServiceError):
             bound.prepare([{"name": item["tools"][0]["model_name"], "args": {"number": 2}}])

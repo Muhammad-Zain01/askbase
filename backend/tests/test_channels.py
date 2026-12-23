@@ -9,7 +9,7 @@ from sqlalchemy import event
 from app.core.errors import TURN_SECONDS, ServiceError
 from app.repositories.channel_repository import INTERRUPTED, UNKNOWN_OUTCOME, DeliveryRepository
 from app.core.target import Target
-from app.services.rag_service import RagService
+from app.services.agent_service import AgentService
 from app.tools.prompts import CHANNEL_FORMATTING, NO_SOURCE_LIST, SOURCE_LIST
 from app.tools.registry import ToolRegistry
 from app.tools.runtime import Turn
@@ -566,8 +566,8 @@ class DeliveryTests(DeliveryCase):
         self.client.post(f"{self.base}/chat", json={"question": "How long?", "target": "draft"})
         self.assertNotIn(line, system())
         evaluation = Turn(self.org_id, Target.draft(), self.services.versions.pipeline(self.org_id, Target.draft()), None,
-                          None, self.services.rag.retrieval, evaluation=True)
-        self.assertNotIn(line, RagService.system_prompt(ToolRegistry(evaluation, self.services.tools, "")))
+                          None, self.services.agent.retrieval, evaluation=True)
+        self.assertNotIn(line, AgentService.system_prompt(ToolRegistry(evaluation, self.services.tools, "")))
 
     def test_a_source_list_is_asked_for_only_while_the_organization_shows_sources(self):
         system = lambda: self.provider.requests[-1][1]["messages"][0]["content"]

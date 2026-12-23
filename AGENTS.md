@@ -17,7 +17,7 @@ draft or any version. Visitor history can be promoted into evaluation questions.
 
 - `backend/`: FastAPI app in `backend/app/`
   - `routers/`, `controllers/`, `services/`, `repositories/`, `models/`, `schemas/`
-  - `services/rag_service.py` runs one LangGraph agent for chat and evaluation. Register tools in `tools/registry.py`. Bind scope on the server.
+  - `services/agent_service.py` runs one LangGraph agent for chat and evaluation. Register tools in `tools/registry.py`. Bind scope on the server.
   - `tools/answer_prompt.md` and `tools/knowledge_prompt.md` hold the base prompt; `tools/prompts.py` loads them. Keep them short.
   - `agent_events/wire.py` maps authorized tool calls into AgentDock events. Keep raw results out of events.
 - `tools/runtime.py` defines `Operation`, `ToolGroup` and the per-turn evidence store. Register authenticated Draft groups in `tools/registry.py` under `DRAFT_GROUPS`; `tools/policy.py` defines the `ToolPolicy` that decides what a turn binds. Keep provider logic in adapters. Supply only authorized operations, strict input schemas, stable IDs, explicit budgets, permission rechecks and normalized citations. Test-only adapters live in `backend/tests/tool_adapters.py` (`TicketAdapter` for one organization, `day_tool` for journeys); patch them into `DRAFT_GROUPS` only in the tests that need them. `backend/tests/test_tool_registry.py` exercises the mechanism. Never register them in the application.
@@ -229,7 +229,7 @@ keys and rate limits (Phase 4), and drafts, versions and channel pins (Phase 3) 
 
 Workspace conversations keep target selection in the conversation store. Save requested and
 resolved targets in the answer trace. Latest follows the newest version while a version number stays fixed.
-The model writes every reply; `RagService.answer_response` only checks citations and falls back to `NO_ANSWER`. Never add fixed text or an intent label that stands in for a model reply, and ask the real example questions in [Process](docs/PROCESS.md#real-questions) after changing prompts or reply handling. Keep activity free of raw arguments on the wire and in history. Offer the retrieval inspector
+The model writes every reply; `AgentService.answer_response` only checks citations and falls back to `NO_ANSWER`. Never add fixed text or an intent label that stands in for a model reply, and ask the real example questions in [Process](docs/PROCESS.md#real-questions) after changing prompts or reply handling. Keep activity free of raw arguments on the wire and in history. Offer the retrieval inspector
 only for answers with indexed passages. Keep tool citations independent of this control.
 
 Both original browser chat POSTs return AgentDock SSE. The original response API remains JSON.
@@ -364,7 +364,7 @@ supplies a URL or a free-form body. A write is never sent while connecting, foll
 a GET follows redirects only within its own host, rechecking the address. Only origins the operator lists in `ASKBASE_LOCAL_SERVICES` (this computer only, `tools/local_services.py`) may use HTTP, a custom port or a loopback address. A write takes no boolean, and every other
 argument must be stated as a whole value in the current message (`stated` in `tools/remote.py`) or, for email, in the sender's own address or name
 (`Turn.person`, set from the delivery's `reply` and placed before the email by `SENDER_DETAILS`; never put it in the system prompt or guess a missing name). Any 2xx answer to a
-write is a success. Once a write was sent, `Turn.write_sent` makes `RagService.run` answer a failed or unanswered turn
+write is a success. Once a write was sent, `Turn.write_sent` makes `AgentService.run` answer a failed or unanswered turn
 with `CHANGE_UNCONFIRMED` (a plain `conversation` reply is kept when the service accepted every write); do not let a later check turn a sent write into a failure. A Custom API authenticates with
 secret headers only (`Authorization` included). Secret values are encrypted in
 `draft_connectors`, are write-only, and never enter a definition, version, event, log or response. Replace them with

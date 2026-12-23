@@ -615,7 +615,7 @@ class AudienceTests(MonidCase):
         self.provider.requests.clear()
         from app.core.target import Target
         settings = self.services.versions.pipeline(self.org_id, Target.draft())
-        self.services.rag.evaluate(self.org_id, Target.draft(), QUESTION, settings)
+        self.services.agent.evaluate(self.org_id, Target.draft(), QUESTION, settings)
         assert self.offered() == {"retrieve_knowledge"} and "onid" not in self.prompt()
         for turn in ({"user_id": None}, {"user_id": self.owner_id(), "evaluation": True}):
             assert not self.group(**turn).operations

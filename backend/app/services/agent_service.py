@@ -38,7 +38,7 @@ NO_ANSWER = "I couldn't find enough information in the available sources to answ
 CHANGE_UNCONFIRMED = "The change may already have been made. Check the service before you try again."
 
 
-class RagService:
+class AgentService:
     def __init__(self, models: ModelService, retrieval: RetrievalService, tools: ToolService, usage: UsageRecorder):
         self.usage = usage
         self.tools = tools

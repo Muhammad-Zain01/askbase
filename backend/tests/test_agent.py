@@ -3,7 +3,7 @@ import json
 from app.core.errors import ServiceError
 from app.core.target import Target
 from app.schemas.rag import ChatRequest
-from app.services.rag_service import NO_ANSWER
+from app.services.agent_service import NO_ANSWER
 from dispatch_fixture import expect_dispatch
 from support import AppTestCase, agent_message, call, chat_frames, chat_result, final
 from tool_adapters import day_tool
@@ -143,11 +143,11 @@ class AgentTests(AppTestCase):
             call("retrieve_knowledge", "second", query="expiry"),
             final("30 days. [1]", [1]),
         ]
-        rag, user = self.services.rag, self.owner()
+        agent, user = self.services.agent, self.owner()
         self.provider.requests.clear()
-        rag.chat(self.org_id, ChatRequest(question="Hi"), Target.draft(), user_id=user)
+        agent.chat(self.org_id, ChatRequest(question="Hi"), Target.draft(), user_id=user)
         self.assertEqual(len(self.provider.requests), 1)
-        response = rag.chat(self.org_id, ChatRequest(question="Trial?"), Target.draft(), user_id=user)
+        response = agent.chat(self.org_id, ChatRequest(question="Trial?"), Target.draft(), user_id=user)
         self.assertEqual([(p.id, p.search) for p in response.retrieval.passages], [(1, 1), (1, 2)])
         self.assertEqual(
             [b["input"] for path, b in self.provider.requests if path.endswith("embeddings")],
@@ -157,16 +157,16 @@ class AgentTests(AppTestCase):
 
     def test_repeated_query_stops_and_a_removed_version_aborts(self):
         self.upload()
-        rag, user = self.services.rag, self.owner()
+        agent, user = self.services.agent, self.owner()
         self.provider.scripts["Repeat"] = [call("retrieve_knowledge", str(i), query="policy") for i in range(2)] + [final("30 days. [1]", [1])]
-        response = rag.chat(self.org_id, ChatRequest(question="Repeat"), Target.draft(), user_id=user)
+        response = agent.chat(self.org_id, ChatRequest(question="Repeat"), Target.draft(), user_id=user)
         self.assertEqual(response.status, "answered")
         self.assertEqual(len(response.retrieval.passages), 1)
-        rag.versions.create(self.org_id, **named(), source=Target.draft())
-        rag.versions.create(self.org_id, **named(), source=Target.draft())
-        rag.versions.delete(self.org_id, 1)
+        agent.versions.create(self.org_id, **named(), source=Target.draft())
+        agent.versions.create(self.org_id, **named(), source=Target.draft())
+        agent.versions.delete(self.org_id, 1)
         with self.assertRaises(ServiceError) as caught:
-            rag.chat(self.org_id, ChatRequest(question="How long?"), Target.of_version(1), user_id=user)
+            agent.chat(self.org_id, ChatRequest(question="How long?"), Target.of_version(1), user_id=user)
         self.assertEqual((caught.exception.status_code, caught.exception.detail), (404, "Version not found."))
 
     def test_history_filters_old_activity_fields_and_respects_visibility(self):
@@ -187,12 +187,12 @@ class AgentTests(AppTestCase):
         from app.agent_events.wire import Events
 
         self.upload()
-        rag, user = self.services.rag, self.owner()
+        agent, user = self.services.agent, self.owner()
         for visible, public in ((True, False), (False, True), (True, True)):
             frames = []
             events = Events(frames.append, visible=visible, public=public)
             events.emit("run.started")
-            response = rag.chat(self.org_id, ChatRequest(question="private-query"), Target.draft(), events=events,
+            response = agent.chat(self.org_id, ChatRequest(question="private-query"), Target.draft(), events=events,
                                 user_id=user)
             events.finish("msg", response.answer, {"status": response.status})
             assert [e["sequence"] for e in frames] == list(range(1, len(frames) + 1))

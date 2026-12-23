@@ -10,7 +10,7 @@ from sqlalchemy import select
 from app.core.errors import ServiceError
 from app.models.usage import UsageAttempt
 from app.schemas.version import ToolChoice
-from app.services.rag_service import CHANGE_UNCONFIRMED
+from app.services.agent_service import CHANGE_UNCONFIRMED
 from app.services.tool_service import SCRAPERS
 from api_fixture import KEY, TOKEN, FakeApi
 from support import call, chat_frames, chat_result, final
@@ -129,9 +129,9 @@ class FrozenWriteTests(ToolVersionCase):
         assert "only when the user asks" in declaration["description"]
         self.assertEqual(self.api.methods, ["POST"])
         from app.core.target import Target
-        rag = self.services.rag
+        agent = self.services.agent
         target = Target.of_version(1)
-        rag.evaluate(self.org_id, target, "How long?", rag.versions.pipeline(self.org_id, target).model_dump())
+        agent.evaluate(self.org_id, target, "How long?", agent.versions.pipeline(self.org_id, target).model_dump())
         self.assertEqual(self.offered(), {"retrieve_knowledge"})
         self.assertEqual(self.api.methods, ["POST"], "evaluation cannot repeat the frozen write")
         self.api.default = httpx.Response(503)
@@ -167,14 +167,14 @@ class CallerTests(ToolVersionCase):
         import asyncio
 
         self.web_version()
-        rag = self.services.rag
+        agent = self.services.agent
         target = Target.of_version(1)
-        turn = Turn(self.org_id, target, rag.versions.pipeline(self.org_id, target), 1, None, rag.retrieval)
+        turn = Turn(self.org_id, target, agent.versions.pipeline(self.org_id, target), 1, None, agent.retrieval)
         question = "Find AI news"
         self.provider.scripts[question] = [call("search_news", query="AI news"), final("Done [1]", [1])]
         before = len(self.provider.requests)
         with self.search() as send, self.assertRaises(ServiceError):
-            asyncio.run(rag.run(ChatRequest(question=question), turn))
+            asyncio.run(agent.run(ChatRequest(question=question), turn))
         self.assertEqual(len(self.provider.requests), before, "the model was never asked")
         send.assert_not_called()
 
@@ -343,16 +343,16 @@ class FrozenToolsTests(ToolVersionCase):
         item = self.connector()
         self.make("Everything", {"knowledge": True, "web": ["search_web", "search_news"],
                                  "operations": [{"connector_id": item["id"], "name": "lookup"}]})
-        rag = self.services.rag
+        agent = self.services.agent
         from app.core.target import Target
         self.sent.clear()
-        settings = rag.versions.pipeline(self.org_id, Target.of_version(1)).model_dump()
+        settings = agent.versions.pipeline(self.org_id, Target.of_version(1)).model_dump()
         with self.search() as send:
-            rag.evaluate(self.org_id, Target.of_version(1), "How long?", settings)
+            agent.evaluate(self.org_id, Target.of_version(1), "How long?", settings)
         self.assertEqual(self.offered(), {"retrieve_knowledge"})
         send.assert_not_called()
         self.assertFalse(self.sent)
-        self.assertEqual(rag.evaluation_conditions(self.org_id, Target.of_version(1), rag.versions.pipeline(
+        self.assertEqual(agent.evaluation_conditions(self.org_id, Target.of_version(1), agent.versions.pipeline(
             self.org_id, Target.of_version(1)))["tools"], "knowledge_only")
 
     def test_draft_switches_never_change_a_version_and_a_version_ignores_them(self):

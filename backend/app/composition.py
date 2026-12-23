@@ -51,7 +51,7 @@ from app.services.ingestion_service import IngestionService
 from app.services.member_service import MemberService
 from app.services.model_service import ModelService
 from app.services.organization_service import OrganizationService
-from app.services.rag_service import RagService
+from app.services.agent_service import AgentService
 from app.services.ragas_service import RagasService
 from app.services.release_service import ReleaseService
 from app.services.version_service import VersionService
@@ -96,7 +96,7 @@ class Services:
     updates: VisitorUpdates
     versions: VersionService
     tools: ToolService
-    rag: RagService
+    agent: AgentService
     ingestion: IngestionService
     sources: SourceService
     ingestion_jobs: IngestionJobsService
@@ -145,11 +145,11 @@ def shared_services(config: Settings) -> Generator[Services, None, None]:
         members = MemberService(member_records)
         retrieval = RetrievalService(models, versions, vectors)
         tools = ToolService(providers, tool_records, members, web_limit, connector_records, retrieval, usage, channel_records)
-        rag = RagService(models, retrieval, tools, usage)
+        agent = AgentService(models, retrieval, tools, usage)
         ingestion = IngestionService(DocumentService(config), models, vectors, records, config, settings)
         sources = SourceService(SourceRepository(engine), ingestion, tools)
         organization_records = OrganizationRepository(engine)
-        visitors = VisitorService(assistant_records, channels, organization_records, rag, VisitorRepository(engine),
+        visitors = VisitorService(assistant_records, channels, organization_records, agent, VisitorRepository(engine),
                                   updates, presence)
         yield Services(
             usage=usage,
@@ -167,12 +167,12 @@ def shared_services(config: Settings) -> Generator[Services, None, None]:
             updates=updates,
             versions=versions,
             tools=tools,
-            rag=rag,
+            agent=agent,
             ingestion=ingestion,
             sources=sources,
             ingestion_jobs=IngestionJobsService(jobs, ingestion, sources, partial(publish_ingestion, queue), usage),
             evaluations=EvaluationService(
-                EvaluationRepository(engine), records, rag, RagasService(providers, usage), versions,
+                EvaluationRepository(engine), records, agent, RagasService(providers, usage), versions,
                 partial(publish_evaluation, queue), usage,
             ),
             members=members,
@@ -225,7 +225,7 @@ async def api_services(config: Settings) -> AsyncGenerator[ApiServices, None]:
             organizations=organizations,
             assistants=assistants,
             channels=shared.channels,
-            conversations=ConversationService(ConversationRepository(engine), shared.rag, config.data_dir / "locks/chat"),
+            conversations=ConversationService(ConversationRepository(engine), shared.agent, config.data_dir / "locks/chat"),
             visitors=shared.visitors,
             dashboard=DashboardService(DashboardRepository(engine), shared.channels, shared.usage),
             history=HistoryService(visitor_records, assistant_records, shared.evaluations, shared.visitors.presence, shared.vectors, shared.versions, shared.tools),

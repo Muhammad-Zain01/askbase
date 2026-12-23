@@ -75,7 +75,7 @@ class RoleRoutingTests(AppTestCase):
     def test_version_refuses_equal_dimension_profile_changes_before_any_send(self):
         self.upload()
         assert self.client.post(self.base + "/versions", json=named()).status_code == 201
-        retrieval = self.services.evaluations.rag.retrieval
+        retrieval = self.services.evaluations.agent.retrieval
         target = Target.of_version(1)
         original = retrieval.versions.pipeline(self.org_id, target)
         self.provider.requests.clear()

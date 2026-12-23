@@ -21,9 +21,9 @@ NO_PASSAGES = "This document has no indexed passages. Add it again on the Knowle
 
 class EvaluationService(BackgroundJobs):
     """Evaluation lifecycle and progress shared by the API and Celery worker."""
-    def __init__(self, repository, documents, rag, adapter, versions, publish, usage: UsageRecorder):
+    def __init__(self, repository, documents, agent, adapter, versions, publish, usage: UsageRecorder):
         self.usage = usage
-        self.documents, self.rag = documents, rag
+        self.documents, self.agent = documents, agent
         self.adapter, self.versions = adapter, versions
         super().__init__(repository, publish, "evaluation")
 
@@ -83,7 +83,7 @@ class EvaluationService(BackgroundJobs):
         """How a document is really indexed right now. This can differ from the saved chunk settings, which only
         apply to the next ingestion."""
         self.documents.get(org_id, document_id)
-        passages = self.rag.retrieval.inspect_draft(org_id, document_id)
+        passages = self.agent.retrieval.inspect_draft(org_id, document_id)
         groups = {}
         for passage in passages:
             key = (passage.get("chunk_size"), passage.get("chunk_overlap"))
@@ -165,7 +165,7 @@ class EvaluationService(BackgroundJobs):
             grading = self.settings_values(org_id)
             config = {**grading, "target": str(target),
                       "rag": pipeline.model_dump(), **self.adapter.grading_info(),
-                      **self.rag.evaluation_conditions(org_id, target, pipeline)}
+                      **self.agent.evaluation_conditions(org_id, target, pipeline)}
             self.adapter.options(org_id, config, "judge")
             if dataset:
                 result = self.repository.create_run(org_id, body.dataset_id, body.scope, config)
@@ -203,7 +203,7 @@ class EvaluationService(BackgroundJobs):
                 knowledge = Target.parse(run["config"]["target"])
                 # Hold a shared snapshot across cases. Concurrent readers are safe.
                 # A version in use cannot be deleted, so only the draft needs one snapshot across the cases.
-                with (self.rag.retrieval.snapshot(org_id, knowledge) if knowledge.kind == "draft" else nullcontext(),
+                with (self.agent.retrieval.snapshot(org_id, knowledge) if knowledge.kind == "draft" else nullcontext(),
                       self.usage.scope(org_id, "evaluation", job_id=job["id"], run_id=run["id"],
                                        version=knowledge.version)):
                     self._evaluate(job, run, knowledge)
@@ -215,7 +215,7 @@ class EvaluationService(BackgroundJobs):
 
     def _index_passages(self, org_id, document):
         """The document's chunks as indexed right now. Holding the index lock keeps ingestion from changing them mid-read."""
-        passages = self.rag.retrieval.passages(org_id, Target.draft(), document["id"])
+        passages = self.agent.retrieval.passages(org_id, Target.draft(), document["id"])
         if not passages:
             raise ServiceError(422, NO_PASSAGES)
         return passages
@@ -224,9 +224,9 @@ class EvaluationService(BackgroundJobs):
         """Saves the document's chunks into the dataset. Only this short step needs the index to stand still: once the
         chunks are saved, the model can take as long as it likes without blocking uploads."""
         org_id = dataset["org_id"]
-        with self.rag.retrieval.snapshot(org_id, Target.draft()):
+        with self.agent.retrieval.snapshot(org_id, Target.draft()):
             self.document(org_id, dataset["document_id"])
-            passages = dataset["source"].get("passages") or self.rag.retrieval.passages(org_id, Target.draft(), dataset["document_id"])
+            passages = dataset["source"].get("passages") or self.agent.retrieval.passages(org_id, Target.draft(), dataset["document_id"])
             if not passages:
                 raise ServiceError(422, NO_PASSAGES)
             self.repository.update(Dataset, org_id, dataset["id"], source={**dataset["source"], "passages": passages})
@@ -255,7 +255,7 @@ class EvaluationService(BackgroundJobs):
         if not config.get("judge_provider") or not config["rag"].get("provider"):
             raise ServiceError(409, "Missing evaluation provider. Create a new run.")
         pipeline = PipelineSettings.model_validate(config["rag"])
-        expected = self.rag.evaluation_conditions(org_id, target, pipeline)
+        expected = self.agent.evaluation_conditions(org_id, target, pipeline)
         if any(config.get(key) != value for key, value in expected.items()):
             raise ServiceError(409, "Evaluation conditions changed. Create a new run.")
 
@@ -266,7 +266,7 @@ class EvaluationService(BackgroundJobs):
         if target.kind == "draft":
             self.document(org_id, run["document_id"])
             self.versions.require_current_draft(org_id, PipelineSettings.model_validate(config["rag"]))
-        corpus = self.rag.retrieval.passages(org_id, target, run["document_id"] if run["scope"] == "document" else None)
+        corpus = self.agent.retrieval.passages(org_id, target, run["document_id"] if run["scope"] == "document" else None)
         document_passages = [p for p in corpus if p.get("document_id") == run["document_id"]]
         if not document_passages:
             raise ServiceError(409, NO_PASSAGES)
@@ -286,7 +286,7 @@ class EvaluationService(BackgroundJobs):
                 continue
             data = {"case": case}
             try:
-                execution = self.rag.evaluate(org_id, target, case["question"], config["rag"],
+                execution = self.agent.evaluate(org_id, target, case["question"], config["rag"],
                                               run["document_id"] if run["scope"] == "document" else None)
                 data["execution"] = execution
                 usage = {}

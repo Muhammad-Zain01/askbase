@@ -29,7 +29,7 @@ class RegistryTests(AppTestCase):
         self.adapter = TicketAdapter(self.org_id)
         self.enterContext(patch.object(registry, "DRAFT_GROUPS", (*registry.DRAFT_GROUPS, self.adapter.group)))
         self.user_id = self.client.get("/api/v1/auth/me").json()["id"]
-        self.rag = self.services.rag
+        self.agent = self.services.agent
         assert self.client.patch(self.base + "/tools/switch", json={"name": "support.ticket", "enabled": True}).status_code == 204
 
     def ask(self, question, *steps, **options):
@@ -44,23 +44,23 @@ class RegistryTests(AppTestCase):
         return Turn(
             self.org_id,
             Target.draft(),
-            self.rag.versions.pipeline(self.org_id, Target.draft()),
+            self.agent.versions.pipeline(self.org_id, Target.draft()),
             None,
             None,
-            self.rag.retrieval,
+            self.agent.retrieval,
             user_id=self.user_id,
             **options,
         )
 
     def test_a_failed_search_goes_to_the_model_in_chat_and_fails_an_evaluation_case(self):
-        settings = self.rag.versions.pipeline(self.org_id, Target.draft()).model_dump()
-        failing = patch.object(self.rag.retrieval, "search", side_effect=ServiceError(502, "Invalid embedding batch."))
+        settings = self.agent.versions.pipeline(self.org_id, Target.draft()).model_dump()
+        failing = patch.object(self.agent.retrieval, "search", side_effect=ServiceError(502, "Invalid embedding batch."))
         steps = (call("retrieve_knowledge", query="coverage"), final("The search did not work.", [], "conversation"))
         with failing:
             assert chat_result(self.ask("What is covered?", *steps))["answer"] == "The search did not work."
             self.provider.scripts["What is covered?"] = steps
-            with self.rag.usage.scope(self.org_id, "evaluation"), self.assertRaisesRegex(ServiceError, "Invalid embedding batch"):
-                self.rag.evaluate(self.org_id, Target.draft(), "What is covered?", settings)
+            with self.agent.usage.scope(self.org_id, "evaluation"), self.assertRaisesRegex(ServiceError, "Invalid embedding batch"):
+                self.agent.evaluate(self.org_id, Target.draft(), "What is covered?", settings)
 
     def test_instructions_follow_only_authorized_declarations(self):
         path = self.base + "/tools/instructions"
@@ -76,7 +76,7 @@ class RegistryTests(AppTestCase):
         assert "Find return policies." in tools["retrieve_knowledge"]
         assert "Use a ticket number." in tools["lookup_ticket"]
         assert "ticket number." not in tools["retrieve_knowledge"]
-        evaluation = registry.ToolRegistry(replace(self.turn(), evaluation=True), self.rag.tools, "")
+        evaluation = registry.ToolRegistry(replace(self.turn(), evaluation=True), self.agent.tools, "")
         assert [tool.name for tool in evaluation.tools()] == ["retrieve_knowledge"]
         assert "Find return policies." not in evaluation.tools()[0].description
         assert self.client.patch(self.base + "/tools/switch", json=dict(name="knowledge", enabled=False)).status_code == 204
@@ -116,21 +116,21 @@ class RegistryTests(AppTestCase):
         assert "lookup_ticket" not in json.dumps(self.provider.requests[-1][1]["tools"])
         turn = self.turn()
         # Versions 1 and 2 need not exist here: only what their frozen tools allow is under test.
-        self.enterContext(patch.object(self.rag.versions, "tools", return_value=DEFAULT_TOOLS))
+        self.enterContext(patch.object(self.agent.versions, "tools", return_value=DEFAULT_TOOLS))
         for scoped in (
             replace(turn, evaluation=True),
             replace(turn, target=Target.of_version(1)),
             replace(turn, target=Target.of_version(2)),
             replace(turn, events=Events(lambda _: None, visible=True, public=True)),
         ):
-            tools = registry.ToolRegistry(scoped, self.rag.tools, "Check")
+            tools = registry.ToolRegistry(scoped, self.agent.tools, "Check")
             assert list(tools.operations) == ["retrieve_knowledge"]
             with self.assertRaises(ServiceError):
-                tools.register(self.adapter.group(turn, self.rag.tools, "Check").operations[0])
+                tools.register(self.adapter.group(turn, self.agent.tools, "Check").operations[0])
         with self.assertRaises(ServiceError):
-            registry.ToolRegistry(replace(turn, user_id="removed-user"), self.rag.tools, "Check")
+            registry.ToolRegistry(replace(turn, user_id="removed-user"), self.agent.tools, "Check")
         with self.assertRaises(ServiceError):
-            registry.ToolRegistry(replace(turn, user_id=None), self.rag.tools, "Check")
+            registry.ToolRegistry(replace(turn, user_id=None), self.agent.tools, "Check")
         assert not self.adapter.calls
 
     def test_revocation_after_model_request_and_before_dispatch(self):
@@ -145,7 +145,7 @@ class RegistryTests(AppTestCase):
         assert chat_frames(response)[-1]["type"] == "run.failed"
         assert self.client.get(self.base + "/sessions").json() == []
         self.adapter.enabled.add(self.org_id)
-        bound = registry.ToolRegistry(self.turn(), self.rag.tools, "Check")
+        bound = registry.ToolRegistry(self.turn(), self.agent.tools, "Check")
         bound.prepare([{"name": "lookup_ticket", "args": {"ticket": 42}}])
         self.adapter.enabled.clear()
         lookup = next(t for t in bound.tools() if t.name == "lookup_ticket")
@@ -203,7 +203,7 @@ class RegistryTests(AppTestCase):
         assert self.adapter.calls == [(self.org_id, self.user_id, 1)]
 
     def test_duplicate_ids_and_ambiguous_names_fail_registration(self):
-        bound = registry.ToolRegistry(self.turn(), self.rag.tools, "Check")
+        bound = registry.ToolRegistry(self.turn(), self.agent.tools, "Check")
         lookup = bound.operations["lookup_ticket"]
         with self.assertRaises(ServiceError) as refused:
             bound.register(replace(lookup, name="other_lookup", operation_id="other"))
@@ -222,7 +222,7 @@ class RegistryTests(AppTestCase):
 
     def test_duplicate_evidence_keys_across_connections_and_replay_protection(self):
         turn = self.turn()
-        bound = registry.ToolRegistry(turn, self.rag.tools, "Check")
+        bound = registry.ToolRegistry(turn, self.agent.tools, "Check")
         other = replace(
             bound.operations["lookup_ticket"],
             name="other_lookup",
@@ -262,7 +262,7 @@ class RegistryTests(AppTestCase):
         assert added.status_code == 201
         user_id = added.json()["user_id"]
         turn = replace(self.turn(), user_id=user_id)
-        bound = registry.ToolRegistry(turn, self.rag.tools, "Check")
+        bound = registry.ToolRegistry(turn, self.agent.tools, "Check")
         bound.prepare([{"name": "lookup_ticket", "args": {"ticket": 42}}])
         assert self.client.delete(path + "/" + user_id).status_code == 204
         lookup = next(t for t in bound.tools() if t.name == "lookup_ticket")
@@ -295,7 +295,7 @@ class RegistryTests(AppTestCase):
         url = "https://example.org/"
 
         def revoke(value, origins):
-            self.rag.tools.update(self.org_id, {"scraper": None})
+            self.agent.tools.update(self.org_id, {"scraper": None})
             return value
 
         with patch("app.tools.scrapers.check_page", revoke), patch.object(adapter, "request") as send:
@@ -320,7 +320,7 @@ class RegistryTests(AppTestCase):
 
     def test_invalid_connector_evidence_cannot_appear_in_a_saved_response(self):
         turn = self.turn()
-        bound = registry.ToolRegistry(turn, self.rag.tools, "Check")
+        bound = registry.ToolRegistry(turn, self.agent.tools, "Check")
         lookup = bound.operations["lookup_ticket"]
 
         async def wrong_kind(args):
@@ -352,10 +352,10 @@ class RegistryTests(AppTestCase):
             assert self.client.post(path, json={"api_key": "fixture"}).status_code == 204
             assert self.client.post(path + "/test", json={"url": "https://example.org/"}).status_code == 204
         assert self.client.patch(self.base + "/tools", json={"search_web": "firecrawl"}).status_code == 204
-        bound = registry.ToolRegistry(self.turn(), self.rag.tools, "news")
+        bound = registry.ToolRegistry(self.turn(), self.agent.tools, "news")
         for enabled in (False, True):
             assert self.client.patch(self.base + "/tools/switch", json={"name": "web", "enabled": enabled}).status_code == 204
-            current = registry.ToolRegistry(self.turn(), self.rag.tools, "news")
+            current = registry.ToolRegistry(self.turn(), self.agent.tools, "news")
             assert ("search_web" in current.operations) is enabled
             assert self.client.get(self.base + "/tools").json()["search_web"] == "firecrawl"
             if not enabled:

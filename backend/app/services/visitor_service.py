@@ -11,7 +11,7 @@ from app.repositories.visitor_repository import VisitorRepository
 from app.schemas.assistant import PublicAssistant, VisitorAnswer, VisitorPresenceInput, VisitorQuestion
 from app.schemas.rag import ChatRequest, Citation, Person
 from app.services.channel_service import ChannelService
-from app.services.rag_service import RagService
+from app.services.agent_service import AgentService
 
 UNAVAILABLE = "This assistant is not available."
 # What usage calls each kind of door; a push channel is named after its kind. Never the channel's own name.
@@ -30,12 +30,12 @@ class VisitorService:
     for the organization's retention period."""
 
     def __init__(self, assistants: AssistantRepository, channels: ChannelService, organizations: OrganizationRepository,
-                 rag: RagService, history: VisitorRepository, updates: VisitorUpdates,
+                 agent: AgentService, history: VisitorRepository, updates: VisitorUpdates,
                  presence: VisitorPresence):
         self.assistants = assistants
         self.channels = channels
         self.organizations = organizations
-        self.rag = rag
+        self.agent = agent
         self.history = history
         self.updates = updates
         self.presence = presence
@@ -70,7 +70,7 @@ class VisitorService:
         assistant, version, channel = self.open(org_id, channel_id)
         kind = channel["kind"]
         if events is None:
-            visible = self.rag.tools.activity_visible(org_id, public=True)
+            visible = self.agent.tools.activity_visible(org_id, public=True)
             events = Events(lambda _: None, public=True, visible=visible)
         exchange_id, history = self.history.start(
             org_id, version, body.question, previous_exchange_id=body.previous_exchange_id,
@@ -79,7 +79,7 @@ class VisitorService:
         )
         self.updates.publish(org_id)
         try:
-            response = self.rag.chat(org_id, ChatRequest(question=body.question, history=history),
+            response = self.agent.chat(org_id, ChatRequest(question=body.question, history=history),
                                      Target.of_version(version), events=events,
                                      channel=USAGE_CHANNELS.get(kind, kind), channel_id=channel_id,
                                      instructions=channel["instructions"], person=person,

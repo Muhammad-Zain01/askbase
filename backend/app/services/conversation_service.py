@@ -9,7 +9,7 @@ from app.repositories.base import utc_now
 from app.repositories.conversation_repository import ConversationRepository
 from app.core.target import Target
 from app.schemas.rag import ChatMessage, ChatRequest, ChatResponse, Confirmation, PendingDelete
-from app.services.rag_service import RagService
+from app.services.agent_service import AgentService
 from app.tools.monid import SOURCE
 
 
@@ -30,9 +30,9 @@ def public_replies(history) -> set[str]:
 
 
 class ConversationService:
-    def __init__(self, repository: ConversationRepository, rag: RagService, lock_dir):
+    def __init__(self, repository: ConversationRepository, agent: AgentService, lock_dir):
         self.repository = repository
-        self.rag = rag
+        self.agent = agent
         self.lock_dir = lock_dir
 
     def lock(self, org_id, session_id):
@@ -59,7 +59,7 @@ class ConversationService:
 
     def messages(self, org_id, session_id, limit, offset):
         rows = self.repository.messages(org_id, session_id, limit, offset)
-        visible = self.rag.tools.activity_visible(org_id)
+        visible = self.agent.tools.activity_visible(org_id)
         for row in rows:
             trace = row["retrieval"]
             if trace and "activity" in trace:
@@ -82,7 +82,7 @@ class ConversationService:
         if action == "delete":
             outcome = "failed"
             try:
-                outcome = self.rag.tools.confirm_delete(pending, org_id)
+                outcome = self.agent.tools.confirm_delete(pending, org_id)
             finally:
                 pending = self.repository.finish_confirmation(org_id, message_id, outcome)
         return self.shown(pending)
@@ -95,7 +95,7 @@ class ConversationService:
         if request.session_id:
             self.repository.get(org_id, request.session_id)
         target = Target.parse(request.target)
-        resolved = self.rag.versions.resolve(org_id, target)
+        resolved = self.agent.versions.resolve(org_id, target)
         return lambda events: self.chat(org_id, user_id, request, target, resolved, events, previous_id, reply_id, can_confirm)
 
     def chat(self, org_id, user_id, request, target, resolved, events, previous_id=None, reply_id=None,
@@ -125,7 +125,7 @@ class ConversationService:
                                      if p.get("kind") == "web" and p.get("sent_to_model") and p.get("source_url")]
                     if previous_urls:
                         break
-            response = self.rag.chat(org_id, body, resolved, events=events,
+            response = self.agent.chat(org_id, body, resolved, events=events,
                                      previous_urls=previous_urls[:10], user_id=user_id, can_confirm=can_confirm,
                                      public_replies=public_replies(history))
             events.check()

@@ -593,7 +593,7 @@ def test_a_write_that_was_sent_marks_the_turn_and_a_later_check_cannot_fail_it()
 @pytest.mark.parametrize("outcome", [ServiceError(502, "The model returned an invalid answer."), RuntimeError("x"), "no_answer", "conversation", "answered"])
 def test_a_turn_that_fails_after_a_write_says_the_change_may_have_been_made(outcome):
     from app.schemas.rag import ChatResponse
-    from app.services import rag_service
+    from app.services import agent_service
 
     async def answer(self, request, turn):
         turn.write_sent, turn.writes_unknown = True, 1
@@ -601,20 +601,20 @@ def test_a_turn_that_fails_after_a_write_says_the_change_may_have_been_made(outc
             raise outcome
         return ChatResponse(answer="No.", status=outcome), None
 
-    with patch.object(rag_service.RagService, "answer_turn", answer):
-        response, _ = asyncio.run(rag_service.RagService.run(rag_service.RagService.__new__(rag_service.RagService), None, SimpleNamespace()))
-    assert (response.answer, response.status, response.citations) == (rag_service.CHANGE_UNCONFIRMED, "conversation", [])
+    with patch.object(agent_service.AgentService, "answer_turn", answer):
+        response, _ = asyncio.run(agent_service.AgentService.run(agent_service.AgentService.__new__(agent_service.AgentService), None, SimpleNamespace()))
+    assert (response.answer, response.status, response.citations) == (agent_service.CHANGE_UNCONFIRMED, "conversation", [])
 
 
 def test_a_reply_about_an_accepted_write_is_shown_as_the_model_wrote_it():
     from app.schemas.rag import ChatResponse
-    from app.services import rag_service
+    from app.services import agent_service
 
     async def answer(self, request, turn):
         return ChatResponse(answer="Saved.", status="conversation"), None
 
-    with patch.object(rag_service.RagService, "answer_turn", answer):
-        service = rag_service.RagService.__new__(rag_service.RagService)
+    with patch.object(agent_service.AgentService, "answer_turn", answer):
+        service = agent_service.AgentService.__new__(agent_service.AgentService)
         response, _ = asyncio.run(service.run(None, SimpleNamespace(write_sent=True, writes_unknown=0)))
     assert response.answer == "Saved."
 
@@ -648,9 +648,9 @@ def test_a_refused_write_reports_only_the_status():
 
 def test_a_turn_that_sent_nothing_fails_and_refuses_as_before():
     from app.schemas.rag import ChatResponse
-    from app.services import rag_service
+    from app.services import agent_service
 
-    service = rag_service.RagService.__new__(rag_service.RagService)
+    service = agent_service.AgentService.__new__(agent_service.AgentService)
 
     async def refused(self, request, turn):
         return ChatResponse(answer="No.", status="no_answer"), None
@@ -658,9 +658,9 @@ def test_a_turn_that_sent_nothing_fails_and_refuses_as_before():
     async def failed(self, request, turn):
         raise ServiceError(409, "This tool is off.")
 
-    with patch.object(rag_service.RagService, "answer_turn", refused):
+    with patch.object(agent_service.AgentService, "answer_turn", refused):
         assert asyncio.run(service.run(None, SimpleNamespace(write_sent=False)))[0].status == "no_answer"
-    with patch.object(rag_service.RagService, "answer_turn", failed), pytest.raises(ServiceError):
+    with patch.object(agent_service.AgentService, "answer_turn", failed), pytest.raises(ServiceError):
         asyncio.run(service.run(None, SimpleNamespace(write_sent=False)))
 
 

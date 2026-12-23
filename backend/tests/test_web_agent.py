@@ -101,9 +101,9 @@ class WebAgentTests(AppTestCase):
         other = self.base_of(self.create_org("Other"))
         self.client.post(other + "/chat", json={"question": "Hi"})
         assert len(self.provider.requests[-1][1]["tools"]) == 1
-        rag = self.services.rag
-        settings = rag.versions.pipeline(self.org_id, Target.draft()).model_dump()
-        rag.evaluate(self.org_id, Target.draft(), "Hi", settings)
+        agent = self.services.agent
+        settings = agent.versions.pipeline(self.org_id, Target.draft()).model_dump()
+        agent.evaluate(self.org_id, Target.draft(), "Hi", settings)
         assert len(self.provider.requests[-1][1]["tools"]) == 1
         self.news.assert_not_called()
         self.read.assert_not_called()
