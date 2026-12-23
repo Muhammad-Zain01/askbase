@@ -40,6 +40,7 @@ from knowledge_fixture import check_knowledge, website
 from gmail_fixture import check_gmail, simulated_gmail, worker_adapters
 from slack_fixture import check_slack, simulated_slack
 from push_fixture import check_push, push_servers, push_worker
+from telegram_fixture import check_telegram, simulated_telegram, telegram_worker
 from support import ProviderHandler, call, final
 from tests.postgres import test_schema
 from tool_adapters import day_tool
@@ -89,7 +90,8 @@ CASES = {
     "E3-E": Expected(embeddings=1, ingestion=1),
     "E3-F": Expected(embeddings=1, ingestion=1),
     "E3-G": Expected(embeddings=1, ingestion=1, chat=2),
-    "E3-H": Expected(embeddings=3, ingestion=1, chat=4, deliveries=1),
+    "E3-H": Expected(embeddings=4, ingestion=1, chat=6, deliveries=1),
+    "E3-I": Expected(embeddings=1, ingestion=1),
 }
 FRONTEND = Path(__file__).resolve().parents[2] / "frontend"
 
@@ -126,6 +128,8 @@ def worker(config: Settings, provider_url: str, ready, case: str) -> None:
             stack.enter_context(patch("app.services.website_crawler.fetch", website(case)))
         if case == "E3-H":
             stack.enter_context(push_worker())
+        elif case == "E3-I":
+            stack.enter_context(telegram_worker())
         elif adapters := worker_adapters():  # The worker checks mailboxes, so it must reach the local mail servers.
             stack.enter_context(patch("app.composition.channel_adapters", adapters))
         run_worker(config)
@@ -331,6 +335,7 @@ def run(case: str, width: int) -> None:
         resources.enter_context(day_tool())
         slack = resources.enter_context(simulated_slack(case))
         gmail = resources.enter_context(simulated_gmail(case))
+        telegram = resources.enter_context(simulated_telegram(case))
         if case == "E3-H":
             push = resources.enter_context(push_servers())
         with (running_worker(config, provider_url, case), serving(config) as origin,
@@ -389,13 +394,15 @@ def run(case: str, width: int) -> None:
             check_slack(engine, slack)
         elif case == "E3-F":
             check_gmail(engine, gmail)
+        elif case == "E3-I":
+            check_telegram(engine, telegram)
         elif case.startswith("E3-"):
             check_assistant(engine, case, provider.requests)
             check_offers(case, provider.requests)
         else:
             verify(engine, vectors, case)
         print(case, width, "dispatches", dict(calls), "model", dict(Counter(p for p, _ in provider.requests)))
-        # Only API submissions are observed here. Mailbox polling submits from inside the worker.
+        # Only API submissions are observed here. Mailbox and chat polling submits from inside the worker.
         assert calls == Counter({"askbase.ingest": expected.ingestion, "askbase.evaluate": expected.evaluation,
                                  "askbase.deliver": expected.deliveries})
         assert Counter(path for path, _ in provider.requests) == Counter({

@@ -199,6 +199,7 @@ module.exports = async function assistant({
   else if (journey === 'E3-G') await require('./published-tools.cjs')({page, org, origin, api, width, press, visible, checkLayout, upload});
   else if (journey === 'E3-E') await require('./slack.cjs')({page, org, origin, press, visible, checkLayout, upload, failures});
   else if (journey === 'E3-F') await require('./gmail.cjs')({page, org, origin, press, visible, checkLayout, upload, failures});
+  else if (journey === 'E3-I') await require('./telegram.cjs')({page, org, origin, press, visible, checkLayout, upload, failures});
   else if (journey === 'E3-B' || journey === 'E3-C') {
     await require('./tools.cjs')({page, origin, org, journey, press, visible, checkLayout, failures});
     if (journey === 'E3-B') await require('./dispatch.cjs').race({page, origin, org, password, model});
