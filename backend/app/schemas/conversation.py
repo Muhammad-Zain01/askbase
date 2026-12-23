@@ -1,4 +1,4 @@
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from app.schemas.rag import Citation, RetrievalTrace
 from typing import Literal
 
@@ -22,6 +22,12 @@ class SessionResponse(SessionCreate):
     id: str
     created_at: str
     updated_at: str
+
+
+class ConfirmationAnswer(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    action: Literal["delete", "cancel"]
 
 
 class MessageResponse(BaseModel):

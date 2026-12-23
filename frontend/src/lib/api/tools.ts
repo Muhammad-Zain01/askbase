@@ -42,6 +42,8 @@ const ConnectorSchema = z.object({
   /** The names of a Custom API's secret headers. Their values are never returned. */
   headers: z.array(z.string()),
   query: z.array(z.string()), body: z.array(z.string()),
+  /** Tools a newer release has for this app. Testing the connection lists them. */
+  new_tools: z.number().int().optional(),
   tools: z.array(z.object({
     channels: z.array(z.string()).optional(), members: z.boolean().optional(),
     held: z.boolean().optional(), destination: z.string().nullish(),

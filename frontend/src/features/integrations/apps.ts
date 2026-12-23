@@ -20,7 +20,7 @@ export interface App {
 export const APPS: App[] = [
   {id: 'firecrawl', name: 'Firecrawl', category: 'Website crawling', description: 'Search the web, read pages and crawl websites.', logo: firecrawl},
   {id: 'contextdev', name: 'Context.dev', category: 'Website crawling', description: 'Search the web and news, read websites and look up companies.', logo: contextdev},
-  {id: 'twenty', name: 'Twenty', category: 'CRM', description: 'Find and add people, companies, opportunities, tasks and notes.', logo: twenty, ownTools: true},
+  {id: 'twenty', name: 'Twenty', category: 'CRM', description: 'Find, add, update and delete people, companies, opportunities, tasks and notes.', logo: twenty, ownTools: true},
 ];
 
 /** Apps under their category, both in the order of `APPS`. */

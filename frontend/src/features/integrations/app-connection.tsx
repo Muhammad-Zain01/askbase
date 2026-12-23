@@ -50,7 +50,7 @@ export function AppConnection({app, item, reload, close, onBusy}: {
     } finally {
       onBusy?.(false);
       setPending(null);
-      if (action !== 'test') reload();
+      reload();
     }
   }
 
@@ -88,6 +88,7 @@ export function AppConnection({app, item, reload, close, onBusy}: {
       {error && <Alert tone="danger" title={error.title}>{error.text}</Alert>}
       {item && (
         <div className="space-y-3 border-t border-border pt-5">
+          {!!item.new_tools && <p className="text-xs text-muted">New tools are available. Test the connection to list them.</p>}
           {confirm && <p className="text-sm">Disconnect {app.name}? This removes the saved key. Draft chat and saved versions stop using its tools.</p>}
           <div className="flex flex-wrap gap-2">
             <Button variant="outline" loading={pending === 'test'} disabled={busy}

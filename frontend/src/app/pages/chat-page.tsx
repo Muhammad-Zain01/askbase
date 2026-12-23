@@ -16,7 +16,7 @@ import {useVersions} from '@/features/versions/use-versions';
 import {Select} from '@/ui/select';
 import {SessionList} from '@/features/sessions/session-list';
 import {useSessions} from '@/features/sessions/sessions-context';
-import type {Citation} from '@/lib/api';
+import type {Citation, ConfirmationAnswer} from '@/lib/api';
 import {Alert} from '@/ui/alert';
 import {Button} from '@/ui/button';
 import {buttonVariants} from '@/ui/button-variants';
@@ -24,7 +24,7 @@ import {InfoTip} from '@/ui/info-tip';
 import {Sheet, SheetContent} from '@/ui/sheet';
 import {Tooltip} from '@/ui/tooltip';
 
-function ConversationBody({conversation, hasVersion, onRetry, onOpenCitation, onInspect, inspectedId}: {conversation: Conversation; hasVersion?: boolean; onRetry: () => void; onOpenCitation: (citation: Citation) => void; onInspect: (message: ChatMessage) => void; inspectedId: string | undefined}) {
+function ConversationBody({conversation, hasVersion, onRetry, onOpenCitation, onInspect, onConfirm, inspectedId}: {conversation: Conversation; hasVersion?: boolean; onRetry: () => void; onOpenCitation: (citation: Citation) => void; onInspect: (message: ChatMessage) => void; onConfirm: (message: ChatMessage, answer: ConfirmationAnswer) => Promise<void>; inspectedId: string | undefined}) {
   if (conversation.status === 'loading') return <MessagesSkeleton />;
   if (conversation.status === 'error') {
     return (
@@ -50,7 +50,7 @@ function ConversationBody({conversation, hasVersion, onRetry, onOpenCitation, on
   return (
     <div className="space-y-5" role="log" aria-label="Conversation" aria-live="polite">
       {conversation.messages.map((message) => (
-        <MessageView key={message.id} message={message} onOpenCitation={onOpenCitation} onInspect={onInspect} inspected={message.id === inspectedId} />
+        <MessageView key={message.id} message={message} onOpenCitation={onOpenCitation} onInspect={onInspect} onConfirm={onConfirm} inspected={message.id === inspectedId} />
       ))}
       {conversation.pending ? <PendingAnswer activity={conversation.activity} /> : null}
     </div>
@@ -69,7 +69,7 @@ export function ChatPage() {
   const selectedVersion = target === 'latest' ? versions.data?.[0] : versions.data?.find(version => versionTarget(version.number) === target);
   const unavailable = !options.some(option => option.value === target);
   if (unavailable) options.push({value: target, label: targetLabel(target)});
-  const {setTarget, setDraft, send, stop, dismissError, forget} = useChat();
+  const {setTarget, setDraft, send, stop, confirm, dismissError, forget} = useChat();
   const {sessions} = useSessions();
   const navigate = useNavigate();
   const [openCitation, setOpenCitation] = useState<Citation | null>(null);
@@ -134,7 +134,7 @@ export function ChatPage() {
         </p>
         <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto">
           <div className="mx-auto flex min-h-full w-full max-w-[720px] flex-col gap-5 px-4 py-5">
-            <ConversationBody conversation={conversation} hasVersion={hasVersion} onRetry={() => forget(key)} onOpenCitation={setOpenCitation} onInspect={inspect} inspectedId={inspected?.id} />
+            <ConversationBody conversation={conversation} hasVersion={hasVersion} onRetry={() => forget(key)} onOpenCitation={setOpenCitation} onInspect={inspect} onConfirm={(message, answer) => confirm(key, message.id, answer)} inspectedId={inspected?.id} />
           </div>
         </div>
 

@@ -267,13 +267,22 @@ The service receives the arguments. The model provider may receive the resulting
 
 #### Twenty
 
-Connect [Twenty](https://twenty.com) to let your team find and add CRM records in chat.
+Connect [Twenty](https://twenty.com) to let your team find, add, update and delete CRM records in chat.
 
 1. In Twenty, open **Settings**, go to the API page and choose **Create API key**. Give the key a role that covers only the records your assistant needs.
 2. In AskBase, open **Settings → Integrations** and choose **Connect** beside Twenty.
 3. Enter the **Base URL**. Use `https://api.twenty.com` for Twenty Cloud or the public address of your own server, without a path.
 4. Paste the **API key** and choose **Connect Twenty**. AskBase checks both and says which records the key can read.
 5. Choose **Choose its tools** and turn on the ones you want. Try “Find Ann Example” in Draft chat.
+
+To change a record, name it by email address, domain, full name or title and give the new value, for example “Set the job title of
+ann@example.com to CTO”. If more than one record matches, nothing changes and the assistant asks which one you mean.
+
+To delete one, ask for it, check the record on the card under the reply and press **Delete**. The card works once, for five minutes,
+and only for the person who asked. Twenty keeps deleted records, so you can restore them there.
+
+If you connected Twenty before update and delete existed, open **Manage connection** and choose **Test connection** to list the new
+tools. If you made your own Custom API to add people, you can remove it once **Create a person** covers it.
 
 To use the tools in a version, select them when you publish. Only signed-in members can use them. To let people on your public
 channels add themselves, check **Allow visitors** under **Create a person** and include that tool in the version.

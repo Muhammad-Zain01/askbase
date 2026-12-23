@@ -61,6 +61,15 @@ class ConnectorRepository(OrgRepository):
             db.expunge(item)
             return item
 
+    def add_tools(self, org_id, identifier, definitions):
+        """Lists the tools a newer release brought, switched off. Saved ones stay exactly as they were reviewed."""
+        with self.write(org_id) as db:
+            item = self._get(db, org_id, identifier, None)
+            if added := {name: value for name, value in definitions.items() if name not in item.definitions}:
+                # In the release's order, so each kind of record stays together.
+                everything = item.definitions | added
+                item.definitions = {name: everything[name] for name in [*definitions, *(everything.keys() - definitions.keys())]}
+
     def allow_visitors(self, org_id, identifier, change):
         with self.write(org_id) as db:
             item = self._get(db, org_id, identifier, change.revision)

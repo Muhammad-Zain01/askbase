@@ -1,7 +1,7 @@
 import {useEffect, useCallback, useMemo, useReducer, useRef, type ReactNode} from 'react';
 import type {Target} from '@/features/versions/target';
 import {useSessions} from '@/features/sessions/sessions-context';
-import {askQuestion, errorMessage, isAbort, listMessages} from '@/lib/api';
+import {answerConfirmation, askQuestion, errorMessage, isAbort, listMessages, type ConfirmationAnswer} from '@/lib/api';
 import {ChatContext} from './chat-context';
 import type {ChatMessage} from './conversation';
 import {conversationsReducer, NEW_CONVERSATION} from './conversation-store';
@@ -60,10 +60,22 @@ export function ChatProvider({children}: {children: ReactNode}) {
     [orgId, refreshSessions],
   );
 
+  const confirm = useCallback(async (key: string, messageId: string, answer: ConfirmationAnswer) => {
+    try {
+      dispatch({type: 'confirmation-changed', key, messageId, confirmation: await answerConfirmation(orgId, messageId, answer)});
+    } catch (error) {
+      // Show how it stands on the server: it may have expired or been answered in another tab.
+      const stored = await listMessages(orgId, key).catch(() => []);
+      const confirmation = stored.find(({id}) => id === messageId)?.retrieval?.confirmation;
+      if (confirmation) dispatch({type: 'confirmation-changed', key, messageId, confirmation});
+      throw error;
+    }
+  }, [orgId]);
+
   const setDraft = useCallback((key: string, draft: string) => dispatch({type: 'draft-changed', key, draft}), []);
   const dismissError = useCallback((key: string) => dispatch({type: 'send-error-dismissed', key}), []);
   const forget = useCallback((key: string) => dispatch({type: 'forgotten', key}), []);
 
-  const value = useMemo(() => ({conversations, setTarget, load, setDraft, send, stop, dismissError, forget}), [conversations, setTarget, load, setDraft, send, stop, dismissError, forget]);
+  const value = useMemo(() => ({conversations, setTarget, load, setDraft, send, stop, confirm, dismissError, forget}), [conversations, setTarget, load, setDraft, send, stop, confirm, dismissError, forget]);
   return <ChatContext.Provider value={value}>{children}</ChatContext.Provider>;
 }

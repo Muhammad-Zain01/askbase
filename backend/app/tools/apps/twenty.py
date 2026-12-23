@@ -2,8 +2,10 @@
 
 import asyncio
 import re
+import unicodedata
 from collections.abc import Awaitable, Callable
 from datetime import date, timedelta
+from uuid import UUID
 
 from app.core.errors import ServiceError
 from app.tools.apps.errors import Refused, Unrecognized
@@ -57,7 +59,37 @@ OPERATIONS = {
                    {"query": {**TEXT, "description": "Words of a note title from the message."}}, ()),
     "create_note": ("notes", "create", "Create a note", "Add a note to the CRM. It is not linked to a record.", {"title": TEXT, "text": LONG}, ("title", "text")),
 }
-METHODS = {"find": "GET", "create": "POST"}
+RECORDS = {
+    "people": "The person's email address or full name, as written in the message.",
+    "companies": "The company's domain or full name, as written in the message.",
+    "opportunities": "The opportunity's full name, as written in the message.",
+    "tasks": "The task's full title, as written in the message.",
+    "notes": "The note's full title, as written in the message.",
+}
+
+
+def changes() -> dict:
+    """Update and delete for each kind of record. `record` names the one to change and the server finds it. The other
+    values are the new ones, and at least one is needed."""
+    result = {}
+    for target, (one, _) in OBJECTS.items():
+        article = "an" if one[0] in "aeiou" else "a"
+        record = {"record": {**TEXT, "description": RECORDS[target]}}
+        fields = dict(OPERATIONS[f"create_{one}"][4])
+        if target == "tasks":
+            fields["status"] = STATUS
+        result[f"update_{one}"] = (
+            target, "update", f"Update {article} {one}",
+            f"Change one {one} in the CRM. Name the {one} in record and give only the values to change.", record | fields, ("record",))
+        result[f"delete_{one}"] = (
+            target, "delete", f"Delete {article} {one}",
+            f"Ask to delete one {one} from the CRM. Nothing is deleted until the user presses Delete on the card shown under the reply.",
+            record, ("record",))
+    return result
+
+
+OPERATIONS |= changes()
+METHODS = {"find": "GET", "create": "POST", "update": "PATCH", "delete": "DELETE"}
 # The one tool an administrator may also offer to visitors.
 OPTIONAL = {"create_person"}
 
@@ -72,6 +104,7 @@ def definitions(url: str) -> dict[str, dict]:
             "description": description,
             "parameters": {"type": "object", "properties": parameters, "required": list(required)},
             "fields": [], "operation": name,
+            **({"confirm": True} if action == "delete" else {}),
             "request": {"method": METHODS[action], "url": url, "query": [], "body": [], "headers": ["Authorization"]},
         }
         for name, (target, action, label, description, parameters, required) in OPERATIONS.items()
@@ -167,6 +200,8 @@ def problem(definition: dict, args: dict) -> str | None:
         return "Use one of the stages or statuses in Twenty."
     if any(name in args and day(args[name]) is None for name in DATES):
         return "Use a real date."
+    if OPERATIONS[definition["operation"]][1] == "update" and len(args) < 2:
+        return "Say what to change."
     if ("amount" in args) != ("currency" in args):
         return "An amount needs its currency."
     if "email" in args and not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", args["email"]):
@@ -174,6 +209,8 @@ def problem(definition: dict, args: dict) -> str | None:
     try:
         if "query" in args:
             search(OPERATIONS[definition["operation"]][0], args["query"])
+        if "record" in args:
+            named(OPERATIONS[definition["operation"]][0], args["record"])
     except ValueError as exc:
         return str(exc)
     return None
@@ -189,9 +226,55 @@ def quoted(value: str) -> str:
     raise ValueError("Search without quotation marks.")
 
 
+def escaped(value: str) -> str:
+    return re.sub(r"([\\%_])", r"\\\1", value)
+
+
 def contains(field: str, value: str) -> str:
-    pattern = re.sub(r"([\\%_])", r"\\\1", value)
-    return f"{field}[ilike]:{quoted(f'%{pattern}%')}"
+    return f"{field}[ilike]:{quoted(f'%{escaped(value)}%')}"
+
+
+def equals(field: str, value: str) -> str:
+    """The whole value, in any letter case."""
+    return f"{field}[ilike]:{quoted(escaped(value))}"
+
+
+def website(value: str) -> str:
+    return re.sub(r"^(https?://)?(www\.)?", "", value.strip().casefold()).rstrip("/")
+
+
+def named(target: str, record: str) -> str:
+    """Records this is the whole name, title, email address or domain of."""
+    record = " ".join(record.split())
+    if target == "people":
+        if "@" in record:
+            return equals("emails.primaryEmail", record)
+        words = record.split()
+        splits = [f"and({equals('name.firstName', ' '.join(words[:at]))},{equals('name.lastName', ' '.join(words[at:]))})"
+                  for at in range(1, min(len(words), 9))]
+        return f"or({','.join([equals('name.firstName', record), equals('name.lastName', record), *splits])})"
+    if target == "companies" and "." in record and " " not in record:
+        sites = [f"{start}{website(record)}{end}" for start in ("", "www.", "https://", "https://www.", "http://", "http://www.") for end in ("", "/")]
+        return f"or({','.join([equals('name', record), *(equals('domainName.primaryLinkUrl', site) for site in sites)])})"
+    return equals(OBJECTS[target][1][0], record)
+
+
+def is_named(target: str, record: str, row: dict) -> bool:
+    """The same rule as `named`, checked here on what came back, so a filter that was ignored changes nothing."""
+    def plain(value):
+        return unicodedata.normalize("NFC", " ".join(str(value or "").split())).casefold()
+
+    wanted = plain(record)
+    if target == "people":
+        first, last = plain(inside(row, "name").get("firstName")), plain(inside(row, "name").get("lastName"))
+        names = {plain(inside(row, "emails").get("primaryEmail")), first, last, f"{first} {last}".strip()}
+    elif target == "companies":
+        names = {plain(row.get("name"))}
+        if website(record) == website(str(inside(row, "domainName").get("primaryLinkUrl") or "")):
+            return True
+    else:
+        names = {plain(row.get(OBJECTS[target][1][0]))}
+    return bool(wanted) and wanted in names
 
 
 def search(target: str, query: str) -> str:
@@ -290,6 +373,66 @@ def composed(target: str, args: dict) -> dict:
     return body
 
 
+def merged(target: str, args: dict, row: dict) -> dict:
+    """The JSON body of an update. Twenty stores some fields as a group, so the rest of a group is sent back as it was."""
+    body = composed(target, args)
+    kept = {"name": ("firstName", "lastName"), "emails": ("additionalEmails",), "phones": ("additionalPhones",),
+            "domainName": ("secondaryLinks",)}
+    for group, parts in kept.items():
+        if isinstance(body.get(group), dict):
+            body[group] = {key: value for key in parts if (value := inside(row, group).get(key)) is not None} | body[group]
+    return body
+
+
+def identity(target: str, row: dict) -> dict:
+    """What tells a person which record this is."""
+    fields = shown(target, row)
+    return {key: fields[key] for key in ("name", "title", "email", "domain", "stage", "status", "dueDate", "created") if key in fields}
+
+
+async def one(target: str, record: str, send: Send) -> tuple[dict | None, dict]:
+    """The only record with this name, or why there is none to change."""
+    reply = await send("GET", f"/rest/{target}", query={"limit": ROWS, "order_by": "createdAt[DescNullsLast]", "filter": named(target, record)})
+    found = rows(reply, target)
+    total = reply.get("totalCount")
+    if len(found) == 1 and total in (None, 1) and is_named(target, record, found[0]) and valid_id(found[0].get("id")):
+        return found[0], {}
+    singular = OBJECTS[target][0]
+    if not found:
+        reply = await send("GET", f"/rest/{target}", query={"limit": ROWS, "order_by": "createdAt[DescNullsLast]", "filter": search(target, record)})
+        found = rows(reply, target)
+        note = f"No {singular} has exactly this name. Nothing was changed."
+        note += " Ask whether one of these is meant." if found else ""
+    else:
+        note = f"More than one {singular} matches. Nothing was changed. Ask which one is meant, by email address, domain or full name."
+    return None, {"changed": False, "note": note, "matches": [identity(target, row) for row in found[:ROWS]]}
+
+
+def valid_id(value) -> bool:
+    try:
+        return isinstance(value, str) and str(UUID(value)) == value.lower()
+    except ValueError:
+        return False
+
+
+async def remove(target: str, identifier: str, send: Send) -> None:
+    """The only place a delete is built: always one record, always one Twenty keeps and can restore."""
+    if target not in OBJECTS or not valid_id(identifier):
+        raise ServiceError(409, "This record cannot be deleted from here.")
+    await send("DELETE", f"/rest/{target}/{identifier}", query={"soft_delete": "true"})
+
+
+async def delete(definition: dict, pending: dict, send: Send) -> None:
+    """A delete the user pressed the button for. The record must still be the one the card showed."""
+    target = OPERATIONS[definition["operation"]][0]
+    if not valid_id(pending["id"]):
+        raise ServiceError(409, "This record cannot be deleted from here.")
+    found = rows(await send("GET", f"/rest/{target}", query={"limit": 1, "filter": f'id[eq]:{quoted(pending["id"])}'}), target)
+    if len(found) != 1 or found[0].get("id") != pending["id"] or identity(target, found[0]) != pending["record"]:
+        raise ServiceError(409, "This record changed or no longer exists. Nothing was deleted. Ask again to see it as it is now.")
+    await remove(target, pending["id"], send)
+
+
 async def run(definition: dict, args: dict, send: Send) -> dict:
     """One approved call. The definition says which operation; its saved address is applied by `send`."""
     target, action, *_ = OPERATIONS[definition["operation"]]
@@ -309,6 +452,16 @@ async def run(definition: dict, args: dict, send: Send) -> dict:
         if total > len(found):
             result["note"] = f"Only the {len(found)} most recent are shown."
         return result
+    if action in ("update", "delete"):
+        row, refusal = await one(target, args["record"], send)
+        if row is None:
+            return refusal
+        if action == "delete":
+            # Nothing is sent. The caller shows the card and keeps the id.
+            return {"confirm": {"id": row["id"], "record": identity(target, row)}}
+        values = {key: value for key, value in args.items() if key != "record"}
+        await send("PATCH", f"/rest/{target}/{row['id']}", body=merged(target, values, row))
+        return {"updated": singular, "record": identity(target, row), "new_values": values}
     # Any accepted answer is a success. Only what the user gave is repeated, so a reply cannot add to it.
     await send("POST", f"/rest/{target}", body=composed(target, args))
     return {"created": singular, **args}

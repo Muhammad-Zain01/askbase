@@ -5,6 +5,7 @@ from sqlalchemy import func, select
 from app.core.errors import ServiceError
 from app.models.conversation import ChatSession, Message
 from app.repositories.base import OrgRepository, row, utc_now
+from app.schemas.rag import PendingDelete
 
 
 class ConversationRepository(OrgRepository):
@@ -44,6 +45,36 @@ class ConversationRepository(OrgRepository):
             query = query.order_by(Message.position.desc() if recent else Message.position)
             rows = [row(item) for item in db.scalars(query.limit(limit).offset(offset))]
             return list(reversed(rows)) if recent else rows
+
+    def claim_confirmation(self, org_id, user_id, message_id, action) -> PendingDelete:
+        """Takes a waiting card for one click. The row lock lets only one caller see it waiting."""
+        with self.write(org_id) as db:
+            message, pending = self._confirmation(db, org_id, message_id)
+            if pending.user_id != user_id:
+                raise ServiceError(403, "Only the person who asked for this can confirm it.")
+            if pending.status != "waiting":
+                raise ServiceError(409, "This request was already answered.")
+            if action == "delete" and pending.expires_at <= utc_now():
+                raise ServiceError(409, "This request expired. Ask again to delete the record.")
+            return self._answer(message, pending, "deleting" if action == "delete" else "cancelled")
+
+    def finish_confirmation(self, org_id, message_id, status) -> PendingDelete:
+        with self.write(org_id) as db:
+            return self._answer(*self._confirmation(db, org_id, message_id), status)
+
+    @staticmethod
+    def _confirmation(db, org_id, message_id):
+        message = db.scalar(select(Message).where(Message.org_id == org_id, Message.id == message_id).with_for_update())
+        saved = message and message.retrieval and message.retrieval.get("confirmation")
+        if not saved:
+            raise ServiceError(404, "Request not found.")
+        return message, PendingDelete.model_validate(saved)
+
+    @staticmethod
+    def _answer(message, pending, status) -> PendingDelete:
+        pending = pending.model_copy(update={"status": status})
+        message.retrieval = message.retrieval | {"confirmation": pending.model_dump()}
+        return pending
 
     def session_for_reply(self, org_id: str, identifier: str) -> str:
         with self.read() as db:

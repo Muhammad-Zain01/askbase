@@ -156,11 +156,12 @@ class RagService:
         user_id=None,
         person: Person | None = None,
         show_sources: bool = True,
+        can_confirm: bool = False,
     ) -> ChatResponse:
         pipeline = self.versions.pipeline(org_id, target)
         turn = Turn(org_id, target, pipeline, target.version, None, self.retrieval, events, user_id=user_id,
                     channel=channel, channel_id=channel_id, channel_instructions=instructions, person=person,
-                    show_sources=show_sources)
+                    show_sources=show_sources, can_confirm=can_confirm)
         turn.web_urls.update(dict.fromkeys(previous_urls))
         if channel is None:
             channel = "draft" if target.kind == "draft" else "version"
@@ -168,6 +169,9 @@ class RagService:
             response, usage = asyncio.run(self.run(request, turn))
             if events is not None:
                 events.usage = usage
+        # A card belongs to a reply that asks for it.
+        if response.status != "no_answer":
+            turn.trace.confirmation = turn.confirmation
         return response.model_copy(update={"retrieval": turn.trace})
 
     @staticmethod

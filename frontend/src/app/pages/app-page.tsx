@@ -82,11 +82,12 @@ function OwnApp({app, item, reload}: {app: App; item?: Connector; reload: () => 
               <CardHeader title="Tools" info="Changes apply to the next Draft chat message. A published version keeps the tools it was made with."
                 actions={<Badge dot tone="success">Connected</Badge>} />
               {error && <Alert tone="danger" title="Changes were not saved" className="m-(--pad)">{error}</Alert>}
+              {!!item.new_tools && <Alert className="m-(--pad)">New tools are available. Open Manage connection and test it to list them, switched off.</Alert>}
               <OwnAppTools item={item} busy={busy}
                 onToggle={(name, enabled) => void run(() => switchTool(org, name, enabled, item))}
                 onVisitors={(name, allowed) => void run(() => allowVisitors(org, item, name, allowed))} />
               <CardFooter>
-                <p className="text-xs text-muted">Only signed-in members can use these tools, unless you allow visitors. Adding a record needs every value written in the message.</p>
+                <p className="text-xs text-muted">Only signed-in members can use these tools, unless you allow visitors. A change needs every value written in the message and exactly one matching record. A delete waits for a press of Delete in the chat.</p>
               </CardFooter>
             </Card>
           </div>

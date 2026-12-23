@@ -14,12 +14,14 @@ from app.repositories.connector_repository import ConnectorRepository
 from app.repositories.tool_repository import ToolRepository
 from app.core.target import Target
 from app.schemas.connectors import ConnectionResult
+from app.schemas.rag import PendingDelete
 from app.schemas.web import WebLimits
 from app.services.member_service import MemberService
 from app.services.retrieval_service import RetrievalService
 from app.services.usage_service import UsageRecorder
 from app.tools import registry, remote
 from app.tools.apps import APPS
+from app.tools.apps.errors import Refused
 from app.tools.remote_schema import input_model
 from app.tools.knowledge import DESCRIPTION as KNOWLEDGE_DESCRIPTION
 from app.tools.web import TOOLS as WEB_TOOLS
@@ -192,13 +194,47 @@ class ToolService:
         return {"connector": remote.view(item), "preview": {"reach": reach}}
 
     def check_app(self, org_id, user_id, kind):
-        """Tests the saved key."""
+        """Tests the saved key, then lists any tools this release added."""
         app = self.app(kind)
         item = next((item for item in self.connectors.catalog(org_id) if item.kind == kind), None)
         if item is None:
             raise ServiceError(404, "Connection not found.")
-        return {"reach": self.reach(org_id, app, item.url, json.loads(self.providers.decrypt(item.encrypted_headers)),
-                                    lambda: self.admin_check(org_id, user_id))}
+        reach = self.reach(org_id, app, item.url, json.loads(self.providers.decrypt(item.encrypted_headers)),
+                           lambda: self.admin_check(org_id, user_id))
+        self.connectors.add_tools(org_id, item.id, app.definitions(item.url))
+        return {"reach": reach}
+
+    def confirm_delete(self, pending: PendingDelete, org_id) -> str:
+        """Deletes the record on a card its own user pressed the button for, and returns how it ended. Access, the tool
+        and the record are checked as they are now."""
+        def check():
+            self.members.role_in(org_id, pending.user_id)
+            return self.connectors.check(org_id, pending.connector_id, pending.operation,
+                                         revision=pending.revision, definition=pending.definition)
+
+        item = check()
+        definition = pending.definition or item.definitions[pending.operation]
+        if not definition.get("confirm"):
+            raise ServiceError(409, "This tool is not available here.")
+        self.limiter.hit("connectors", org_id)
+        headers = json.loads(self.providers.decrypt(item.encrypted_headers))
+        sent = False
+
+        def changed():
+            nonlocal sent
+            sent = True
+
+        try:
+            with self.usage.scope(org_id, "version" if pending.definition else "draft"):
+                asyncio.run(remote.app_delete(definition, headers, pending, check, changed))
+        except (ServiceError, TimeoutError) as error:
+            # A refusal is an answer: the record is still there. Without one, nobody knows.
+            if sent and not isinstance(error, Refused):
+                return "unconfirmed"
+            if isinstance(error, TimeoutError):
+                raise ServiceError(502, "The service took too long to respond. Nothing was deleted.") from None
+            raise
+        return "deleted"
 
     @staticmethod
     def app(kind):

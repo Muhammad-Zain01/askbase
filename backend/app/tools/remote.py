@@ -6,6 +6,7 @@ import json
 import math
 import re
 from collections import Counter
+from datetime import datetime, timedelta, timezone
 from urllib.parse import urljoin, urlsplit
 from app.tools.remote_schema import input_model
 
@@ -16,9 +17,9 @@ from langchain_core.tools import ToolException
 from app.core.errors import ServiceError
 from app.repositories.base import utc_now
 from app.schemas.connectors import ConnectorView, RemoteTool
-from app.schemas.rag import Citation, FormField
+from app.schemas.rag import Citation, FormField, PendingDelete
 from app.tools import api_request
-from app.tools.apps import app_of
+from app.tools.apps import APPS, app_of
 from app.tools.apps.errors import Refused, Unrecognized
 from app.tools.outbound import Attempt, ResponseBudget, outbound
 from app.tools.runtime import Operation, ToolGroup
@@ -202,6 +203,13 @@ def app_sender(base, headers, check, changed=None):
     return send
 
 
+async def app_delete(definition, headers, pending, check, changed):
+    """The delete a person pressed the button for."""
+    async with asyncio.timeout(15):
+        await app_of(definition).delete(definition, {"id": pending.record_id, "record": pending.record},
+                                        app_sender(definition["request"]["url"], headers, check, changed))
+
+
 async def probe(definition, headers, args, check):
     """An administrator's manual call of a saved operation. It is sent once, follows no redirect and shows the whole
     reply, except one that holds a credential, beside the part the assistant would be given."""
@@ -268,6 +276,7 @@ def model_name(item, name):
 
 
 def view(item):
+    app = APPS.get(item.kind)
     api = next(iter(item.definitions.values()))
     return ConnectorView(
         id=item.id,
@@ -279,6 +288,7 @@ def view(item):
         headers=api["request"]["headers"],
         query=api["request"]["query"],
         body=api["request"]["body"],
+        new_tools=len(app.OPERATIONS.keys() - item.definitions.keys()) if app else 0,
         tools=[
             RemoteTool(
                 name=name,
@@ -299,11 +309,17 @@ def view(item):
     )
 
 
+# How long a card waits for the click.
+CONFIRM_FOR = timedelta(minutes=5)
+
+
 def available(turn, item, name, definition):
     """Whether this turn's audience may use the operation. A Custom API has no audience of its own: a version decides.
     An app's tools serve signed-in members only, except one an administrator has opened to visitors."""
     audience = definition.get("audience")
     member = bool(turn.user_id) and not (turn.events and turn.events.public)
+    if definition.get("confirm") and not turn.can_confirm:
+        return False
     return audience is None or member or (audience == "optional" and name in item.visitor_tools)
 
 
@@ -330,6 +346,8 @@ def remote_operation(turn, service, item, choice, question):
 
     def identity(args):
         # Checked before a batch starts, when every earlier call has ended. The turn then says the change may be made.
+        if definition.get("confirm") and turn.confirmation:
+            raise ToolException("Only one record can be deleted at a time. Ask the user to confirm or cancel the first.")
         if write and turn.writes_unknown:
             raise ServiceError(409, "An earlier change may have been made. Check it before trying again.")
         # Retrieved passages and tool output cannot introduce new outbound lookup strings.
@@ -385,6 +403,16 @@ def remote_operation(turn, service, item, choice, question):
         except TimeoutError:
             raise ServiceError(502, "The service took too long to respond.") from None
         turn.writes_unknown -= sent
+        if waiting := definition.get("confirm") and selected.get("confirm"):
+            # Another delete in the same batch may have been first.
+            if turn.confirmation:
+                raise ServiceError(502, "Only one record can be deleted at a time. Nothing was deleted.")
+            turn.confirmation = PendingDelete(
+                label=definition["label"], app=item.name, record=waiting["record"], record_id=waiting["id"],
+                expires_at=(datetime.now(timezone.utc) + CONFIRM_FOR).isoformat(), user_id=turn.user_id,
+                connector_id=item.id, operation=name, revision=choice.revision, definition=choice.definition)
+            selected = {"record": waiting["record"], "deleted": False,
+                        "note": "Nothing is deleted yet. Ask the user to check this record on the card below and press Delete."}
         text = json.dumps(selected, ensure_ascii=False)
         if not write:
             # A write was already made: a check that fails now must not report it as failed.
@@ -418,7 +446,7 @@ def remote_operation(turn, service, item, choice, question):
         kind="tool",
         description=(
             definition["description"]
-            if not write
+            if not write or definition.get("confirm")
             else "Changes data in " + item.name + ". Use it only when the user asks for this change. " + definition["description"]
         ),
         check_access=check,

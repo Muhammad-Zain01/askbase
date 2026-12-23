@@ -1,6 +1,6 @@
 import {streamFixture} from './stream-fixture';
 import {afterEach, describe, expect, it, vi} from 'vitest';
-import {askQuestion, deleteSession, listMessages, listSessions, MESSAGES_PAGE_MAX, renameSession} from './conversations';
+import {answerConfirmation, askQuestion, deleteSession, listMessages, listSessions, MESSAGES_PAGE_MAX, renameSession} from './conversations';
 
 const ORG = 'org-1';
 const BASE = '/api/v1/orgs/org-1';
@@ -86,5 +86,15 @@ describe('listMessages', () => {
       `${BASE}/sessions/s-1/messages?limit=${MESSAGES_PAGE_MAX}&offset=0`,
       `${BASE}/sessions/s-1/messages?limit=${MESSAGES_PAGE_MAX}&offset=${MESSAGES_PAGE_MAX}`,
     ]);
+  });
+});
+
+describe('answerConfirmation', () => {
+  it('sends the answer for one message and reads how it ended', async () => {
+    const card = {status: 'deleted', label: 'Delete a person', app: 'Twenty', record: {name: 'Ann'}, expires_at: 'later'};
+    const fetch = respond(200, card);
+    expect(await answerConfirmation(ORG, 'm/1', 'delete')).toEqual(card);
+    expect(fetch.mock.calls[0]![0]).toBe(`${BASE}/messages/m%2F1/confirmation`);
+    expect(sentBody(fetch)).toEqual({action: 'delete'});
   });
 });

@@ -5,9 +5,10 @@ from app.agent_events.wire import saved_activity
 from app.core.errors import ServiceError
 from app.core.process_lock import ProcessLock
 
+from app.repositories.base import utc_now
 from app.repositories.conversation_repository import ConversationRepository
 from app.core.target import Target
-from app.schemas.rag import ChatMessage, ChatRequest, ChatResponse
+from app.schemas.rag import ChatMessage, ChatRequest, ChatResponse, Confirmation, PendingDelete
 from app.services.rag_service import RagService
 
 
@@ -49,10 +50,28 @@ class ConversationService:
                     trace["activity"] = saved_activity(trace["activity"])
                 else:
                     trace.pop("activity")
+            if trace and trace.get("confirmation"):
+                trace["confirmation"] = self.shown(PendingDelete.model_validate(trace["confirmation"]))
         return rows
 
+    @staticmethod
+    def shown(pending: PendingDelete) -> dict:
+        late = pending.status == "waiting" and pending.expires_at <= utc_now()
+        return Confirmation.model_validate(pending.model_dump() | ({"status": "expired"} if late else {})).model_dump()
+
+    def confirm(self, org_id, user_id, message_id, action) -> dict:
+        """One click on a delete card. Claiming it first means a second click, or one in another tab, finds it used."""
+        pending = self.repository.claim_confirmation(org_id, user_id, message_id, action)
+        if action == "delete":
+            outcome = "failed"
+            try:
+                outcome = self.rag.tools.confirm_delete(pending, org_id)
+            finally:
+                pending = self.repository.finish_confirmation(org_id, message_id, outcome)
+        return self.shown(pending)
+
     def prepare(self, org_id: str, user_id: str, request: ChatRequest, *,
-                previous_id: str | None = None, reply_id: str | None = None):
+                previous_id: str | None = None, reply_id: str | None = None, can_confirm: bool = False):
         if previous_id:
             session = self.repository.session_for_reply(org_id, previous_id)
             request = request.model_copy(update={"session_id": session})
@@ -60,9 +79,10 @@ class ConversationService:
             self.repository.get(org_id, request.session_id)
         target = Target.parse(request.target)
         resolved = self.rag.versions.resolve(org_id, target)
-        return lambda events: self.chat(org_id, user_id, request, target, resolved, events, previous_id, reply_id)
+        return lambda events: self.chat(org_id, user_id, request, target, resolved, events, previous_id, reply_id, can_confirm)
 
-    def chat(self, org_id, user_id, request, target, resolved, events, previous_id=None, reply_id=None) -> ChatResponse:
+    def chat(self, org_id, user_id, request, target, resolved, events, previous_id=None, reply_id=None,
+             can_confirm=False) -> ChatResponse:
         events.check()
         session_id = request.session_id
         existing = session_id is not None
@@ -89,13 +109,17 @@ class ConversationService:
                     if previous_urls:
                         break
             response = self.rag.chat(org_id, body, resolved, events=events,
-                                     previous_urls=previous_urls[:10], user_id=user_id)
+                                     previous_urls=previous_urls[:10], user_id=user_id, can_confirm=can_confirm)
             events.check()
             response.retrieval.activity = events.activity
             response.retrieval.requested_target = str(target)
             response.retrieval.target = str(resolved)
             response.retrieval.status = response.status
+            retrieval = response.retrieval.model_dump()
+            if response.retrieval.confirmation:
+                # The record's id and the tool's approval are kept here only.
+                retrieval["confirmation"] = response.retrieval.confirmation.model_dump()
             message_id = self.repository.save_turn(org_id, session_id, request.question, response.answer,
                                       [citation.model_dump() for citation in response.citations],
-                                      response.retrieval.model_dump(), new_session=not existing, reply_id=reply_id)
+                                      retrieval, new_session=not existing, reply_id=reply_id)
             return response.model_copy(update={"session_id": session_id, "message_id": message_id})

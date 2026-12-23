@@ -426,15 +426,26 @@ else to describe. An organization connects it once, from Settings → Integratio
   not Twenty and an unreachable server each get their own message, and nothing is saved.
 - **Key.** Encrypted, write only and never returned, logged or frozen. Changing the key or the address needs a key, which is
   tested first. A new key keeps every switch and version working. A new address turns the tools off, and versions stop using them.
-- **Tools.** Find and create for each of the five kinds, listed by kind in Tools with their own switches, all off at first.
+- **Tools.** Find, create, update and delete for each of the five kinds, listed by kind in Tools with their own switches, all off at first.
   Finding returns at most five records, newest first, with a fixed set of fields, and says when there are more. The server
   builds the search, so punctuation in a name is only text. Creating sends the values the user wrote in the current message
   once and never retries. It uses the same unconfirmed reply as a Custom API write. A note is not linked to a record.
+- **Which record.** An update or delete names its record in the current message by email address, domain, full name or title.
+  The server looks it up and continues only with exactly one match. With none or several, nothing changes and the assistant
+  shows the closest records and asks which one is meant.
+- **Update.** Sends only the values the user stated, keeps the rest of the record, and is never retried.
+- **Delete.** The assistant cannot delete. Its reply in workspace chat shows a card with the record, **Delete** and **Cancel**.
+  Only the signed-in person who asked can answer it, once, within five minutes. A message such as "yes" does nothing. The
+  click checks membership, the tool, the connection and the record again, and stops if the record changed. It always sends one
+  record id and Twenty's restorable delete. Without an answer from Twenty, the card says the delete is unconfirmed. One reply
+  can ask for one delete. The OpenAI-compatible routes have no card, so they never get these tools.
+- **New tools.** When a release adds tools to an app, its page says so. **Test connection** lists them, switched off. Saved
+  tools, their switches and versions stay as they were.
 - **Who can use them.** Signed-in members only, in Draft chat and on a version. Visitors, API keys, Slack, Gmail and Telegram
   never get them, even from a version that includes them. The one exception is **Create a person**, once an owner or admin
   checks **Allow visitors** on its page. That choice is live: it applies at once to every version that has the tool. Web chat
   and Widget can show its form. A refused request never says whether a person already exists.
-- **Testing.** The app's page can run the tools that read. It never creates a record.
+- **Testing.** The app's page can run the tools that read. It never creates, changes or deletes a record.
 - Custom objects and other fields need a Custom API.
 
 ## Channels

@@ -283,6 +283,8 @@ class ConnectorView(BaseModel):
     headers: list[str]
     query: list[str]
     body: list[str]
+    # How many tools this release has for the app that the connection does not list yet.
+    new_tools: int = 0
     tools: list[RemoteTool]
 
 
