@@ -83,7 +83,7 @@ export function ChannelsCard({channels, addButton, ...actions}: {
           <Skeleton className="h-8" />
         </div>
       ) : total === 0 ? (
-        <EmptyState icon={<Radio aria-hidden />} title="No channels yet" description="Add a channel to let people use your assistant on the web, from your server, in Slack or by email.">
+        <EmptyState icon={<Radio aria-hidden />} title="No channels yet" description="Add a channel to let people use your assistant on the web, from your server, in Slack or Telegram, or by email.">
           {addButton}
         </EmptyState>
       ) : rows.length === 0 ? (

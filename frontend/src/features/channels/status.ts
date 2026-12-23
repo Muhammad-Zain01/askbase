@@ -3,6 +3,7 @@ import type {ComponentType, SVGProps} from 'react';
 import {CHANNEL_KINDS, type Channel, type ChannelKind} from '@/lib/api';
 import {GmailIcon} from '@/ui/icons/gmail';
 import {SlackIcon} from '@/ui/icons/slack';
+import {TelegramIcon} from '@/ui/icons/telegram';
 
 type Icon = ComponentType<SVGProps<SVGSVGElement>>;
 
@@ -42,6 +43,13 @@ export const CHANNEL_TYPES: Record<ChannelKind, {label: string; detail: string; 
     about: 'Answer email sent to a Gmail account from the senders you allow, in the same thread.',
     removal: 'Its app password is deleted, and email sent to its Gmail account is no longer answered.',
     icon: GmailIcon,
+  },
+  telegram: {
+    label: 'Telegram',
+    detail: 'Private chats with your bot, for everyone or only allowed people',
+    about: 'Answer private messages to a Telegram bot. No public address is needed.',
+    removal: 'Its bot token is deleted, and messages to the bot are no longer answered.',
+    icon: TelegramIcon,
   },
 };
 

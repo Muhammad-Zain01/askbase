@@ -17,6 +17,7 @@ const channels = [
   channel({id: 'a1', kind: 'api', name: 'Backend'}),
   channel({id: 's1', kind: 'slack', name: 'Support Slack', webhookUrl: 'https://ask.example.com/api/v1/channels/s1/webhook'}),
   channel({id: 'g1', kind: 'gmail', name: 'Help desk', address: 'help@example.org'}),
+  channel({id: 't1', kind: 'telegram', name: 'Bot'}),
 ];
 
 beforeEach(() => {
@@ -42,6 +43,7 @@ it.each([
   ['a1', ['Status', 'Version', 'Name', 'Instructions', 'Endpoint', 'API keys']],
   ['s1', ['Status', 'Version', 'Name', 'Instructions', 'Set up in Slack', 'Allowed people', 'Credentials', 'Connection test']],
   ['g1', ['Status', 'Version', 'Name', 'Instructions', 'Account', 'Addresses to answer', 'Sender name', 'Allowed senders', 'Credentials', 'Connection test']],
+  ['t1', ['Status', 'Version', 'Name', 'Instructions', 'Bot', 'Allowed people', 'Credentials', 'Connection test']],
 ])('shows the common sections and then those of the kind for %s', (id, expected) => {
   expect(regions(render(`/channels/${id}`))).toEqual(expected);
 });
@@ -52,6 +54,7 @@ it.each([
   ['a1', []],
   ['s1', ['Allowed Slack users']],
   ['g1', ['Your addresses', 'Sender name', 'Allowed senders']],
+  ['t1', ['Allowed Telegram users']],
 ])('marks only optional fields beside their labels on %s', (id, extra) => {
   const html = render(`/channels/${id}`);
   const labels = [...html.matchAll(/<label[^>]*>([^<]+)<\/label><span[^>]*>Optional<\/span>/g)].map((match) => match[1]);
@@ -65,6 +68,7 @@ it.each([
   ['a1', ['General', 'Instructions', 'API access']],
   ['s1', ['General', 'Instructions', 'Slack']],
   ['g1', ['General', 'Instructions', 'Gmail']],
+  ['t1', ['General', 'Instructions', 'Telegram']],
 ])('splits %s into tabs', (id, expected) => {
   const tabs = [...render(`/channels/${id}`).matchAll(/role="tab"[^>]*>([^<]+)</g)].map((match) => match[1]);
   expect(tabs).toEqual(expected);

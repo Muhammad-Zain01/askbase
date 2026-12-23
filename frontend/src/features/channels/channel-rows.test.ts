@@ -32,15 +32,17 @@ it('narrows the list that is already loaded by search, kind and status, in the p
   expect(ids(filterChannels(channels, {...NO_FILTERS, status: 'attention'}).rows)).toEqual(['3']);
   expect(ids(filterChannels(channels, {...NO_FILTERS, search: 'SLACK'}).rows)).toEqual(['3']);
   expect(ids(filterChannels(channels, {...NO_FILTERS, search: 'example.org'}).rows)).toEqual(['4']);
+  const bot = channel({id: '6', kind: 'telegram', name: 'Bot', username: 'helper_bot'});
+  expect(ids(filterChannels([...channels, bot], {...NO_FILTERS, search: '@helper'}).rows)).toEqual(['6']);
   expect(ids(filterChannels(channels, {search: 'shop', kind: 'web', status: 'live'}).rows)).toEqual([]);
   expect(ids(filterChannels(channels, {search: 'chat', kind: 'web', status: 'live'}).rows)).toEqual(['1']);
 });
 
 it('counts each kind and status among the rows the other filters allow', () => {
   const {kinds, statuses} = filterChannels(channels, {...NO_FILTERS, kind: 'web'});
-  expect(kinds).toEqual({web: 2, widget: 0, api: 1, slack: 1, gmail: 1});
+  expect(kinds).toEqual({web: 2, widget: 0, api: 1, slack: 1, gmail: 1, telegram: 0});
   expect(statuses).toEqual({live: 1, off: 1, attention: 0});
-  expect(filterChannels(channels, {...NO_FILTERS, status: 'live'}).kinds).toEqual({web: 1, widget: 0, api: 1, slack: 0, gmail: 1});
+  expect(filterChannels(channels, {...NO_FILTERS, status: 'live'}).kinds).toEqual({web: 1, widget: 0, api: 1, slack: 0, gmail: 1, telegram: 0});
 });
 
 it('lays what a page saved, added and removed over the loaded list until the next load', () => {

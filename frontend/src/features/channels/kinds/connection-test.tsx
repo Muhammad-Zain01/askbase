@@ -11,7 +11,7 @@ import {ChannelPanel} from '../channel-section';
  * lets the page show whether it now needs attention. It saves nothing and changes no other section.
  */
 export function ConnectionTestSection({provider, ask, progress, run, onTested}: {
-  provider: 'Slack' | 'Gmail';
+  provider: 'Slack' | 'Gmail' | 'Telegram';
   /** What the test does, in a sentence. */
   ask: string;
   /** What it is doing while it runs. */

@@ -9,6 +9,8 @@ export const MAX_CHANNEL_NAME = 80;
 export const MAX_ALLOWED_USERS = 50;
 /** A Slack member id: "U" or "W" and capital letters or digits. */
 export const SLACK_USER = /^[UW][A-Z0-9]{8,14}$/;
+/** A Telegram person the assistant may answer: a username in lowercase, or a numeric user id. */
+export const TELEGRAM_USER = /^([1-9][0-9]{0,15}|@[a-z][a-z0-9_]{3,31})$/;
 /** An email sender the assistant may answer: an address, or a whole domain written @example.com. */
 export const EMAIL_SENDER = /^([^\s@<>,;"()[\]\\]+@[a-z0-9-]+(\.[a-z0-9-]+)+|@[a-z0-9-]+(\.[a-z0-9-]+)+)$/i;
 
@@ -50,6 +52,8 @@ const ChannelSchema = z
     z.object({kind: z.literal('slack'), ...common, config: z.object({allowed_users: z.array(z.string())}), webhook_url: z.string().nullable()}),
     // Gmail needs no public address: AskBase checks the inbox itself. Its app password is never returned.
     z.object({kind: z.literal('gmail'), ...common, config: z.object({address: z.string(), allowed_users: z.array(z.string()), answer_addresses: z.array(z.string()).default([]), sender_name: z.string().default('')})}),
+    // Telegram needs no public address either. Its bot token is never returned.
+    z.object({kind: z.literal('telegram'), ...common, config: z.object({username: z.string(), allowed_users: z.array(z.string())})}),
   ])
   .transform((row) => {
     const shared = {id: row.id, name: row.name, instructions: row.instructions, enabled: row.enabled, status: row.status, updatedAt: row.updated_at, lastActivityAt: row.last_activity_at, error: row.error, versionPin: row.version_pin, version: row.version};
@@ -57,6 +61,7 @@ const ChannelSchema = z
     if (row.kind === 'widget') return {kind: row.kind, ...shared, headerTitle: row.config.header_title, appearance: row.config.appearance, acceptsLegacyEmbed: row.accepts_legacy_embed, allowedOrigins: row.config.allowed_origins, welcome: row.config.welcome, autofocus: row.config.autofocus};
     if (row.kind === 'api') return {kind: row.kind, ...shared, keys: row.keys};
     if (row.kind === 'gmail') return {kind: row.kind, ...shared, address: row.config.address, allowedUsers: row.config.allowed_users, answerAddresses: row.config.answer_addresses, senderName: row.config.sender_name};
+    if (row.kind === 'telegram') return {kind: row.kind, ...shared, username: row.config.username, allowedUsers: row.config.allowed_users};
     return {kind: row.kind, ...shared, allowedUsers: row.config.allowed_users, webhookUrl: row.webhook_url};
   });
 
@@ -67,10 +72,11 @@ export type WidgetChannel = Extract<Channel, {kind: 'widget'}>;
 export type ApiChannel = Extract<Channel, {kind: 'api'}>;
 export type SlackChannel = Extract<Channel, {kind: 'slack'}>;
 export type GmailChannel = Extract<Channel, {kind: 'gmail'}>;
+export type TelegramChannel = Extract<Channel, {kind: 'telegram'}>;
 /** Every kind there is, in the order the page lists them. */
-export const CHANNEL_KINDS: readonly ChannelKind[] = ['web', 'widget', 'api', 'slack', 'gmail'];
-/** Kinds added with a name alone. Slack and Gmail are added by connecting them with their credentials. */
-export type AddableKind = Exclude<ChannelKind, 'slack' | 'gmail'>;
+export const CHANNEL_KINDS: readonly ChannelKind[] = ['web', 'widget', 'api', 'slack', 'gmail', 'telegram'];
+/** Kinds added with a name alone. The others are added by connecting them with their credentials. */
+export type AddableKind = Exclude<ChannelKind, 'slack' | 'gmail' | 'telegram'>;
 
 /** What can be changed on one channel: its name, instructions, switch, the websites allowed to embed the widget, or the people or senders it answers. */
 export interface ChannelChanges {
@@ -154,6 +160,23 @@ export const connectGmail = (orgId: string, connection: GmailConnection) =>
 /** Logs in again with the saved app password and reports the address. */
 export const testGmail = (orgId: string, channelId: string) => request(`${one(orgId, channelId)}/test`, {method: 'POST'}, GmailTestSchema);
 
-export const replaceChannelCredentials = (orgId: string, channelId: string,
-  credentials: {bot_token: string; signing_secret: string} | {app_password: string}) =>
+/** The bot token is write-only: the server stores it encrypted and never returns it. */
+export interface TelegramConnection {
+  name: string;
+  botToken: string;
+  allowedUsers: string[];
+}
+
+const TelegramTestSchema = z.object({username: z.string(), name: z.string()});
+
+/** Asks Telegram which bot the token belongs to before anything is saved. */
+export const connectTelegram = (orgId: string, connection: TelegramConnection) =>
+  request(`${base(orgId)}/telegram`, json('POST', {name: connection.name, bot_token: connection.botToken, allowed_users: connection.allowedUsers}), ChannelSchema);
+
+/** Asks again with the saved token. */
+export const testTelegram = (orgId: string, channelId: string) => request(`${one(orgId, channelId)}/test`, {method: 'POST'}, TelegramTestSchema);
+
+export type CredentialKey = 'bot_token' | 'signing_secret' | 'app_password';
+
+export const replaceChannelCredentials = (orgId: string, channelId: string, credentials: Partial<Record<CredentialKey, string>>) =>
   request(`${one(orgId, channelId)}/credentials`, json('PUT', credentials), ChannelSchema);

@@ -12,7 +12,7 @@ const daily = z.union([
 const serving = z.strictObject({
   id: z.string(),
   name: z.string(),
-  kind: z.enum(['web', 'widget', 'api', 'slack', 'gmail']),
+  kind: z.enum(['web', 'widget', 'api', 'slack', 'gmail', 'telegram']),
   version: z.int().positive().nullable(),
   pinned: z.boolean(),
 }).refine((channel) => !channel.pinned || channel.version !== null);

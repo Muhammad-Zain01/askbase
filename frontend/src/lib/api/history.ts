@@ -26,7 +26,7 @@ const StepSchema = z.object({
 }));
 
 /** The kind of door a visitor's question came through. Matches `channels` kinds on the backend and outlives the channel. */
-const ChannelSchema = z.enum(['web', 'widget', 'api', 'slack', 'gmail']);
+const ChannelSchema = z.enum(['web', 'widget', 'api', 'slack', 'gmail', 'telegram']);
 export type VisitorChannel = z.infer<typeof ChannelSchema>;
 
 const ExchangeSchema = z

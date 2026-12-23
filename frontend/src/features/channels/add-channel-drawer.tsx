@@ -1,7 +1,7 @@
 import {Plus} from 'lucide-react';
 import {useId, useState, type FormEvent} from 'react';
 import {useOrgId} from '@/features/organizations/organization-context';
-import {addChannel, connectGmail, connectSlack, MAX_CHANNEL_NAME, CHANNEL_KINDS, type Channel, type ChannelKind, type SlackChannel} from '@/lib/api';
+import {addChannel, connectGmail, connectSlack, connectTelegram, MAX_CHANNEL_NAME, CHANNEL_KINDS, type Channel, type ChannelKind, type SlackChannel} from '@/lib/api';
 import {Alert} from '@/ui/alert';
 import {Button} from '@/ui/button';
 import {Field, Input} from '@/ui/input';
@@ -12,9 +12,11 @@ import {toast} from '@/ui/toast';
 import {GmailConnectionFields, type GmailFields} from './kinds/gmail';
 import {SlackConnectionFields, type SlackFields} from './kinds/slack';
 import {SlackCreateSteps, SlackEventSteps} from './kinds/slack-setup';
+import {TelegramConnectionFields, type TelegramFields} from './kinds/telegram';
 import {parseSenders} from './senders';
 import {parseUsers} from './slack-users';
 import {CHANNEL_TYPES, suggestedName} from './status';
+import {parseTelegramUsers} from './telegram-users';
 import {useSectionSave} from './use-section-save';
 
 const SLACK_STEPS = ['Create the app', 'Connect', 'Turn on events'] as const;
@@ -23,12 +25,14 @@ type Draft = {name: string} & (
   | {kind: 'web' | 'widget' | 'api'}
   | ({kind: 'slack'} & SlackFields)
   | ({kind: 'gmail'} & GmailFields)
+  | ({kind: 'telegram'} & TelegramFields)
 );
 
 function ready(draft: Draft, error: string) {
   if (!draft.name.trim() || error) return false;
   if (draft.kind === 'slack') return !!draft.token.trim() && !!draft.secret.trim();
   if (draft.kind === 'gmail') return !!draft.address.trim() && !!draft.password.trim();
+  if (draft.kind === 'telegram') return !!draft.token.trim();
   return true;
 }
 
@@ -63,12 +67,14 @@ export function AddChannelDrawer({channels, onAdded}: {
     setPrevious(kind);
     if (kind === 'slack') setDraft({kind, name, token: '', secret: '', people: ''});
     else if (kind === 'gmail') setDraft({kind, name, address: '', password: '', people: ''});
+    else if (kind === 'telegram') setDraft({kind, name, token: '', people: ''});
     else setDraft({kind, name});
   }
 
   const allowed = draft?.kind === 'slack' ? parseUsers(draft.people)
-    : draft?.kind === 'gmail' ? parseSenders(draft.people) : {users: [], error: ''};
-  const connect = draft?.kind === 'slack' || draft?.kind === 'gmail';
+    : draft?.kind === 'gmail' ? parseSenders(draft.people)
+      : draft?.kind === 'telegram' ? parseTelegramUsers(draft.people) : {users: [], error: ''};
+  const connect = draft?.kind === 'slack' || draft?.kind === 'gmail' || draft?.kind === 'telegram';
   const label = draft && CHANNEL_TYPES[draft.kind].label;
   const slackStep = draft?.kind !== 'slack' ? null : connected ? 2 : installed ? 1 : 0;
   const title = !draft ? 'Add a channel' : connected ? 'Slack connected' : connect ? `Connect ${label}` : `Name your ${label} channel`;
@@ -86,6 +92,10 @@ export function AddChannelDrawer({channels, onAdded}: {
       } else if (draft.kind === 'gmail') {
         const channel = await connectGmail(orgId, {name, address: draft.address.trim(), appPassword: draft.password, allowedUsers: allowed.users});
         toast('Gmail connected. Turn it on when you are ready.');
+        onAdded(channel);
+      } else if (draft.kind === 'telegram') {
+        const channel = await connectTelegram(orgId, {name, botToken: draft.token.trim(), allowedUsers: allowed.users});
+        toast('Telegram connected. Turn it on when you are ready.');
         onAdded(channel);
       } else {
         onAdded(await addChannel(orgId, draft.kind, name));
@@ -131,6 +141,7 @@ export function AddChannelDrawer({channels, onAdded}: {
                     {props => <Input {...props} autoFocus required maxLength={MAX_CHANNEL_NAME} value={draft.name} onChange={event => setDraft({...draft, name: event.target.value})} />}
                   </Field>
                   {draft.kind === 'slack' && <SlackConnectionFields value={draft} error={allowed.error} onChange={patch => setDraft({...draft, ...patch})} />}
+                  {draft.kind === 'telegram' && <TelegramConnectionFields value={draft} error={allowed.error} onChange={patch => setDraft({...draft, ...patch})} />}
                   {draft.kind === 'gmail' && <GmailConnectionFields value={draft} error={allowed.error} onChange={patch => setDraft({...draft, ...patch})} />}
                 </>
               )}
