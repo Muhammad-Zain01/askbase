@@ -65,8 +65,9 @@ class VisitorService:
 
     def answer(self, org_id: str, channel_id: str, body: VisitorQuestion, events=None, *,
                response_id: str | None = None, sender: str | None = None,
-               person: Person | None = None) -> VisitorAnswer:
-        """Answers one question through a channel: Web chat, Widget, the API, or a push channel."""
+               person: Person | None = None, delivery_id: str | None = None) -> VisitorAnswer:
+        """Answers one question through a channel: Web chat, Widget, the API, or a push channel. `delivery_id` names the
+        message a push channel received. A second attempt at it replaces what the first one saved."""
         assistant, version, channel = self.open(org_id, channel_id)
         kind = channel["kind"]
         if events is None:
@@ -74,7 +75,7 @@ class VisitorService:
             events = Events(lambda _: None, public=True, visible=visible)
         exchange_id, history = self.history.start(
             org_id, version, body.question, previous_exchange_id=body.previous_exchange_id,
-            retention_days=assistant["history_retention_days"], response_id=response_id,
+            retention_days=assistant["history_retention_days"], response_id=response_id, delivery_id=delivery_id,
             channel_kind=kind, channel_id=channel_id, sender=sender,
         )
         self.updates.publish(org_id)
@@ -83,6 +84,7 @@ class VisitorService:
                                      Target.of_version(version), events=events,
                                      channel=USAGE_CHANNELS.get(kind, kind), channel_id=channel_id,
                                      instructions=channel["instructions"], person=person,
+                                     delivery_id=delivery_id,
                                      show_sources=assistant["show_sources"])
             if events:
                 events.check()

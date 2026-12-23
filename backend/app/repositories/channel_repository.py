@@ -1,11 +1,10 @@
 from collections.abc import Sequence
-from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import exists, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 
-from app.core.errors import TURN_SECONDS, ServiceError
+from app.core.errors import ServiceError
 from app.core.ids import new_id
 from app.models.channel import ApiKey, Channel, ChannelDelivery
 from app.models.version import Version
@@ -193,10 +192,12 @@ class ApiKeyRepository(OrgRepository):
             return (found.org_id, found.channel_id) if found else None
 
 
-INTERRUPTED = "The answer was interrupted. It was not retried."
+INTERRUPTED = "The answer was interrupted twice. It was not tried again."
 UNKNOWN_OUTCOME = "The reply may not have been delivered. It was not sent again."
 QUEUE_DOWN = "The reply queue was unavailable."
 ACTIVE = ("answering", "sending")
+# How often a message is answered before a crash is taken to be its own fault.
+MAX_ATTEMPTS = 2
 
 
 class DeliveryRepository(OrgRepository):
@@ -239,7 +240,8 @@ class DeliveryRepository(OrgRepository):
         statement = (update(ChannelDelivery)
                      .where(ChannelDelivery.org_id == org_id, ChannelDelivery.id == delivery_id,
                             ChannelDelivery.status == "queued", on)
-                     .values(status="answering", updated_at=utc_now()).returning(ChannelDelivery))
+                     .values(status="answering", attempts=ChannelDelivery.attempts + 1, updated_at=utc_now())
+                     .returning(ChannelDelivery))
         with self.write() as session:
             item = session.scalar(statement)
             return row(item) if item is not None else None
@@ -274,16 +276,20 @@ class DeliveryRepository(OrgRepository):
                 ChannelDelivery.org_id == org_id, ChannelDelivery.status == "queued",
             ).order_by(ChannelDelivery.created_at, ChannelDelivery.id)))
 
-    def recover(self, org_id: str) -> None:
-        """Only the worker recovers. A reply with an unknown outcome and an answer that outlived the turn budget fail
-        and are never retried: sending again could answer the sender twice."""
-        oldest = (datetime.now(timezone.utc) - timedelta(seconds=TURN_SECONDS)).isoformat()
+    def recover(self, org_id: str, started_at: str) -> None:
+        """Only the worker recovers, and only what a worker before it left: one worker owns a data directory, so a row
+        last touched before this one started belongs to a dead one. A reply with an unknown outcome fails and is never
+        sent again. An interrupted answer was never sent, so it is queued once more, and fails after that."""
+        left = (ChannelDelivery.org_id == org_id, ChannelDelivery.updated_at < started_at)
+        failed = {"status": "failed", "question": None, "updated_at": utc_now()}
         with self.write() as session:
-            for expected, reason, extra in (("sending", UNKNOWN_OUTCOME, ()),
-                                            ("answering", INTERRUPTED, (ChannelDelivery.updated_at < oldest,))):
-                session.execute(update(ChannelDelivery).where(
-                    ChannelDelivery.org_id == org_id, ChannelDelivery.status == expected, *extra,
-                ).values(status="failed", reason=reason, question=None, updated_at=utc_now()))
+            session.execute(update(ChannelDelivery).where(*left, ChannelDelivery.status == "sending")
+                            .values(reason=UNKNOWN_OUTCOME, **failed))
+            session.execute(update(ChannelDelivery).where(
+                *left, ChannelDelivery.status == "answering", ChannelDelivery.attempts >= MAX_ATTEMPTS,
+            ).values(reason=INTERRUPTED, **failed))
+            session.execute(update(ChannelDelivery).where(*left, ChannelDelivery.status == "answering")
+                            .values(status="queued", updated_at=utc_now()))
 
     def previous_exchange(self, org_id: str, channel_id: str, thread_key: str, delivery_id: str) -> str | None:
         """The latest exchange answered in this thread, which a new message in it continues from."""

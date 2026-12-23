@@ -129,15 +129,16 @@ def credentials(headers):
     return [part for value in headers.values() for part in {value, value.split(" ", 1)[-1]}]
 
 
-async def api_call(definition, headers, args, check, changed=None):
+async def api_call(definition, headers, args, check, changed=None, begin=None):
     """One call of a Custom API operation, sent as saved. A GET follows at most three redirects within its own host,
     each through a fresh address check. A write is sent once, follows none and is never repeated. Any 2xx answer to a
-    write is a success. `changed` is called when a write left and the service may have acted on it."""
+    write is a success. `begin` is called right before a write leaves and can still stop it. `changed` is called when one
+    left and the service may have acted on it."""
     request = definition["request"]
     url, query, body = api_request.build(request, args)
     method = request["method"]
     write = method != "GET"
-    attempt = Attempt() if write else None
+    attempt = Attempt(begin=begin) if write else None
     params = query or None
     try:
         budget = ResponseBudget()
@@ -167,19 +168,20 @@ async def api_call(definition, headers, args, check, changed=None):
             changed()
 
 
-async def app_call(definition, headers, args, check, changed=None):
+async def app_call(definition, headers, args, check, changed=None, begin=None):
     """One call of an app's operation. The app module chooses the requests, each to a fixed path of the saved address,
     sent once and without redirects. A write is a success on any 2xx answer, as for a Custom API."""
     async with asyncio.timeout(15):
-        return await app_of(definition).run(definition, args, app_sender(definition["request"]["url"], headers, check, changed))
+        return await app_of(definition).run(
+            definition, args, app_sender(definition["request"]["url"], headers, check, changed, begin))
 
 
-def app_sender(base, headers, check, changed=None):
+def app_sender(base, headers, check, changed=None, begin=None):
     budget = ResponseBudget()
     secrets = credentials(headers)
 
     async def send(method, path, *, query=None, body=None):
-        attempt = Attempt() if method != "GET" else None
+        attempt = Attempt(begin=begin) if method != "GET" else None
         try:
             async with outbound(base + path, None, check, headers=headers, attempt=attempt, budget=budget) as client, client:
                 response = await client.request(method, base + path, params=query, json=body)
@@ -400,6 +402,7 @@ def remote_operation(turn, service, item, choice, question):
             raise ServiceError(409, "The connection needs credentials.")
 
         sent = 0
+        record = None  # The saved record of this change, for a message that may have to be answered twice.
 
         def changed():
             nonlocal sent
@@ -407,11 +410,30 @@ def remote_operation(turn, service, item, choice, question):
             turn.write_sent = True
             turn.writes_unknown += 1
 
+        def begin():
+            nonlocal record
+            if not turn.delivery_id or record:
+                return
+            key = hashlib.sha256(json.dumps([item.id, name, params], sort_keys=True).encode()).hexdigest()
+            if not service.writes.begin(turn.org_id, turn.delivery_id, key):
+                changed()
+                raise ServiceError(409, "This change may already have been made.")
+            record = key
+
+        def settle(made):
+            if record:
+                service.writes.finish(turn.org_id, turn.delivery_id, record, made=made)
+
         try:
-            selected = await (app_call if app else api_call)(definition, headers, params, before_send, changed)
+            selected = await (app_call if app else api_call)(definition, headers, params, before_send, changed, begin)
         except TimeoutError:
             raise ServiceError(502, "The service took too long to respond.") from None
+        except Exception:
+            if not sent:
+                settle(made=False)  # Refused, or it never left. With no answer to go by, it stays unknown.
+            raise
         turn.writes_unknown -= sent
+        settle(made=True)
         if waiting := definition.get("confirm") and selected.get("confirm"):
             # Another delete in the same batch may have been first.
             if turn.confirmation:

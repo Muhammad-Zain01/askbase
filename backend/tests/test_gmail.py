@@ -13,6 +13,7 @@ from app.channels.adapter import PolledAdapter, WebhookAdapter
 from app.channels.gmail import MAX_MESSAGES, GmailAdapter, parse, question_of
 from app.tools.prompts import CHANNEL_FORMATTING, NO_SOURCE_LIST, SOURCE_LIST
 from app.workers.worker import poll_mailboxes
+from channel_fixture import restart_worker
 from gmail_fixture import ANN, APP_PASSWORD, BOB, BOT, GOOD, STRANGER, FakeGmail, email
 from postgres import migrate_to, test_schema as isolated_schema
 from test_assistant import AssistantCase
@@ -671,7 +672,7 @@ class FailureTests(GmailCase):
         row = self.row()
         self.assertEqual((row["status"], row["error"]), ("attention", reason))
         self.mail.refuse_send = False
-        self.deliveries.recover(self.org_id)
+        restart_worker(self.deliveries, self.org_id)
         self.deliver_all()
         self.assertEqual((self.mail.attempts, self.mail.sent), (1, []), "a failed reply is not sent again")
         self.assertEqual(self.check(), 0)
@@ -686,7 +687,7 @@ class FailureTests(GmailCase):
         with patch.object(self.adapter, "send", side_effect=SystemExit("the process died")), pytest.raises(SystemExit):
             self.deliveries.execute(self.org_id, delivery_id)
         self.assertEqual(self.query("select status from channel_deliveries"), [("sending",)])
-        self.deliveries.recover(self.org_id)
+        restart_worker(self.deliveries, self.org_id)
         self.deliveries.execute(self.org_id, delivery_id)
         self.assertEqual((self.query("select status from channel_deliveries"), self.mail.sent), ([("failed",)], []))
 

@@ -31,9 +31,14 @@ class VisitorRepository(OrgRepository):
 
     def start(self, org_id: str, version: int, question: str, *, previous_exchange_id: str | None,
               retention_days: int, channel_kind: str, channel_id: str,
-              response_id: str | None = None, sender: str | None = None) -> tuple[str, list[dict]]:
-        exchange_id = response_id or uuid4().hex
+              response_id: str | None = None, sender: str | None = None,
+              delivery_id: str | None = None) -> tuple[str, list[dict]]:
+        exchange_id = response_id or delivery_id or uuid4().hex
         with self.write() as session:
+            if delivery_id:
+                # What an attempt cut off by a crash left behind. Its reply was never sent.
+                session.execute(delete(VisitorExchange).where(
+                    VisitorExchange.org_id == org_id, VisitorExchange.id == delivery_id))
             previous = self.find(session, VisitorExchange, org_id, previous_exchange_id) if previous_exchange_id else None
             oldest = cutoff(retention_days)
             history = []

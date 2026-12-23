@@ -4,6 +4,7 @@ import json
 from threading import Lock
 
 from app.channels.adapter import Inbound
+from app.repositories.base import utc_now
 
 
 class FakeAdapter:
@@ -22,6 +23,12 @@ class FakeAdapter:
             raise self.outcome
         with self.lock:
             self.sent.append((credentials, thread_key, text))
+
+
+def restart_worker(deliveries, org_id: str) -> None:
+    """What a new worker does first: everything still in flight was left by the one before it."""
+    deliveries.started_at = utc_now()
+    deliveries.recover(org_id)
 
 
 def inbound(external_id="E1", *, sender="U1", thread="T1", text="How long?", bot=False) -> Inbound:

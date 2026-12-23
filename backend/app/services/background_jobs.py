@@ -25,6 +25,9 @@ class BackgroundJobs:
 
     def recover(self, org_id):
         self.repository.recover(org_id)
+        self.dispatch_queued(org_id)
+
+    def dispatch_queued(self, org_id):
         for job_id in self.repository.queued_ids(org_id):
             self.dispatch(org_id, job_id)
 

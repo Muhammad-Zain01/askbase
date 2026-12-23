@@ -165,7 +165,7 @@ def operation(question="Add the note Gate code 1234 to order 42, priority 2", **
     service = MagicMock()
     service.connectors.check.return_value = item
     service.providers.decrypt.return_value = json.dumps(headers)
-    turn = SimpleNamespace(events=None, org_id="o", user_id="u", write_sent=False, writes_unknown=0, person=None)
+    turn = SimpleNamespace(events=None, org_id="o", user_id="u", write_sent=False, writes_unknown=0, person=None, delivery_id=None)
     service.turn = turn
     return remote.remote_operation(turn, service, item, choice, question), service
 
@@ -602,7 +602,7 @@ def test_a_turn_that_fails_after_a_write_says_the_change_may_have_been_made(outc
         return ChatResponse(answer="No.", status=outcome), None
 
     with patch.object(agent_service.AgentService, "answer_turn", answer):
-        response, _ = asyncio.run(agent_service.AgentService.run(agent_service.AgentService.__new__(agent_service.AgentService), None, SimpleNamespace()))
+        response, _ = asyncio.run(agent_service.AgentService.run(agent_service.AgentService.__new__(agent_service.AgentService), None, SimpleNamespace(delivery_id=None)))
     assert (response.answer, response.status, response.citations) == (agent_service.CHANGE_UNCONFIRMED, "conversation", [])
 
 
@@ -615,7 +615,7 @@ def test_a_reply_about_an_accepted_write_is_shown_as_the_model_wrote_it():
 
     with patch.object(agent_service.AgentService, "answer_turn", answer):
         service = agent_service.AgentService.__new__(agent_service.AgentService)
-        response, _ = asyncio.run(service.run(None, SimpleNamespace(write_sent=True, writes_unknown=0)))
+        response, _ = asyncio.run(service.run(None, SimpleNamespace(delivery_id=None, write_sent=True, writes_unknown=0)))
     assert response.answer == "Saved."
 
 
@@ -659,9 +659,9 @@ def test_a_turn_that_sent_nothing_fails_and_refuses_as_before():
         raise ServiceError(409, "This tool is off.")
 
     with patch.object(agent_service.AgentService, "answer_turn", refused):
-        assert asyncio.run(service.run(None, SimpleNamespace(write_sent=False)))[0].status == "no_answer"
+        assert asyncio.run(service.run(None, SimpleNamespace(delivery_id=None, write_sent=False)))[0].status == "no_answer"
     with patch.object(agent_service.AgentService, "answer_turn", failed), pytest.raises(ServiceError):
-        asyncio.run(service.run(None, SimpleNamespace(write_sent=False)))
+        asyncio.run(service.run(None, SimpleNamespace(delivery_id=None, write_sent=False)))
 
 
 # --- replacing a credential -----------------------------------------------------------------------------------------

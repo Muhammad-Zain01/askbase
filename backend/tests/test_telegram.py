@@ -18,6 +18,7 @@ from app.tools.prompts import CHANNEL_FORMATTING, FORM_CHANNELS, NO_SOURCE_LIST,
 from app.workers.worker import poll_chats
 from postgres import migrate_to, test_schema as isolated_schema
 from support import final
+from channel_fixture import restart_worker
 from telegram_fixture import ANN, BOB, BOT_ID, OTHER_ID, OTHER_TOKEN, TOKEN, FakeTelegram
 from test_assistant import AssistantCase
 
@@ -284,7 +285,7 @@ class ConversationTests(TelegramCase):
         self.check()
         with patch.object(self.adapter, "call", second_fails):
             self.deliver_all()
-            self.deliveries.recover(self.org_id)
+            restart_worker(self.deliveries, self.org_id)
             self.deliver_all()
         self.assertEqual((len(attempts), len(self.sent()), self.statuses()[-1][0]), (2, len(parts) + 1, "failed"))
 
@@ -489,7 +490,7 @@ class FailureTests(TelegramCase):
         self.check()
         self.deliver_all()
         self.assertEqual((self.statuses()[-1][0], self.row()["status"], self.count("visitor_exchanges")), ("failed", "attention", 3))
-        self.deliveries.recover(self.org_id)
+        restart_worker(self.deliveries, self.org_id)
         self.assertEqual(len(self.sent()), 3, "a failed reply is never sent again")
 
     def test_switching_off_while_the_answer_is_written_sends_nothing(self):

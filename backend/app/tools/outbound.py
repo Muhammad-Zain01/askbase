@@ -4,6 +4,7 @@ nothing here retries, and a redirect is passed back to the caller, which may fol
 import asyncio
 import json
 import logging
+from collections.abc import Callable
 from contextlib import asynccontextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -34,6 +35,8 @@ class Attempt:
 
     changed: bool = False
     status: int = 0
+    # Called right before the write leaves. When it raises, nothing is sent.
+    begin: Callable[[], None] | None = None
 
 
 class LimitedStream(httpx.AsyncByteStream):
@@ -101,6 +104,8 @@ class PinnedTransport(httpx.AsyncBaseTransport):
         attempt = self.attempt
         if not attempt:
             return await self.transport.handle_async_request(request)
+        if attempt.begin:
+            attempt.begin()
         attempt.changed = True
         try:
             response = await self.transport.handle_async_request(request)

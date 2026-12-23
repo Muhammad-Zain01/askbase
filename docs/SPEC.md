@@ -549,8 +549,19 @@ without an adapter cannot deliver.
 - Delivery is at most once. If the channel is off or has no version when the worker runs, the row
   fails ("This channel is not available." or "This assistant is not available.") and no model is called. If the channel is removed,
   the row is deleted with it and nothing is sent, answered or reported as an error. On worker start, `queued`
-  rows are dispatched again, `answering` rows older than the 60-second turn budget fail, and
-  `sending` rows fail because their outcome is unknown. Failed rows are never retried.
+  rows are dispatched again. An `answering` row left by the previous worker is answered once more, and
+  fails if that attempt is cut off too. `sending` rows fail because their outcome is unknown. Failed
+  rows are never retried.
+- **Interrupted answers.** Each finished step of a channel answer is saved in PostgreSQL, so the second
+  attempt continues after the last one, with the same sources, activity and tool budget and a new
+  60-second limit. It starts over when the version, model, instructions or tools changed, or when the
+  saved progress cannot be read. Browser chat, the widget, the API and evaluations save no progress.
+- **Changes are sent once per message.** A tool call that changes data is recorded just before it is
+  sent, as a digest without its values. If the worker stops while the outcome is unknown, or a change
+  was made and the answer cannot be continued, nothing more is sent and the reply says the change may
+  have been made. A change the service refused may be sent by the next attempt.
+- Saved progress holds the message, tool results and model replies, never credentials. It is deleted
+  once the message is settled. Maintenance removes what a crash or a removed channel left.
 - A server-owned formatting line per channel (`CHANNEL_FORMATTING`; Web chat and Widget share one) is added to that channel's turn
   prompt only. Usage records the turn under the channel's kind, never its name or id.
 - Deliveries follow the history retention period and are purged with the exchanges. The Conversations

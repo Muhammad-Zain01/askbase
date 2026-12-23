@@ -72,7 +72,22 @@ class ChannelDelivery(OrgOwned, Base):
     question: Mapped[str | None] = mapped_column(Text)
     exchange_id: Mapped[str | None] = mapped_column(Text, ForeignKey("visitor_exchanges.id", ondelete="SET NULL"))
     status: Mapped[str] = mapped_column(Text)
+    # How often a worker started to answer it. A crash allows one more attempt.
+    attempts: Mapped[int] = mapped_column(Integer, server_default="0")
     # An application-owned sentence, never provider text.
     reason: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[str] = mapped_column(Text)
+    updated_at: Mapped[str] = mapped_column(Text)
+
+
+class ToolWrite(OrgOwned, Base):
+    """One change a tool sent while answering a channel message, saved before it left. `started` without an end means
+    nobody knows whether the service made it. The key is a digest: no argument is kept here."""
+
+    __tablename__ = "tool_writes"
+    __table_args__ = (CheckConstraint("status IN ('started', 'done', 'failed')", name="ck_tool_write_status"),)
+    delivery_id: Mapped[str] = mapped_column(Text, ForeignKey("channel_deliveries.id", ondelete="CASCADE"), primary_key=True)
+    key: Mapped[str] = mapped_column(Text, primary_key=True)
+    status: Mapped[str] = mapped_column(Text)
     created_at: Mapped[str] = mapped_column(Text)
     updated_at: Mapped[str] = mapped_column(Text)

@@ -95,6 +95,13 @@ class Events:
         self.emit("message.completed", role="assistant", messageId=message_id, content=content)
         self.emit("run.completed", finishReason="stop", content=content)
 
+    def restore(self, calls: list[tuple[dict, list[int]]]) -> None:
+        """The finished calls of an answer that continues after a crash, in order, with the evidence each supplied."""
+        for number, (step, identifiers) in enumerate(calls):
+            self.steps.append(step)
+            for identifier in identifiers:
+                self.found_in.setdefault(identifier, number)
+
     def observer(self):
         @wrap_tool_call
         async def observe(request, handler):
@@ -120,6 +127,7 @@ class Events:
             try:
                 result = await handler(request)
                 success = result.status == "success"
+                result.artifact = {**(result.artifact or {}), "step": step, "number": number}
                 return result
             finally:
                 step["status"] = "complete" if success else "failed"

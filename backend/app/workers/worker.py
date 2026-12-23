@@ -26,7 +26,7 @@ CHAT_RETRY_SECONDS = 30
 CHAT_CHECKS = 8
 
 
-def maintain_usage(services: Services, stopped: Event) -> None:
+def maintain(services: Services, stopped: Event) -> None:
     """Run independently of task delivery, including when no jobs are queued."""
     while not stopped.is_set():
         try:
@@ -35,10 +35,11 @@ def maintain_usage(services: Services, stopped: Event) -> None:
                     return
                 try:
                     services.usage.repository.maintain(org_id, datetime.now(timezone.utc))
+                    services.checkpoints.purge(org_id)
                 except SQLAlchemyError:
-                    logging.warning("Usage cleanup failed for an organization. Will retry.")
+                    logging.warning("Cleanup failed for an organization. Will retry.")
         except SQLAlchemyError:
-            logging.warning("Usage cleanup could not read organizations. Will retry.")
+            logging.warning("Cleanup could not read organizations. Will retry.")
         stopped.wait(MAINTENANCE_SECONDS)
 
 
@@ -152,7 +153,7 @@ def consume_jobs(settings: Settings) -> None:
         worker_shutting_down.connect(shutdown, weak=False)
         worker_ready.connect(recover_queue, weak=False)
         stopped = Event()
-        maintenance = Thread(target=maintain_usage, args=(services, stopped), name="usage-maintenance")
+        maintenance = Thread(target=maintain, args=(services, stopped), name="maintenance")
         maintenance.start()
         mailboxes = Thread(target=poll_mailboxes, args=(services, locks["channels"], stopped), name="mailbox-checks")
         mailboxes.start()

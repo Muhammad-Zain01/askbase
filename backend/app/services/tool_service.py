@@ -12,6 +12,7 @@ from app.models.tools import WEB_FIELDS, DraftConnector
 from app.repositories.channel_repository import ChannelRepository
 from app.repositories.connector_repository import ConnectorRepository
 from app.repositories.tool_repository import ToolRepository
+from app.repositories.tool_write_repository import ToolWriteRepository
 from app.core.target import Target
 from app.schemas.connectors import ConnectionResult
 from app.schemas.rag import PendingDelete
@@ -42,9 +43,10 @@ BUILTIN_DESCRIPTIONS = {
 class ToolService:
     def __init__(self, providers, repository: ToolRepository, members: MemberService, limiter: RateLimiter,
                  connectors: ConnectorRepository, retrieval: RetrievalService, usage: UsageRecorder,
-                 channels: ChannelRepository):
+                 channels: ChannelRepository, writes: ToolWriteRepository):
         self.usage = usage
         self.channels = channels
+        self.writes = writes
         self.connectors = connectors
         self.retrieval = retrieval
         self.limiter = limiter

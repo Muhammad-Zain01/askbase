@@ -444,6 +444,12 @@ saved conversation for a chat result before retrying a timeout. The provider
 may have processed the request and charged for it. Test a connection again
 only when you are ready to make another request.
 
+Slack, Gmail and Telegram messages recover on their own. If the worker stops while
+it answers one, it continues after a restart from the last finished step and sends
+one reply. After two interrupted attempts the message is marked failed. If a tool
+was changing something when the worker stopped, AskBase does not send the change
+again. The reply says it may have been made, so check the other service first.
+
 ## Run the checks
 
 Set `TEST_DATABASE_URL` to a disposable PostgreSQL database where the test role can create

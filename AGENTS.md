@@ -236,7 +236,7 @@ Both original browser chat POSTs return AgentDock SSE. The original response API
 Use `openai_router.py` and `agent_events/openai_wire.py` for OpenAI-compatible text requests
 and SSE. Reuse the chat pool and existing target, member, key and visitor checks. Keep the
 `askbase` model alias bound to the channel's version. Direct Anthropic and Gemini chat use `services/native_chat.py`.
-Role support comes from `core/providers.py`. Keep signatures and raw parts inside the turn. Chat cancellation must not save partial turns.
+Role support comes from `core/providers.py`. Keep signatures and raw parts on the turn's own messages (`native_parts`), never in history, events or logs. Chat cancellation must not save partial turns.
 Use `core/errors.py` for safe error messages and recovery categories. Keep `ServiceError` text
 application-owned. Never interpolate provider messages, input values or exception names into responses.
 Run the browser journeys in `backend/tests/workspace.py` and `frontend/e2e/workspace.cjs`
@@ -288,7 +288,14 @@ Push channels use one delivery pipeline: `ChannelService.receive` filters, rate 
 with a conditional update that requires its channel to exist and be on, answers through `VisitorService.answer(org, channel_id, …, sender=)`, rechecks the channel before sending, and sends through the adapter in
 `channel_adapters()` (`app/composition.py`; register each push channel there, never anywhere else). Deliveries run on the
 `channels` queue under their own per-organization lock, never the `background` lock. Replies are at most once: recovery
-fails `sending` and stale `answering` rows and never resends. The allow list is `config.allowed_users`; test adapters
+fails `sending` rows and never resends them. An `answering` row last touched before this worker started is queued again, at most `MAX_ATTEMPTS` times.
+Only these turns carry `Turn.delivery_id`. With it, `AgentService.answer_saved` saves each finished step through LangGraph's PostgreSQL checkpointer and
+continues after the last one while `conditions` (version, model, prompt, tools) still match; otherwise it starts over. A step that a continued answer needs must be in the
+graph's state: a call's evidence and activity travel as its result's artifact (`Supplied`), the turn's counters as `progress`. Never keep such state only in memory, and never
+read "nothing is next" as "finished". `CheckpointRepository` is the only code that opens the checkpoint tables or builds a thread id (`<org_id>:<delivery_id>`); upgrading
+`langgraph-checkpoint-postgres` may need a revision, which `test_checkpoints.py` detects. Never call the package's `setup()`.
+`ToolWriteRepository` records a change right before its bytes leave: `started` means the outcome is unknown and always ends in `CHANGE_UNCONFIRMED`, `failed` may be sent again.
+Every new way to send a change must pass `begin` to `outbound`. `test_answer_resume.py` stops an answer at every save, and `test_worker_recovery.py` kills real workers. The allow list is `config.allowed_users`; test adapters
 live only under `backend/tests` and are never registered. Conversations (path `/visitors`) filters threads by `channel_id` and not-helpful ratings.
 Slack (`channels/slack.py`, registered in `channel_adapters()`) only verifies, parses and calls Slack's Web API through
 `tools/outbound.py`; its base URL is a constructor argument that only tests change. `POST /api/v1/channels/{channel_id}/webhook`

@@ -60,6 +60,20 @@ class BudgetExceeded(Exception):
     pass
 
 
+class Supplied(BaseModel):
+    """What one finished call gave the turn. It is saved beside the call's result, where the model never sees it, so an
+    answer continued after a crash still knows its sources."""
+
+    evidence: list[tuple[str, str, Citation]] = []
+    ids: list[tuple[str, str, int]] = []
+    passages: list[RetrievedPassage] = []
+    size: int = 0
+    latency_ms: float = 0
+    # The call as history records it, and its place among the turn's calls.
+    step: dict | None = None
+    number: int = 0
+
+
 @dataclass
 class Turn:
     org_id: str
@@ -75,6 +89,8 @@ class Turn:
     channel: str | None = None
     # The channel a visitor turn came through. Every tool call checks that it still exists and is on.
     channel_id: str | None = None
+    # The received message a push channel answers. A crash can make a worker answer it again, so its changes are recorded.
+    delivery_id: str | None = None
     # The channel's own instructions, appended after the version's. They never replace them.
     channel_instructions: str = ""
     # Whether visitors may see the sources. Off, a channel's prompt asks for no source list under the reply.
@@ -106,8 +122,10 @@ class Turn:
             and not (self.events and self.events.public)
         )
 
-    def supply(self, operation: Operation, hits: list[Citation], number: int) -> str:
+    def supply(self, operation: Operation, hits: list[Citation], number: int) -> tuple[str, Supplied]:
+        """The evidence the model reads, and the record of it that `restore` takes back."""
         output = []
+        known, given, start, room = len(self.ids), len(self.evidence), len(self.trace.passages), self.remaining
         allowance = min(self.remaining, self.evidence_limit)
         for rank, hit in enumerate(hits, 1):
             key = (operation.operation_id, hit.point_id or f"{hit.document_id}:{hit.chunk}")
@@ -152,4 +170,15 @@ class Turn:
             self.trace.passages.append(
                 RetrievedPassage(**passage.model_dump(), search=number, rank=rank, sent_to_model=sent)
             )
-        return "[" + ",".join(output) + "]"
+        return "[" + ",".join(output) + "]", Supplied(
+            evidence=[(*key, passage) for key, passage in list(self.evidence.items())[given:]],
+            ids=[(*key, identifier) for key, identifier in list(self.ids.items())[known:]],
+            passages=self.trace.passages[start:], size=room - self.remaining)
+
+    def restore(self, supplied: Supplied) -> None:
+        self.ids.update({(operation, point): identifier for operation, point, identifier in supplied.ids})
+        self.evidence.update({(operation, point): passage for operation, point, passage in supplied.evidence})
+        self.web_urls.update({p.source_url: None for _, _, p in supplied.evidence if p.kind == "web" and p.source_url})
+        self.trace.passages.extend(supplied.passages)
+        self.trace.latency_ms += supplied.latency_ms
+        self.remaining -= supplied.size

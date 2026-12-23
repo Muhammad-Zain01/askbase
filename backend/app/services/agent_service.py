@@ -1,7 +1,9 @@
 import asyncio
 import hashlib
+import json
 import logging
 import re
+from functools import partial
 from time import perf_counter
 from typing import Literal
 
@@ -17,6 +19,7 @@ from pydantic import ValidationError
 from app.core.errors import TIMEOUT, TURN_SECONDS, ServiceError
 from app.core.target import Target
 from app.services.retrieval_service import RetrievalService
+from app.repositories.checkpoint_repository import CheckpointRepository
 from app.schemas.rag import ChatRequest, ChatResponse, Citation, ModelAnswer, Person
 from app.schemas.settings import PipelineSettings
 from app.services.usage_service import UsageRecorder
@@ -39,8 +42,10 @@ CHANGE_UNCONFIRMED = "The change may already have been made. Check the service b
 
 
 class AgentService:
-    def __init__(self, models: ModelService, retrieval: RetrievalService, tools: ToolService, usage: UsageRecorder):
+    def __init__(self, models: ModelService, retrieval: RetrievalService, tools: ToolService, usage: UsageRecorder,
+                 checkpoints: CheckpointRepository):
         self.usage = usage
+        self.checkpoints = checkpoints
         self.tools = tools
         self.models = models
         self.retrieval = retrieval
@@ -77,6 +82,12 @@ class AgentService:
         """One turn. Once a write has been sent, whatever goes wrong afterwards is reported as a possible change: the
         user must not read a failure or "no answer" and ask for the same change again."""
         unconfirmed = ChatResponse(answer=CHANGE_UNCONFIRMED, status="conversation")
+        if turn.delivery_id:
+            # What an attempt cut off by a crash already sent.
+            earlier = self.tools.writes.statuses(turn.org_id, turn.delivery_id)
+            if "started" in earlier:
+                return unconfirmed, None  # Nobody knows whether it was made, so nothing is sent again.
+            turn.write_sent = "done" in earlier
         try:
             response, usage = await self.answer_turn(request, turn)
         except Exception as error:
@@ -101,9 +112,8 @@ class AgentService:
         ]
         if turn.events:
             middleware.append(turn.events.observer())
-        agent = create_agent(
-            model, tools=registry.tools(), system_prompt=self.system_prompt(registry), middleware=middleware
-        )
+        prompt = self.system_prompt(registry)
+        build = partial(create_agent, model, tools=registry.tools(), system_prompt=prompt, middleware=middleware)
         messages = [m.model_dump() for m in request.history]
         messages.extend(registry.context)
         if turn.person:
@@ -112,8 +122,13 @@ class AgentService:
         messages.append({"role": "user", "content": request.question})
         try:
             async with model.root_async_client, asyncio.timeout(TURN_SECONDS):
-                result = await agent.ainvoke({"messages": messages})
-            replies = [m for m in result["messages"][len(messages) :] if isinstance(m, AIMessage)]
+                given = {"messages": messages, "answer": {
+                    "given": len(messages), "conditions": self.conditions(turn, prompt, registry)}}
+                if turn.delivery_id:
+                    result = await self.answer_saved(build, given, registry)
+                else:
+                    result = await build().ainvoke(given)
+            replies = [m for m in result["messages"][result["answer"]["given"] :] if isinstance(m, AIMessage)]
             if not replies:
                 raise ServiceError(502, "The model returned an invalid tool call.")
             output = ModelAnswer.model_validate_json(replies[-1].text)
@@ -145,6 +160,37 @@ class AgentService:
             response.form = registry.form(output.form)
         return response, usage
 
+    @staticmethod
+    def conditions(turn: Turn, prompt: str, registry: ToolRegistry) -> str:
+        """What an answer began with. One cut off by a crash continues only while all of it is still the same."""
+        tools = [(op.name, op.description, op.schema.model_json_schema()) for op in registry.operations.values()]
+        used = [turn.version, turn.pipeline.provider, turn.pipeline.chat_model, prompt, tools]
+        return hashlib.sha256(json.dumps(used, sort_keys=True).encode()).hexdigest()
+
+    async def answer_saved(self, build, given: dict, registry: ToolRegistry) -> dict:
+        """Answers a channel message with every finished step saved, and continues from the last one after a crash."""
+        turn = registry.turn
+        thread = self.checkpoints.thread(turn.org_id, turn.delivery_id)
+        config = {"configurable": {"thread_id": thread}}
+        async with self.checkpoints.open() as saver:
+            agent = build(checkpointer=saver)
+            try:
+                saved = await agent.aget_state(config)
+                resumed = saved.values.get("answer", {}).get("conditions") == given["answer"]["conditions"]
+                if resumed:
+                    registry.restore(saved.values)
+            except Exception as error:  # Whatever is wrong with it, the answer can start over.
+                logger.warning("The saved progress of an answer could not be read (%s)", type(error).__name__)
+                resumed = False
+            if resumed:
+                # Not "is anything next?": a step can be finished and saved while the one after it is not planned yet.
+                # A finished answer has nothing left to run and is returned as it was saved.
+                return await agent.ainvoke(None, config, durability="sync")
+            if turn.write_sent:
+                raise ServiceError(409, "An interrupted answer made a change and cannot be continued.")
+            await saver.adelete_thread(thread)
+            return await agent.ainvoke(given, config, durability="sync")
+
     def chat(
         self,
         org_id: str,
@@ -161,12 +207,14 @@ class AgentService:
         show_sources: bool = True,
         can_confirm: bool = False,
         public_replies=(),
+        delivery_id: str | None = None,
     ) -> ChatResponse:
-        """`public_replies` are the earlier replies that rest on public data alone. Any other may repeat private text."""
+        """`public_replies` are the earlier replies that rest on public data alone. Any other may repeat private text.
+        `delivery_id` is the received channel message this answers, which a worker may have to answer a second time."""
         pipeline = self.versions.pipeline(org_id, target)
         turn = Turn(org_id, target, pipeline, target.version, None, self.retrieval, events, user_id=user_id,
                     channel=channel, channel_id=channel_id, channel_instructions=instructions, person=person,
-                    show_sources=show_sources, can_confirm=can_confirm,
+                    show_sources=show_sources, can_confirm=can_confirm, delivery_id=delivery_id,
                     said=tuple(m.content for m in request.history if m.role == "user"),
                     private_replies=tuple(m.content for m in request.history
                                           if m.role == "assistant" and m.content not in public_replies))

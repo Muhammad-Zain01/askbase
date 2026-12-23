@@ -3,11 +3,12 @@
 import re
 from collections import Counter
 from time import perf_counter
+from typing import NotRequired
 
-from langchain.agents.middleware import after_model, wrap_model_call
+from langchain.agents.middleware import AgentState, after_model, wrap_model_call
 from langchain_core.messages import ToolMessage
 from langchain_core.tools import ToolException, tool
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
 from app.core.errors import ServiceError
 from app.schemas.rag import Citation, FormField
@@ -23,6 +24,7 @@ from app.tools.runtime import (
     MAX_GUIDANCE_BYTES,
     BudgetExceeded,
     Operation,
+    Supplied,
     Turn,
 )
 from app.tools.web import web_group
@@ -48,6 +50,25 @@ ASK_USER = ("Ask the user to send all the values together in one message. "
             "Reply with kind='conversation' and no citations.")
 TOOL_FAILED = ("Do not repeat the same call. Tell the user it did not work and what to check or send. "
                "Reply with kind='conversation' and no citations.")
+
+
+class Progress(BaseModel):
+    """The turn's counters after the model's latest tool request was checked."""
+
+    used: dict[str, int]
+    seen: list[tuple[str, str | tuple[str | None, ...]]]
+    pending: list[tuple[str, str, int]]
+    rejection: str | None
+    finalizing: bool
+    evidence_limit: int
+
+
+class AnswerState(AgentState):
+    """What the graph carries besides its messages. It is saved with them while a channel message is answered."""
+
+    # Which instructions and tools the answer began with, and how many messages it was given.
+    answer: NotRequired[dict]
+    progress: NotRequired[dict]
 
 
 class ToolRegistry:
@@ -231,7 +252,7 @@ class ToolRegistry:
             self.turn.evidence_limit = room // max(sources, 1)
 
     def batch_guard(self):
-        @after_model(can_jump_to=["model"])
+        @after_model(can_jump_to=["model"], state_schema=AnswerState)
         async def guard(state, runtime):
             reply = state["messages"][-1]
             if reply.invalid_tool_calls:
@@ -246,14 +267,37 @@ class ToolRegistry:
                     # The model writes the reply without tools: from what it found, or to say the request was too much.
                     self.finalizing = True
                     told = "Tool budget reached or duplicate request. Answer from earlier evidence." if self.turn.evidence else TOO_MUCH
-                    return {"jump_to": "model", "messages": [
+                    return {"jump_to": "model", "progress": self.progress(), "messages": [
                         ToolMessage(content=told, tool_call_id=call["id"], status="error")
                         for call in reply.tool_calls
                     ]}
-            else:
-                self.service.check_caller(self.turn)
+                return {"progress": self.progress()}
+            self.service.check_caller(self.turn)
 
         return guard
+
+    def progress(self) -> dict:
+        return Progress(
+            used=self.used, seen=list(self.seen), pending=[(*call, number) for call, number in self.pending.items()],
+            rejection=self.rejection, finalizing=self.finalizing, evidence_limit=self.turn.evidence_limit,
+        ).model_dump()
+
+    def restore(self, state: dict) -> None:
+        """Continues an answer cut off by a crash: the evidence of its finished calls and the budget they used. All of
+        it is read before any of it is applied, so progress that cannot be read changes nothing."""
+        calls = sorted((Supplied.model_validate(message.artifact) for message in state["messages"]
+                        if isinstance(message, ToolMessage) and message.artifact), key=lambda call: call.number)
+        progress = Progress.model_validate(state["progress"]) if state.get("progress") else None
+        for call in calls:
+            self.turn.restore(call)
+        if self.turn.events:
+            self.turn.events.restore([(call.step, [passage.id for _, _, passage in call.evidence])
+                                      for call in calls if call.step])
+        if progress:
+            self.used, self.seen = Counter(progress.used), set(progress.seen)
+            self.pending = {(name, arguments): number for name, arguments, number in progress.pending}
+            self.rejection, self.finalizing = progress.rejection, progress.finalizing
+            self.turn.evidence_limit = progress.evidence_limit
 
     def final_answer(self):
         @wrap_model_call
@@ -269,8 +313,8 @@ class ToolRegistry:
         if guidance := self.policy.guidance(op):
             description += "\nUsage guidance: " + guidance
 
-        @tool(op.name, args_schema=op.schema, description=description)
-        async def execute(**kwargs) -> str:
+        @tool(op.name, args_schema=op.schema, description=description, response_format="content_and_artifact")
+        async def execute(**kwargs) -> tuple[str, dict]:
             if self.rejection:
                 raise ToolException(self.rejection)
             args = op.schema.model_validate(kwargs)
@@ -296,16 +340,19 @@ class ToolRegistry:
                 if exc.status_code != 502 or self.turn.evaluation:
                     raise
                 raise ToolException(f"{exc.detail} {TOOL_FAILED}") from exc
-            self.turn.trace.latency_ms += round((perf_counter() - started) * 1000, 1)
+            latency = round((perf_counter() - started) * 1000, 1)
+            self.turn.trace.latency_ms += latency
             if op.guidance:
                 if not isinstance(hits, str):
                     raise ServiceError(502, "The tool returned invalid guidance.")
-                return hits.encode()[:MAX_GUIDANCE_BYTES].decode(errors="ignore")
+                return hits.encode()[:MAX_GUIDANCE_BYTES].decode(errors="ignore"), {"latency_ms": latency}
             if not isinstance(hits, list) or any(not isinstance(h, Citation) or h.kind != op.kind for h in hits):
                 raise ServiceError(502, "The tool returned invalid evidence.")
             if op.kind == "tool" and any(not h.point_id for h in hits):
                 raise ServiceError(502, "The tool returned evidence without a stable identifier.")
-            return self.turn.supply(op, hits, number)
+            text, supplied = self.turn.supply(op, hits, number)
+            supplied.latency_ms = latency
+            return text, supplied.model_dump(mode="json")
 
         execute.metadata = {"provider": op.provider, "label": op.label, "guidance": op.guidance}
         execute.handle_tool_error = True

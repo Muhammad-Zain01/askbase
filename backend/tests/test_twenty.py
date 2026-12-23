@@ -3,8 +3,10 @@ import asyncio
 import json
 import logging
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from datetime import date, timedelta
 from pathlib import Path
+from unittest.mock import patch
 
 import httpx
 import pytest
@@ -13,6 +15,8 @@ from app.core.errors import ServiceError
 from app.services.agent_service import CHANGE_UNCONFIRMED
 from app.tools import remote
 from app.tools.apps import twenty
+from channel_fixture import FakeAdapter, add_channel, inbound, restart_worker
+from recovery_fixture import Died
 from support import call, chat_result, final
 from test_chat_forms import asking
 from test_version_tools import ToolVersionCase
@@ -593,6 +597,62 @@ class VisitorTests(TwentyCase):
             patch.setattr(remote, "available", withdrawn)
             self.visit(script, final("Added", [], "conversation"))
         assert not self.crm.requests
+
+
+class InterruptedCreateTests(TwentyCase):
+    """A person who writes by email, and a worker that dies while it adds them to the CRM."""
+
+    question = "Please add me to your contacts."
+    dies = None  # the request method whose answer the worker does not live to read
+
+    def setUp(self):
+        super().setUp()
+        self.connect()
+        self.item = self.turn_on(*twenty.OPERATIONS)
+        self.upload()
+        self.make("One", {"knowledge": True, "operations": [
+            {"connector_id": self.item["id"], "name": "create_person"}]})
+        self.visitors(True)
+        self.slack = FakeAdapter()
+        deliveries = self.services.channel_deliveries
+        self.enterContext(patch.dict(deliveries.adapters, {"slack": self.slack}))
+        channel = add_channel(self.database, self.services.settings.providers, self.org_id)
+        self.provider.scripts[self.question] = [
+            call(self.names["create_person"], firstName="Cy", lastName="Lee", email="cy@example.com"),
+            final("You are added. [1]", [1])]
+        self.delivery_id = self.services.channels.receive(self.org_id, channel, replace(
+            inbound("E1", text=self.question), reply={"to": "cy@example.com", "name": "Cy Lee"}))
+        self.crm.requests.clear()
+
+    def respond(self, request):
+        answer = super().respond(request)
+        if self.dies == request.method:
+            self.dies = None
+            raise Died()
+        return answer
+
+    def answer(self):
+        self.services.channel_deliveries.execute(self.org_id, self.delivery_id)
+
+    def creates(self):
+        return [request.method for request in self.crm.requests].count("POST")
+
+    def test_a_person_is_never_created_twice(self):
+        self.dies = "POST"
+        with pytest.raises(Died):
+            self.answer()
+        restart_worker(self.services.channel_deliveries, self.org_id)
+        self.answer()
+        assert self.creates() == 1
+        assert [text for _, _, text in self.slack.sent] == [CHANGE_UNCONFIRMED]
+
+    def test_a_created_person_is_confirmed_after_a_crash(self):
+        with patch.object(type(self.services.visitors.history), "finish", side_effect=Died()), pytest.raises(Died):
+            self.answer()
+        restart_worker(self.services.channel_deliveries, self.org_id)
+        self.answer()
+        assert self.creates() == 1
+        assert [text for _, _, text in self.slack.sent] == ["You are added. [1]"]
 
 
 class DeleteTests(TwentyCase):

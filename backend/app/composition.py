@@ -23,6 +23,7 @@ from app.repositories.assistant_repository import AssistantRepository
 from app.repositories.channel_repository import ApiKeyRepository, ChannelRepository, DeliveryRepository
 from app.repositories.auth_repository import MemberRepository, UserRepository
 from app.repositories.connector_repository import ConnectorRepository
+from app.repositories.checkpoint_repository import CheckpointRepository
 from app.repositories.conversation_repository import ConversationRepository
 from app.repositories.dashboard_repository import DashboardRepository
 from app.repositories.document_repository import DocumentRepository
@@ -34,6 +35,7 @@ from app.repositories.version_repository import VersionRepository
 from app.repositories.settings_repository import SettingsRepository
 from app.repositories.source_repository import SourceRepository
 from app.repositories.tool_repository import ToolRepository
+from app.repositories.tool_write_repository import ToolWriteRepository
 from app.repositories.usage_repository import UsageRepository
 from app.repositories.vector_repository import VectorRepository
 from app.repositories.visitor_repository import VisitorRepository
@@ -92,6 +94,7 @@ class Services:
     vectors: VectorRepository
     channels: ChannelService
     channel_deliveries: ChannelDeliveryService
+    checkpoints: CheckpointRepository
     visitors: VisitorService
     updates: VisitorUpdates
     versions: VersionService
@@ -144,8 +147,10 @@ def shared_services(config: Settings) -> Generator[Services, None, None]:
         member_records = MemberRepository(engine)
         members = MemberService(member_records)
         retrieval = RetrievalService(models, versions, vectors)
-        tools = ToolService(providers, tool_records, members, web_limit, connector_records, retrieval, usage, channel_records)
-        agent = AgentService(models, retrieval, tools, usage)
+        tools = ToolService(providers, tool_records, members, web_limit, connector_records, retrieval, usage, channel_records,
+                            ToolWriteRepository(engine))
+        checkpoints = CheckpointRepository(engine)
+        agent = AgentService(models, retrieval, tools, usage, checkpoints)
         ingestion = IngestionService(DocumentService(config), models, vectors, records, config, settings)
         sources = SourceService(SourceRepository(engine), ingestion, tools)
         organization_records = OrganizationRepository(engine)
@@ -162,7 +167,8 @@ def shared_services(config: Settings) -> Generator[Services, None, None]:
             settings=settings,
             vectors=vectors,
             channels=channels,
-            channel_deliveries=ChannelDeliveryService(deliveries, publish, channels, visitors, adapters),
+            channel_deliveries=ChannelDeliveryService(deliveries, publish, channels, visitors, adapters, checkpoints),
+            checkpoints=checkpoints,
             visitors=visitors,
             updates=updates,
             versions=versions,

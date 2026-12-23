@@ -6,14 +6,14 @@ from unittest.mock import patch
 
 from sqlalchemy import event
 
-from app.core.errors import TURN_SECONDS, ServiceError
+from app.core.errors import ServiceError
 from app.repositories.channel_repository import INTERRUPTED, UNKNOWN_OUTCOME, DeliveryRepository
 from app.core.target import Target
 from app.services.agent_service import AgentService
 from app.tools.prompts import CHANNEL_FORMATTING, NO_SOURCE_LIST, SOURCE_LIST
 from app.tools.registry import ToolRegistry
 from app.tools.runtime import Turn
-from channel_fixture import FakeAdapter, add_channel, inbound
+from channel_fixture import FakeAdapter, add_channel, inbound, restart_worker
 from postgres import migrate_to
 from support import chat_result
 from test_assistant import UNAVAILABLE, AssistantCase
@@ -488,25 +488,26 @@ class DeliveryTests(DeliveryCase):
         self.assertEqual(self.delivery(delivery_id)[0], "sending")
         self.fake.outcome = None
         self.publish_delivery.reset_mock()
-        self.deliveries.recover(self.org_id)
+        restart_worker(self.deliveries, self.org_id)
         status, reason, *_ = self.delivery(delivery_id)
         self.assertEqual((status, reason), ("failed", UNKNOWN_OUTCOME))
         self.run_delivery(delivery_id)
         self.assertEqual((self.fake.sent, self.fake.attempts, self.publish_delivery.call_count), ([], 1, 0))
 
-    def test_recovery_redispatches_queued_rows_and_fails_stale_answers_only(self):
-        queued = self.receive(inbound("E1"))
-        stale, fresh = (self.receive(inbound(name)) for name in ("E2", "E3"))
-        old = (datetime.now(timezone.utc) - timedelta(seconds=TURN_SECONDS + 5)).isoformat()
-        self.query("update channel_deliveries set status = 'answering', updated_at = %s where id = %s", old, stale)
-        self.query("update channel_deliveries set status = 'answering', updated_at = %s where id = %s",
-                   datetime.now(timezone.utc).isoformat(), fresh)
+    def test_recovery_queues_an_interrupted_answer_once_and_leaves_this_workers_rows_alone(self):
+        queued, first, second, current = (self.receive(inbound(name)) for name in ("E1", "E2", "E3", "E4"))
+        before = (datetime.now(timezone.utc) - timedelta(seconds=1)).isoformat()
+        after = (datetime.now(timezone.utc) + timedelta(minutes=1)).isoformat()
+        for row, attempts, touched in ((first, 1, before), (second, 2, before), (current, 1, after)):
+            self.query("update channel_deliveries set status = 'answering', attempts = %s, updated_at = %s where id = %s",
+                       attempts, touched, row)
         self.publish_delivery.reset_mock()
-        self.deliveries.recover(self.org_id)
-        self.assertEqual([self.delivery(item)[:2] for item in (queued, stale, fresh)],
-                         [("queued", None), ("failed", INTERRUPTED), ("answering", None)])
-        self.assertEqual([call.args[1:] for call in self.publish_delivery.call_args_list], [(self.org_id, queued)])
-        self.assertEqual(self.delivery(stale)[2], None, "a failed delivery keeps no question text")
+        restart_worker(self.deliveries, self.org_id)
+        self.assertEqual([self.delivery(item)[:2] for item in (queued, first, second, current)],
+                         [("queued", None), ("queued", None), ("failed", INTERRUPTED), ("answering", None)])
+        self.assertEqual({call.args[2] for call in self.publish_delivery.call_args_list}, {queued, first})
+        self.assertEqual([self.delivery(item)[2] is None for item in (first, second)], [False, True],
+                         "only a failed delivery drops the question")
 
     def test_a_queue_outage_fails_the_row_without_reaching_the_provider(self):
         self.publish_delivery.side_effect = OSError("private-queue-sentinel")
