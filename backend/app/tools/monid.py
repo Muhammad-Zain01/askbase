@@ -14,7 +14,7 @@ from app.tools.apps import monid
 from app.tools.apps.errors import Notice
 from app.tools.outbound import ResponseBudget, outbound
 from app.tools.private_text import copied
-from app.tools.remote import available, credentials, credentials_available, protect_secrets
+from app.tools.remote import available, credentials, credentials_available, keep_reply, protect_secrets
 from app.tools.runtime import MAX_GUIDANCE_BYTES, Operation, ToolGroup
 
 MAX_RUNS = 2
@@ -94,6 +94,7 @@ def monid_group(turn, service, question, policy) -> ToolGroup:
             async with outbound(url, None, before_send, headers={**saved, **(headers or {})}, attempt=attempt,
                                 budget=ResponseBudget(), timeout=timeout, usage=("monid", operation)) as client, client:
                 response = await client.request(method, url, params=query, json=body)
+                keep_reply(response, secrets)
                 try:
                     reply = response.json()
                 except ValueError:

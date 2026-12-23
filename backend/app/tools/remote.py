@@ -14,6 +14,7 @@ from langchain_core.tools import ToolException
 
 
 
+from app.agent_events.wire import current_step
 from app.core.errors import ServiceError
 from app.repositories.base import utc_now
 from app.schemas.connectors import ConnectorView, RemoteTool
@@ -129,6 +130,29 @@ def credentials(headers):
     return [part for value in headers.values() for part in {value, value.split(" ", 1)[-1]}]
 
 
+# What history keeps of a failed service's own reply.
+MAX_REPLY_BYTES = 4000
+
+
+def keep_reply(response, secrets):
+    """Saves a refusal beside the call for the organization's admins. The model never reads it, and one that holds a
+    credential is not kept."""
+    step = current_step.get()
+    if step is None or response.is_success:
+        return
+    try:
+        try:
+            reply = response.json()
+        except ValueError:
+            reply = response.text
+        protect_secrets(reply, secrets)
+        text = reply if isinstance(reply, str) else json.dumps(reply, ensure_ascii=False)
+        text = text.encode(errors="replace")[:MAX_REPLY_BYTES].decode(errors="ignore")
+    except (ServiceError, RecursionError):
+        text = None
+    step["reply"] = {"status": response.status_code, "text": text}
+
+
 async def api_call(definition, headers, args, check, changed=None, begin=None):
     """One call of a Custom API operation, sent as saved. A GET follows at most three redirects within its own host,
     each through a fresh address check. A write is sent once, follows none and is never repeated. Any 2xx answer to a
@@ -148,6 +172,7 @@ async def api_call(definition, headers, args, check, changed=None, begin=None):
                                     attempt=attempt, budget=budget) as client, client:
                     response = await client.request(method, url, params=params, json=body)
                     if not response.is_redirect:
+                        keep_reply(response, credentials(headers))
                         if 400 <= response.status_code < 500:
                             # The status only: a service's own error text never reaches the model.
                             raise ServiceError(502, f"The service refused the request (HTTP {response.status_code}). "
@@ -185,6 +210,7 @@ def app_sender(base, headers, check, changed=None, begin=None):
         try:
             async with outbound(base + path, None, check, headers=headers, attempt=attempt, budget=budget) as client, client:
                 response = await client.request(method, base + path, params=query, json=body)
+                keep_reply(response, secrets)
                 if 400 <= response.status_code < 500:
                     raise Refused(response.status_code)
                 response.raise_for_status()

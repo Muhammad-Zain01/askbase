@@ -1,0 +1,75 @@
+import type {ReactNode} from 'react';
+import {useOrgId} from '@/features/organizations/organization-context';
+import {getStepResponse, type Exchange, type StepResponse} from '@/lib/api';
+import {pluralize} from '@/lib/format';
+import {useResource} from '@/lib/use-resource';
+import {Alert} from '@/ui/alert';
+import {Badge} from '@/ui/badge';
+import {pretty, results} from './step-text';
+
+type Step = Exchange['steps'][number];
+
+const WITHHELD = {
+  role: 'Only owners and admins can read the service’s own reply.',
+  credential: 'The reply contained a credential, so it was not saved.',
+};
+
+function Block({children}: {children: string}) {
+  return <pre className="rounded-md bg-surface-alt p-3 font-mono text-xs whitespace-pre-wrap wrap-anywhere">{children}</pre>;
+}
+
+function Section({title, badge, children}: {title: string; badge?: ReactNode; children: ReactNode}) {
+  return (
+    <section className="space-y-2">
+      <h3 className="flex items-center gap-2 text-sm font-medium">{title}{badge}</h3>
+      {children}
+    </section>
+  );
+}
+
+/** What one tool call gave back: a refusing service's own words first, then what the assistant was given. */
+export function StepResult({step, data}: {step: Step; data: StepResponse}) {
+  const {response, reply} = data;
+  const rows = response === null || step.status === 'failed' ? null : results(response);
+  return (
+    <>
+      {reply && (
+        <Section title="Service reply" badge={<Badge tone="danger">HTTP {reply.status}</Badge>}>
+          {reply.text ? <Block>{pretty(reply.text)}</Block>
+            : <p className="text-sm text-muted">{reply.withheld ? WITHHELD[reply.withheld] : 'The service sent an empty reply.'}</p>}
+        </Section>
+      )}
+      <Section title="Given to the assistant">
+        {response === null ? <p className="text-sm text-muted">This answer was saved before AskBase kept tool responses.</p>
+          : rows === null ? <Block>{pretty(response)}</Block>
+          : rows.length === 0 ? <p className="text-sm text-muted">No new results.</p>
+          : rows.map((row, index) => (
+            <div key={index} className="space-y-1">
+              <p className="text-xs text-muted wrap-anywhere">{row.source}</p>
+              <Block>{pretty(row.text)}</Block>
+            </div>
+          ))}
+      </Section>
+    </>
+  );
+}
+
+/** The body of a tool call's drawer. It loads the response only when the drawer opens. */
+export function StepDetails({exchangeId, index, step}: {exchangeId: string; index: number; step: Step}) {
+  const orgId = useOrgId();
+  const details = useResource(`visitor-step:${orgId}:${exchangeId}:${index}`,
+    (signal) => getStepResponse(orgId, exchangeId, index, signal));
+  const failed = step.status === 'failed';
+  return (
+    <div className="space-y-5">
+      <p className="flex flex-wrap items-center gap-2 text-xs tabular-nums text-muted">
+        <Badge dot tone={failed ? 'danger' : 'success'}>{failed ? 'Failed' : 'Complete'}</Badge>
+        {step.count !== undefined && <span>{pluralize(step.count, 'result')}</span>}
+        {step.elapsed !== undefined && <span>{step.elapsed} ms</span>}
+      </p>
+      {details.loading ? <p role="status" className="text-sm text-muted">Loading response…</p>
+        : details.error ? <Alert tone="danger" title="Response unavailable">{details.error}</Alert>
+        : details.data ? <StepResult step={step} data={details.data} /> : null}
+    </div>
+  );
+}

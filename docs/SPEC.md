@@ -853,7 +853,12 @@ ID, with visitor bubbles on the right and assistant bubbles on the left. The tra
 each exchange's timestamp, version, answer status, sources and feedback when available. The
 transcript omits numeric citation markers. Above each answer it lists the tool calls that led to it, in order, with
 their status, result count and time, and puts each cited source under the call that first found it.
-`visitor_exchanges.steps` keeps the calls for every channel without arguments or results, whatever visitors may see.
+`visitor_exchanges.steps` keeps the calls for every channel without arguments, whatever visitors may see. Clicking a call
+opens a drawer with what it gave back, whether it succeeded or failed, loaded from
+`GET .../{exchange_id}/steps/{step_index}`. Each step stores the text the assistant was given (`response`). When a Custom API
+or an app refuses a call, it also stores the HTTP status and up to 4,000 bytes of the service's own reply (`reply`). Only
+owners and admins can read that reply, a reply that holds a credential is not saved, and the model never reads it. Both are
+deleted with the answer, never reach a visitor, and are missing from answers saved before they were kept.
 The workspace activity setting hides them here too. Answers saved before calls were recorded, or shown while activity
 is hidden, list their sources below the reply. A source button opens a drawer and fetches
 the cited chunk from the exchange's recorded version via `GET .../{exchange_id}/sources/{source_index}`.

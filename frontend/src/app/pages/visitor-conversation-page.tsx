@@ -51,12 +51,12 @@ export function VisitorConversationPage() {
           action={<Button variant="outline" size="sm" onClick={conversation.reload}>Try again</Button>}>{conversation.error}</Alert>
       ) : null}
       {exchanges ? (
-        <ol role="list" aria-label="Conversation transcript" className="divide-y divide-border rounded-lg border border-border bg-surface">
+        <ol role="list" aria-label="Conversation transcript" className="-mx-3 space-y-2">
           {exchanges.map((turn) => {
             const selected = turn.id === selectedId;
             return (
               <li key={turn.id} ref={selected ? target : undefined} aria-current={selected ? 'true' : undefined}
-                className={cn('scroll-m-4 space-y-4 p-(--pad)', selected && 'bg-primary/5 shadow-[inset_2px_0_0_var(--primary)]')}>
+                className={cn('scroll-m-4 space-y-4 rounded-lg p-3', selected && 'bg-primary/5')}>
                 <ExchangeDetails exchange={turn} onPromoted={conversation.reload} />
               </li>
             );

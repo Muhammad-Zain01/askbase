@@ -60,7 +60,7 @@ describe('visitor transcript exchange', () => {
     expect(found).toEqual([...found].sort((a, b) => a - b));
     expect(found).not.toContain(-1);
     expect(html).not.toContain('Create lead · Create lead');
-    expect(html.match(/aria-haspopup="dialog"/g)).toHaveLength(4);
+    expect(html.match(/aria-haspopup="dialog"/g)).toHaveLength(6);
   });
 
   it('keeps every source when the calls are hidden', () => {

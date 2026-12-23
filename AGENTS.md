@@ -210,10 +210,12 @@ keys can rate an answer by its id; `no_answer` is the unanswered flag. The Conve
 history and `HistoryService.promote` turns a question into a pending evaluation question after
 a person writes the reference answer. Visitors lists conversation summaries and individual messages. The saved
 transcript is addressed by conversation ID and shows visitor bubbles on the right and assistant bubbles on the left.
-`Events.steps` records every tool call of a visitor turn (name, label, provider, status, count, time; never arguments or results) into
+`Events.steps` records every tool call of a visitor turn (name, label, provider, status, count, time, `response` and `reply`; never arguments) into
 `visitor_exchanges.steps`, independent of what the visitor may see, and `sources[].step` points at the call that first found the source.
 `ExchangeSteps` shows them in order; reading follows `workspace_activity`. Never send `steps` to a visitor.
 The model keeps citing `[n]` because `answer_response` checks it. Chats and Conversations remove the markers with `withoutMarkers`; evaluations,
+`response` is the text the model was given. `reply` is a refusing service's status and bounded body, saved by `keep_reply` in `tools/remote.py` through `current_step`: owners and admins only, never with a credential, never in the graph's state, an event or a prompt.
+`GET /visitors/{exchange_id}/steps/{step_index}` is the one way to read either, when a call's drawer opens (`step-response.tsx`); keep them out of every list.
 stored answers, the API, Slack, Gmail and Telegram keep them.
 Source buttons load passage text from the exchange's recorded version: `VersionService` maps it to its snapshot and `VectorRepository` reads that.
 Hold the version read lock through the passage lookup. Keep web and tool citations separate from indexed passages.

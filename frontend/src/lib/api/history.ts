@@ -143,6 +143,21 @@ const ExchangePassageSchema = z.object({text: z.string()});
 export const getExchangePassage = (orgId: string, exchangeId: string, sourceIndex: number, signal?: AbortSignal) =>
   request(`${base(orgId)}/${encodeURIComponent(exchangeId)}/sources/${sourceIndex}`, {}, ExchangePassageSchema, signal);
 
+const StepResponseSchema = z.object({
+  /** What the assistant was given. Null on answers saved before responses were kept. */
+  response: z.string().nullable(),
+  /** What the service said when it refused the call. */
+  reply: z.object({
+    status: z.number().int(),
+    text: z.string().nullable(),
+    withheld: z.enum(['role', 'credential']).nullable(),
+  }).nullable(),
+});
+export type StepResponse = z.output<typeof StepResponseSchema>;
+
+export const getStepResponse = (orgId: string, exchangeId: string, step: number, signal?: AbortSignal) =>
+  request(`${base(orgId)}/${encodeURIComponent(exchangeId)}/steps/${step}`, {}, StepResponseSchema, signal);
+
 export const promoteExchange = (orgId: string, id: string, promotion: Promotion) =>
   request(
     `${base(orgId)}/${encodeURIComponent(id)}/promote`,
