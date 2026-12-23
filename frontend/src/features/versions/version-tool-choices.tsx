@@ -1,10 +1,11 @@
+import type {ReactNode} from 'react';
 import {Badge} from '@/ui/badge';
 import {Checkbox} from '@/ui/checkbox';
 import {Field} from '@/ui/input';
 import {Select} from '@/ui/select';
 import type {ToolOptions, ToolSelection} from './version-tools';
 
-/** One checkbox for every tool a version can answer with, and the web call limit while a web tool is chosen. */
+/** One checkbox for every tool a version can answer with, under the app it comes from, and the web call limit while a web tool is chosen. */
 export function ToolChoices({options, tools, defaultLimit, disabled, className, onChange}: {
   options: ToolOptions;
   tools: ToolSelection;
@@ -16,20 +17,39 @@ export function ToolChoices({options, tools, defaultLimit, disabled, className, 
   const toggle = <K extends 'web' | 'operations'>(key: K, item: string, on: boolean) =>
     onChange({...tools, [key]: on ? [...tools[key], item] : tools[key].filter((value) => value !== item)});
   return (
-    <div className={className}>
-      <ToolRow label="Knowledge" detail="Search the indexed passages." disabled={disabled} checked={tools.knowledge} onChange={(knowledge) => onChange({...tools, knowledge})} />
-      {options.web.map(({id, name, detail}) => (
-        <ToolRow key={id} label={name} detail={detail} disabled={disabled} checked={tools.web.includes(id)} onChange={(on) => toggle('web', id, on)} />
+    <div className="space-y-5">
+      <ToolGroup title="Built-in" className={className}>
+        <ToolRow label="Knowledge" detail="Search the indexed passages." disabled={disabled} checked={tools.knowledge} onChange={(knowledge) => onChange({...tools, knowledge})} />
+      </ToolGroup>
+      {[...new Set(options.web.map(({group}) => group))].map((title) => (
+        <ToolGroup key={title} title={title} className={className}>
+          {options.web.filter(({group}) => group === title).map(({id, name, detail}) => (
+            <ToolRow key={id} label={name} detail={detail} disabled={disabled} checked={tools.web.includes(id)} onChange={(on) => toggle('web', id, on)} />
+          ))}
+        </ToolGroup>
       ))}
-      {options.operations.map((item) => (
-        <ToolRow key={item.key} label={`${item.connectorName}: ${item.name}`} detail={item.detail} badge={item.method} disabled={disabled} checked={tools.operations.includes(item.key)} onChange={(on) => toggle('operations', item.key, on)} />
-      ))}
+      {options.operations.length > 0 && (
+        <ToolGroup title="Custom" className={className}>
+          {options.operations.map((item) => (
+            <ToolRow key={item.key} label={`${item.connectorName}: ${item.name}`} detail={item.detail} badge={item.method} disabled={disabled} checked={tools.operations.includes(item.key)} onChange={(on) => toggle('operations', item.key, on)} />
+          ))}
+        </ToolGroup>
+      )}
       {tools.web.length > 0 && (
-        <div className="col-span-full max-w-60"><Field label="Web calls per turn">{(props) => <Select {...props} disabled={disabled} value={String(tools.webCallLimit ?? defaultLimit ?? 3)}
+        <div className="max-w-60"><Field label="Web calls per turn">{(props) => <Select {...props} disabled={disabled} value={String(tools.webCallLimit ?? defaultLimit ?? 3)}
           options={[1, 2, 3, 4].map((value) => ({value: String(value), label: String(value)}))}
           onValueChange={(value) => onChange({...tools, webCallLimit: Number(value)})} />}</Field></div>
       )}
     </div>
+  );
+}
+
+function ToolGroup({title, className, children}: {title: string; className?: string; children: ReactNode}) {
+  return (
+    <section aria-label={title} className="space-y-2.5">
+      <h4 className="text-xs font-medium text-muted">{title}</h4>
+      <div className={className}>{children}</div>
+    </section>
   );
 }
 

@@ -25,7 +25,14 @@ class Policy(BaseModel):
     crawl_site: str | None = None
     research_web: str | None = None
     limits: WebLimits = Field(default_factory=WebLimits)
+    provider: str | None = Field(None, max_length=64)
     web_call_limit: int = Field(3, ge=1, le=MAX_CALLS, strict=True)
+
+    @model_validator(mode="after")
+    def limits_name_their_provider(self):
+        if ("limits" in self.model_fields_set) != bool(self.provider):
+            raise ValueError("Name the integration these limits belong to.")
+        return self
 
 
 class Connection(BaseModel):

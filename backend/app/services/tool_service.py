@@ -271,7 +271,7 @@ class ToolService:
         )
 
     def update(self, org_id, changes):
-        for field in WEB_FIELDS:
+        for field in (*WEB_FIELDS, "provider"):
             if changes.get(field) is not None:
                 self.provider(changes[field])
         self.repository.set_policy(org_id, changes)

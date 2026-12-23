@@ -6,7 +6,7 @@ import {ToolNotFound, ToolPage} from '@/features/tools/tool-page';
 import type {Connector, Integration, ToolCatalog} from '@/lib/api/tools';
 import {ConnectorPage} from './connector-page';
 import {KnowledgeRetrievalPage} from './knowledge-retrieval-page';
-import {WebSearchPage} from './web-search-page';
+import {AppPage} from './app-page';
 
 const resource = vi.fn();
 
@@ -37,7 +37,7 @@ function render(path: string, state?: unknown) {
       <Tooltip.Provider>
         <Routes>
           <Route path="/tools/knowledge-retrieval" element={<KnowledgeRetrievalPage />} />
-          <Route path="/tools/web-search" element={<WebSearchPage />} />
+          <Route path="/tools/apps/:app" element={<AppPage />} />
           <Route path="/tools/custom-api/:id" element={<ConnectorPage kind="api" />} />
           <Route path="/tools/*" element={<ToolPage>{() => <ToolNotFound />}</ToolPage>} />
         </Routes>
@@ -78,7 +78,7 @@ it('shows the review step only for an operation whose definition changed', () =>
 });
 
 it.each([
-  '/tools/custom-api/other-organization-id', '/tools/nothing', '/tools/custom-api/api1/extra',
+  '/tools/custom-api/other-organization-id', '/tools/apps/unknown', '/tools/nothing', '/tools/custom-api/api1/extra',
 ])('shows not found for %s', (path) => {
   const html = render(path);
   expect(html).toContain('Tool not found');
@@ -93,11 +93,22 @@ it('shows the connection preview only when the connection was just made', () => 
   expect(render('/tools/custom-api/api1', {preview: 'not an object'})).not.toContain('Filtered preview');
 });
 
-it('builds the web search page from the provider connection and the capabilities', () => {
-  const html = render('/tools/web-search?integration=firecrawl');
-  expect(regions(html)).toContain('Web search');
-  expect(html).toContain('Add web search');
-  expect(html).toContain('Capabilities');
+it('gives an app its tools, limits, test and connection on one page', () => {
+  resource.mockReturnValue({data: {...catalog, search_web: 'firecrawl'}, error: undefined, loading: false, refreshing: false, reload: vi.fn()});
+  const html = render('/tools/apps/firecrawl');
+  expect(html).toContain('Search the web, read pages and crawl websites.');
+  expect(html).toContain('Manage connection');
+  expect(html).toContain('Web calls per turn');
+  expect(html).toContain('Search results');
+  expect(html).toContain('Run test');
+  expect(html.match(/role="switch"/g)).toHaveLength(6);
+});
+
+it('asks for a connection before an app’s tools can be used', () => {
+  resource.mockReturnValue({data: {...catalog, integrations: [{...firecrawl, connected: false, verified: false}]}, error: undefined, loading: false, refreshing: false, reload: vi.fn()});
+  const html = render('/tools/apps/firecrawl');
+  expect(html).toContain('Connect Firecrawl to use its tools.');
+  expect(html).not.toContain('Run test');
 });
 
 it('explains knowledge retrieval and links to the answer settings', () => {
@@ -108,16 +119,16 @@ it('explains knowledge retrieval and links to the answer settings', () => {
 
 it('says so while loading and when the catalog cannot be read', () => {
   resource.mockReturnValue({data: undefined, error: undefined, loading: true, refreshing: false, reload: vi.fn()});
-  expect(render('/tools/web-search')).toContain('Loading tool');
+  expect(render('/tools/apps/firecrawl')).toContain('Loading tool');
   resource.mockReturnValue({data: undefined, error: 'Offline', loading: false, refreshing: false, reload: vi.fn()});
-  const html = render('/tools/web-search');
+  const html = render('/tools/apps/firecrawl');
   expect(html).toContain('Could not load this tool');
   expect(html).toContain('Try again');
 });
 
 it('offers model instructions for knowledge, every web capability and each connector operation', () => {
   expect(render('/tools/knowledge-retrieval')).toContain('Model instructions for Knowledge retrieval');
-  const web = render('/tools/web-search');
+  const web = render('/tools/apps/firecrawl');
   expect(web.match(/Model instructions for /g)).toHaveLength(6);
   expect(web).toContain('Model instructions for Page reading');
   for (const path of ['/tools/custom-api/api1', '/tools/custom-api/api2']) {

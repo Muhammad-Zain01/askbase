@@ -37,6 +37,12 @@ describe('version tools', () => {
     expect(toolChoice({...selection, web: []}, options)).not.toHaveProperty('webCallLimit');
   });
 
+  it('groups web tools under the app that serves them now', () => {
+    const named = {...integration('contextdev'), name: 'Context.dev'};
+    const source = version(2, {tools: {knowledge: true, web: ['map_site'], webCallLimit: 2, operations: []}});
+    expect(toolOptions(catalog({integrations: [named]}), source).web.map(({id, group}) => [id, group])).toEqual([['search_web', 'Context.dev'], ['map_site', 'Web tools']]);
+  });
+
   it('sends only what is checked and summarises a version', () => {
     const options = toolOptions(catalog());
     expect(toolChoice({knowledge: true, web: ['search_web', 'map_site'], webCallLimit: null, operations: ['x/y']}, options)).toEqual({knowledge: true, web: ['search_web'], operations: []});

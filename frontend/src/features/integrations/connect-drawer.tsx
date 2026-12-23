@@ -15,7 +15,7 @@ export function ConnectDrawer({item, reload, children}: {item: Integration; relo
         description="The key is shared by your whole organization.">
         <div className="space-y-5">
           {!item.verified && <WebSetup selected={item.id} />}
-          <ConnectionEditor item={item} reload={reload} close={() => setOpen(false)} onBusy={setBusy} inDrawer />
+          <ConnectionEditor item={item} reload={reload} close={() => setOpen(false)} onBusy={setBusy} />
         </div>
       </SheetContent>
     </Sheet>

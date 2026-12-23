@@ -15,7 +15,8 @@ export interface OperationOption {
 }
 
 export interface ToolOptions {
-  web: {id: WebTool; name: string; detail: string}[];
+  /** `group` is the app that serves the tool now. A version freezes the tool, not the app. */
+  web: {id: WebTool; name: string; detail: string; group: string}[];
   operations: OperationOption[];
 }
 
@@ -48,7 +49,10 @@ export function toolOptions(catalog: ToolCatalog | undefined, source?: Version):
     }
   }
   for (const item of frozen?.operations ?? []) if (!operations.has(operationKey(item.connectorId, item.name))) add(item.connectorId, item.connectorName, item.method, item.name, 'Frozen with the source version.');
-  return {web: capabilities.filter(({id}) => active.has(id)), operations: [...operations.values()]};
+  const web = capabilities.filter(({id}) => active.has(id)).map(({id, name, detail}) => ({
+    id, name, detail, group: catalog?.integrations.find((item) => item.id === catalog[id])?.name ?? 'Web tools',
+  }));
+  return {web, operations: [...operations.values()]};
 }
 
 /** A new version starts with the knowledge only. Saving a version again starts from what it froze. */

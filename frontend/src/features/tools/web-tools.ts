@@ -1,5 +1,5 @@
 import {BookOpenText, Globe, Network, Newspaper, ScanSearch, Search, type LucideIcon} from 'lucide-react';
-import type {Integration, ToolCatalog, WebLimits, WebTool} from '@/lib/api/tools';
+import type {Integration, ToolCatalog, WebTool} from '@/lib/api/tools';
 
 export const capabilities: {id: WebTool; name: string; detail: string; icon: LucideIcon}[] = [
   {id: 'search_web', name: 'General search', detail: 'Find public sources by topic without a URL.', icon: Search},
@@ -15,28 +15,19 @@ export function activeCapabilities(catalog: ToolCatalog) {
 }
 
 export function connectionStatus(provider: Integration) {
-  return provider.verified ? 'Verified' : provider.connected ? 'Needs test' : 'Not connected';
+  return provider.verified ? 'Connected' : provider.connected ? 'Needs test' : 'Not connected';
 }
 
 export function newsUnavailable(provider: Integration) {
   return provider.id === 'contextdev' && provider.restrict_websites && provider.origins.length > 3;
 }
 
-// Write every switch together so a provider change never leaves a disabled capability assigned.
-export function webAssignments(provider: string, enabled: WebTool[]) {
-  return Object.fromEntries(capabilities.map(({id}) => [id, enabled.includes(id) ? provider : null])) as Record<WebTool, string | null>;
+/** The usual tools of an app: the ones it served last, or search and page reading. One that another app serves is left alone. */
+export function usualTools(catalog: ToolCatalog, provider: Integration): WebTool[] {
+  const usual: WebTool[] = provider.saved_capabilities.length ? provider.saved_capabilities : ['search_web', 'search_news', 'scraper'];
+  return usual.filter((id) => catalog[id] === null && !(id === 'search_news' && newsUnavailable(provider)));
 }
 
-export interface Draft {
-  switches: WebTool[];
-  limits: WebLimits;
-}
-
-export function providerDraft(catalog: ToolCatalog, provider: Integration): Draft {
-  const active = activeCapabilities(catalog).filter(({id}) => catalog[id] === provider.id);
-  const saved = provider.saved_capabilities;
-  return {
-    switches: active.length ? active.map(({id}) => id) : saved.length ? saved : ['search_web', 'search_news', 'scraper'],
-    limits: provider.limits,
-  };
-}
+/** The change that gives each of these capabilities to one app, or to none. The others keep the app they have. */
+export const assign = (tools: WebTool[], provider: string | null): Partial<Record<WebTool, string | null>> =>
+  Object.fromEntries(tools.map((id) => [id, provider]));

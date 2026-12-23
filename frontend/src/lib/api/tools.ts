@@ -80,7 +80,10 @@ const Catalog = z.object({
 });
 export type Integration = z.infer<typeof IntegrationSchema>;
 export type ToolCatalog = z.infer<typeof Catalog>;
-export type Policy = Omit<ToolCatalog, 'descriptions' | 'instructions' | 'integrations' | 'connectors' | 'python_tools' | 'knowledge_enabled' | 'web_enabled'> & {limits: WebLimits};
+export type Policy = Omit<ToolCatalog, 'descriptions' | 'instructions' | 'integrations' | 'connectors' | 'python_tools' | 'knowledge_enabled' | 'web_enabled'> & {
+  /** Limits belong to one app, so they are sent with its id. */
+  limits: WebLimits; provider: string;
+};
 const path = (org: string, provider: string) => `${orgBase(org)}/settings/integrations/${encodeURIComponent(provider)}`;
 
 export const getTools = (org: string, signal?: AbortSignal) => request(`${orgBase(org)}/tools`, {}, Catalog, signal);

@@ -1,13 +1,13 @@
 import {useState} from 'react';
 import {useOrgId} from '@/features/organizations/organization-context';
 import {errorMessage} from '@/lib/api';
-import {testKnowledge, testWebTool, type ToolCatalog, type WebTool} from '@/lib/api/tools';
+import {testKnowledge, testWebTool, type Integration, type ToolCatalog, type WebTool} from '@/lib/api/tools';
 import {Alert} from '@/ui/alert';
 import {Button} from '@/ui/button';
 import {Card, CardHeader} from '@/ui/card';
 import {Field, Input} from '@/ui/input';
 import {Select} from '@/ui/select';
-import {activeCapabilities, capabilities} from './web-tools';
+import {capabilities} from './web-tools';
 
 interface Passage {filename: string; page: number | null; score: number | null; text: string}
 const isPassage = (value: unknown): value is Passage => !!value && typeof value === 'object' && 'filename' in value && 'text' in value;
@@ -71,24 +71,23 @@ export function KnowledgeTest() {
 
 const usesAddress = (tool: WebTool) => ['scraper', 'map_site', 'crawl_site'].includes(tool);
 
-/** Runs one added web capability with its integration and shows what came back. */
-export function WebTest({catalog}: {catalog: ToolCatalog}) {
+/** Runs one web tool of an app and shows what came back. Testing neither saves nor switches anything. */
+export function WebTest({catalog, item}: {catalog: ToolCatalog; item: Integration}) {
   const org = useOrgId();
-  const added = activeCapabilities(catalog);
   const [chosen, setChosen] = useState<WebTool>();
   const {busy, error, result, run} = useRun();
-  const capability = chosen ?? added[0]?.id;
+  const capability = chosen ?? capabilities.find(({id}) => catalog[id] === item.id)?.id ?? 'search_web';
   return (
     <Card>
       <section aria-label="Test">
-        <CardHeader title="Test web search" description="Each run uses your provider's credits." />
-        {!capability ? <p className="p-(--pad) text-sm text-muted">Add web search on the Setup tab first.</p> : (
+        <CardHeader title="Test a tool" description={`Each run uses your ${item.name} credits.`} />
+        {!item.verified ? <p className="p-(--pad) text-sm text-muted">Connect and test {item.name} first.</p> : (
           <form className="space-y-4 p-(--pad) text-sm" onSubmit={(event) => {
             event.preventDefault();
             const value = String(new FormData(event.currentTarget).get('value') ?? '').trim();
-            void run(() => testWebTool(org, catalog[capability]!, capability, value));
+            void run(() => testWebTool(org, item.id, capability, value));
           }}>
-            <Field label="Capability">{(props) => <Select {...props} value={capability} options={added.map(({id, name}) => ({value: id, label: name}))}
+            <Field label="Tool">{(props) => <Select {...props} value={capability} options={capabilities.map(({id, name}) => ({value: id, label: name}))}
               onValueChange={(value) => setChosen(capabilities.find(({id}) => id === value)?.id)} />}</Field>
             <Field label={usesAddress(capability) ? 'Page address' : 'Search query'}>
               <Input key={capability} name="value" type={usesAddress(capability) ? 'url' : 'text'} required minLength={2} maxLength={1000} placeholder={usesAddress(capability) ? 'https://example.org' : 'Latest product news'} />

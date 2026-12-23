@@ -16,7 +16,7 @@ export function WebSetup({selected}: {selected?: string}) {
         <ol className="list-decimal space-y-1 pl-4">
           <li>Sign in to the <a className="text-link" href={provider.account} target="_blank" rel="noreferrer">{provider.name} dashboard</a>. Create or copy an API key for your organization.</li>
           <li>Paste it below and save the connection. Test Page reading with a public URL you allow.</li>
-          <li>Continue to capabilities, choose what the assistant may do and save your choices.</li>
+          <li>Turn on the tools the assistant may use.</li>
         </ol>
       )}
     </div>

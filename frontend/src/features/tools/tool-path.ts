@@ -2,11 +2,10 @@ import type {Connector} from '@/lib/api/tools';
 
 /** The address of each tool's own page. */
 export const KNOWLEDGE_PATH = '/tools/knowledge-retrieval';
-export const WEB_SEARCH_PATH = '/tools/web-search';
 
-/** A connection's page: The kind is part of the address for each remote connection. */
+/** An integrated app's page: its tools, limits, test and model instructions. */
+export const appPath = (app: string) => `/tools/apps/${encodeURIComponent(app)}`;
+
+/** A Custom API's page. */
 export const connectorPath = (connector: Pick<Connector, 'id'>) =>
   `/tools/custom-api/${encodeURIComponent(connector.id)}`;
-
-/** The web search page with one provider chosen, for links that start from a provider (Settings → Integrations). */
-export const webSearchPath = (provider: string) => `${WEB_SEARCH_PATH}?integration=${encodeURIComponent(provider)}`;

@@ -187,8 +187,8 @@ class WebAgentTests(AppTestCase):
             return next(i for i in self.client.get(tools).json()["integrations"] if i["id"] == name)
 
         self.configure(search_web=None, search_news=None, scraper=None, crawl_site="firecrawl",
-                       limits={"crawl_pages": 2, "crawl_depth": 2, "firecrawl_credits": 15})
-        self.configure(crawl_site="contextdev", limits={"crawl_pages": 1})
+                       provider="firecrawl", limits={"crawl_pages": 2, "crawl_depth": 2, "firecrawl_credits": 15})
+        self.configure(crawl_site="contextdev", provider="contextdev", limits={"crawl_pages": 1})
         assert integration("firecrawl")["saved_capabilities"] == ["crawl_site"]
         assert integration("firecrawl")["limits"]["crawl_pages"] == 2
         assert integration("contextdev")["limits"]["crawl_pages"] == 1
@@ -213,16 +213,21 @@ class WebAgentTests(AppTestCase):
         assert integration("firecrawl")["limits"]["firecrawl_credits"] == 15
         assert self.client.get(tools).json()["crawl_site"] is None
 
-    def test_limits_are_strict_and_require_one_verified_provider(self):
+    def test_limits_are_strict_and_name_one_verified_provider(self):
         path = self.base + "/tools"
         for key, value in [("search_results", 6), ("news_results", 0), ("map_links", 11),
                            ("crawl_pages", 4), ("crawl_depth", 0), ("research_sources", True),
                            ("firecrawl_credits", 51), ("crawl_depth", "1"), ("allowExternalLinks", True)]:
-            assert self.client.patch(path, json={"limits": {key: value}, "scraper": None}).status_code == 422
+            assert self.client.patch(path, json={"limits": {key: value}, "provider": "contextdev", "scraper": None}).status_code == 422
         assert self.client.get(path).json()["scraper"] == "contextdev"
-        assert self.client.patch(path, json={"scraper": "firecrawl", "limits": {"crawl_pages": 2}}).status_code == 422
+        for body in ({"limits": {"crawl_pages": 2}}, {"provider": "contextdev"}):
+            assert self.client.patch(path, json=body).status_code == 422
+        assert self.client.patch(path, json={"provider": "missing", "limits": {"crawl_pages": 2}}).status_code == 404
+        assert self.client.patch(path, json={"provider": "contextdev", "limits": {"crawl_pages": 2}}).status_code == 204
+        saved = {i["id"]: i["limits"]["crawl_pages"] for i in self.client.get(path).json()["integrations"]}
+        assert saved == {"firecrawl": 3, "contextdev": 2}
         assert self.client.post(self.base + "/settings/integrations/firecrawl", json={"api_key": "rotated"}).status_code == 204
-        assert self.client.patch(path, json={"scraper": None, "search_web": None, "search_news": "firecrawl", "limits": {"news_results": 2}}).status_code == 409
+        assert self.client.patch(path, json={"scraper": None, "search_web": None, "search_news": "firecrawl", "provider": "firecrawl", "limits": {"news_results": 2}}).status_code == 409
         assert self.client.get(path).json()["search_news"] == "contextdev"
 
     def test_corrected_spelling_and_broader_freshness_are_separate_queries(self):

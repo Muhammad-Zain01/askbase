@@ -12,9 +12,7 @@ import {ConnectionTest, type TestState} from './connection-test';
 import {websiteFields, websiteList} from './website-fields';
 
 /** A web provider's connection: key, allowed websites, a test and disconnecting. */
-export function ConnectionEditor({item, reload, close, onBusy, inDrawer = false}: {
-  /** In the Integrations drawer the next step is a link to Tools. */
-  inDrawer?: boolean;
+export function ConnectionEditor({item, reload, close, onBusy}: {
   item: Integration;
   reload: () => void;
   close: () => void;
@@ -94,7 +92,6 @@ export function ConnectionEditor({item, reload, close, onBusy, inDrawer = false}
         <>
           <ConnectionTest
             item={item}
-            inline={!inDrawer}
             edited={edited}
             state={test}
             capability={capability}
@@ -109,14 +106,12 @@ export function ConnectionEditor({item, reload, close, onBusy, inDrawer = false}
               setTest({status: 'idle'});
             }}
             onTest={() => void submit('test')}
+            onLeave={close}
           />
           <Button variant="ghost" loading={pending === 'disconnect'} disabled={busy} onClick={() => (confirm ? void submit('disconnect') : setConfirm(true))}>
             {pending === 'disconnect' ? 'Disconnecting…' : confirm ? 'Confirm disconnect and remove key' : 'Disconnect'}
           </Button>
         </>
-      )}
-      {!inDrawer && item.verified && !edited && test.status !== 'failed' && (
-        <Button variant="outline" onClick={close}>Continue to capabilities</Button>
       )}
       {error ? <Alert tone="danger">{error}</Alert> : null}
     </fieldset>

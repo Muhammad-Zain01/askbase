@@ -3,15 +3,14 @@ import {useId, useState} from 'react';
 import {Link} from 'react-router';
 import {useOrgId} from '@/features/organizations/organization-context';
 import {ToolDrawer} from '@/features/tools/tool-drawer';
-import {activeCapabilities, webAssignments} from '@/features/tools/web-tools';
-import {ToolsTable} from '@/features/tools/tools-table';
-import {getTools, updateTools, switchTool, type Connector, type Policy} from '@/lib/api/tools';
-import {errorMessage} from '@/lib/api';
+import {ToolGroups} from '@/features/tools/tool-groups';
+import {useAssign} from '@/features/tools/use-assign';
+import {useToolAction} from '@/features/tools/use-tool-action';
+import {getTools, updateTools, switchTool} from '@/lib/api/tools';
 import {useResource} from '@/lib/use-resource';
 import {Checkbox} from '@/ui/checkbox';
 import {Alert} from '@/ui/alert';
 import {Button} from '@/ui/button';
-import {ConfirmSheet} from '@/ui/confirm-sheet';
 import {Sheet, SheetClose, SheetContent, SheetTrigger} from '@/ui/sheet';
 import {Skeleton} from '@/ui/skeleton';
 import {toast} from '@/ui/toast';
@@ -22,49 +21,16 @@ export function ToolsPage() {
   const org = useOrgId();
   const {data, error, loading, refreshing, reload} = useResource(org, (signal) => getTools(org, signal));
   const formId = useId();
-  const [panel, setPanel] = useState<'remove' | 'activity' | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [failure, setFailure] = useState('');
+  const [activity, setActivity] = useState(false);
+  const action = useToolAction(reload);
+  const {asking, onAssign, dialog} = useAssign(action);
+  const {busy, error: failure, run, clearError} = action;
   const blocked = busy || refreshing || !!error;
 
-  function closePanel() {
-    setPanel(null);
-  }
-
-  function show(next: typeof panel) {
+  function showActivity(open: boolean) {
     if (busy) return;
-    setFailure('');
-    if (next) setPanel(next);
-    else closePanel();
-  }
-
-  async function toggle(name: string, enabled: boolean, item?: Connector) {
-    if (blocked) return;
-    setBusy(true);
-    setFailure('');
-    try {
-      await switchTool(org, name, enabled, item);
-    } catch (e) {
-      setFailure(errorMessage(e));
-    } finally {
-      reload();
-      setBusy(false);
-    }
-  }
-
-  async function save(change: Partial<Policy>, message: string) {
-    setFailure('');
-    setBusy(true);
-    try {
-      await updateTools(org, change);
-      closePanel();
-      reload();
-      toast.success(message);
-    } catch (e) {
-      setFailure(errorMessage(e));
-    } finally {
-      setBusy(false);
-    }
+    clearError();
+    setActivity(open);
   }
 
   return (
@@ -75,7 +41,7 @@ export function ToolsPage() {
         actions={
           data && (
             <>
-              <Sheet open={panel === 'activity'} onOpenChange={(open) => show(open ? 'activity' : null)}>
+              <Sheet open={activity} onOpenChange={showActivity}>
                 <SheetTrigger asChild>
                   <Button variant="outline" disabled={blocked}>
                     <SlidersHorizontal aria-hidden />
@@ -104,10 +70,11 @@ export function ToolsPage() {
                     onSubmit={(event) => {
                       event.preventDefault();
                       const form = new FormData(event.currentTarget);
-                      void save(
-                        {workspace_activity: form.has('workspace_activity'), visitor_activity: form.has('visitor_activity')},
-                        'Activity settings saved',
-                      );
+                      const change = {workspace_activity: form.has('workspace_activity'), visitor_activity: form.has('visitor_activity')};
+                      void run(() => updateTools(org, change), () => {
+                        setActivity(false);
+                        toast.success('Activity settings saved');
+                      });
                     }}
                   >
                     <div className="space-y-3">
@@ -122,7 +89,7 @@ export function ToolsPage() {
                   </form>
                 </SheetContent>
               </Sheet>
-              <ToolDrawer added={activeCapabilities(data).length > 0}>
+              <ToolDrawer catalog={data} reload={reload}>
                 <Button disabled={blocked}>
                   <Plus aria-hidden />
                   Add tool
@@ -146,19 +113,12 @@ export function ToolsPage() {
         </Alert>
       )}
       {loading && <Skeleton role="status" aria-label="Loading tools" className="h-28 rounded-lg" />}
-      {!panel && failure && <Alert tone="danger">{failure}</Alert>}
-      {data && <ToolsTable reload={reload} catalog={data} busy={blocked} onToggle={(...args) => void toggle(...args)} onRemove={() => show('remove')} />}
-      {data && panel === 'remove' && (
-        <ConfirmSheet
-          title="Remove web search?"
-          description={<>This turns off all web capabilities in draft chat{data.scraper ? ' and disables provider-assisted single-page imports' : ''}. Your connections and indexed pages stay in place.</>}
-          action="Remove tool"
-          busy={busy}
-          error={failure}
-          onClose={closePanel}
-          onConfirm={() => void save(webAssignments('', []), 'Web search removed')}
-        />
+      {!activity && !asking && failure && <Alert tone="danger" title="Changes were not saved">{failure}</Alert>}
+      {data && (
+        <ToolGroups reload={reload} catalog={data} busy={blocked} onAssign={onAssign}
+          onToggle={(name, enabled, item) => void run(() => switchTool(org, name, enabled, item))} />
       )}
+      {dialog}
     </ScrollPage>
   );
 }
