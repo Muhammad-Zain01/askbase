@@ -108,6 +108,7 @@ it('asks for a connection before an app’s tools can be used', () => {
   resource.mockReturnValue({data: {...catalog, integrations: [{...firecrawl, connected: false, verified: false}]}, error: undefined, loading: false, refreshing: false, reload: vi.fn()});
   const html = render('/tools/apps/firecrawl');
   expect(html).toContain('Connect Firecrawl to use its tools.');
+  expect(html).toContain('Turn on one of its tools first.');
   expect(html).not.toContain('Run test');
 });
 

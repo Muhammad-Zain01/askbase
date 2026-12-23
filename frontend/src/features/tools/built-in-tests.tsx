@@ -76,18 +76,20 @@ export function WebTest({catalog, item}: {catalog: ToolCatalog; item: Integratio
   const org = useOrgId();
   const [chosen, setChosen] = useState<WebTool>();
   const {busy, error, result, run} = useRun();
-  const capability = chosen ?? capabilities.find(({id}) => catalog[id] === item.id)?.id ?? 'search_web';
+  // The server runs only the tools this app serves now, so a tool that was moved or turned off is not offered.
+  const active = capabilities.filter(({id}) => catalog[id] === item.id);
+  const capability = (active.find(({id}) => id === chosen) ?? active[0])?.id;
   return (
     <Card>
       <section aria-label="Test">
         <CardHeader title="Test a tool" description={`Each run uses your ${item.name} credits.`} />
-        {!item.verified ? <p className="p-(--pad) text-sm text-muted">Connect and test {item.name} first.</p> : (
+        {!capability ? <p className="p-(--pad) text-sm text-muted">Turn on one of its tools first.</p> : (
           <form className="space-y-4 p-(--pad) text-sm" onSubmit={(event) => {
             event.preventDefault();
             const value = String(new FormData(event.currentTarget).get('value') ?? '').trim();
             void run(() => testWebTool(org, item.id, capability, value));
           }}>
-            <Field label="Tool">{(props) => <Select {...props} value={capability} options={capabilities.map(({id, name}) => ({value: id, label: name}))}
+            <Field label="Tool">{(props) => <Select {...props} value={capability} options={active.map(({id, name}) => ({value: id, label: name}))}
               onValueChange={(value) => setChosen(capabilities.find(({id}) => id === value)?.id)} />}</Field>
             <Field label={usesAddress(capability) ? 'Page address' : 'Search query'}>
               <Input key={capability} name="value" type={usesAddress(capability) ? 'url' : 'text'} required minLength={2} maxLength={1000} placeholder={usesAddress(capability) ? 'https://example.org' : 'Latest product news'} />
