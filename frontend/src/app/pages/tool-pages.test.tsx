@@ -160,7 +160,7 @@ it('gives Monid one switch, no test and no visitor choice', () => {
   expect(html.match(/role="switch"/g)).toHaveLength(1);
   expect(html.match(/role="tab"/g)).toHaveLength(2);
   expect(html.match(/Model instructions for /g)).toHaveLength(1);
-  expect(html).toContain('Only the workspace Draft chat can use this.');
+  expect(html).not.toContain('Only the workspace Draft chat can use this.');
   expect(html).not.toContain('Allow visitors');
   expect(html).not.toContain('A published version keeps');
 });

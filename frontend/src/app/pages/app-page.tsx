@@ -89,11 +89,11 @@ function OwnApp({app, item, reload}: {app: App; item?: Connector; reload: () => 
               <OwnAppTools item={item} busy={busy}
                 onToggle={(name, enabled) => void run(() => switchTool(org, name, enabled, item))}
                 onVisitors={(name, allowed) => void run(() => allowVisitors(org, item, name, allowed))} />
-              <CardFooter>
-                <p className="text-xs text-muted">{draftOnly
-                  ? `Only the workspace Draft chat can use this. Versions, channels and evaluations cannot. ${app.name} receives the search terms and inputs, and each run is charged to your ${app.name} credit: at most two runs an answer, each capped at an estimated $0.05.`
-                  : 'Only signed-in members can use these tools, unless you allow visitors. A change needs every value written in the message and exactly one matching record. A delete waits for a press of Delete in the chat.'}</p>
-              </CardFooter>
+              {!draftOnly && (
+                <CardFooter>
+                  <p className="text-xs text-muted">Only signed-in members can use these tools, unless you allow visitors. A change needs every value written in the message and exactly one matching record. A delete waits for a press of Delete in the chat.</p>
+                </CardFooter>
+              )}
             </Card>
           </div>
           {!draftOnly && <div hidden={section !== 'test'}><ConnectorTest key={item.revision} item={item} /></div>}
