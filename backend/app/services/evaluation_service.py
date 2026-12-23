@@ -287,7 +287,8 @@ class EvaluationService(BackgroundJobs):
             data = {"case": case}
             try:
                 execution = self.agent.evaluate(org_id, target, case["question"], config["rag"],
-                                              run["document_id"] if run["scope"] == "document" else None)
+                                              run["document_id"] if run["scope"] == "document" else None,
+                                              run_id=run["id"])
                 data["execution"] = execution
                 usage = {}
                 started = perf_counter()

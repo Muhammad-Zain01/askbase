@@ -122,19 +122,24 @@ class PinnedTransport(httpx.AsyncBaseTransport):
         await self.transport.aclose()
 
 
+def service_addresses(url: str) -> list[str]:
+    local = local_address(url)
+    return [local] if local else public_addresses(httpx.URL(url).host, 443)
+
+
 @asynccontextmanager
 async def outbound(
     url: str, token: str | None, check, *, headers: dict[str, str] | None = None, redirects: bool = False,
     attempt: Attempt | None = None, budget: ResponseBudget | None = None, timeout: float = 15,
-    usage: tuple[Provider, Operation] | None = None,
+    usage: tuple[Provider, Operation] | None = None, resolve: Callable[[str], list[str]] | None = None,
 ):
-    """`timeout` covers the whole request. `usage` names it in the ledger when it is not a Custom API's."""
+    """`timeout` covers the whole request. `usage` names it in the ledger when it is not a Custom API's. `resolve`
+    replaces the rule for which addresses may be dialed. Only Langfuse has its own."""
     marker = _private.set(True)
     try:
         async with asyncio.timeout(timeout):
             endpoint = httpx.URL(url)
-            local = local_address(url)
-            addresses = [local] if local else await asyncio.to_thread(public_addresses, endpoint.host, 443)
+            addresses = await asyncio.to_thread(resolve or service_addresses, url)
             sent = {**(headers or {}), **({"Authorization": "Bearer " + token} if token else {})}
             yield httpx.AsyncClient(
                 transport=PinnedTransport(endpoint, addresses[0], check, redirects, attempt, budget or ResponseBudget(), usage),

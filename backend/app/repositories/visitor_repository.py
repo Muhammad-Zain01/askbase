@@ -32,7 +32,8 @@ class VisitorRepository(OrgRepository):
     def start(self, org_id: str, version: int, question: str, *, previous_exchange_id: str | None,
               retention_days: int, channel_kind: str, channel_id: str,
               response_id: str | None = None, sender: str | None = None,
-              delivery_id: str | None = None) -> tuple[str, list[dict]]:
+              delivery_id: str | None = None) -> tuple[str, str, list[dict]]:
+        """The new exchange, its conversation, and the earlier messages it follows."""
         exchange_id = response_id or delivery_id or uuid4().hex
         with self.write() as session:
             if delivery_id:
@@ -67,7 +68,7 @@ class VisitorRepository(OrgRepository):
                                    channel_kind=channel_kind, channel_id=channel_id, sender=sender,
                                    created_at=utc_now())
             session.add(item)
-            return exchange_id, history
+            return exchange_id, conversation_id, history
 
     def finish(self, org_id: str, exchange_id: str, answer: str, status: str, sources: list, steps: list) -> None:
         with self.write() as session:

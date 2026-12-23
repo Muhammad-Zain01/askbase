@@ -22,6 +22,7 @@ from app.services.retrieval_service import RetrievalService
 from app.repositories.checkpoint_repository import CheckpointRepository
 from app.schemas.rag import ChatRequest, ChatResponse, Citation, ModelAnswer, Person
 from app.schemas.settings import PipelineSettings
+from app.services.answer_tracing import UNTRACED, AnswerTracing, Trace
 from app.services.usage_service import UsageRecorder
 from app.tools.prompts import (
     ANSWER_PROMPT,
@@ -43,8 +44,9 @@ CHANGE_UNCONFIRMED = "The change may already have been made. Check the service b
 
 class AgentService:
     def __init__(self, models: ModelService, retrieval: RetrievalService, tools: ToolService, usage: UsageRecorder,
-                 checkpoints: CheckpointRepository):
+                 checkpoints: CheckpointRepository, tracing: AnswerTracing):
         self.usage = usage
+        self.tracing = tracing
         self.checkpoints = checkpoints
         self.tools = tools
         self.models = models
@@ -78,7 +80,7 @@ class AgentService:
             "max_calls": MAX_CALLS,
         }
 
-    async def run(self, request: ChatRequest, turn: Turn):
+    async def run(self, request: ChatRequest, turn: Turn, trace: Trace = UNTRACED):
         """One turn. Once a write has been sent, whatever goes wrong afterwards is reported as a possible change: the
         user must not read a failure or "no answer" and ask for the same change again."""
         unconfirmed = ChatResponse(answer=CHANGE_UNCONFIRMED, status="conversation")
@@ -89,7 +91,7 @@ class AgentService:
                 return unconfirmed, None  # Nobody knows whether it was made, so nothing is sent again.
             turn.write_sent = "done" in earlier
         try:
-            response, usage = await self.answer_turn(request, turn)
+            response, usage = await self.answer_turn(request, turn, trace)
         except Exception as error:
             if not turn.write_sent:
                 raise
@@ -100,7 +102,7 @@ class AgentService:
             return unconfirmed, usage
         return response, usage
 
-    async def answer_turn(self, request: ChatRequest, turn: Turn):
+    async def answer_turn(self, request: ChatRequest, turn: Turn, trace: Trace):
         if turn.events:
             turn.events.attach()
         registry = ToolRegistry(turn, self.tools, request.question)
@@ -125,9 +127,9 @@ class AgentService:
                 given = {"messages": messages, "answer": {
                     "given": len(messages), "conditions": self.conditions(turn, prompt, registry)}}
                 if turn.delivery_id:
-                    result = await self.answer_saved(build, given, registry)
+                    result = await self.answer_saved(build, given, registry, trace)
                 else:
-                    result = await build().ainvoke(given)
+                    result = await build().ainvoke(given, {"callbacks": trace.callbacks()})
             replies = [m for m in result["messages"][result["answer"]["given"] :] if isinstance(m, AIMessage)]
             if not replies:
                 raise ServiceError(502, "The model returned an invalid tool call.")
@@ -167,11 +169,11 @@ class AgentService:
         used = [turn.version, turn.pipeline.provider, turn.pipeline.chat_model, prompt, tools]
         return hashlib.sha256(json.dumps(used, sort_keys=True).encode()).hexdigest()
 
-    async def answer_saved(self, build, given: dict, registry: ToolRegistry) -> dict:
+    async def answer_saved(self, build, given: dict, registry: ToolRegistry, trace: Trace) -> dict:
         """Answers a channel message with every finished step saved, and continues from the last one after a crash."""
         turn = registry.turn
         thread = self.checkpoints.thread(turn.org_id, turn.delivery_id)
-        config = {"configurable": {"thread_id": thread}}
+        config = {"configurable": {"thread_id": thread}, "callbacks": trace.callbacks()}
         async with self.checkpoints.open() as saver:
             agent = build(checkpointer=saver)
             try:
@@ -183,6 +185,7 @@ class AgentService:
                 logger.warning("The saved progress of an answer could not be read (%s)", type(error).__name__)
                 resumed = False
             if resumed:
+                trace.note(resumed=True)
                 # Not "is anything next?": a step can be finished and saved while the one after it is not planned yet.
                 # A finished answer has nothing left to run and is returned as it was saved.
                 return await agent.ainvoke(None, config, durability="sync")
@@ -208,27 +211,37 @@ class AgentService:
         can_confirm: bool = False,
         public_replies=(),
         delivery_id: str | None = None,
+        conversation_id: str | None = None,
     ) -> ChatResponse:
         """`public_replies` are the earlier replies that rest on public data alone. Any other may repeat private text.
         `delivery_id` is the received channel message this answers, which a worker may have to answer a second time."""
-        pipeline = self.versions.pipeline(org_id, target)
-        turn = Turn(org_id, target, pipeline, target.version, None, self.retrieval, events, user_id=user_id,
-                    channel=channel, channel_id=channel_id, channel_instructions=instructions, person=person,
-                    show_sources=show_sources, can_confirm=can_confirm, delivery_id=delivery_id,
-                    said=tuple(m.content for m in request.history if m.role == "user"),
-                    private_replies=tuple(m.content for m in request.history
-                                          if m.role == "assistant" and m.content not in public_replies))
-        turn.web_urls.update(dict.fromkeys(previous_urls))
-        if channel is None:
-            channel = "draft" if target.kind == "draft" else "version"
-        with self.usage.scope(org_id, channel, version=target.version):
-            response, usage = asyncio.run(self.run(request, turn))
-            if events is not None:
-                events.usage = usage
+        with self.tracing.answer(org_id, channel=channel or "workspace", version=target.version,
+                                 conversation=conversation_id) as trace:
+            pipeline = self.versions.pipeline(org_id, target)
+            turn = Turn(org_id, target, pipeline, target.version, None, self.retrieval, events, user_id=user_id,
+                        channel=channel, channel_id=channel_id, channel_instructions=instructions, person=person,
+                        show_sources=show_sources, can_confirm=can_confirm, delivery_id=delivery_id,
+                        said=tuple(m.content for m in request.history if m.role == "user"),
+                        private_replies=tuple(m.content for m in request.history
+                                              if m.role == "assistant" and m.content not in public_replies))
+            turn.web_urls.update(dict.fromkeys(previous_urls))
+            if channel is None:
+                channel = "draft" if target.kind == "draft" else "version"
+            with self.usage.scope(org_id, channel, version=target.version):
+                response, usage = asyncio.run(self.run(request, turn, trace))
+                if events is not None:
+                    events.usage = usage
+                    # Stopped after the model finished: the answer is not kept, so its trace may not hold it either.
+                    events.check()
+            trace.finish(self.outcome(response), request.question, response.answer)
         # A card belongs to a reply that asks for it.
         if response.status != "no_answer":
             turn.trace.confirmation = turn.confirmation
         return response.model_copy(update={"retrieval": turn.trace})
+
+    @staticmethod
+    def outcome(response: ChatResponse) -> str:
+        return "change_unconfirmed" if response.answer == CHANGE_UNCONFIRMED else response.status
 
     @staticmethod
     def answer_response(output: ModelAnswer, context: list[Citation], *, acted: bool = False) -> ChatResponse:
@@ -254,14 +267,16 @@ class AgentService:
             return ChatResponse(answer=NO_ANSWER, status="no_answer")
         return ChatResponse(answer=output.answer, status=status, citations=[by_id[i] for i in cited])
 
-    def evaluate(self, org_id, target, question, settings, document_id=None):
+    def evaluate(self, org_id, target, question, settings, document_id=None, *, run_id=None):
         started = perf_counter()
         pipeline = PipelineSettings.model_validate(settings)
         turn = Turn(
             org_id, target, pipeline, target.version, document_id, self.retrieval, evaluation=True
         )
-        with self.usage.within(org_id, "evaluation"):
-            response, usage = asyncio.run(self.run(ChatRequest(question=question), turn))
+        with (self.tracing.answer(org_id, channel="evaluation", version=target.version, conversation=run_id) as trace,
+              self.usage.within(org_id, "evaluation")):
+            response, usage = asyncio.run(self.run(ChatRequest(question=question), turn, trace))
+            trace.finish(self.outcome(response), question, response.answer)
         return {
             "kind": {
                 "no_answer": "insufficient_information",

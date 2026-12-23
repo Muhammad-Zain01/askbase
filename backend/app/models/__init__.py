@@ -7,6 +7,7 @@ from app.models.conversation import ChatSession, Message
 from app.models.document import Document, IngestionAttempt
 from app.models.evaluation import EvaluationCase, EvaluationDataset, EvaluationJob, EvaluationResult, EvaluationRun, EvaluationSettings
 from app.models.ingestion_job import IngestionJob
+from app.models.observability import LangfuseConnection
 from app.models.organization import Organization, OrganizationSettings
 from app.models.version import Version
 from app.models.source import WebsitePage, WebsiteSource
@@ -17,6 +18,6 @@ from app.models.visitor import VisitorExchange
 __all__ = [
     "UsageAttempt", "UsageCoverage",
     "DraftConnector", "ToolSettings", "ToolConnection", "ApiKey", "Assistant", "AuthSession", "Base", "Channel", "ChannelDelivery", "ChatSession", "Document", "EvaluationCase", "EvaluationDataset", "EvaluationJob", "EvaluationResult",
-    "EvaluationRun", "EvaluationSettings", "IngestionAttempt", "IngestionJob", "Membership", "Message", "Organization",
+    "EvaluationRun", "EvaluationSettings", "IngestionAttempt", "IngestionJob", "LangfuseConnection", "Membership", "Message", "Organization",
     "OrganizationSettings", "Version", "SignInEvent", "ToolWrite", "User", "VisitorExchange", "WebsitePage", "WebsiteSource",
 ]

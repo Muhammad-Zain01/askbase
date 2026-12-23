@@ -29,6 +29,7 @@ from app.repositories.dashboard_repository import DashboardRepository
 from app.repositories.document_repository import DocumentRepository
 from app.repositories.evaluation_repository import EvaluationRepository
 from app.repositories.ingestion_job_repository import IngestionJobRepository
+from app.repositories.observability_repository import ObservabilityRepository
 from app.repositories.organization_repository import OrganizationRepository
 from app.repositories.provider_repository import ProviderRepository
 from app.repositories.version_repository import VersionRepository
@@ -39,6 +40,7 @@ from app.repositories.tool_write_repository import ToolWriteRepository
 from app.repositories.usage_repository import UsageRepository
 from app.repositories.vector_repository import VectorRepository
 from app.repositories.visitor_repository import VisitorRepository
+from app.services.answer_tracing import AnswerTracing
 from app.services.assistant_service import AssistantService
 from app.services.channel_delivery_service import ChannelDeliveryService
 from app.services.channel_service import ChannelService
@@ -52,6 +54,7 @@ from app.services.ingestion_jobs_service import IngestionJobsService
 from app.services.ingestion_service import IngestionService
 from app.services.member_service import MemberService
 from app.services.model_service import ModelService
+from app.services.observability_service import ObservabilityService
 from app.services.organization_service import OrganizationService
 from app.services.agent_service import AgentService
 from app.services.ragas_service import RagasService
@@ -105,6 +108,8 @@ class Services:
     ingestion_jobs: IngestionJobsService
     evaluations: EvaluationService
     members: MemberService
+    observability: ObservabilityService
+    tracing: AnswerTracing
 
 
 @contextmanager
@@ -146,11 +151,15 @@ def shared_services(config: Settings) -> Generator[Services, None, None]:
                                   ToolFreezer(tool_records, connector_records))
         member_records = MemberRepository(engine)
         members = MemberService(member_records)
+        observability = ObservabilityService(ObservabilityRepository(engine), providers, members, web_limit,
+                                             config.langfuse_origins)
+        tracing = AnswerTracing(observability.repository, providers, observability.addresses)
+        stack.callback(tracing.close)
         retrieval = RetrievalService(models, versions, vectors)
         tools = ToolService(providers, tool_records, members, web_limit, connector_records, retrieval, usage, channel_records,
                             ToolWriteRepository(engine))
         checkpoints = CheckpointRepository(engine)
-        agent = AgentService(models, retrieval, tools, usage, checkpoints)
+        agent = AgentService(models, retrieval, tools, usage, checkpoints, tracing)
         ingestion = IngestionService(DocumentService(config), models, vectors, records, config, settings)
         sources = SourceService(SourceRepository(engine), ingestion, tools)
         organization_records = OrganizationRepository(engine)
@@ -182,6 +191,8 @@ def shared_services(config: Settings) -> Generator[Services, None, None]:
                 partial(publish_evaluation, queue), usage,
             ),
             members=members,
+            observability=observability,
+            tracing=tracing,
         )
 
 

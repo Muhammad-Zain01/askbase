@@ -27,3 +27,4 @@ protego==0.7.0
 
 celery[redis]==5.7.0
 cryptography==46.0.5
+langfuse==4.18.0

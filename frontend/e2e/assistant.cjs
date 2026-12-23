@@ -201,6 +201,7 @@ module.exports = async function assistant({
   else if (journey === 'E3-F') await require('./gmail.cjs')({page, org, origin, press, visible, checkLayout, upload, failures});
   else if (journey === 'E3-I') await require('./telegram.cjs')({page, org, origin, press, visible, checkLayout, upload, failures});
   else if (journey === 'E3-J') await require('./monid.cjs')({page, org, origin, press, visible, checkLayout, failures});
+  else if (journey === 'E3-K') await require('./langfuse.cjs')({page, org, origin, press, visible, checkLayout, failures});
   else if (journey === 'E3-B' || journey === 'E3-C') {
     await require('./tools.cjs')({page, origin, org, journey, press, visible, checkLayout, failures});
     if (journey === 'E3-B') await require('./dispatch.cjs').race({page, origin, org, password, model});

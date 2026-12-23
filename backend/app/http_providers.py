@@ -22,6 +22,7 @@ from app.controllers.visitor_controller import VisitorController
 from app.core.config import Settings
 from app.core.visitor_updates import VisitorUpdates
 from app.services.dashboard_service import DashboardService
+from app.services.observability_service import ObservabilityService
 from app.services.release_service import ReleaseService
 from app.services.tool_service import ToolService
 
@@ -44,6 +45,10 @@ async def get_visitor_updates(api: Api) -> VisitorUpdates:
 
 async def get_tools(api: Api) -> ToolService:
     return api.shared.tools
+
+
+async def get_observability(api: Api) -> ObservabilityService:
+    return api.shared.observability
 
 
 async def get_releases(api: Api) -> ReleaseService:
@@ -116,6 +121,7 @@ async def get_visitor_controller(api: Api) -> VisitorController:
 
 ConfigDep = Annotated[Settings, Depends(get_config)]
 VisitorUpdatesDep = Annotated[VisitorUpdates, Depends(get_visitor_updates)]
+ObservabilityDep = Annotated[ObservabilityService, Depends(get_observability)]
 ReleasesDep = Annotated[ReleaseService, Depends(get_releases)]
 ToolsDep = Annotated[ToolService, Depends(get_tools)]
 AssistantControllerDep = Annotated[AssistantController, Depends(get_assistant_controller)]

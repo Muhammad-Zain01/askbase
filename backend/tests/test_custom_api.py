@@ -595,7 +595,7 @@ def test_a_turn_that_fails_after_a_write_says_the_change_may_have_been_made(outc
     from app.schemas.rag import ChatResponse
     from app.services import agent_service
 
-    async def answer(self, request, turn):
+    async def answer(self, request, turn, trace):
         turn.write_sent, turn.writes_unknown = True, 1
         if isinstance(outcome, Exception):
             raise outcome
@@ -610,7 +610,7 @@ def test_a_reply_about_an_accepted_write_is_shown_as_the_model_wrote_it():
     from app.schemas.rag import ChatResponse
     from app.services import agent_service
 
-    async def answer(self, request, turn):
+    async def answer(self, request, turn, trace):
         return ChatResponse(answer="Saved.", status="conversation"), None
 
     with patch.object(agent_service.AgentService, "answer_turn", answer):
@@ -652,10 +652,10 @@ def test_a_turn_that_sent_nothing_fails_and_refuses_as_before():
 
     service = agent_service.AgentService.__new__(agent_service.AgentService)
 
-    async def refused(self, request, turn):
+    async def refused(self, request, turn, trace):
         return ChatResponse(answer="No.", status="no_answer"), None
 
-    async def failed(self, request, turn):
+    async def failed(self, request, turn, trace):
         raise ServiceError(409, "This tool is off.")
 
     with patch.object(agent_service.AgentService, "answer_turn", refused):

@@ -61,6 +61,11 @@ class NativeChat(BaseChatModel):
     def _llm_type(self) -> str:
         return self.reference.provider
 
+    def _get_ls_params(self, stop=None, **kwargs):
+        """The names a trace shows for this call. LangChain cannot read them from `reference`."""
+        return {**super()._get_ls_params(stop=stop, **kwargs), "ls_provider": self.reference.provider,
+                "ls_model_name": self.reference.model}
+
     @property
     def anthropic(self) -> bool:
         return self.reference.provider == "anthropic"

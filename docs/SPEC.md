@@ -767,6 +767,32 @@ spend. Unpriced local observations do not establish that infrastructure is free.
   resets the suggestion. Keep edits when moving between steps. Show paid-call guidance and a link
   to the provider’s pricing before generation. Show metric questions alongside the scores.
 - Generation uses saved passages and AskBase grounding instructions, with most candidates
+## Observability
+
+Owners and admins can connect the organization's own Langfuse project under **Settings → Observability**: Langfuse Cloud in
+one of its four regions, or a self-hosted server from 3.63.0. AskBase then sends one trace for each answer, from workspace
+chat, every channel and evaluations. It is not an integration, because it gives the agent no tools.
+
+- **Connection.** One per organization: base URL, public key, secret key, **Send traces** and **Include message content**. Saving
+  a new address or key tests it first and needs the secret again. The secret is encrypted, write-only and never returned.
+  Connecting, testing and every change are for owners and admins.
+- **Addresses.** An origin only. It must be public HTTPS on port 443, or listed by the operator in `ASKBASE_LANGFUSE_ORIGINS`.
+  The checked address is the one used, and no redirect is followed.
+- **What a trace holds.** The steps of the answer with their times, model names, token counts and tool names, the channel
+  kind, the version, the conversation ID and the outcome: `answered`, `conversation`, `no_answer`, `change_unconfirmed`,
+  `failed`, with AskBase's own safe error message, or `cancelled`. An answer continued after a crash is marked `resumed`. The top step says what AskBase returned,
+  which can differ from the model's own words. Channel names, visitor identities and sender addresses are never sent as details.
+- **Message content** is off by default. On, it adds questions, replies, instructions, document passages, tool arguments and
+  results, and a sender's name and address where they are part of the email the model reads. A stopped chat never sends content, and a trace over 4 MiB goes without it.
+  Credentials, provider signatures and raw errors are never sent. Only listed attributes leave, so a new field in the SDK stays private.
+- **Copies in Langfuse are not AskBase's.** The end of the history period, deleting a conversation and disconnecting do not
+  delete them. The settings page says so beside the switch.
+- **Langfuse never fails an answer or makes it wait.** Traces are sent in the background, once. When Langfuse is slow or down,
+  a bounded number wait and the rest are dropped. The settings page shows the last trace sent and why the latest was refused.
+- **Switching off or disconnecting** works while Langfuse is down, and drops traces that still wait.
+
+Indexing, embeddings, question generation, grading and visitor ratings are not traced.
+
   focused on a single passage when possible. An evidence review checks
   premises in the question, claims in the expected answer, and answer coverage using only those
   passages. The app verifies every returned quote verbatim. Accepted questions wait for approval,
@@ -847,7 +873,7 @@ history retention to every exchange.
   password, then the organization name, model provider, API key, chat model and indexing settings.
   It creates the owner and organization together. Later registrations return 403.
 - **Organization setup.** The full-width selector includes **Create organization**. It opens the
-  same organization, provider and indexing steps. **Settings** has separate Organization, Model provider, Indexing and Integrations tabs.
+  same organization, provider and indexing steps. **Settings** has separate Organization, Model provider, Indexing, Integrations and Observability tabs.
   Switching tabs preserves unfinished form edits. Each tab saves independently. Only embedding profile or chunking changes queue a draft rebuild. A new key or answer model leaves the index intact.
 - **Provider settings.** OpenAI and OpenRouter support all roles. Direct Anthropic and Gemini
   connections serve chat, including the answer under evaluation. They require an independent embedding
@@ -895,7 +921,7 @@ history retention to every exchange.
 - No code path queries Qdrant without going through the access layer that fixes the
   organization.
 - Public endpoints expose only the version a channel serves, through an enabled channel.
-- Passwords, session tokens, response API keys and model provider credentials are never stored or logged in
+- Passwords, session tokens, response API keys, Langfuse secrets and model provider credentials are never stored or logged in
   readable form.
 - A provider credential rejection does not invalidate a workspace session. Workspace
   users see recovery advice for failed operations. Public assistant errors omit provider

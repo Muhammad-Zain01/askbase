@@ -127,7 +127,7 @@ class ConversationService:
                         break
             response = self.agent.chat(org_id, body, resolved, events=events,
                                      previous_urls=previous_urls[:10], user_id=user_id, can_confirm=can_confirm,
-                                     public_replies=public_replies(history))
+                                     public_replies=public_replies(history), conversation_id=session_id)
             events.check()
             response.retrieval.activity = events.activity
             response.retrieval.requested_target = str(target)

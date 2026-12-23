@@ -37,6 +37,7 @@ from dispatch_fixture import (
     ControlledProvider, PausedAnswer, check_offers, observe_cancellation, observe_dispatch, race_scripts,
 )
 from knowledge_fixture import check_knowledge, website
+from langfuse_fixture import check_langfuse, langfuse
 from monid_fixture import check_monid, monid_answer, simulated_monid
 from gmail_fixture import check_gmail, simulated_gmail, worker_adapters
 from slack_fixture import check_slack, simulated_slack
@@ -94,6 +95,7 @@ CASES = {
     "E3-H": Expected(embeddings=4, ingestion=1, chat=6, deliveries=1),
     "E3-I": Expected(embeddings=1, ingestion=1),
     "E3-J": Expected(chat=5, streams=2),
+    "E3-K": Expected(chat=4, streams=4),
 }
 FRONTEND = Path(__file__).resolve().parents[2] / "frontend"
 
@@ -310,6 +312,9 @@ def run(case: str, width: int) -> None:
                           data_dir=directory, redis_url=broker, qdrant_url=url)
         if os.getenv("ASKBASE_TEST_FRONTEND"):
             config = replace(config, frontend_dir=Path(os.environ["ASKBASE_TEST_FRONTEND"]))
+        if case == "E3-K":
+            tracing = resources.enter_context(langfuse())
+            config = replace(config, langfuse_origins=frozenset({tracing.url}))
         vectors = VectorRepository(client, directory, config.max_chunks)
         resources.callback(cleanup, engine, vectors)
         provider = resources.enter_context(model(case))
@@ -350,6 +355,8 @@ def run(case: str, width: int) -> None:
             env = os.environ.copy()
             if case == "E2-A":
                 env["TEST_DOCX"] = base64.b64encode(word(paragraph("Fixture beta"))).decode("ascii")
+            if case == "E3-K":
+                env["TEST_LANGFUSE_URL"] = tracing.url
             subprocess.run(["node", str(FRONTEND / "e2e/workspace.cjs"), origin, case, str(width), provider_url],
                            check=True, timeout=120, env=env)
         starts = [run for run, kind in frames if kind == "run.started"]
@@ -403,6 +410,8 @@ def run(case: str, width: int) -> None:
             check_telegram(engine, telegram)
         elif case == "E3-J":
             check_monid(engine, monid, provider.requests)
+        elif case == "E3-K":
+            check_langfuse(engine, tracing)
         elif case.startswith("E3-"):
             check_assistant(engine, case, provider.requests)
             check_offers(case, provider.requests)

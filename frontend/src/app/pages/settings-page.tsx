@@ -3,6 +3,7 @@ import {useJobs} from '@/features/jobs/jobs-context';
 import {useOrganizations} from '@/features/organizations/organization-context';
 import {OrganizationNameForm} from '@/features/organizations/organization-name-form';
 import {Integrations} from '@/features/settings/integrations';
+import {Observability} from '@/features/settings/observability';
 import {affectsIndex} from '@/features/settings/settings-form';
 import {SettingsFormView} from '@/features/settings/settings-form-view';
 import {useAppSettings} from '@/features/settings/use-app-settings';
@@ -16,12 +17,13 @@ import {SettingsTabs} from '@/features/settings/settings-tabs';
 import {PageHeader} from '../shell/page-header';
 import {ScrollPage} from '../shell/scroll-page';
 
-type Section = 'organization' | 'provider' | 'indexing' | 'integrations';
+type Section = 'organization' | 'provider' | 'indexing' | 'integrations' | 'observability';
 const sections = [
   {value: 'organization', label: 'Organization'},
   {value: 'provider', label: 'Model provider'},
   {value: 'indexing', label: 'Indexing'},
   {value: 'integrations', label: 'Integrations'},
+  {value: 'observability', label: 'Observability'},
 ] satisfies {value: Section; label: string}[];
 
 export function SettingsPage() {
@@ -41,6 +43,9 @@ export function SettingsPage() {
             </div>
             <ModelSettings key={current.id} section={section} />
             {section === 'integrations' && <Integrations />}
+            <div hidden={section !== 'observability'}>
+              <Observability key={current.id} active={section === 'observability'} />
+            </div>
           </>
         )}
       </SettingsTabs>

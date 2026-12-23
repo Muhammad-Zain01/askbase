@@ -73,7 +73,7 @@ class VisitorService:
         if events is None:
             visible = self.agent.tools.activity_visible(org_id, public=True)
             events = Events(lambda _: None, public=True, visible=visible)
-        exchange_id, history = self.history.start(
+        exchange_id, conversation_id, history = self.history.start(
             org_id, version, body.question, previous_exchange_id=body.previous_exchange_id,
             retention_days=assistant["history_retention_days"], response_id=response_id, delivery_id=delivery_id,
             channel_kind=kind, channel_id=channel_id, sender=sender,
@@ -84,7 +84,7 @@ class VisitorService:
                                      Target.of_version(version), events=events,
                                      channel=USAGE_CHANNELS.get(kind, kind), channel_id=channel_id,
                                      instructions=channel["instructions"], person=person,
-                                     delivery_id=delivery_id,
+                                     delivery_id=delivery_id, conversation_id=conversation_id,
                                      show_sources=assistant["show_sources"])
             if events:
                 events.check()

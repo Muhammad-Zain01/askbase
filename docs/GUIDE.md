@@ -437,6 +437,25 @@ Vite serves [the app](http://127.0.0.1:5173). FastAPI serves [API docs](http://1
 Ctrl+C stops local processes and leaves PostgreSQL, Redis and Qdrant running.
 
 ## Recover a failed request
+### Trace answers in Langfuse
+
+Connect your own [Langfuse](https://langfuse.com) project to follow each answer through its model and tool calls.
+
+1. In Langfuse, open the project's settings and create API keys.
+2. In AskBase, open **Settings → Observability**. Choose **Langfuse Cloud** and your region, or **Self-hosted** and the base URL.
+3. Paste the **Public key** and **Secret key** and choose **Connect**. AskBase checks them before it saves anything.
+4. Ask something in Chat, then open **Traces** in Langfuse. The answer is there within a few seconds.
+
+A trace shows the steps, times, models, token counts, tool names, channel, version and outcome. **Include message content** adds
+the text: questions, replies, instructions, passages, tool results and email senders' names and addresses. It starts switched off.
+Text you send stays in Langfuse until you delete it there, also after AskBase's history period ends or you disconnect.
+
+If the badge says **Needs attention**, the card says why. Answers go on without Langfuse, and traces it missed are not sent again.
+
+A self-hosted server needs Langfuse 3.63.0 or later. If it uses HTTP, another port or a private address, first add its origin to
+`ASKBASE_LANGFUSE_ORIGINS` in `.env`, for example `http://langfuse:3000`, and run `./setup.sh restart`. The API and the worker must both
+be able to reach it. Inside Docker, `localhost` is the container itself.
+
 
 A model key error leaves your session active. An administrator can check the
 connection in Settings. Check Jobs for upload or evaluation progress and the
@@ -469,6 +488,9 @@ npm --prefix frontend run build
 Set `TEST_WORKER_REDIS_URL` to a separate disposable broker for the Celery process test. To run paid web checks, supply dedicated `FIRECRAWL_API_KEY` and `CONTEXTDEV_API_KEY` environment variables and run `ASKBASE_TEST_LIVE_WEB=1 backend/.venv/bin/python -m pytest backend/tests/test_live_web.py`. These twelve checks include crawls and research and can spend credits.
 
 ### Workspace browser tests
+To check traces in a real Langfuse project, set `LANGFUSE_TEST_URL`, `LANGFUSE_TEST_PUBLIC_KEY` and `LANGFUSE_TEST_SECRET_KEY` to an empty test project in
+your own shell and run `ASKBASE_TEST_LIVE_LANGFUSE=1 backend/.venv/bin/python -m pytest backend/tests/test_answer_tracing.py -k live`. The model is scripted, so it costs no model credits.
+
 
 Use a disposable checkout without a real `.env`, provider keys or tracing configuration.
 Build the frontend first. The runner needs Node, a locally available Playwright module
@@ -493,7 +515,7 @@ switch, or `E1-D` for empty and populated activity.
 For Knowledge select `E2-A` for uploads, jobs and filters, `E2-B` for the saved page reader, `E2-C` for Draft
 retrieval, or `E2-D` for organization isolation. For Channels and Tools select `E3-A` for answer settings,
 `E3-B` for tool switches and racing turns, `E3-C` for web and connector setup, `E3-D` for roles and key scope,
-`E3-E` for Slack, `E3-F` for Gmail, `E3-I` for Telegram or `E3-J` for Monid. Choose `E3-G` to publish a Custom API write, rotate credentials, save a
+`E3-E` for Slack, `E3-F` for Gmail, `E3-I` for Telegram, `E3-J` for Monid or `E3-K` for Langfuse. Choose `E3-G` to publish a Custom API write, rotate credentials, save a
 read-only version and check channel pins, filters and organization isolation. Choose `E3-H` for Slack, Gmail and Telegram
 delivery through the worker and the Conversations page. These journeys use local fakes for external services.
 Use `E4-A` for a first turn without files, `E4-B` for the inspector and activity
