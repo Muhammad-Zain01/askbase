@@ -92,6 +92,9 @@ module.exports = async function tools({page, origin, org, journey, press, visibl
     assert.equal((await catalog()).scraper, 'firecrawl');
     await page.goto(origin + '/tools');
     await control('Website crawling').waitFor();
+    await page.getByRole('listitem').filter({hasText: 'Firecrawl'}).getByText('1 of 6 on').waitFor();
+    await page.getByRole('link', {name: 'Firecrawl', exact: true}).press('Enter');
+    await page.waitForURL(origin + '/tools/apps/firecrawl');
     await row('Firecrawl');
     await page.getByRole('menuitem', {name: 'Turn off all its tools'}).press('Enter');
     const removed = page.waitForResponse(r => r.url() === endpoint && r.request().method() === 'PATCH');
@@ -99,7 +102,9 @@ module.exports = async function tools({page, origin, org, journey, press, visibl
     await press(dialog, 'Turn off');
     assert.equal((await removed).status(), 204);
     await dialog.waitFor({state: 'hidden'});
-    await control('Website crawling').waitFor({state: 'hidden'});
+    await page.goto(origin + '/tools');
+    await page.getByRole('listitem').filter({hasText: 'Firecrawl'}).getByText('0 of 6 on').waitFor();
+    assert.equal(await control('Website crawling').count(), 0);
     const after = await catalog();
     const saved = after.integrations.find(item => item.id === 'firecrawl');
     assert.equal(after.scraper, null);

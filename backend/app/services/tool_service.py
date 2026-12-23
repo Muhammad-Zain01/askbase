@@ -186,11 +186,16 @@ class ToolService:
         check()
         app = self.app(kind)
         headers = {"Authorization": "Bearer " + body.api_key.get_secret_value()}
-        remote.protect_secrets(body.url, remote.credentials(headers))
-        reach = self.reach(org_id, app, body.url, headers, check)
+        # An app with one address of its own never takes another.
+        url = getattr(app, "URL", None) or body.url
+        if not url:
+            raise ServiceError(422, "Enter the base URL.")
+        remote.protect_secrets(url, remote.credentials(headers))
+        reach = self.reach(org_id, app, url, headers, check)
         check()
-        item = self.connectors.save_app(org_id, kind, app.NAME, body.url, app.definitions(body.url),
-                                        self.providers.encrypt(json.dumps(headers)), replace=replace)
+        item = self.connectors.save_app(org_id, kind, app.NAME, url, app.definitions(url),
+                                        self.providers.encrypt(json.dumps(headers)), replace=replace,
+                                        enabled=getattr(app, "ON", ()))
         return {"connector": remote.view(item), "preview": {"reach": reach}}
 
     def check_app(self, org_id, user_id, kind):

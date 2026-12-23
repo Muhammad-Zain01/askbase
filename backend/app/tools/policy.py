@@ -68,7 +68,8 @@ class ToolPolicy:
             return self.knowledge
         if operation.kind == "web":
             return operation.operation_id.rsplit(".", 1)[-1] in self.web
-        return operation.operation_id in self.python or any(operation.operation_id == item.operation_id for item in self.remote)
+        wanted = operation.switch or operation.operation_id
+        return wanted in self.python or any(wanted == item.operation_id for item in self.remote)
 
 
 KNOWLEDGE_ONLY = ToolPolicy()

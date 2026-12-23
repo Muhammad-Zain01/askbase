@@ -12,10 +12,10 @@ from app.core.target import Target
 from app.schemas.rag import ChatRequest, Citation
 from app.services.tool_service import SCRAPERS
 from app.tools import registry
-from app.tools.runtime import Turn
+from app.tools.runtime import MAX_EVIDENCE_BYTES, MAX_GUIDANCE_BYTES, Turn
 from langchain_core.tools import ToolException
 from support import AppTestCase, call, chat_frames, chat_result, final
-from tool_adapters import TicketAdapter
+from tool_adapters import GuidedAdapter, TicketAdapter
 from version_names import DEFAULT_TOOLS
 
 
@@ -361,3 +361,77 @@ class RegistryTests(AppTestCase):
             if not enabled:
                 with self.assertRaises(ServiceError):
                     bound.prepare([{"name": "search_web", "args": {"query": "news"}}])
+
+
+class GuidedToolTests(AppTestCase):
+    """A tool with several steps has more calls, and what only guides the model is never a source."""
+
+    def setUp(self):
+        super().setUp()
+        self.adapter = GuidedAdapter()
+        self.enterContext(patch.object(registry, "DRAFT_GROUPS", (*registry.DRAFT_GROUPS, self.adapter.group)))
+
+    def allow(self, on=True):
+        """The test tool is switched on in the policy itself: the Tools page lists one switch per operation."""
+        policy = self.services.tools.draft_policy
+        return patch.object(self.services.tools, "draft_policy",
+                            lambda org_id: replace(policy(org_id), python=frozenset({"test.guided"} if on else ()), live=False))
+
+    def ask(self, question, *steps):
+        self.provider.scripts[question] = steps
+        self.provider.requests.clear()
+        return self.client.post(self.base + "/chat", json={"question": question})
+
+    def told(self):
+        return [message["content"] for message in self.provider.requests[-1][1]["messages"] if message["role"] == "tool"]
+
+    def test_the_budget_and_the_prompt_belong_to_the_turn(self):
+        nothing = final("Nothing.", [], "insufficient_information")
+        self.ask("Plain?", nothing)
+        plain = self.provider.requests[0][1]["messages"][0]["content"]
+        assert "at most 4 calls" in plain and "Guide first" not in plain and "Web access is off for this turn." in plain
+        with self.allow():
+            self.ask("Guided?", nothing)
+            guided = self.provider.requests[0][1]["messages"][0]["content"]
+            assert "at most 6 calls" in guided and guided.count("Guide first, then fetch.") == 1 and "Web access is off" not in guided
+            steps = [call("fetch", f"c{n}", step=str(n)) for n in range(7)]
+            assert chat_result(self.ask("Six?", *steps[:6], final("Six. [6]", [6])))["status"] == "answered"
+            assert len(self.told()) == 6 and "tools" not in self.provider.requests[-1][1]
+            # The seventh is refused whether it is asked for alone or in one batch with the others.
+            assert chat_result(self.ask("Seven?", *steps))["status"] == "no_answer"
+            assert chat_result(self.ask("Batch?", batch(*steps), final("x", [])))["status"] == "no_answer"
+            assert not self.told()
+        with self.allow(False):
+            self.ask("Off?", nothing)
+            assert self.provider.requests[0][1]["messages"][0]["content"] == plain
+
+    def test_four_calls_stay_the_limit_without_such_a_tool(self):
+        steps = [call("retrieve_knowledge", f"c{n}", query=f"topic {n}") for n in range(5)]
+        self.upload()
+        result = chat_result(self.ask("Four?", *steps[:4], final("Four. [1]", [1])))
+        assert result["status"] == "answered" and len(self.told()) == 4 and "tools" not in self.provider.requests[-1][1]
+
+    def test_guidance_is_not_a_source_and_takes_no_room_from_sources(self):
+        self.adapter.text = "é" * 5000
+        seen = []
+        original = self.adapter.group
+
+        def group(turn, *args):
+            seen.append(turn)
+            return original(turn, *args)
+
+        with self.allow(), patch.object(registry, "DRAFT_GROUPS", (*registry.BUILT_IN_GROUPS, group)):
+            result = chat_result(self.ask("Cite the guide?", call("guide", step="a"), final("As the guide says. [1]", [1])))
+            assert result["status"] == "no_answer" and not result["citations"] and not result["retrieval"]["passages"]
+            assert self.told() == ["é" * (MAX_GUIDANCE_BYTES // 2)] and seen[-1].remaining == MAX_EVIDENCE_BYTES
+            result = chat_result(self.ask("Both at once?", batch(call("guide", "g", step="a"), call("fetch", "f", step="b")), None,
+                                          final("Ready. [1]", [1])))
+            assert [source["filename"] for source in result["citations"]] == ["Guided"]
+            assert [(step["name"], step.get("count")) for step in result["retrieval"]["activity"]] == [("guide", None), ("fetch", 1)]
+            assert seen[-1].evidence_limit == MAX_EVIDENCE_BYTES * 3 // 4
+
+    def test_a_guidance_tool_that_returns_anything_else_fails(self):
+        self.adapter.text = ["not text"]
+        with self.allow():
+            last = chat_frames(self.ask("Odd?", call("guide", step="a"), final("Never sent.", [], "conversation")))[-1]
+            assert last["type"] == "run.failed" and last["message"] == "The tool returned invalid guidance."

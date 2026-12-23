@@ -12,12 +12,15 @@ from pydantic import ValidationError
 from app.core.errors import ServiceError
 from app.schemas.rag import Citation, FormField
 from app.services.usage_service import measure_async
+from app.tools.apps.errors import Notice
 from app.tools.knowledge import knowledge_operation
 from app.tools.remote import remote_group
+from app.tools.monid import monid_group
 from app.tools.policy import ToolPolicy
 from app.tools.prompts import FORM_CHANNELS
 from app.tools.runtime import (
     MAX_CALLS,
+    MAX_GUIDANCE_BYTES,
     BudgetExceeded,
     Operation,
     Turn,
@@ -25,17 +28,18 @@ from app.tools.runtime import (
 from app.tools.web import web_group
 
 # Authenticated Draft groups. Web and remote groups are bound from the turn's policy like any other.
-DRAFT_GROUPS = (web_group, remote_group)
+BUILT_IN_GROUPS = (web_group, remote_group, monid_group)
+DRAFT_GROUPS = BUILT_IN_GROUPS
 
 
 def python_groups():
-    return tuple(factory for factory in DRAFT_GROUPS if factory not in (web_group, remote_group))
+    return tuple(factory for factory in DRAFT_GROUPS if factory not in BUILT_IN_GROUPS)
 
 
 def python_enabled(operation: Operation, policy: ToolPolicy) -> bool:
     if operation.operation_id in {"web", "knowledge"} or operation.name == "retrieve_knowledge":
         raise ValueError("Reserved tool name or operation ID.")
-    return operation.operation_id in policy.python
+    return (operation.switch or operation.operation_id) in policy.python
 
 ASK_USER = ("Ask the user to send all the values together in one message. "
             "Reply with kind='conversation' and no citations.")
@@ -51,6 +55,8 @@ class ToolRegistry:
         self.policy = service.policy_for(turn)
         self.operations = {}
         self.limits: dict[str, int] = {}
+        self.max_calls = MAX_CALLS
+        self.outside = False
         self.instructions = []
         self.context = []
         self.used = Counter()
@@ -64,10 +70,8 @@ class ToolRegistry:
             self.operations[knowledge.name] = knowledge
         python_factories = python_groups()
         for factory in DRAFT_GROUPS:
-            if factory is web_group:
-                group = web_group(turn, service, question, self.policy)
-            elif factory is remote_group:
-                group = remote_group(turn, service, question, self.policy)
+            if factory in BUILT_IN_GROUPS:
+                group = factory(turn, service, question, self.policy)
             elif self.policy.python:
                 group = factory(turn, service, question)
             else:
@@ -85,6 +89,8 @@ class ToolRegistry:
             ):
                 raise ValueError("Invalid or duplicate tool budget.")
             self.limits.update(group.limits)
+            self.max_calls = max(self.max_calls, group.max_calls)
+            self.outside = self.outside or group.outside
             for operation in operations:
                 self.register(operation)
             # Group context can refer to siblings that have been disabled.
@@ -117,7 +123,7 @@ class ToolRegistry:
         rules = [
             "Only the tools enabled for this turn are available, regardless of earlier conversation history."
         ]
-        if not any(op.kind == "web" for op in self.operations.values()):
+        if not self.outside and not any(op.kind == "web" for op in self.operations.values()):
             rules.append("Web access is off for this turn.")
         if not self.operations:
             rules.append("All tools are off. No factual evidence is available.")
@@ -175,7 +181,7 @@ class ToolRegistry:
         self.rejection = None
         used = self.used.copy()
         seen = self.seen.copy()
-        if used["total"] + len(calls) > MAX_CALLS or not self.turn.remaining:
+        if used["total"] + len(calls) > self.max_calls or not self.turn.remaining:
             raise BudgetExceeded()
         ids = [call["id"] for call in calls if call.get("id")]
         if len(set(ids)) != len(ids):
@@ -212,11 +218,12 @@ class ToolRegistry:
             self.pending = pending
             # Reserve room for every sibling, independent of which network response wins.
             room = self.turn.remaining
-            if self.used["total"] < MAX_CALLS:
+            if self.used["total"] < self.max_calls:
                 # Reserve some context for follow-up evidence without penalizing an indexed
                 # search simply because an optional connector is installed.
                 room -= room // 4
-            self.turn.evidence_limit = room // len(calls)
+            sources = sum(not self.operations[call["name"]].guidance for call in calls)
+            self.turn.evidence_limit = room // max(sources, 1)
 
     def batch_guard(self):
         @after_model(can_jump_to=["model"])
@@ -226,7 +233,7 @@ class ToolRegistry:
                 raise ServiceError(502, "The model returned an invalid tool call.")
             if reply.tool_calls:
                 # A tool request on the final, tools-disabled call cannot earn another model turn.
-                if self.finalizing or self.used["total"] >= MAX_CALLS or not self.turn.remaining:
+                if self.finalizing or self.used["total"] >= self.max_calls or not self.turn.remaining:
                     raise BudgetExceeded()
                 try:
                     self.prepare(reply.tool_calls)
@@ -247,7 +254,7 @@ class ToolRegistry:
     def final_answer(self):
         @wrap_model_call
         async def restrict(request, handler):
-            if self.finalizing or self.used["total"] >= MAX_CALLS or not self.turn.remaining:
+            if self.finalizing or self.used["total"] >= self.max_calls or not self.turn.remaining:
                 request = request.override(tools=[])
             return await handler(request)
 
@@ -274,6 +281,8 @@ class ToolRegistry:
                         hits = await op.execute(args)
                 else:
                     hits = await op.execute(args)
+            except Notice:
+                raise
             except ToolException as exc:
                 # Never forward provider error text to the model.
                 raise ToolException(f"The tool request failed. {TOOL_FAILED}") from exc
@@ -284,13 +293,17 @@ class ToolRegistry:
                     raise
                 raise ToolException(f"{exc.detail} {TOOL_FAILED}") from exc
             self.turn.trace.latency_ms += round((perf_counter() - started) * 1000, 1)
+            if op.guidance:
+                if not isinstance(hits, str):
+                    raise ServiceError(502, "The tool returned invalid guidance.")
+                return hits.encode()[:MAX_GUIDANCE_BYTES].decode(errors="ignore")
             if not isinstance(hits, list) or any(not isinstance(h, Citation) or h.kind != op.kind for h in hits):
                 raise ServiceError(502, "The tool returned invalid evidence.")
             if op.kind == "tool" and any(not h.point_id for h in hits):
                 raise ServiceError(502, "The tool returned evidence without a stable identifier.")
             return self.turn.supply(op, hits, number)
 
-        execute.metadata = {"provider": op.provider, "label": op.label}
+        execute.metadata = {"provider": op.provider, "label": op.label, "guidance": op.guidance}
         execute.handle_tool_error = True
         # A batch that was rejected above fails the tool's own input check first.
         execute.handle_validation_error = lambda _: self.rejection or f"Nothing was sent. {ASK_USER}"

@@ -61,7 +61,8 @@ export function toolOptions(catalog: ToolCatalog | undefined, source?: Version):
   };
   for (const connector of catalog?.connectors ?? []) {
     for (const tool of connector.tools) {
-      if (tool.enabled && !tool.changed) add(connector.kind, {
+      // A tool for the workspace Draft chat alone is never part of a version.
+      if (tool.enabled && !tool.changed && tool.audience !== 'draft') add(connector.kind, {
         connectorId: connector.id, connectorName: connector.name, method: tool.method, name: tool.name, label: tool.label, detail: tool.description,
         badge: tool.visitors ? 'Visitors allowed' : 'Members only',
       });

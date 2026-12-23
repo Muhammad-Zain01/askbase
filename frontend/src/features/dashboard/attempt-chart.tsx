@@ -10,6 +10,7 @@ const names: Record<string, string> = {
   embed_generation: 'Embedding test data', generate: 'Generating questions', review: 'Reviewing questions',
   judge: 'Scoring answers', vector_search: 'Knowledge searches', vector_write: 'Index writes',
   extract: 'Text extraction', api_get: 'API reads', api_write: 'API writes',
+  discover: 'Data tool searches', inspect: 'Data tool details', run: 'Data tool runs',
 };
 
 /** Counts stay useful even when no provider or operator has supplied a price. */

@@ -194,14 +194,17 @@ class ApiUpdate(ApiInput):
 
 
 class AppInput(StrictInput):
-    """An app's address and key. The key is tested before it is saved and never returned."""
+    """An app's address and key. The key is tested before it is saved and never returned. An app with one fixed address
+    takes the key alone."""
 
-    url: str = Field(min_length=1, max_length=300)
+    url: str | None = Field(default=None, min_length=1, max_length=300)
     api_key: Annotated[SecretStr, Field(min_length=1, max_length=2048), AfterValidator(bearer_token)]
 
     @field_validator("url")
     @classmethod
     def origin(cls, value):
+        if value is None:
+            return None
         parts = urlsplit(value.strip())
         if parts.path.strip("/") or "?" in value or "#" in value or "@" in parts.netloc:
             raise ValueError("Enter the base URL only, such as https://crm.example.com.")
@@ -269,7 +272,7 @@ class RemoteTool(BaseModel):
     # Set for an app's tools: what people see, the kind of record, and who may use it.
     label: str | None = None
     group: str | None = None
-    audience: Literal["workspace", "optional"] | None = None
+    audience: Literal["workspace", "optional", "draft"] | None = None
     visitors: bool = False
 
 
@@ -278,7 +281,7 @@ class ConnectorView(BaseModel):
     revision: str
     name: str
     url: str
-    kind: Literal["api", "twenty"]
+    kind: Literal["api", "twenty", "monid"]
     fields: list[str]
     headers: list[str]
     query: list[str]

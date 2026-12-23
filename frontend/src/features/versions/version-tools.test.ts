@@ -1,6 +1,6 @@
 import {describe, expect, it} from 'vitest';
 import type {ToolCatalog} from '@/lib/api/tools';
-import {twentyConnector} from '@/features/tools/own-app-fixture';
+import {monidConnector, twentyConnector} from '@/features/tools/own-app-fixture';
 import {version} from './version-fixtures';
 import {frozenSelection, operationKey, sameSelection, selectionFromVersion, selectionToSave, toolChoice, toolOptions, toolSummary} from './version-tools';
 
@@ -112,4 +112,8 @@ it('names an app’s tools, groups them under the app and says who can use them'
   expect(toolOptions(undefined, source).operations[0]).toMatchObject({group: 'Twenty', label: 'Create a person'});
   expect(selectionFromVersion(source).operations).toEqual([]);
   expect(toolSummary(source.tools)).toEqual(['Knowledge', 'Twenty: Create a person']);
+});
+
+it('never offers a tool that only the workspace Draft chat can use', () => {
+  expect(toolOptions(catalog({connectors: [monidConnector]})).operations).toEqual([]);
 });

@@ -70,5 +70,7 @@ class ToolFreezer:
     def reviewed(item, name: str) -> dict:
         if name not in item.definitions or name not in item.enabled or name in item.changed:
             raise ServiceError(409, "Review and turn on this operation in Tools before adding it to a version.")
+        if item.definitions[name].get("audience") == "draft":
+            raise ServiceError(409, f"{item.name} works in workspace Draft chat only. It cannot be part of a version.")
         return {"connector_id": item.id, "connector_name": item.name, "kind": item.kind, "name": name,
                 "definition": item.definitions[name], "instructions": item.instructions.get(name)}

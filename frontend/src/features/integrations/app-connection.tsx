@@ -12,13 +12,18 @@ import {PasswordInput} from '@/ui/password-input';
 import {toast} from '@/ui/toast';
 import {reachText, type App} from './apps';
 
-const STEPS = [
+const TWENTY = [
   {title: 'Create an API key in Twenty', body: <p>Open <Term>Settings</Term>, go to the API page and choose <Term>Create API key</Term>.</p>},
   {title: 'Limit what the key can do', body: <p>Give the key a role that covers only the records your assistant needs. AskBase can do no more than that role allows.</p>},
   {title: 'Paste the address and key here', body: <p>AskBase checks them with Twenty before it saves anything. <OutsideLink href="https://docs.twenty.com/developers/extend/api">Twenty’s API guide</OutsideLink></p>},
 ];
+const MONID = [
+  {title: 'Create an API key in Monid', body: <p>Open <OutsideLink href="https://app.monid.ai/access/api-keys">API keys in Monid</OutsideLink> and create a key. Data tools are paid from your Monid credit.</p>},
+  {title: 'Paste the key here', body: <p>AskBase checks it with Monid before it saves anything. The check runs no paid tool.</p>},
+];
 
-/** An app with an address and a key: connecting it, replacing either, testing the saved key and disconnecting. */
+/** An app with a key, and an address unless it has only one: connecting it, replacing either, testing the saved key and
+ * disconnecting. */
 export function AppConnection({app, item, reload, close, onBusy}: {
   app: App;
   item?: Connector;
@@ -34,7 +39,7 @@ export function AppConnection({app, item, reload, close, onBusy}: {
   const [reach, setReach] = useState<Reach>();
   const [confirm, setConfirm] = useState(false);
   const busy = pending !== null;
-  const moved = !!item && url.trim().replace(/\/+$/, '') !== item.url;
+  const moved = !app.keyOnly && !!item && url.trim().replace(/\/+$/, '') !== item.url;
 
   async function run(action: 'save' | 'test' | 'disconnect', title: string, task: () => Promise<void>) {
     if (busy) return;
@@ -57,39 +62,40 @@ export function AppConnection({app, item, reload, close, onBusy}: {
   function save(event: FormEvent) {
     event.preventDefault();
     void run('save', item ? 'The connection was not changed' : `${app.name} was not connected`, async () => {
-      setReach(await connectApp(org, app.id, {url: url.trim(), api_key: key.trim()}, !!item));
+      setReach(await connectApp(org, app.id, app.keyOnly ? {api_key: key.trim()} : {url: url.trim(), api_key: key.trim()}, !!item));
       setKey('');
     });
   }
 
   return (
     <div className="space-y-5">
-      {!item && <Instructions items={STEPS} />}
+      {!item && <Instructions items={app.keyOnly ? MONID : TWENTY} />}
       <form onSubmit={save}>
         <fieldset disabled={busy} className="min-w-0 space-y-4">
-          <Field label="Base URL" hint={<>For Twenty Cloud, use https://api.twenty.com. For your own server, use its public address.</>}
+          {!app.keyOnly && <Field label="Base URL" hint={<>For Twenty Cloud, use https://api.twenty.com. For your own server, use its public address.</>}
             info="Only the address, without a path. A server on this computer works after an operator adds its address to ASKBASE_LOCAL_SERVICES.">
             {(props) => <Input {...props} type="url" required maxLength={300} value={url} placeholder="https://api.twenty.com" onChange={(event) => { setUrl(event.target.value); setReach(undefined); }} />}
-          </Field>
+          </Field>}
           <Field label={item ? 'New API key' : 'API key'} hint={item ? 'The saved key cannot be shown. Enter a key to change the connection.' : 'Stored encrypted for this organization and never shown again.'}>
             {(props) => <PasswordInput {...props} required maxLength={2048} autoComplete="new-password" value={key} onChange={(event) => { setKey(event.target.value); setReach(undefined); }} />}
           </Field>
           {moved && <p className="text-xs text-warning">A new address turns this app’s tools off, and saved versions stop using them. Turn them on again and publish a new version.</p>}
-          <Button type="submit" variant={item ? 'outline' : 'primary'} loading={pending === 'save'} disabled={!url.trim() || !key.trim()}>
+          <Button type="submit" variant={item ? 'outline' : 'primary'} loading={pending === 'save'} disabled={(!app.keyOnly && !url.trim()) || !key.trim()}>
             {pending === 'save' ? 'Checking…' : item ? 'Test and save' : `Connect ${app.name}`}
           </Button>
         </fieldset>
       </form>
       {reach && (
         <Alert tone="success" title="Connection verified">
-          {reachText(reach)} <Link to={appPath(app.id)} className="text-link" onClick={close}>Choose its tools</Link>
+          {app.keyOnly ? `${app.name} is ready in Draft chat.` : reachText(reach)}{' '}
+          <Link to={appPath(app.id)} className="text-link" onClick={close}>{app.keyOnly ? 'See its tools' : 'Choose its tools'}</Link>
         </Alert>
       )}
       {error && <Alert tone="danger" title={error.title}>{error.text}</Alert>}
       {item && (
         <div className="space-y-3 border-t border-border pt-5">
           {!!item.new_tools && <p className="text-xs text-muted">New tools are available. Test the connection to list them.</p>}
-          {confirm && <p className="text-sm">Disconnect {app.name}? This removes the saved key. Draft chat and saved versions stop using its tools.</p>}
+          {confirm && <p className="text-sm">Disconnect {app.name}? This removes the saved key. {app.keyOnly ? 'Draft chat stops' : 'Draft chat and saved versions stop'} using its tools.</p>}
           <div className="flex flex-wrap gap-2">
             <Button variant="outline" loading={pending === 'test'} disabled={busy}
               onClick={() => void run('test', `${app.name} connection test failed`, async () => setReach(await checkApp(org, app.id)))}>

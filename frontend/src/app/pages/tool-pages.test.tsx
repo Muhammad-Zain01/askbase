@@ -2,7 +2,7 @@ import * as Tooltip from '@radix-ui/react-tooltip';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {MemoryRouter, Route, Routes} from 'react-router';
 import {beforeEach, expect, it, vi} from 'vitest';
-import {twentyConnector} from '@/features/tools/own-app-fixture';
+import {monidConnector, twentyConnector} from '@/features/tools/own-app-fixture';
 import {ToolNotFound, ToolPage} from '@/features/tools/tool-page';
 import type {Connector, Integration, ToolCatalog} from '@/lib/api/tools';
 import {ConnectorPage} from './connector-page';
@@ -102,6 +102,7 @@ it('gives an app its tools, limits, test and connection on one page', () => {
   expect(html).toContain('Web calls per turn');
   expect(html).toContain('Search results');
   expect(html).toContain('Run test');
+  expect(html).toContain('Actions for Firecrawl');
   expect(html.match(/role="switch"/g)).toHaveLength(6);
 });
 
@@ -150,4 +151,16 @@ it('gives an app with its own tools their switches, a test that only reads and g
   expect(html).not.toContain('This sends a real');
   // An app is never a Custom API, even by its id.
   expect(render('/tools/custom-api/crm')).toContain('Tool not found');
+});
+
+it('gives Monid one switch, no test and no visitor choice', () => {
+  expect(render('/tools/apps/monid')).toContain('Connect Monid to use its tools.');
+  resource.mockReturnValue({data: {...catalog, connectors: [monidConnector]}, error: undefined, loading: false, refreshing: false, reload: vi.fn()});
+  const html = render('/tools/apps/monid');
+  expect(html.match(/role="switch"/g)).toHaveLength(1);
+  expect(html.match(/role="tab"/g)).toHaveLength(2);
+  expect(html.match(/Model instructions for /g)).toHaveLength(1);
+  expect(html).toContain('Only the workspace Draft chat can use this.');
+  expect(html).not.toContain('Allow visitors');
+  expect(html).not.toContain('A published version keeps');
 });

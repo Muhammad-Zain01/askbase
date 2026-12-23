@@ -315,11 +315,14 @@ CONFIRM_FOR = timedelta(minutes=5)
 
 def available(turn, item, name, definition):
     """Whether this turn's audience may use the operation. A Custom API has no audience of its own: a version decides.
-    An app's tools serve signed-in members only, except one an administrator has opened to visitors."""
+    An app's tools serve signed-in members only, except one an administrator has opened to visitors. A `draft` one serves
+    the workspace Draft chat and nothing else."""
     audience = definition.get("audience")
     member = bool(turn.user_id) and not (turn.events and turn.events.public)
     if definition.get("confirm") and not turn.can_confirm:
         return False
+    if audience == "draft":
+        return turn.workspace_draft
     return audience is None or member or (audience == "optional" and name in item.visitor_tools)
 
 
@@ -462,12 +465,13 @@ def credentials_available(item, definition):
 
 
 def remote_group(turn, service, question, policy):
-    """The operations the policy chose. One whose connector or operation is gone is simply not bound."""
+    """The operations the policy chose. One whose connector or operation is gone is simply not bound. Monid's switch is
+    not an operation of its own: `monid_group` binds the three it covers."""
     connectors = {item.id: item for item in service.connectors.catalog(turn.org_id)}
     operations = [
         remote_operation(turn, service, connectors[choice.connector_id], choice, question)
         for choice in policy.remote
-        if choice.connector_id in connectors and choice.name in connectors[choice.connector_id].definitions
+        if choice.kind != "monid" and choice.connector_id in connectors and choice.name in connectors[choice.connector_id].definitions
         and credentials_available(connectors[choice.connector_id],
                                   choice.definition or connectors[choice.connector_id].definitions[choice.name])
         and available(turn, connectors[choice.connector_id], choice.name,

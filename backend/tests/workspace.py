@@ -37,6 +37,7 @@ from dispatch_fixture import (
     ControlledProvider, PausedAnswer, check_offers, observe_cancellation, observe_dispatch, race_scripts,
 )
 from knowledge_fixture import check_knowledge, website
+from monid_fixture import check_monid, monid_answer, simulated_monid
 from gmail_fixture import check_gmail, simulated_gmail, worker_adapters
 from slack_fixture import check_slack, simulated_slack
 from push_fixture import check_push, push_servers, push_worker
@@ -92,6 +93,7 @@ CASES = {
     "E3-G": Expected(embeddings=1, ingestion=1, chat=2),
     "E3-H": Expected(embeddings=4, ingestion=1, chat=6, deliveries=1),
     "E3-I": Expected(embeddings=1, ingestion=1),
+    "E3-J": Expected(chat=5, streams=2),
 }
 FRONTEND = Path(__file__).resolve().parents[2] / "frontend"
 
@@ -197,6 +199,8 @@ def model(case: str):
                 return call(tool["function"]["name"], title="Delivery")
 
             provider.structured = write_note
+        if case == "E3-J":
+            provider.structured = monid_answer
         if case == "E5-B":
             provider.structured = structured_reply
             provider.chat_usage = {"prompt_tokens": 50, "completion_tokens": 10, "total_tokens": 60, "cost": 0.003}
@@ -336,6 +340,7 @@ def run(case: str, width: int) -> None:
         slack = resources.enter_context(simulated_slack(case))
         gmail = resources.enter_context(simulated_gmail(case))
         telegram = resources.enter_context(simulated_telegram(case))
+        monid = resources.enter_context(simulated_monid(case))
         if case == "E3-H":
             push = resources.enter_context(push_servers())
         with (running_worker(config, provider_url, case), serving(config) as origin,
@@ -396,6 +401,8 @@ def run(case: str, width: int) -> None:
             check_gmail(engine, gmail)
         elif case == "E3-I":
             check_telegram(engine, telegram)
+        elif case == "E3-J":
+            check_monid(engine, monid, provider.requests)
         elif case.startswith("E3-"):
             check_assistant(engine, case, provider.requests)
             check_offers(case, provider.requests)

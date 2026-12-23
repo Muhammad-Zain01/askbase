@@ -15,6 +15,8 @@ from app.services.retrieval_service import RetrievalService
 
 # A byte ceiling conservatively bounds tokens without downloading a tokenizer on first use.
 MAX_EVIDENCE_BYTES = 8000
+# What one call may return to help the model use a tool. It is not evidence and cannot be cited.
+MAX_GUIDANCE_BYTES = 4000
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -26,7 +28,7 @@ class Operation:
     description: str
     schema: type[BaseModel]
     kind: EvidenceKind
-    execute: Callable[[BaseModel], Awaitable[list[Citation]]]
+    execute: Callable[[BaseModel], Awaitable[list[Citation] | str]]
     identity: Callable[[BaseModel], Hashable]
     check_access: Callable[[], None] | None = None
     connection_id: str | None = None
@@ -36,6 +38,10 @@ class Operation:
     complete_rows: bool = False
     # The fields a web chat can show when the user has not given this tool's values.
     form: list[FormField] | None = None
+    # The result is text that helps the model use another tool, never a source.
+    guidance: bool = False
+    # The reviewed tool this operation belongs to, when one switch covers several operations.
+    switch: str | None = None
 
 
 @dataclass
@@ -44,6 +50,10 @@ class ToolGroup:
     limits: dict[str, int] = field(default_factory=dict)
     instructions: str = ""
     context: list[dict[str, str]] = field(default_factory=list)
+    # Tool calls one answer may make while this group is bound. A tool with several steps needs more.
+    max_calls: int = MAX_CALLS
+    # The group reaches public data, so the prompt does not say that web access is off.
+    outside: bool = False
 
 
 class BudgetExceeded(Exception):
@@ -71,6 +81,9 @@ class Turn:
     show_sources: bool = True
     # Who wrote the message, when the channel knows. A tool may use these details as if the message stated them.
     person: Person | None = None
+    # What the user wrote earlier in this conversation, and earlier replies that may repeat private information.
+    said: tuple[str, ...] = ()
+    private_replies: tuple[str, ...] = ()
     # The signed-in browser chat can show a card with a Delete button. Nothing else can confirm a delete.
     can_confirm: bool = False
     confirmation: PendingDelete | None = None

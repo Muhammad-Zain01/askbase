@@ -1,3 +1,4 @@
+import {MoreHorizontal, Power, PowerOff} from 'lucide-react';
 import {Navigate, useParams, useSearchParams} from 'react-router';
 import {appConnector, APPS, appStatus, type App} from '@/features/integrations/apps';
 import {ConnectDrawer} from '@/features/integrations/connect-drawer';
@@ -12,12 +13,13 @@ import {appPath} from '@/features/tools/tool-path';
 import {useAssign} from '@/features/tools/use-assign';
 import {useToolAction} from '@/features/tools/use-tool-action';
 import {WebAppTools} from '@/features/tools/web-app-tools';
-import {appTools, connectionStatus} from '@/features/tools/web-tools';
+import {appTools, connectionStatus, servedTools, usualTools} from '@/features/tools/web-tools';
 import {allowVisitors, switchTool, updateTools, type Connector, type Integration, type ToolCatalog} from '@/lib/api/tools';
 import {Alert} from '@/ui/alert';
 import {Badge} from '@/ui/badge';
 import {Button} from '@/ui/button';
 import {Card, CardFooter, CardHeader} from '@/ui/card';
+import {Menu, MenuContent, MenuItem, MenuTrigger} from '@/ui/menu';
 import {Select} from '@/ui/select';
 import {PageHeader} from '../shell/page-header';
 
@@ -73,13 +75,14 @@ function OwnApp({app, item, reload}: {app: App; item?: Connector; reload: () => 
   const org = useOrgId();
   const {busy, error, run} = useToolAction(reload);
   if (!item) return <Alert>Connect {app.name} to use its tools.</Alert>;
+  const draftOnly = item.tools.every(({audience}) => audience === 'draft');
   return (
-    <SettingsTabs id="app" label="Tool sections" items={SECTIONS}>
+    <SettingsTabs id="app" label="Tool sections" items={draftOnly ? SECTIONS.filter(({value}) => value !== 'test') : SECTIONS}>
       {(section) => (
         <>
           <div hidden={section !== 'tools'}>
             <Card>
-              <CardHeader title="Tools" info="Changes apply to the next Draft chat message. A published version keeps the tools it was made with."
+              <CardHeader title="Tools" info={`Changes apply to the next Draft chat message.${draftOnly ? '' : ' A published version keeps the tools it was made with.'}`}
                 actions={<Badge dot tone="success">Connected</Badge>} />
               {error && <Alert tone="danger" title="Changes were not saved" className="m-(--pad)">{error}</Alert>}
               {!!item.new_tools && <Alert className="m-(--pad)">New tools are available. Open Manage connection and test it to list them, switched off.</Alert>}
@@ -87,11 +90,13 @@ function OwnApp({app, item, reload}: {app: App; item?: Connector; reload: () => 
                 onToggle={(name, enabled) => void run(() => switchTool(org, name, enabled, item))}
                 onVisitors={(name, allowed) => void run(() => allowVisitors(org, item, name, allowed))} />
               <CardFooter>
-                <p className="text-xs text-muted">Only signed-in members can use these tools, unless you allow visitors. A change needs every value written in the message and exactly one matching record. A delete waits for a press of Delete in the chat.</p>
+                <p className="text-xs text-muted">{draftOnly
+                  ? `Only the workspace Draft chat can use this. Versions, channels and evaluations cannot. ${app.name} receives the search terms and inputs, and each run is charged to your ${app.name} credit: at most two runs an answer, each capped at an estimated $0.05.`
+                  : 'Only signed-in members can use these tools, unless you allow visitors. A change needs every value written in the message and exactly one matching record. A delete waits for a press of Delete in the chat.'}</p>
               </CardFooter>
             </Card>
           </div>
-          <div hidden={section !== 'test'}><ConnectorTest key={item.revision} item={item} /></div>
+          {!draftOnly && <div hidden={section !== 'test'}><ConnectorTest key={item.revision} item={item} /></div>}
           <div hidden={section !== 'instructions'}>
             <Card>
               <CardHeader title="Model instructions" description="Guidance for each tool, sent to the model with its description." />
@@ -116,10 +121,25 @@ function WebTools({catalog, item, reload}: {catalog: ToolCatalog; item: Integrat
   const action = useToolAction(reload);
   const {asking, onAssign, dialog} = useAssign(action);
   const {busy, error, run} = action;
+  const on = servedTools(catalog, item);
+  const usual = item.verified ? usualTools(catalog, item) : [];
   return (
     <Card>
       <CardHeader title="Tools" info="Changes apply to the next Draft chat message. A published version keeps the tools it was made with."
-        actions={<Badge dot tone={item.verified ? 'success' : item.connected ? 'warning' : 'neutral'}>{connectionStatus(item)}</Badge>} />
+        actions={<>
+          <Badge dot tone={item.verified ? 'success' : item.connected ? 'warning' : 'neutral'}>{connectionStatus(item)}</Badge>
+          {(usual.length > 0 || on.length > 0) && (
+            <Menu>
+              <MenuTrigger asChild>
+                <Button variant="ghost" size="icon-sm" disabled={busy} aria-label={'Actions for ' + item.name}><MoreHorizontal aria-hidden /></Button>
+              </MenuTrigger>
+              <MenuContent align="end">
+                {usual.length > 0 && <MenuItem onSelect={() => onAssign(usual, item.id)}><Power aria-hidden /> Turn on the usual tools</MenuItem>}
+                {on.length > 0 && <MenuItem onSelect={() => onAssign(on, null)}><PowerOff aria-hidden /> Turn off all its tools</MenuItem>}
+              </MenuContent>
+            </Menu>
+          )}
+        </>} />
       {!item.verified && <Alert className="m-(--pad)">{item.connected ? 'Test the connection before turning on its tools.' : `Connect ${item.name} to use its tools.`}</Alert>}
       {error && !asking && <Alert tone="danger" title="Changes were not saved" className="m-(--pad)">{error}</Alert>}
       <WebAppTools catalog={catalog} item={item} busy={busy}

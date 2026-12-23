@@ -1,7 +1,5 @@
 from pathlib import Path
 
-from app.tools.runtime import MAX_CALLS
-
 
 def load(name: str) -> str:
     return (Path(__file__).parent / name).read_text(encoding="utf-8").strip()
@@ -9,7 +7,7 @@ def load(name: str) -> str:
 
 # The base prompt is written in the .md files beside this module.
 KNOWLEDGE_INSTRUCTION = load("knowledge_prompt.md")
-ANSWER_PROMPT = load("answer_prompt.md").replace("{max_calls}", str(MAX_CALLS))
+ANSWER_PROMPT = load("answer_prompt.md")
 
 WEB_FORMATTING = (
     "You are replying in a web chat that shows Markdown. Write short paragraphs, put key terms in **bold**, and use a "

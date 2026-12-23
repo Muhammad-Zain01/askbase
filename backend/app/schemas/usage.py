@@ -18,6 +18,7 @@ Operation = Literal[
     "answer", "embed_query", "embed_document", "embed_generation", "generate", "review", "judge",
     "scraper", "search_web", "search_news", "map_site", "crawl_site", "research_web", "lookup_company", "poll", "cancel",
 
+    "discover", "inspect", "run",
     "api_get", "api_write", "fetch", "python", "extract", "vector_search", "vector_write",
 ]
 MAX_COUNT = 2**63 - 1
@@ -67,7 +68,7 @@ def model_usage(usage: object, *, texts: int | None = None) -> Quantities:
     )
 
 
-Provider = Literal["openrouter", "openai", "anthropic", "gemini", "contextdev", "firecrawl", "api", "website", "local", "qdrant"]
+Provider = Literal["openrouter", "openai", "anthropic", "gemini", "contextdev", "firecrawl", "monid", "api", "website", "local", "qdrant"]
 Outcome = Literal["completed", "failed", "rejected", "uncertain", "cancelled"]
 PUBLIC_MODELS = frozenset(EMBEDDING_MODELS).union(*(provider.chat_models for provider in PROVIDERS.values()))
 

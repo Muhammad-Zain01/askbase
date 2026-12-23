@@ -22,6 +22,9 @@ export function activeCapabilities(catalog: ToolCatalog) {
   return capabilities.filter(({id}) => catalog[id] !== null);
 }
 
+/** The tools an app serves now. */
+export const servedTools = (catalog: ToolCatalog, provider: Integration) => provider.tools.filter((id) => catalog[id] === provider.id);
+
 export function connectionStatus(provider: Integration) {
   return provider.verified ? 'Connected' : provider.connected ? 'Needs test' : 'Not connected';
 }

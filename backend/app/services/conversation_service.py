@@ -10,6 +10,23 @@ from app.repositories.conversation_repository import ConversationRepository
 from app.core.target import Target
 from app.schemas.rag import ChatMessage, ChatRequest, ChatResponse, Confirmation, PendingDelete
 from app.services.rag_service import RagService
+from app.tools.monid import SOURCE
+
+
+def public_replies(history) -> set[str]:
+    """The saved replies that rest on public data alone. One without any source is public only while nothing private
+    came before it, because it may repeat an earlier reply."""
+    public, private = set(), set()
+    clean = len(history) < 8  # Older messages were left out, and they may have been private.
+    for row in history:
+        if row["role"] != "assistant":
+            continue
+        passages = (row.get("retrieval") or {}).get("passages") or []
+        outside = all(p.get("kind") == "web" or (p.get("kind") == "tool" and p.get("filename", "").startswith(SOURCE))
+                      for p in passages)
+        clean = clean and outside
+        (public if outside and (passages or clean) else private).add(row["content"][:4000])
+    return public - private
 
 
 class ConversationService:
@@ -109,7 +126,8 @@ class ConversationService:
                     if previous_urls:
                         break
             response = self.rag.chat(org_id, body, resolved, events=events,
-                                     previous_urls=previous_urls[:10], user_id=user_id, can_confirm=can_confirm)
+                                     previous_urls=previous_urls[:10], user_id=user_id, can_confirm=can_confirm,
+                                     public_replies=public_replies(history))
             events.check()
             response.retrieval.activity = events.activity
             response.retrieval.requested_target = str(target)

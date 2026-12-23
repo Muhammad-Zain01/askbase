@@ -1,5 +1,7 @@
 """What a service said, for an app module to explain. The service's own words are never kept."""
 
+from langchain_core.tools import ToolException
+
 from app.core.errors import ServiceError
 
 
@@ -17,3 +19,7 @@ class Unrecognized(ServiceError):
 
     def __init__(self):
         super().__init__(502, "The service returned an unexpected reply.")
+
+
+class Notice(ToolException):
+    """What the model should know about a call that gave no data. AskBase wrote the text, so it is passed on as it is."""

@@ -11,6 +11,7 @@ from dataclasses import dataclass
 import httpx
 
 from app.core.errors import ServiceError
+from app.schemas.usage import Operation, Provider
 from app.services.usage_service import measure_async
 from app.services.website_crawler import public_addresses
 from app.tools.local_services import local_address
@@ -53,7 +54,8 @@ class LimitedStream(httpx.AsyncByteStream):
 
 class PinnedTransport(httpx.AsyncBaseTransport):
     def __init__(self, endpoint: httpx.URL, address: str, check, redirects: bool, attempt: Attempt | None,
-                 budget: ResponseBudget):
+                 budget: ResponseBudget, usage: tuple[Provider, Operation] | None):
+        self.usage = usage
         self.attempt = attempt
         self.redirects = redirects
         self.endpoint = endpoint
@@ -77,7 +79,7 @@ class PinnedTransport(httpx.AsyncBaseTransport):
             extensions={**request.extensions, "sni_hostname": self.endpoint.host},
         )
         pinned.headers["accept-encoding"] = "identity"
-        provider, operation = "api", "api_get" if request.method == "GET" else "api_write"
+        provider, operation = self.usage or ("api", "api_get" if request.method == "GET" else "api_write")
         async with measure_async(provider, operation) as dispatch:
             response = await self.send(pinned)
             if dispatch:
@@ -118,19 +120,21 @@ class PinnedTransport(httpx.AsyncBaseTransport):
 @asynccontextmanager
 async def outbound(
     url: str, token: str | None, check, *, headers: dict[str, str] | None = None, redirects: bool = False,
-    attempt: Attempt | None = None, budget: ResponseBudget | None = None,
+    attempt: Attempt | None = None, budget: ResponseBudget | None = None, timeout: float = 15,
+    usage: tuple[Provider, Operation] | None = None,
 ):
+    """`timeout` covers the whole request. `usage` names it in the ledger when it is not a Custom API's."""
     marker = _private.set(True)
     try:
-        async with asyncio.timeout(15):
+        async with asyncio.timeout(timeout):
             endpoint = httpx.URL(url)
             local = local_address(url)
             addresses = [local] if local else await asyncio.to_thread(public_addresses, endpoint.host, 443)
             sent = {**(headers or {}), **({"Authorization": "Bearer " + token} if token else {})}
             yield httpx.AsyncClient(
-                transport=PinnedTransport(endpoint, addresses[0], check, redirects, attempt, budget or ResponseBudget()),
+                transport=PinnedTransport(endpoint, addresses[0], check, redirects, attempt, budget or ResponseBudget(), usage),
                 headers=sent,
-                timeout=8,
+                timeout=httpx.Timeout(8, read=max(8, timeout)),
                 trust_env=False,
                 follow_redirects=False,
             )

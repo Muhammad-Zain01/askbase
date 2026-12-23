@@ -12,3 +12,10 @@ export const twentyConnector: Connector = {
   tools: [tool('find_people', 'Find people', 'People', 'GET'), tool('create_person', 'Create a person', 'People', 'POST'),
     tool('find_tasks', 'Find tasks', 'Tasks', 'GET'), tool('create_task', 'Create a task', 'Tasks', 'POST')],
 };
+
+/** A connected Monid with its one switch. Used by tests only. */
+export const monidConnector: Connector = {
+  id: 'data', kind: 'monid', name: 'Monid', url: 'https://api.monid.ai', revision: 'r1', fields: [], headers: ['Authorization'], query: [], body: [],
+  tools: [{name: 'research', label: 'Monid tools', group: 'Data tools', method: 'POST', model_name: 'monid_research', enabled: true, changed: false,
+    audience: 'draft', visitors: false, description: 'Finds the right data tool for a question, reads its fields and runs it.', parameters: {}}],
+};

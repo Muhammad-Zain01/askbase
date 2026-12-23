@@ -19,6 +19,9 @@ PROGRESS = {
     "crawl_site": "Crawling website",
     "research_web": "Researching the web",
     "lookup_company": "Looking up a company",
+    "monid_discover": "Finding a data tool",
+    "monid_inspect": "Reading the tool's fields",
+    "monid_run": "Getting the data",
 }
 
 
@@ -121,7 +124,7 @@ class Events:
             finally:
                 step["status"] = "complete" if success else "failed"
                 step["elapsed"] = round((perf_counter() - started) * 1000)
-                if success and isinstance(result.content, str):
+                if success and isinstance(result.content, str) and not metadata.get("guidance"):
                     supplied = [row["id"] for row in json.loads(result.content)]
                     step["count"] = len(supplied)
                     for identifier in supplied:

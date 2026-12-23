@@ -1,7 +1,7 @@
 import {expect, it} from 'vitest';
-import {twentyConnector} from '@/features/tools/own-app-fixture';
+import {monidConnector, twentyConnector} from '@/features/tools/own-app-fixture';
 import type {ToolCatalog} from '@/lib/api/tools';
-import {APPS, appConnector, appStatus, reachText} from './apps';
+import {APPS, appConnector, appStatus, byCategory, reachText} from './apps';
 
 const app = (id: string) => APPS.find((item) => item.id === id)!;
 const catalog = (change: Partial<ToolCatalog>) => ({integrations: [], connectors: [], ...change}) as unknown as ToolCatalog;
@@ -19,4 +19,11 @@ it('knows an app with its own tools by its connection and a web app by its integ
 it('says what a key can and cannot read', () => {
   expect(reachText({people: true, companies: true, tasks: true})).toBe('This key can read people, companies and tasks.');
   expect(reachText({people: true, tasks: false, notes: false})).toBe('This key can read people. It cannot read tasks or notes.');
+});
+
+it('lists Monid under a category of its own and connects it with a key alone', () => {
+  expect(byCategory().map(([category, apps]) => [category, apps.map(({id}) => id)])).toContainEqual(['Data & research', ['monid']]);
+  expect(APPS.filter(({keyOnly}) => keyOnly).map(({id}) => id)).toEqual(['monid']);
+  expect(appStatus(catalog({}), app('monid'))).toBeUndefined();
+  expect(appStatus(catalog({connectors: [monidConnector]}), app('monid'))?.label).toBe('Connected');
 });

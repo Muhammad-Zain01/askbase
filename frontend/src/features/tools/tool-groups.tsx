@@ -1,23 +1,21 @@
-import {BookOpen, Code, MoreHorizontal, Plug, Power, PowerOff, Settings2} from 'lucide-react';
+import {BookOpen, ChevronRight, Code, MoreHorizontal, Plug, Settings2} from 'lucide-react';
 import type {ReactNode} from 'react';
 import {Link} from 'react-router';
 import {AppLogo} from '@/features/integrations/app-logo';
-import {appConnector, byCategory, type App} from '@/features/integrations/apps';
-import type {Connector, Integration, ToolCatalog, WebTool} from '@/lib/api/tools';
+import {appConnector, appStatus, byCategory, type App} from '@/features/integrations/apps';
+import type {Connector, ToolCatalog} from '@/lib/api/tools';
 import {Badge} from '@/ui/badge';
 import {Button} from '@/ui/button';
 import {Card} from '@/ui/card';
 import {Menu, MenuContent, MenuItem, MenuTrigger} from '@/ui/menu';
 import {Switch} from '@/ui/switch';
 import {ModelInstructions} from './model-instructions';
-import {OwnAppTools} from './own-app-tools';
 import {appPath, connectorPath, KNOWLEDGE_PATH} from './tool-path';
 import {ToolRow} from './tool-row';
-import {WebAppTools} from './web-app-tools';
-import {activeCapabilities, connectionStatus, usualTools} from './web-tools';
+import {activeCapabilities, servedTools} from './web-tools';
 
-/** A row's or app's menu. Configure opens its own page; the other commands act at once. */
-function ToolMenu({label, to, busy, children}: {label: string; to: string; busy: boolean; children?: ReactNode}) {
+/** A row's menu. Configure opens the tool's own page. */
+function ToolMenu({label, to, busy}: {label: string; to: string; busy: boolean}) {
   return (
     <Menu>
       <MenuTrigger asChild>
@@ -25,7 +23,6 @@ function ToolMenu({label, to, busy, children}: {label: string; to: string; busy:
       </MenuTrigger>
       <MenuContent align="end">
         <MenuItem asChild><Link to={to}><Settings2 aria-hidden /> Configure</Link></MenuItem>
-        {children}
       </MenuContent>
     </Menu>
   );
@@ -43,58 +40,38 @@ function Group({title, action, children}: {title: string; action?: ReactNode; ch
   );
 }
 
-function WebApp({app, item, catalog, busy, onAssign}: {
+/** A connected app: how many of its tools are on, and the way to its page, where each one is switched. */
+function AppRow({app, status, detail = app.description, on, total, badges}: {
   app: App;
-  item: Integration;
-  catalog: ToolCatalog;
-  busy: boolean;
-  onAssign: (tools: WebTool[], provider: string | null) => void;
+  status: {label: string; tone: 'success' | 'warning'};
+  detail?: string;
+  on: number;
+  total: number;
+  badges?: ReactNode;
 }) {
-  const on = activeCapabilities(catalog).filter(({id}) => catalog[id] === item.id).map(({id}) => id);
-  const usual = usualTools(catalog, item);
   return (
-    <Card>
-      <div className="flex items-center gap-3.5 border-b border-border px-(--pad) py-3">
-        <AppLogo app={app} />
-        <div className="min-w-0 flex-1">
-          <h3 className="flex flex-wrap items-center gap-2 text-base font-semibold tracking-tight">
-            {app.name} <Badge dot tone={item.verified ? 'success' : 'warning'}>{connectionStatus(item)}</Badge>
-          </h3>
-          <p className="text-xs text-muted">{item.verified ? app.description : 'Test the connection before turning on its tools.'}</p>
+    <li className="relative flex items-center gap-x-3.5 gap-y-1.5 px-(--pad) py-3.5 transition-colors max-sm:flex-wrap first:rounded-t-[inherit] last:rounded-b-[inherit] hover:bg-primary/5">
+      <AppLogo app={app} />
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-medium">
+          <Link to={appPath(app.id)} className="outline-none after:absolute after:inset-0 after:rounded-md focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-primary">{app.name}</Link>
+          <Badge dot tone={status.tone}>{status.label}</Badge>
+          {badges}
         </div>
-        <ToolMenu label={app.name} to={appPath(app.id)} busy={busy}>
-          {item.verified && usual.length > 0 && <MenuItem onSelect={() => onAssign(usual, item.id)}><Power aria-hidden /> Turn on the usual tools</MenuItem>}
-          {on.length > 0 && <MenuItem onSelect={() => onAssign(on, null)}><PowerOff aria-hidden /> Turn off all its tools</MenuItem>}
-        </ToolMenu>
+        <p className="mt-0.5 text-xs text-muted">{detail}</p>
       </div>
-      <WebAppTools catalog={catalog} item={item} busy={busy} onAssign={(tool, provider) => onAssign([tool], provider)} />
-    </Card>
+      <span className="shrink-0 text-xs text-muted tabular-nums max-sm:order-last max-sm:basis-full max-sm:pl-[3.375rem]">{on} of {total} on</span>
+      <ChevronRight className="size-4 shrink-0 text-muted" aria-hidden />
+    </li>
   );
 }
 
-function OwnApp({app, item, busy, onToggle}: {app: App; item: Connector; busy: boolean; onToggle: (name: string, enabled: boolean, connector: Connector) => void}) {
-  return (
-    <Card>
-      <div className="flex items-center gap-3.5 border-b border-border px-(--pad) py-3">
-        <AppLogo app={app} />
-        <div className="min-w-0 flex-1">
-          <h3 className="flex flex-wrap items-center gap-2 text-base font-semibold tracking-tight">{app.name} <Badge dot tone="success">Connected</Badge></h3>
-          <p className="text-xs text-muted">{app.description}</p>
-        </div>
-        <ToolMenu label={app.name} to={appPath(app.id)} busy={busy} />
-      </div>
-      <OwnAppTools item={item} busy={busy} onToggle={(name, enabled) => onToggle(name, enabled, item)} />
-    </Card>
-  );
-}
-
-/** Every tool the assistant could use in Draft chat, under the app it comes from. Only connected apps are listed. */
-export function ToolGroups({catalog, busy, reload, onToggle, onAssign}: {
+/** What the assistant can use in Draft chat. A connected app is one row that opens its page; the other tools are switched here. */
+export function ToolGroups({catalog, busy, reload, onToggle}: {
   catalog: ToolCatalog;
   busy: boolean;
   reload: () => void;
   onToggle: (name: string, enabled: boolean, connector?: Connector) => void;
-  onAssign: (tools: WebTool[], provider: string | null) => void;
 }) {
   const web = activeCapabilities(catalog).length > 0;
   const custom = catalog.connectors.filter(({kind}) => kind === 'api');
@@ -111,10 +88,20 @@ export function ToolGroups({catalog, busy, reload, onToggle, onAssign}: {
       </Group>
       {byCategory().map(([category, apps]) => {
         const connected = apps.flatMap((app) => {
+          const status = appStatus(catalog, app);
+          if (!status) return [];
           const own = appConnector(catalog, app);
-          if (own) return [<OwnApp key={app.id} app={app} item={own} busy={busy} onToggle={onToggle} />];
-          const item = catalog.integrations.find(({id, connected}) => id === app.id && connected);
-          return item ? [<WebApp key={app.id} app={app} item={item} catalog={catalog} busy={busy} onAssign={onAssign} />] : [];
+          if (own) {
+            return [<AppRow key={app.id} app={app} status={status} on={own.tools.filter(({enabled}) => enabled).length} total={own.tools.length}
+              badges={<>
+                {own.tools.some(({visitors}) => visitors) && <Badge>Visitors allowed</Badge>}
+                {own.tools.some(({changed}) => changed) && <Badge tone="warning">Definition changed</Badge>}
+                {!!own.new_tools && <Badge>New tools</Badge>}
+              </>} />];
+          }
+          const item = catalog.integrations.find(({id}) => id === app.id);
+          return item ? [<AppRow key={app.id} app={app} status={status} on={servedTools(catalog, item).length} total={item.tools.length}
+            detail={item.verified ? undefined : 'Test the connection before turning on its tools.'} />] : [];
         });
         if (!connected.length) return null;
         return (
@@ -124,7 +111,7 @@ export function ToolGroups({catalog, busy, reload, onToggle, onAssign}: {
               <Switch checked={catalog.web_enabled} disabled={busy} aria-label={category + ' in draft chat'} onClick={() => onToggle('web', !catalog.web_enabled)} />
             </div>
           )}>
-            {connected}
+            <Card><ul className="divide-y divide-border">{connected}</ul></Card>
           </Group>
         );
       })}

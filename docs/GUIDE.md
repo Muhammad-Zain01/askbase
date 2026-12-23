@@ -292,6 +292,24 @@ For a Twenty server on the same computer as `./run.sh`, add its address to `ASKB
 
 Use **Manage connection** on Twenty's page to replace the key, test it or disconnect.
 
+#### Monid
+
+Connect [Monid](https://monid.ai) to let your team ask for company, social, place, product and market data in Draft chat. One key covers all of its tools.
+
+1. Create a key on [Monid's API keys page](https://app.monid.ai/access/api-keys). Tools are paid from your Monid credit.
+2. In AskBase, open **Settings → Integrations** and choose **Connect** beside Monid.
+3. Paste the **API key** and choose **Connect Monid**. The check runs no paid tool. Monid is on straight away.
+4. In Draft chat try “What do people say about” and the name and city of a place.
+
+The assistant finds a tool, reads its fields and runs it by itself. It runs at most two tools an answer, each capped at an estimated
+$0.05; a tool priced per result can cost more. Monid receives the search terms and inputs. AskBase does not send names, numbers or phrases that appear only in your
+documents or records, but it compares wording and cannot catch a fact told in other words. Write a value in your message to allow it.
+
+Only signed-in members can use Monid, and only in Draft chat. Versions, channels and evaluations never do. Turn it off with its switch in
+**Tools**, or remove the key with **Manage connection → Disconnect**.
+
+If you go back to an AskBase release from before Monid, disconnect it first. Older releases cannot list it.
+
 #### Web tools
 
 Owners and admins choose **Connect** for Firecrawl or Context.dev in **Settings → Integrations**. Use the provider dashboard link in the drawer to create or copy a key, save it and test a public page. **Allowed websites** is off for new connections, so the provider can read any public HTTPS site. To limit access, turn it on and use **+ Add website** for each additional site. Enter up to 20 exact origins such as `https://docs.example.org` without paths, queries or wildcards. Turning it off keeps your saved list.
@@ -303,11 +321,11 @@ Save the connection and test a public page that matches your settings. A success
 - Use **Company lookup** (Context.dev) with a website domain, for example “What does example.com do?”. It returns the description, industry, size and links in the reply. Each lookup costs 10 Context.dev credits at the time of writing and counts as one web call.
 - The selected provider receives search terms or URLs and handles its own network requests. AskBase checks public addresses and robots rules for direct page reads and starting URLs. Enabled website lists filter results. Context.dev news supports up to three allowed websites. For today’s news, AskBase requests matches from the last 24 hours ranked by relevance.
 
-**Tools** lists every tool of a connected app with its own switch. Each web tool is served by one app at a time: turning it on in one app replaces the other for that tool only, and the row says so first. **Turn on the usual tools** in the app's menu turns on the ones it served last, or search and page reading for a new app. Each app keeps its own limits. General search, news and research can each return 1–5 results. Mapping allows 1–10 links and crawling allows 1–3 pages at a link depth of 1 or 2. Firecrawl research also has a per-request credit cap of 1–50, initially 50. Reducing it may stop a job before completion.
+**Tools** shows each connected app as one row with the number of tools that are on. Select it to open its page, where each tool has its own switch. Each web tool is served by one app at a time: turning it on in one app replaces the other for that tool only, and the row says so first. **Turn on the usual tools** in the menu on that page turns on the ones it served last, or search and page reading for a new app. Each app keeps its own limits. General search, news and research can each return 1–5 results. Mapping allows 1–10 links and crawling allows 1–3 pages at a link depth of 1 or 2. Firecrawl research also has a per-request credit cap of 1–50, initially 50. Reducing it may stop a job before completion.
 
-Each turn allows four tool calls overall, including up to three web calls by default. Only web operations count toward the web limit. AskBase checks the entire group of parallel calls before starting any of them. Set **Web calls per turn** from one to four. A turn can include one crawl or research request, which can cost several credits. Web tools follow these settings in workspace Draft chat; a version uses only the web capabilities and call limit it froze, and evaluations never use them. **Activity settings** controls who sees tool activity in chat and in Conversations.
+Each turn allows four tool calls overall (eight while Monid is on), including up to three web calls by default. Only web operations count toward the web limit. AskBase checks the entire group of parallel calls before starting any of them. Set **Web calls per turn** from one to four. A turn can include one crawl or research request, which can cost several credits. Web tools follow these settings in workspace Draft chat; a version uses only the web capabilities and call limit it froze, and evaluations never use them. **Activity settings** controls who sees tool activity in chat and in Conversations.
 
-Use **Configure** in an app's menu to open its page with request limits, a test, model instructions and **Manage connection**. Changes apply to the next Draft message, even in an existing conversation. The switch beside **Website crawling** pauses every web tool without changing your choices. Turning off **Page reading** asks first, because single-page imports use it too. Changing a key or its website settings turns off that app's tools until you test it and select them again.
+An app's page also has its request limits, a test, model instructions and **Manage connection**. Changes apply to the next Draft message, even in an existing conversation. The switch beside **Website crawling** pauses every web tool without changing your choices. Turning off **Page reading** asks first, because single-page imports use it too. Changing a key or its website settings turns off that app's tools until you test it and select them again.
 
 To keep a page, choose **Knowledge → Add source → Web pages** and opt into the provider for a single page. Publish the indexed draft when ready. The default website reader works without an integration.
 
@@ -324,7 +342,7 @@ To keep a page, choose **Knowledge → Add source → Web pages** and opt into t
 | LangGraph retrieval and generation | [`RagService`](../backend/app/services/rag_service.py) |
 | Per-turn authorization, prompts and limits | [Tool registry](../backend/app/tools/registry.py) |
 | Tool definitions and shared evidence | [Tool runtime](../backend/app/tools/runtime.py) |
-| Apps with their own tools | [Twenty](../backend/app/tools/apps/twenty.py) |
+| Apps with their own tools | [Twenty](../backend/app/tools/apps/twenty.py) and [Monid](../backend/app/tools/monid.py) |
 | Custom APIs | [Remote tools](../backend/app/tools/remote.py), [API request template](../backend/app/tools/api_request.py) and [HTTPS transport](../backend/app/tools/outbound.py) |
 | AgentDock event contract | [Event mapper](../backend/app/agent_events/wire.py) |
 | Celery job execution | [`backend/app/workers`](../backend/app/workers) |
@@ -469,7 +487,7 @@ switch, or `E1-D` for empty and populated activity.
 For Knowledge select `E2-A` for uploads, jobs and filters, `E2-B` for the saved page reader, `E2-C` for Draft
 retrieval, or `E2-D` for organization isolation. For Channels and Tools select `E3-A` for answer settings,
 `E3-B` for tool switches and racing turns, `E3-C` for web and connector setup, `E3-D` for roles and key scope,
-`E3-E` for Slack, `E3-F` for Gmail or `E3-I` for Telegram. Choose `E3-G` to publish a Custom API write, rotate credentials, save a
+`E3-E` for Slack, `E3-F` for Gmail, `E3-I` for Telegram or `E3-J` for Monid. Choose `E3-G` to publish a Custom API write, rotate credentials, save a
 read-only version and check channel pins, filters and organization isolation. Choose `E3-H` for Slack, Gmail and Telegram
 delivery through the worker and the Conversations page. These journeys use local fakes for external services.
 Use `E4-A` for a first turn without files, `E4-B` for the inspector and activity

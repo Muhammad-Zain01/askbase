@@ -4,7 +4,6 @@ import {Link} from 'react-router';
 import {useOrgId} from '@/features/organizations/organization-context';
 import {ToolDrawer} from '@/features/tools/tool-drawer';
 import {ToolGroups} from '@/features/tools/tool-groups';
-import {useAssign} from '@/features/tools/use-assign';
 import {useToolAction} from '@/features/tools/use-tool-action';
 import {getTools, updateTools, switchTool} from '@/lib/api/tools';
 import {useResource} from '@/lib/use-resource';
@@ -23,7 +22,6 @@ export function ToolsPage() {
   const formId = useId();
   const [activity, setActivity] = useState(false);
   const action = useToolAction(reload);
-  const {asking, onAssign, dialog} = useAssign(action);
   const {busy, error: failure, run, clearError} = action;
   const blocked = busy || refreshing || !!error;
 
@@ -37,7 +35,7 @@ export function ToolsPage() {
     <ScrollPage>
       <PageHeader
         title="Tools"
-        info="Switch tools on or off for draft chat. A version uses the tools chosen when it was published; evaluations read the knowledge only."
+        info="Choose what draft chat can use. Open an app to switch its tools. A version uses the tools chosen when it was published; evaluations read the knowledge only."
         actions={
           data && (
             <>
@@ -113,12 +111,11 @@ export function ToolsPage() {
         </Alert>
       )}
       {loading && <Skeleton role="status" aria-label="Loading tools" className="h-28 rounded-lg" />}
-      {!activity && !asking && failure && <Alert tone="danger" title="Changes were not saved">{failure}</Alert>}
+      {!activity && failure && <Alert tone="danger" title="Changes were not saved">{failure}</Alert>}
       {data && (
-        <ToolGroups reload={reload} catalog={data} busy={blocked} onAssign={onAssign}
+        <ToolGroups reload={reload} catalog={data} busy={blocked}
           onToggle={(name, enabled, item) => void run(() => switchTool(org, name, enabled, item))} />
       )}
-      {dialog}
     </ScrollPage>
   );
 }

@@ -30,9 +30,10 @@ class ConnectorRepository(OrgRepository):
             db.flush()
             db.expunge(item)
 
-    def save_app(self, org_id, kind, name, url, definitions, encrypted_headers, *, replace):
+    def save_app(self, org_id, kind, name, url, definitions, encrypted_headers, *, replace, enabled=()):
         """An organization connects an app once. A new key keeps every switch. A new address, or a definition this
-        release changed, turns the tools it concerns off until they are switched on again."""
+        release changed, turns the tools it concerns off until they are switched on again. `enabled` names the tools that
+        are on from the first connection."""
         with self.write(org_id) as db:
             items = db.scalars(select(DraftConnector).where(DraftConnector.org_id == org_id)).all()
             item = next((item for item in items if item.kind == kind), None)
@@ -44,7 +45,7 @@ class ConnectorRepository(OrgRepository):
                 if name.casefold() in {other.name.casefold() for other in items}:
                     raise ServiceError(409, f"A Custom API is already called {name}. Rename it first.")
                 item = DraftConnector(org_id=org_id, id=uuid4().hex, kind=kind, name=name, url=url,
-                                      definitions=definitions, enabled=[], revision=uuid4().hex)
+                                      definitions=definitions, enabled=list(enabled), revision=uuid4().hex)
                 db.add(item)
             elif not replace:
                 raise ServiceError(409, f"{name} is already connected.")

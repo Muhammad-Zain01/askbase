@@ -48,7 +48,9 @@ class RagService:
 
     @staticmethod
     def system_prompt(registry):
-        prompt = ANSWER_PROMPT.format(knowledge=KNOWLEDGE_INSTRUCTION if "retrieve_knowledge" in registry.operations else "")
+        prompt = ANSWER_PROMPT.format(
+            max_calls=registry.max_calls,
+            knowledge=KNOWLEDGE_INSTRUCTION if "retrieve_knowledge" in registry.operations else "")
         if registry.turn.pipeline.instructions:
             prompt += "\n\nInstructions from the owner of this assistant:\n" + registry.turn.pipeline.instructions
         if registry.turn.channel_instructions:
@@ -93,7 +95,7 @@ class RagService:
         registry = ToolRegistry(turn, self.tools, request.question)
         model = self.models.chat_model(turn.org_id, turn.pipeline)
         middleware = [
-            ModelCallLimitMiddleware(run_limit=MAX_CALLS + 1, exit_behavior="error"),
+            ModelCallLimitMiddleware(run_limit=registry.max_calls + 1, exit_behavior="error"),
             registry.batch_guard(),
             registry.final_answer(),
         ]
@@ -157,11 +159,16 @@ class RagService:
         person: Person | None = None,
         show_sources: bool = True,
         can_confirm: bool = False,
+        public_replies=(),
     ) -> ChatResponse:
+        """`public_replies` are the earlier replies that rest on public data alone. Any other may repeat private text."""
         pipeline = self.versions.pipeline(org_id, target)
         turn = Turn(org_id, target, pipeline, target.version, None, self.retrieval, events, user_id=user_id,
                     channel=channel, channel_id=channel_id, channel_instructions=instructions, person=person,
-                    show_sources=show_sources, can_confirm=can_confirm)
+                    show_sources=show_sources, can_confirm=can_confirm,
+                    said=tuple(m.content for m in request.history if m.role == "user"),
+                    private_replies=tuple(m.content for m in request.history
+                                          if m.role == "assistant" and m.content not in public_replies))
         turn.web_urls.update(dict.fromkeys(previous_urls))
         if channel is None:
             channel = "draft" if target.kind == "draft" else "version"

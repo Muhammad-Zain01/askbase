@@ -10,7 +10,7 @@ export function WebAppTools({catalog, item, busy, onAssign, onLimits}: {
   busy: boolean;
   onAssign: (tool: WebTool, provider: string | null) => void;
   /** Shows the limits of the tools that are on. */
-  onLimits?: (limits: WebLimits) => void;
+  onLimits: (limits: WebLimits) => void;
 }) {
   return (
     <ul className="divide-y divide-border">
@@ -23,7 +23,7 @@ export function WebAppTools({catalog, item, busy, onAssign, onLimits}: {
             disabled={busy || !item.verified || (blocked && !on)}
             note={blocked ? 'Context.dev news supports up to three allowed websites.' : other ? `On in ${other.name}. Turning it on here replaces that.` : undefined}
             onToggle={() => onAssign(id, on ? null : item.id)}>
-            {on && onLimits && <OperationLimits maxima={item.maxima} capability={id} provider={item.id} limits={item.limits} change={onLimits} busy={busy} />}
+            {on && <OperationLimits maxima={item.maxima} capability={id} provider={item.id} limits={item.limits} change={onLimits} busy={busy} />}
           </ToolRow>
         );
       })}
