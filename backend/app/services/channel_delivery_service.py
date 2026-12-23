@@ -1,6 +1,8 @@
 import logging
+from contextlib import contextmanager
+from threading import Event, Thread
 
-from app.channels.adapter import ChannelAdapter
+from app.channels.adapter import ChannelAdapter, ReplyRefused, TypingAdapter
 from app.core.errors import ServiceError, safe_error_message
 from app.repositories.channel_repository import DeliveryRepository
 from app.schemas.assistant import VisitorQuestion
@@ -12,6 +14,8 @@ from app.services.visitor_service import VisitorService
 logger = logging.getLogger(__name__)
 
 NOT_CONFIGURED = "This channel is not available."
+# Telegram shows typing for up to five seconds, so it is shown again before that ends.
+TYPING_SECONDS = 4
 
 
 class ChannelDeliveryService(BackgroundJobs):
@@ -35,6 +39,32 @@ class ChannelDeliveryService(BackgroundJobs):
         else:
             self.process(delivery)
 
+    @contextmanager
+    def typing(self, adapter: ChannelAdapter, delivery: dict):
+        """Shows that a reply is being written, on a channel that can. It is only a courtesy: a failure changes nothing,
+        and it has ended before the reply is sent."""
+        if not isinstance(adapter, TypingAdapter):
+            yield
+            return
+        finished = Event()
+
+        def show():
+            while not finished.is_set():
+                try:
+                    adapter.typing(self.channels.credentials(delivery["org_id"], delivery["channel_id"]),
+                                   delivery["thread_key"])
+                except Exception as error:
+                    logger.info("Typing could not be shown (%s)", type(error).__name__)
+                finished.wait(TYPING_SECONDS)
+
+        thread = Thread(target=show, name="channel-typing", daemon=True)
+        thread.start()
+        try:
+            yield
+        finally:
+            finished.set()
+            thread.join()
+
     def process(self, delivery: dict) -> None:
         org_id, delivery_id, channel_id = delivery["org_id"], delivery["id"], delivery["channel_id"]
         try:
@@ -44,12 +74,13 @@ class ChannelDeliveryService(BackgroundJobs):
                 return
             previous = self.repository.previous_exchange(org_id, channel_id, delivery["thread_key"], delivery_id)
             reply = delivery["reply"]
-            answer = self.visitors.answer(
-                org_id, channel_id, VisitorQuestion(question=delivery["question"], previous_exchange_id=previous),
-                sender=delivery["sender"],
-                # Only email says who wrote it. A row queued before names were kept has an address alone.
-                person=Person(email=reply["to"], name=reply.get("name")) if reply else None,
-            )
+            with self.typing(adapter, delivery):
+                answer = self.visitors.answer(
+                    org_id, channel_id, VisitorQuestion(question=delivery["question"], previous_exchange_id=previous),
+                    sender=delivery["sender"],
+                    # Only email says who wrote it. A row queued before names were kept has an address alone.
+                    person=Person(email=reply["to"], name=reply.get("name")) if reply else None,
+                )
             if not self.repository.sending(org_id, delivery_id, answer.id):
                 return
             credentials = self.channels.credentials(org_id, channel_id)
@@ -59,6 +90,8 @@ class ChannelDeliveryService(BackgroundJobs):
                 return
             try:
                 adapter.send(credentials, delivery["thread_key"], answer.answer, delivery["reply"])
+            except ReplyRefused:
+                raise
             except ServiceError as error:
                 self.channels.record(org_id, channel_id, error.detail)
                 raise

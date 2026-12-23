@@ -35,6 +35,9 @@ class ChannelController:
     def connect_gmail(self, org_id, body):
         return self.service.connect_gmail(org_id, body)
 
+    def connect_telegram(self, org_id, body):
+        return self.service.connect_telegram(org_id, body)
+
     def remove(self, org_id, channel_id):
         self.service.remove(org_id, channel_id)
 

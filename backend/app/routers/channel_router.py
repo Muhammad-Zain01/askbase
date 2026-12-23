@@ -4,7 +4,7 @@ from app.dependencies import ORG_PREFIX, AdminOrgId
 from app.http_providers import ChannelControllerDep
 from app.schemas.channels import (
     ApiKeyCreated, ApiKeyInput, ChannelAdd, ChannelResponse, ChannelTest, ChannelUpdate, ChannelVersion, GmailConnect,
-    GmailCredentials, GmailTest, SlackConnect, SlackCredentials,
+    GmailCredentials, GmailTest, SlackConnect, SlackCredentials, TelegramConnect, TelegramCredentials, TelegramTest,
 )
 
 router = APIRouter(prefix=f"{ORG_PREFIX}/channels", tags=["Channels"])
@@ -30,6 +30,11 @@ def connect_gmail(org_id: AdminOrgId, body: GmailConnect, controller: ChannelCon
     return controller.connect_gmail(org_id, body)
 
 
+@router.post("/telegram", response_model=ChannelResponse, status_code=201)
+def connect_telegram(org_id: AdminOrgId, body: TelegramConnect, controller: ChannelControllerDep):
+    return controller.connect_telegram(org_id, body)
+
+
 @router.patch("/{channel_id}", response_model=ChannelResponse)
 def update_channel(org_id: AdminOrgId, channel_id: str, body: ChannelUpdate, controller: ChannelControllerDep):
     return controller.update(org_id, channel_id, body)
@@ -46,12 +51,12 @@ def set_version(org_id: AdminOrgId, channel_id: str, body: ChannelVersion, contr
 
 
 @router.put("/{channel_id}/credentials", response_model=ChannelResponse)
-def replace_credentials(org_id: AdminOrgId, channel_id: str, body: SlackCredentials | GmailCredentials,
-                        controller: ChannelControllerDep):
+def replace_credentials(org_id: AdminOrgId, channel_id: str,
+                        body: SlackCredentials | GmailCredentials | TelegramCredentials, controller: ChannelControllerDep):
     return controller.replace_credentials(org_id, channel_id, body)
 
 
-@router.post("/{channel_id}/test", response_model=ChannelTest | GmailTest)
+@router.post("/{channel_id}/test", response_model=ChannelTest | GmailTest | TelegramTest)
 def test_channel(org_id: AdminOrgId, channel_id: str, controller: ChannelControllerDep):
     return controller.test(org_id, channel_id)
 

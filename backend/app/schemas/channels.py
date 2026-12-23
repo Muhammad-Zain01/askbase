@@ -13,18 +13,24 @@ MAX_ALLOWED_USERS = 50
 MAX_ANSWER_ADDRESSES = 20
 # A Slack member id: "U" or "W" and capital letters or digits.
 SLACK_USER = re.compile(r"[UW][A-Z0-9]{8,14}")
+# A Telegram user id, or a username, which is matched in lowercase.
+TELEGRAM_USER = re.compile(r"[1-9][0-9]{0,15}|@[a-z][a-z0-9_]{3,31}")
+# The token goes into the address of every request, so nothing else may.
+TELEGRAM_TOKEN = re.compile(r"[0-9]{5,20}:[A-Za-z0-9_-]{30,64}")
 
-ChannelKind = Literal["web", "widget", "api", "slack", "gmail"]
+ChannelKind = Literal["web", "widget", "api", "slack", "gmail", "telegram"]
 # Created with the organization and added again without credentials, then those a person connects with credentials.
 # This is the order the page lists them.
 CREATED: tuple[ChannelKind, ...] = ("web", "api")
 # What the organization's first Web chat and API channel are called.
 DEFAULT_NAMES = {"web": "Web chat", "api": "API"}
 AddableKind = Literal["web", "widget", "api"]
-CONNECTED: tuple[ChannelKind, ...] = ("slack", "gmail")
-# Of those, the ones whose provider calls AskBase, and the ones AskBase checks for new messages.
+CONNECTED: tuple[ChannelKind, ...] = ("slack", "gmail", "telegram")
+# Of those, the ones whose provider calls AskBase.
 WEBHOOKED: tuple[ChannelKind, ...] = ("slack",)
-MAILBOXES: tuple[ChannelKind, ...] = ("gmail",)
+# The part of `config` that says which outside account is connected. The first key is unique in the organization, and
+# only connecting sets them.
+IDENTITY: dict[str, tuple[str, ...]] = {"gmail": ("address",), "telegram": ("bot_id", "username")}
 KINDS: tuple[ChannelKind, ...] = ("web", "widget", "api", *CONNECTED)
 ChannelStatus = Literal["off", "attention", "connected"]
 
@@ -269,7 +275,57 @@ class GmailConnect(GmailCredentials):
         return clean_senders(value)
 
 
-CONFIGS: dict[str, type[BaseModel]] = {"web": WebConfig, "widget": WidgetConfig, "api": ApiConfig, "slack": SlackConfig, "gmail": GmailConfig}
+def clean_telegram_users(value: list[str]) -> list[str]:
+    users = list(dict.fromkeys(user.strip().lower() for user in value if user.strip()))
+    if any(not TELEGRAM_USER.fullmatch(user) for user in users):
+        raise ValueError("Enter Telegram usernames such as @ann_lee, or numeric user ids.")
+    return users
+
+
+class TelegramConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    bot_id: str
+    username: str
+    allowed_users: list[str] = Field(default_factory=list, max_length=MAX_ALLOWED_USERS)
+
+    @field_validator("allowed_users")
+    @classmethod
+    def clean_allowed(cls, value: list[str]) -> list[str]:
+        return clean_telegram_users(value)
+
+
+class TelegramCredentials(BaseModel):
+    """The token is write-only: stored encrypted and never returned."""
+
+    model_config = ConfigDict(extra="forbid")
+    bot_token: str = Field(min_length=1, max_length=200)
+
+    @field_validator("bot_token")
+    @classmethod
+    def clean_token(cls, value: str) -> str:
+        value = value.strip()
+        if not TELEGRAM_TOKEN.fullmatch(value):
+            raise ValueError("Paste the whole bot token from @BotFather.")
+        return value
+
+
+class TelegramConnect(TelegramCredentials):
+    name: str = Field(min_length=1, max_length=MAX_NAME)
+    allowed_users: list[str] = Field(default_factory=list, max_length=MAX_ALLOWED_USERS)
+
+    @field_validator("name")
+    @classmethod
+    def trim_name(cls, value: str) -> str:
+        return clean_name(value)
+
+    @field_validator("allowed_users")
+    @classmethod
+    def clean_allowed(cls, value: list[str]) -> list[str]:
+        return clean_telegram_users(value)
+
+
+CONFIGS: dict[str, type[BaseModel]] = {"web": WebConfig, "widget": WidgetConfig, "api": ApiConfig, "slack": SlackConfig, "gmail": GmailConfig,
+                                      "telegram": TelegramConfig}
 
 
 def default_config(kind: str) -> dict:
@@ -391,3 +447,10 @@ class GmailTest(BaseModel):
     """The address the saved credentials sign in as."""
 
     address: str
+
+
+class TelegramTest(BaseModel):
+    """The bot the saved token belongs to."""
+
+    username: str
+    name: str

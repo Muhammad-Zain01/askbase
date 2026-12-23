@@ -11,7 +11,7 @@ class VisitorExchange(OrgOwned, Base):
     __tablename__ = "visitor_exchanges"
     __table_args__ = (
         CheckConstraint("status IN ('pending', 'answered', 'conversation', 'no_answer')", name="ck_visitor_exchange_status"),
-        CheckConstraint("channel_kind IN ('web', 'widget', 'api', 'slack', 'gmail')", name="ck_visitor_exchange_channel"),
+        CheckConstraint("channel_kind IN ('web', 'widget', 'api', 'slack', 'gmail', 'telegram')", name="ck_visitor_exchange_channel"),
         CheckConstraint("feedback IS NULL OR feedback IN ('up', 'down')", name="ck_visitor_exchange_feedback"),
         Index("ix_visitor_exchanges_channel_activity", "org_id", "channel_id", "created_at"),
         Index("ix_visitor_exchanges_org_created", "org_id", "created_at"),

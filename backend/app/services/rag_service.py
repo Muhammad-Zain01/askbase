@@ -149,7 +149,7 @@ class RagService:
         target: Target,
         *,
         events=None,
-        channel: Literal["hosted", "widget", "response_api", "slack", "gmail"] | None = None,
+        channel: Literal["hosted", "widget", "response_api", "slack", "gmail", "telegram"] | None = None,
         channel_id: str | None = None,
         instructions: str = "",
         previous_urls=(),

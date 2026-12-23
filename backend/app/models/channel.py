@@ -12,7 +12,7 @@ class Channel(OrgOwned, Base):
     __tablename__ = "channels"
     __table_args__ = (
         UniqueConstraint("org_id", "name", name="uq_channel_org_name"),
-        CheckConstraint("kind IN ('web', 'widget', 'api', 'slack', 'gmail')", name="ck_channel_kind"),
+        CheckConstraint("kind IN ('web', 'widget', 'api', 'slack', 'gmail', 'telegram')", name="ck_channel_kind"),
     )
     id: Mapped[str] = mapped_column(Text, primary_key=True)
     kind: Mapped[str] = mapped_column(Text)
@@ -28,7 +28,7 @@ class Channel(OrgOwned, Base):
     config: Mapped[dict] = mapped_column(JSON)
     # Encrypted JSON for kinds that hold credentials. Never returned.
     secret: Mapped[str | None] = mapped_column(Text)
-    # {"last_error": ..., "last_ok_at": ...}, and for a mailbox channel the cursor {"uidvalidity", "last_uid"}.
+    # {"last_error": ..., "last_ok_at": ...}, and for a polled channel the cursor its adapter reads.
     state: Mapped[dict] = mapped_column(JSON)
     updated_at: Mapped[str] = mapped_column(Text)
 

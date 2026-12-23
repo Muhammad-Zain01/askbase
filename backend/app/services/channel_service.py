@@ -3,7 +3,7 @@ from collections.abc import Callable, Mapping, Sequence
 
 from pydantic import ValidationError
 
-from app.channels.adapter import ChannelAdapter, Inbound, MailboxAdapter, WebhookAdapter
+from app.channels.adapter import ChannelAdapter, Inbound, PolledAdapter, WebhookAdapter
 from app.core.errors import ServiceError
 from app.core.rate_limit import RateLimiter
 from app.core.security import digest_of, new_secret
@@ -13,8 +13,9 @@ from app.repositories.version_repository import VersionRepository
 from app.schemas.assistant import MAX_QUESTION
 from app.services.settings_service import SettingsService
 from app.schemas.channels import (
-    CONFIGS, KINDS, MAILBOXES, WEBHOOKED, ApiKeyCreated, ApiKeyResponse, ChannelAdd, ChannelVersion, ChannelResponse,
-    ChannelStatus, ServedChannel, ChannelUpdate, GmailConnect, GmailCredentials, SlackConnect, SlackCredentials, WidgetAppearance,
+    CONFIGS, IDENTITY, KINDS, WEBHOOKED, ApiKeyCreated, ApiKeyResponse, ChannelAdd, ChannelVersion, ChannelResponse,
+    ChannelStatus, ServedChannel, ChannelUpdate, GmailConnect, GmailCredentials, SlackConnect, SlackCredentials,
+    TelegramConnect, TelegramCredentials, WidgetAppearance,
     default_config,
 )
 
@@ -114,12 +115,13 @@ class ChannelService:
         changes = body.model_dump(exclude_unset=True)
         if "config" in changes:
             current = self.channels.get(org_id, channel_id)
-            if current["kind"] == "gmail":
-                # Each setting is saved on its own and keeps the others. The address belongs to the connection: only
+            kind = current["kind"]
+            if kind in IDENTITY:
+                # Each setting is saved on its own and keeps the others. The account belongs to the connection: only
                 # connecting again changes it.
-                changes["config"] = {**current["config"], **changes["config"], "address": current["config"]["address"]}
+                account = {key: current["config"][key] for key in IDENTITY[kind]}
+                changes["config"] = {**current["config"], **changes["config"], **account}
             try:
-                kind = current["kind"]
                 changes["config"] = CONFIGS[kind](**changes["config"]).model_dump(exclude_unset=kind in ("widget", "web", "gmail"))
             except ValidationError as error:
                 raise ServiceError(422, error.errors()[0]["msg"].removeprefix("Value error, ")) from None
@@ -141,7 +143,7 @@ class ChannelService:
         that is already there is never answered. The app password is stored encrypted and never returned. One address
         belongs to one channel of the organization, so one mailbox is never answered twice."""
         adapter = self.adapters.get("gmail")
-        if not isinstance(adapter, MailboxAdapter):
+        if not isinstance(adapter, PolledAdapter):
             raise ServiceError(404, "Channel not found.")
         credentials = {"address": body.address, "app_password": body.app_password}
         adapter.test(credentials)
@@ -151,19 +153,39 @@ class ChannelService:
                                     self.settings.providers.encrypt(json.dumps(credentials)), {"cursor": cursor})
         return self.present(item, self.versions.latest_number(org_id), [])
 
+    def connect_telegram(self, org_id: str, body: TelegramConnect) -> ChannelResponse:
+        """Creates a Telegram channel after Telegram confirms the token. The cursor starts after the newest message, so
+        older ones are never answered. A bot this organization already connected is refused before its messages are read:
+        reading them here would take them from the channel that answers them."""
+        adapter = self.adapters.get("telegram")
+        if not isinstance(adapter, PolledAdapter):
+            raise ServiceError(404, "Channel not found.")
+        credentials = {"bot_token": body.bot_token}
+        bot = adapter.test(credentials)
+        config = {"bot_id": bot["bot_id"], "username": bot["username"], "allowed_users": body.allowed_users}
+        self.channels.require_free(org_id, "telegram", body.name, config)
+        _, cursor = adapter.fetch(credentials, None)
+        item = self.channels.create(org_id, "telegram", body.name, config,
+                                    self.settings.providers.encrypt(json.dumps(credentials)), {"cursor": cursor})
+        return self.present(item, self.versions.latest_number(org_id), [])
+
     def replace_credentials(self, org_id: str, channel_id: str,
-                            body: SlackCredentials | GmailCredentials) -> ChannelResponse:
-        """Validate before replacing secrets. The mailbox address, cursor and channel settings stay put."""
+                            body: SlackCredentials | GmailCredentials | TelegramCredentials) -> ChannelResponse:
+        """Validate before replacing secrets. The connected account, its cursor and the channel settings stay put."""
         channel = self.channels.get(org_id, channel_id)
-        kind = "gmail" if isinstance(body, GmailCredentials) else "slack"
+        kind = {SlackCredentials: "slack", GmailCredentials: "gmail", TelegramCredentials: "telegram"}[type(body)]
         if channel["kind"] != kind or kind not in self.adapters:
             raise ServiceError(404, "Channel not found.")
         credentials = body.model_dump()
         if kind == "gmail":
             credentials["address"] = channel["config"]["address"]
-        self.adapters[kind].test(credentials)
-        secret = self.settings.providers.encrypt(json.dumps(credentials))
-        self.channels.update(org_id, channel_id, {"secret": secret})
+        identity = self.adapters[kind].test(credentials)
+        changes: dict = {"secret": self.settings.providers.encrypt(json.dumps(credentials))}
+        if kind == "telegram":
+            if identity["bot_id"] != channel["config"]["bot_id"]:
+                raise ServiceError(409, "This token belongs to a different bot. Add another channel for that bot.")
+            changes["config"] = {"username": identity["username"]}
+        self.channels.update(org_id, channel_id, changes)
         return self.get(org_id, channel_id)
 
     def remove(self, org_id: str, channel_id: str) -> None:
@@ -181,34 +203,39 @@ class ChannelService:
         except ServiceError:
             pass  # The channel was removed meanwhile.
 
-    def mailboxes(self, kind: str) -> Sequence[tuple[str, str]]:
-        """The organization and id of each mailbox channel of this kind that is connected and on, for the worker's
-        periodic check."""
-        return self.channels.enabled_mailboxes(kind) if kind in MAILBOXES else []
+    def polled(self, kind: str) -> Sequence[tuple[str, str]]:
+        """The organization and id of each channel of this kind that is connected and on, for the worker's periodic
+        check. Empty for a kind whose provider calls AskBase instead."""
+        return self.channels.enabled_polled(kind) if isinstance(self.adapters.get(kind), PolledAdapter) else []
 
-    def check_mailbox(self, org_id: str, channel_id: str) -> int:
-        """One check of a connected mailbox: fetch what arrived since the saved cursor and receive each message like any
+    def check(self, org_id: str, channel_id: str) -> int | None:
+        """One check of a polled channel: fetch what arrived since the saved cursor and receive each message like any
         push channel. The cursor moves after each message, so a check that stops midway resumes after it, and a message
-        fetched twice inserts nothing the second time. A failure is recorded on the channel and leaves the cursor.
-        Returns how many messages were queued."""
+        fetched twice inserts nothing the second time. A failure is recorded on the channel and leaves the cursor. The
+        state is written only when it changes: a quiet channel is checked often. Returns how many messages were queued,
+        or None when the provider could not be read."""
         try:
             channel = self.channels.get(org_id, channel_id)
         except ServiceError:
             return 0
         adapter = self.adapters.get(channel["kind"])
-        if not isinstance(adapter, MailboxAdapter) or not channel["enabled"]:
+        if not isinstance(adapter, PolledAdapter) or not channel["enabled"]:
             return 0
+        saved, failure = channel["state"].get("cursor"), channel["state"].get("last_error")
         try:
-            messages, cursor = adapter.fetch(self.credentials(org_id, channel_id), channel["state"].get("cursor"))
+            messages, cursor = adapter.fetch(self.credentials(org_id, channel_id), saved)
         except ServiceError as error:
-            self.record(org_id, channel_id, error.detail)
-            return 0
+            if error.detail != failure:
+                self.record(org_id, channel_id, error.detail)
+            return None
         queued = 0
         for message in messages:
             queued += self.receive(org_id, channel_id, message) is not None
             if message.cursor:
                 self.save_state(org_id, channel_id, {"cursor": message.cursor})
-        self.save_state(org_id, channel_id, {"cursor": cursor, "last_error": None, "last_ok_at": utc_now()})
+                saved = message.cursor
+        if cursor != saved or failure:
+            self.save_state(org_id, channel_id, {"cursor": cursor, "last_error": None, "last_ok_at": utc_now()})
         return queued
 
     def test(self, org_id: str, channel_id: str) -> dict[str, str]:
@@ -267,7 +294,7 @@ class ChannelService:
         text = message.text.strip()
         allowed = channel["config"].get("allowed_users", [])
         # An empty list answers everyone who can reach the channel; a list limits it to those senders.
-        if (not channel["enabled"] or message.bot or not (not allowed or self.permitted(message.sender, allowed))
+        if (not channel["enabled"] or message.bot or not (not allowed or self.permitted(message, allowed))
                 or not text or len(text) > MAX_QUESTION or self.resolve_version(org_id, channel_id) is None):
             return None
         reply = message.reply
@@ -292,9 +319,10 @@ class ChannelService:
         return delivery_id
 
     @staticmethod
-    def permitted(sender: str, allowed: Sequence[str]) -> bool:
-        """On the allow list: the sender itself, or for an email sender its `@domain`."""
-        return sender in allowed or ("@" in sender and "@" + sender.rpartition("@")[2] in allowed)
+    def permitted(message: Inbound, allowed: Sequence[str]) -> bool:
+        """On the allow list: the sender itself, its public name, or for an email sender its `@domain`."""
+        sender = message.sender
+        return sender in allowed or message.handle in allowed or ("@" in sender and "@" + sender.rpartition("@")[2] in allowed)
 
     def credentials(self, org_id: str, channel_id: str) -> dict:
         """The channel's decrypted credentials, for sending only. They never leave the delivery worker."""

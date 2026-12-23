@@ -13,6 +13,7 @@ from app.agent_events.stream import ChatPool
 from app.channels.adapter import ChannelAdapter
 from app.channels.gmail import GmailAdapter
 from app.channels.slack import SlackAdapter
+from app.channels.telegram import TelegramAdapter
 from app.core.config import Settings
 from app.core.rate_limit import RateLimiter
 from app.core.visitor_presence import VisitorPresence
@@ -73,7 +74,7 @@ CHANNEL_LIMIT_MULTIPLE = 5
 def channel_adapters() -> dict[str, ChannelAdapter]:
     """The adapter that speaks each push channel's protocol, by channel kind. A channel kind without an adapter here
     cannot deliver. Each push channel registers its adapter in this mapping."""
-    return {"slack": SlackAdapter(), "gmail": GmailAdapter()}
+    return {"slack": SlackAdapter(), "gmail": GmailAdapter(), "telegram": TelegramAdapter()}
 
 
 @dataclass(frozen=True, slots=True)

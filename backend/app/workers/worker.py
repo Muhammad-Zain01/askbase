@@ -1,9 +1,11 @@
 """Run the ingestion and evaluation consumer independently of the web server."""
 import logging
 import os
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 from threading import Event, Thread
+from time import monotonic
 
 from celery.signals import worker_ready, worker_shutting_down
 from sqlalchemy.exc import SQLAlchemyError
@@ -11,7 +13,6 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.composition import Services, shared_services
 from app.core.config import Settings
 from app.core.process_lock import OrgLocks, ProcessLock
-from app.schemas.channels import MAILBOXES
 from app.workers.celery_queue import (
     CHANNEL_QUEUE, CHANNEL_TASK, EVALUATION_QUEUE, EVALUATION_TASK, INGESTION_QUEUE, INGESTION_TASK,
 )
@@ -19,6 +20,10 @@ from app.workers.celery_queue import (
 
 MAINTENANCE_SECONDS = 15 * 60
 MAILBOX_SECONDS = 60
+# How often to look for chat channels to check, how long one that failed is left alone, and how many are read at once.
+CHAT_SECONDS = 2
+CHAT_RETRY_SECONDS = 30
+CHAT_CHECKS = 8
 
 
 def maintain_usage(services: Services, stopped: Event) -> None:
@@ -38,27 +43,59 @@ def maintain_usage(services: Services, stopped: Event) -> None:
 
 
 def poll_mailboxes(services: Services, lock_for, stopped: Event, seconds: float = MAILBOX_SECONDS) -> None:
-    """Checks every connected, enabled mailbox channel about once a minute. Each check holds the organization's
+    """Checks every connected, enabled Gmail channel about once a minute. Each check holds the organization's
     `channels` lock, so it never overlaps another check or a reply for the same organization; a busy organization is
     simply checked on the next round. AskBase only connects out, so this needs no public address."""
     while not stopped.is_set():
         try:
-            for kind in MAILBOXES:
-                for org_id, channel_id in services.channels.mailboxes(kind):
-                    if stopped.is_set():
-                        return
-                    lock = lock_for(org_id)
-                    if not lock.acquire(blocking=False):
-                        continue
-                    try:
-                        services.channels.check_mailbox(org_id, channel_id)
-                    except Exception as error:
-                        logging.warning("A mailbox check failed (%s). Will retry.", type(error).__name__)
-                    finally:
-                        lock.release()
+            for org_id, channel_id in services.channels.polled("gmail"):
+                if stopped.is_set():
+                    return
+                lock = lock_for(org_id)
+                if not lock.acquire(blocking=False):
+                    continue
+                try:
+                    services.channels.check(org_id, channel_id)
+                except Exception as error:
+                    logging.warning("A mailbox check failed (%s). Will retry.", type(error).__name__)
+                finally:
+                    lock.release()
         except Exception as error:  # One organization's failure must not stop the thread for everyone.
             logging.warning("Mailbox polling failed (%s). Will retry.", type(error).__name__)
         stopped.wait(seconds)
+
+
+def poll_chats(services: Services, stopped: Event, seconds: float = CHAT_SECONDS,
+               retry: float = CHAT_RETRY_SECONDS) -> None:
+    """Reads every connected, enabled Telegram channel all the time: Telegram holds each check open until a message
+    arrives or a few seconds pass. A channel has one check at a time, and a failed one waits before the next. A check
+    takes no organization lock, since a reply holds it for as long as the model answers; the unique event id is what
+    keeps a message from being stored twice."""
+    checking: set[str] = set()
+    waiting: dict[str, float] = {}
+
+    def check(org_id: str, channel_id: str) -> None:
+        read = None
+        try:
+            read = services.channels.check(org_id, channel_id)
+        except Exception as error:
+            logging.warning("A chat check failed (%s). Will retry.", type(error).__name__)
+        finally:
+            if read is None:
+                waiting[channel_id] = monotonic() + retry
+            checking.discard(channel_id)
+
+    with ThreadPoolExecutor(CHAT_CHECKS, "chat-check") as pool:
+        while not stopped.is_set():
+            try:
+                for org_id, channel_id in services.channels.polled("telegram"):
+                    if channel_id not in checking and waiting.get(channel_id, 0) <= monotonic():
+                        waiting.pop(channel_id, None)
+                        checking.add(channel_id)
+                        pool.submit(check, org_id, channel_id)
+            except Exception as error:  # A database failure must not stop the thread for everyone.
+                logging.warning("Chat polling failed (%s). Will retry.", type(error).__name__)
+            stopped.wait(seconds)
 
 
 def run_worker(settings: Settings) -> None:
@@ -119,6 +156,8 @@ def consume_jobs(settings: Settings) -> None:
         maintenance.start()
         mailboxes = Thread(target=poll_mailboxes, args=(services, locks["channels"], stopped), name="mailbox-checks")
         mailboxes.start()
+        chats = Thread(target=poll_chats, args=(services, stopped), name="chat-checks")
+        chats.start()
         try:
             celery.worker_main([
                 "worker", "--pool=threads", f"--concurrency={settings.worker_concurrency}", "--loglevel=INFO", "--queues",
@@ -128,6 +167,7 @@ def consume_jobs(settings: Settings) -> None:
             stopped.set()
             maintenance.join()
             mailboxes.join()
+            chats.join()
             worker_ready.disconnect(recover_queue)
             worker_shutting_down.disconnect(shutdown)
 

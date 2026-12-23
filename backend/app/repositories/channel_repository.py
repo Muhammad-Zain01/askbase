@@ -11,8 +11,10 @@ from app.models.channel import ApiKey, Channel, ChannelDelivery
 from app.models.version import Version
 from app.models.visitor import VisitorExchange
 from app.repositories.base import OrgRepository, row, utc_now
+from app.schemas.channels import IDENTITY
 
 HIDDEN = ("secret",)
+ACCOUNTS = {"gmail": "Gmail address", "telegram": "Telegram bot"}
 
 
 def view(item: Channel) -> dict:
@@ -73,22 +75,26 @@ class ChannelRepository(OrgRepository):
             appearance = found.config.get("appearance") if found.enabled else None
             return found.id, found.config["allowed_origins"], appearance or {}
 
-    def enabled_mailboxes(self, kind: str) -> Sequence[tuple[str, str]]:
-        """The organization and id of each channel of this kind that is connected and on. The worker checks their
-        mailboxes, so this is the one lookup besides `locate` that does not start from an organization."""
+    def enabled_polled(self, kind: str) -> Sequence[tuple[str, str]]:
+        """The organization and id of each channel of this kind that is connected and on. The worker checks them
+        for new messages, so this is the one lookup besides `locate` that does not start from an organization."""
         with self.read() as session:
             return [(found.org_id, found.id) for found in session.execute(select(Channel.org_id, Channel.id).where(
                 Channel.kind == kind, Channel.enabled.is_(True), Channel.secret.is_not(None))
                 .order_by(Channel.org_id, Channel.id))]
 
+    def require_free(self, org_id: str, kind: str, name: str, config: dict) -> None:
+        """Refuses a taken name or account before a provider is asked for anything. `create` checks again under the
+        organization's lock."""
+        with self.read() as session:
+            self.require_free_name(session, org_id, name)
+            self.require_free_account(session, org_id, kind, config)
+
     def create(self, org_id: str, kind: str, name: str, config: dict, secret: str | None,
                state: dict | None = None) -> dict:
         with self.write(org_id) as session:
             self.require_free_name(session, org_id, name)
-            if kind == "gmail" and any(
-                    item.config.get("address") == config.get("address") for item in session.scalars(
-                        select(Channel).where(Channel.org_id == org_id, Channel.kind == "gmail"))):
-                raise ServiceError(409, "This Gmail address is already connected to another channel.")
+            self.require_free_account(session, org_id, kind, config)
             item = self.new(org_id, kind, name, config)
             item.secret = secret
             item.state = state or {}
@@ -108,7 +114,7 @@ class ChannelRepository(OrgRepository):
                 self.require_free_name(session, org_id, changes["name"])
             for key, value in changes.items():
                 # Section saves are patches. Merge under the same organization lock as the write.
-                if key == "config" and item.kind in ("web", "widget"):
+                if key == "config" and item.kind in ("web", "widget", "telegram"):
                     value = {**item.config, **value}
                 setattr(item, key, value)
             if "secret" in changes:
@@ -117,7 +123,7 @@ class ChannelRepository(OrgRepository):
             return view(item)
 
     def merge_state(self, org_id: str, channel_id: str, changes: dict) -> None:
-        """Adds to the channel's state in one transaction under the organization's lock, so the mailbox cursor and the
+        """Adds to the channel's state in one transaction under the organization's lock, so the cursor and the
         last error written by different callers never overwrite each other."""
         with self.write(org_id) as session:
             item = self.require(session, Channel, org_id, channel_id, "Channel not found.")
@@ -135,6 +141,16 @@ class ChannelRepository(OrgRepository):
     def new(org_id: str, kind: str, name: str, config: dict) -> Channel:
         return Channel(id=new_id(), org_id=org_id, kind=kind, name=name, instructions="", enabled=False,
                        version_pin=None, config=config, state={}, updated_at=utc_now())
+
+    @staticmethod
+    def require_free_account(session, org_id: str, kind: str, config: dict) -> None:
+        """One outside account belongs to one channel of the organization, so nothing it receives is answered twice."""
+        if kind not in IDENTITY:
+            return
+        key = IDENTITY[kind][0]
+        if any(taken.get(key) == config[key] for taken in session.scalars(
+                select(Channel.config).where(Channel.org_id == org_id, Channel.kind == kind))):
+            raise ServiceError(409, f"This {ACCOUNTS[kind]} is already connected to another channel.")
 
     @staticmethod
     def require_free_name(session, org_id: str, name: str) -> None:
