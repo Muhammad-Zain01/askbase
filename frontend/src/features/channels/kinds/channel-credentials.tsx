@@ -1,45 +1,55 @@
 import {useState} from 'react';
 import {useOrgId} from '@/features/organizations/organization-context';
-import {replaceChannelCredentials, type Channel, type GmailChannel, type SlackChannel} from '@/lib/api';
+import {replaceChannelCredentials, type Channel, type CredentialKey, type GmailChannel, type SlackChannel, type TelegramChannel} from '@/lib/api';
 import {Field} from '@/ui/input';
 import {PasswordInput} from '@/ui/password-input';
 import {ChannelSection} from '../channel-section';
 import {useSectionSave} from '../use-section-save';
 
+type ConnectedChannel = SlackChannel | GmailChannel | TelegramChannel;
+
+const CREDENTIALS: Record<ConnectedChannel['kind'], {description: string; fields: readonly {key: CredentialKey; label: string}[]}> = {
+  slack: {
+    description: 'Replace both values for the same Slack app. AskBase checks the bot token. The next signed event checks the signing secret.',
+    fields: [{key: 'bot_token', label: 'New bot token'}, {key: 'signing_secret', label: 'New signing secret'}],
+  },
+  gmail: {
+    description: 'AskBase checks the new app password for this address before saving. The inbox position stays the same.',
+    fields: [{key: 'app_password', label: 'New app password'}],
+  },
+  telegram: {
+    description: 'Paste a new token for the same bot after replacing it in BotFather. AskBase checks it before saving.',
+    fields: [{key: 'bot_token', label: 'New bot token'}],
+  },
+};
+
 export function ChannelCredentials({channel, onChanged}: {
-  channel: SlackChannel | GmailChannel;
+  channel: ConnectedChannel;
   onChanged: (channel: Channel) => void;
 }) {
   const org = useOrgId();
   const save = useSectionSave();
-  const [token, setToken] = useState('');
-  const [secret, setSecret] = useState('');
-  const slack = channel.kind === 'slack';
-  const clear = () => { setToken(''); setSecret(''); };
+  const [values, setValues] = useState<Partial<Record<CredentialKey, string>>>({});
+  const {description, fields} = CREDENTIALS[channel.kind];
   return (
     <ChannelSection
       title="Credentials"
-      description={slack
-        ? 'Replace both values for the same Slack app. AskBase checks the bot token. The next signed event checks the signing secret.'
-        : 'AskBase checks the new app password for this address before saving. The inbox position stays the same.'}
+      description={description}
       save={save}
-      dirty={!!(token || secret)}
-      canSave={!!secret.trim() && (!slack || !!token.trim())}
+      dirty={fields.some(({key}) => values[key])}
+      canSave={fields.every(({key}) => values[key]?.trim())}
       onSave={() => void save.run(async () => {
-        const credentials = slack ? {bot_token: token.trim(), signing_secret: secret.trim()} : {app_password: secret};
+        const credentials = Object.fromEntries(fields.map(({key}) => [key, values[key]?.trim()]));
         onChanged(await replaceChannelCredentials(org, channel.id, credentials));
-        clear();
+        setValues({});
       })}
-      onDiscard={() => { clear(); save.reset(); }}
+      onDiscard={() => { setValues({}); save.reset(); }}
     >
-      {slack && (
-        <Field label="New bot token">
-          {props => <PasswordInput {...props} autoComplete="off" value={token} onChange={event => { setToken(event.target.value); save.edited(); }} />}
+      {fields.map(({key, label}) => (
+        <Field key={key} label={label}>
+          {props => <PasswordInput {...props} autoComplete="off" value={values[key] ?? ''} onChange={event => { setValues({...values, [key]: event.target.value}); save.edited(); }} />}
         </Field>
-      )}
-      <Field label={slack ? 'New signing secret' : 'New app password'}>
-        {props => <PasswordInput {...props} autoComplete="off" value={secret} onChange={event => { setSecret(event.target.value); save.edited(); }} />}
-      </Field>
+      ))}
     </ChannelSection>
   );
 }

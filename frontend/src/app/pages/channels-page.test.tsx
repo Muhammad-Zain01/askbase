@@ -46,7 +46,7 @@ it('starts with the drawers closed and uses channel page links for configuration
   const html = render('/channels');
   expect(html).toContain('href="/channels/1"');
   expect(html).not.toContain('>Configure<');
-  expect(html).not.toMatch(/#(web|api|slack|gmail)\b/);
+  expect(html).not.toMatch(/#(web|api|slack|gmail|telegram)\b/);
   expect(html).not.toContain('role="dialog"');
 });
 

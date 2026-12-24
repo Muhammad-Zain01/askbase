@@ -165,7 +165,7 @@ def operation(question="Add the note Gate code 1234 to order 42, priority 2", **
     service = MagicMock()
     service.connectors.check.return_value = item
     service.providers.decrypt.return_value = json.dumps(headers)
-    turn = SimpleNamespace(events=None, org_id="o", user_id="u", write_sent=False, writes_unknown=0, person=None)
+    turn = SimpleNamespace(events=None, org_id="o", user_id="u", write_sent=False, writes_unknown=0, person=None, delivery_id=None)
     service.turn = turn
     return remote.remote_operation(turn, service, item, choice, question), service
 
@@ -593,29 +593,29 @@ def test_a_write_that_was_sent_marks_the_turn_and_a_later_check_cannot_fail_it()
 @pytest.mark.parametrize("outcome", [ServiceError(502, "The model returned an invalid answer."), RuntimeError("x"), "no_answer", "conversation", "answered"])
 def test_a_turn_that_fails_after_a_write_says_the_change_may_have_been_made(outcome):
     from app.schemas.rag import ChatResponse
-    from app.services import rag_service
+    from app.services import agent_service
 
-    async def answer(self, request, turn):
+    async def answer(self, request, turn, trace):
         turn.write_sent, turn.writes_unknown = True, 1
         if isinstance(outcome, Exception):
             raise outcome
         return ChatResponse(answer="No.", status=outcome), None
 
-    with patch.object(rag_service.RagService, "answer_turn", answer):
-        response, _ = asyncio.run(rag_service.RagService.run(rag_service.RagService.__new__(rag_service.RagService), None, SimpleNamespace()))
-    assert (response.answer, response.status, response.citations) == (rag_service.CHANGE_UNCONFIRMED, "conversation", [])
+    with patch.object(agent_service.AgentService, "answer_turn", answer):
+        response, _ = asyncio.run(agent_service.AgentService.run(agent_service.AgentService.__new__(agent_service.AgentService), None, SimpleNamespace(delivery_id=None)))
+    assert (response.answer, response.status, response.citations) == (agent_service.CHANGE_UNCONFIRMED, "conversation", [])
 
 
 def test_a_reply_about_an_accepted_write_is_shown_as_the_model_wrote_it():
     from app.schemas.rag import ChatResponse
-    from app.services import rag_service
+    from app.services import agent_service
 
-    async def answer(self, request, turn):
+    async def answer(self, request, turn, trace):
         return ChatResponse(answer="Saved.", status="conversation"), None
 
-    with patch.object(rag_service.RagService, "answer_turn", answer):
-        service = rag_service.RagService.__new__(rag_service.RagService)
-        response, _ = asyncio.run(service.run(None, SimpleNamespace(write_sent=True, writes_unknown=0)))
+    with patch.object(agent_service.AgentService, "answer_turn", answer):
+        service = agent_service.AgentService.__new__(agent_service.AgentService)
+        response, _ = asyncio.run(service.run(None, SimpleNamespace(delivery_id=None, write_sent=True, writes_unknown=0)))
     assert response.answer == "Saved."
 
 
@@ -648,20 +648,20 @@ def test_a_refused_write_reports_only_the_status():
 
 def test_a_turn_that_sent_nothing_fails_and_refuses_as_before():
     from app.schemas.rag import ChatResponse
-    from app.services import rag_service
+    from app.services import agent_service
 
-    service = rag_service.RagService.__new__(rag_service.RagService)
+    service = agent_service.AgentService.__new__(agent_service.AgentService)
 
-    async def refused(self, request, turn):
+    async def refused(self, request, turn, trace):
         return ChatResponse(answer="No.", status="no_answer"), None
 
-    async def failed(self, request, turn):
+    async def failed(self, request, turn, trace):
         raise ServiceError(409, "This tool is off.")
 
-    with patch.object(rag_service.RagService, "answer_turn", refused):
-        assert asyncio.run(service.run(None, SimpleNamespace(write_sent=False)))[0].status == "no_answer"
-    with patch.object(rag_service.RagService, "answer_turn", failed), pytest.raises(ServiceError):
-        asyncio.run(service.run(None, SimpleNamespace(write_sent=False)))
+    with patch.object(agent_service.AgentService, "answer_turn", refused):
+        assert asyncio.run(service.run(None, SimpleNamespace(delivery_id=None, write_sent=False)))[0].status == "no_answer"
+    with patch.object(agent_service.AgentService, "answer_turn", failed), pytest.raises(ServiceError):
+        asyncio.run(service.run(None, SimpleNamespace(delivery_id=None, write_sent=False)))
 
 
 # --- replacing a credential -----------------------------------------------------------------------------------------

@@ -6,7 +6,7 @@ import httpx
 import pytest
 
 from app.schemas.rag import ModelAnswer
-from app.services.rag_service import NO_ANSWER
+from app.services.agent_service import NO_ANSWER
 from app.tools.prompts import CHANNEL_FORMATTING, FORM_INSTRUCTION
 from app.tools.remote import form_fields
 from api_fixture import FakeApi

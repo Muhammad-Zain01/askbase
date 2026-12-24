@@ -1,5 +1,8 @@
 import json
+from contextlib import nullcontext
 from unittest.mock import patch
+
+import httpx
 
 from app.core.target import Target
 from app.services.tool_service import SCRAPERS
@@ -79,8 +82,8 @@ class WebAgentTests(AppTestCase):
         self.configure(web_call_limit=1)
         batch = call("search_news", query="news")
         batch["tool_calls"].extend(call("scrape_page", "two", url=FIRST)["tool_calls"])
-        result = self.ask("Find news " + FIRST, batch)
-        assert chat_result(result)["status"] == "no_answer"
+        result = self.ask("Find news " + FIRST, batch, None, final("One at a time.", [], "conversation"))
+        assert chat_result(result)["answer"] == "One at a time."
         self.news.assert_not_called()
         self.read.assert_not_called()
         with self.database() as db:
@@ -89,16 +92,18 @@ class WebAgentTests(AppTestCase):
             """, (self.org_id,)).fetchone() == (0,)
 
     def test_every_tool_is_bound_only_to_the_authorized_draft(self):
-        self.configure(map_site="contextdev", crawl_site="contextdev", research_web="contextdev")
+        self.configure(map_site="contextdev", crawl_site="contextdev", research_web="contextdev", lookup_company="contextdev")
         self.ask("What tools do you have?", final("Tools available", [], "conversation"))
         tools = {t["function"]["name"] for t in self.provider.requests[-1][1]["tools"]}
-        assert tools == {"retrieve_knowledge", "search_news", "search_web", "map_site", "crawl_site", "research_web", "scrape_page"}
+        assert tools == {"retrieve_knowledge", "search_news", "search_web", "map_site", "crawl_site", "research_web", "scrape_page", "lookup_company"}
+        prompt = self.provider.requests[-1][1]["messages"][0]["content"]
+        assert "Questions about the organization, its services, prices, policies or documents need retrieve_knowledge." in prompt
         other = self.base_of(self.create_org("Other"))
         self.client.post(other + "/chat", json={"question": "Hi"})
         assert len(self.provider.requests[-1][1]["tools"]) == 1
-        rag = self.services.rag
-        settings = rag.versions.pipeline(self.org_id, Target.draft()).model_dump()
-        rag.evaluate(self.org_id, Target.draft(), "Hi", settings)
+        agent = self.services.agent
+        settings = agent.versions.pipeline(self.org_id, Target.draft()).model_dump()
+        agent.evaluate(self.org_id, Target.draft(), "Hi", settings)
         assert len(self.provider.requests[-1][1]["tools"]) == 1
         self.news.assert_not_called()
         self.read.assert_not_called()
@@ -148,10 +153,41 @@ class WebAgentTests(AppTestCase):
         batch = call("crawl_site", url=FIRST)
         batch["tool_calls"].extend(call("research_web", "extra", query="news")["tool_calls"])
         with patch.object(SCRAPERS["firecrawl"], "send") as send:
-            denied = self.ask("Crawl " + FIRST + " and research news", batch)
-            assert chat_result(denied)["status"] == "no_answer"
+            denied = self.ask("Crawl " + FIRST + " and research news", batch, None, final("One of them.", [], "conversation"))
+            assert chat_result(denied)["answer"] == "One of them."
             send.assert_not_called()
             self.news.assert_not_called()
+
+    def test_company_lookup_uses_a_domain_from_the_message_and_counts_once(self):
+        self.configure(lookup_company="contextdev", web_call_limit=1)
+        profile = {"partial": False, "brand": {"name": "Example Labs", "description": "Makes test tools.", "email": "private@example.org"}}
+        body = httpx.Response(200, json={**profile, "key_metadata": {"credits_consumed": 10, "credits_remaining": 5}},
+                              request=httpx.Request("POST", "https://api.context.dev/v1/brand"))
+        self.news.side_effect = SCRAPERS["contextdev"].__class__.send.__get__(SCRAPERS["contextdev"])
+        with patch("app.tools.scrapers.httpx.stream", return_value=nullcontext(body)) as sent:
+            answer = self.ask("What does www.example.org do?", call("lookup_company", domain="example.org"), final("Test tools [1]", [1]))
+        (source,) = chat_result(answer)["citations"]
+        assert (source["source_url"], source["kind"]) == ("https://example.org/", "web")
+        assert "Makes test tools." in source["text"] and "private@" not in answer.text
+        assert sent.call_count == 1
+        with self.database() as db:
+            assert db.execute("""
+                select operation, quantities->>'credits' from usage_attempts where org_id=%s and provider='contextdev'
+            """, (self.org_id,)).fetchall() == [("lookup_company", "10")]
+        # A second web call is over the limit of one, so neither is sent.
+        batch = call("lookup_company", domain="example.org")
+        batch["tool_calls"].extend(call("search_web", "two", query="example")["tool_calls"])
+        with patch("app.tools.scrapers.httpx.stream") as sent:
+            denied = self.ask("Look up example.org and search example", batch, None, final("One of them.", [], "conversation"))
+            assert chat_result(denied)["answer"] == "One of them."
+            sent.assert_not_called()
+
+    def test_company_lookup_never_sends_a_domain_the_user_did_not_write(self):
+        self.configure(lookup_company="contextdev")
+        for question in ("What does Example Labs do?", "Write to ann.lee@example.org", "Compare notexample.org"):
+            answer = self.ask(question, call("lookup_company", domain="example.org"), final("Which domain?", [], "conversation"))
+            assert chat_result(answer)["answer"] == "Which domain?"
+        self.news.assert_not_called()
 
     def test_settings_replace_prompt_and_callable_tools_on_next_message_in_same_chat(self):
         session = None
@@ -165,7 +201,7 @@ class WebAgentTests(AppTestCase):
             prompt = body["messages"][0]["content"]
             names = {t["function"]["name"] for t in body["tools"]}
             assert "retrieve_knowledge" in names
-            for name in ("search_news", "search_web", "scrape_page", "crawl_site", "map_site", "research_web"):
+            for name in ("search_news", "search_web", "scrape_page", "crawl_site", "map_site", "research_web", "lookup_company"):
                 assert (name in names) == (name in prompt)
             return prompt, names - {"retrieve_knowledge"}
 
@@ -187,8 +223,8 @@ class WebAgentTests(AppTestCase):
             return next(i for i in self.client.get(tools).json()["integrations"] if i["id"] == name)
 
         self.configure(search_web=None, search_news=None, scraper=None, crawl_site="firecrawl",
-                       limits={"crawl_pages": 2, "crawl_depth": 2, "firecrawl_credits": 15})
-        self.configure(crawl_site="contextdev", limits={"crawl_pages": 1})
+                       provider="firecrawl", limits={"crawl_pages": 2, "crawl_depth": 2, "firecrawl_credits": 15})
+        self.configure(crawl_site="contextdev", provider="contextdev", limits={"crawl_pages": 1})
         assert integration("firecrawl")["saved_capabilities"] == ["crawl_site"]
         assert integration("firecrawl")["limits"]["crawl_pages"] == 2
         assert integration("contextdev")["limits"]["crawl_pages"] == 1
@@ -213,16 +249,21 @@ class WebAgentTests(AppTestCase):
         assert integration("firecrawl")["limits"]["firecrawl_credits"] == 15
         assert self.client.get(tools).json()["crawl_site"] is None
 
-    def test_limits_are_strict_and_require_one_verified_provider(self):
+    def test_limits_are_strict_and_name_one_verified_provider(self):
         path = self.base + "/tools"
         for key, value in [("search_results", 6), ("news_results", 0), ("map_links", 11),
                            ("crawl_pages", 4), ("crawl_depth", 0), ("research_sources", True),
                            ("firecrawl_credits", 51), ("crawl_depth", "1"), ("allowExternalLinks", True)]:
-            assert self.client.patch(path, json={"limits": {key: value}, "scraper": None}).status_code == 422
+            assert self.client.patch(path, json={"limits": {key: value}, "provider": "contextdev", "scraper": None}).status_code == 422
         assert self.client.get(path).json()["scraper"] == "contextdev"
-        assert self.client.patch(path, json={"scraper": "firecrawl", "limits": {"crawl_pages": 2}}).status_code == 422
+        for body in ({"limits": {"crawl_pages": 2}}, {"provider": "contextdev"}):
+            assert self.client.patch(path, json=body).status_code == 422
+        assert self.client.patch(path, json={"provider": "missing", "limits": {"crawl_pages": 2}}).status_code == 404
+        assert self.client.patch(path, json={"provider": "contextdev", "limits": {"crawl_pages": 2}}).status_code == 204
+        saved = {i["id"]: i["limits"]["crawl_pages"] for i in self.client.get(path).json()["integrations"]}
+        assert saved == {"firecrawl": 3, "contextdev": 2}
         assert self.client.post(self.base + "/settings/integrations/firecrawl", json={"api_key": "rotated"}).status_code == 204
-        assert self.client.patch(path, json={"scraper": None, "search_web": None, "search_news": "firecrawl", "limits": {"news_results": 2}}).status_code == 409
+        assert self.client.patch(path, json={"scraper": None, "search_web": None, "search_news": "firecrawl", "provider": "firecrawl", "limits": {"news_results": 2}}).status_code == 409
         assert self.client.get(path).json()["search_news"] == "contextdev"
 
     def test_corrected_spelling_and_broader_freshness_are_separate_queries(self):
@@ -233,6 +274,20 @@ class WebAgentTests(AppTestCase):
                           final("Latest news [1]", [1]))
         assert chat_result(result)["status"] == "answered"
         assert self.news.call_count == 2
+
+    def test_a_refused_research_request_leaves_the_one_allowed_call(self):
+        self.configure(research_web="contextdev")
+        question = "Research how PostgreSQL and MySQL differ in replication"
+        found = {"status": "ok", "json_content": {"findings": [{"url": FIRST, "title": "Study", "description": "Synthetic finding"}]}, "sources": [FIRST]}
+        with patch.object(SCRAPERS["contextdev"], "send", return_value=found) as send:
+            response = self.ask(question, call("research_web", query="PostgreSQL MySQL replication contrasts tradeoffs"),
+                                call("research_web", "again", query="PostgreSQL MySQL differ replication"), final("Found [1]", [1]))
+        assert chat_result(response)["retrieval"]["status"] == "answered"
+        assert send.call_count == 1
+        # The model is told which of its own words to drop.
+        refused = next(m["content"] for path, body in self.provider.requests if path.endswith("chat/completions")
+                       for m in body["messages"] if m["role"] == "tool")
+        assert "contrasts, tradeoffs" in refused
 
     def test_recover_from_invalid_page_without_dispatching_it(self):
         result = self.ask("Read " + FIRST, call("scrape_page", url="http://invalid.example"),

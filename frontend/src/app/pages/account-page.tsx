@@ -9,11 +9,19 @@ import {Badge} from '@/ui/badge';
 import {Skeleton} from '@/ui/skeleton';
 import {Table, TableBody, TableCell, TableHead, TableHeaderCell, TableRow} from '@/ui/table';
 import {SettingsRow} from '@/features/settings/settings-row';
+import {SettingsTabs} from '@/features/settings/settings-tabs';
 import {PageHeader} from '../shell/page-header';
 import {ScrollPage} from '../shell/scroll-page';
 import {Input} from '@/ui/input';
 import {toast} from '@/ui/toast';
 import {useAuth} from '@/features/auth/auth-context';
+
+type Section = 'profile' | 'password' | 'sign-ins';
+const sections = [
+  {value: 'profile', label: 'Profile'},
+  {value: 'password', label: 'Password'},
+  {value: 'sign-ins', label: 'Recent sign-ins'},
+] satisfies {value: Section; label: string}[];
 
 const OUTCOMES: Record<SignIn['outcome'], string> = {
   signed_in: 'Signed in',
@@ -91,27 +99,40 @@ function RecentSignIns() {
   );
 }
 
-/** Who is signed in, a way to change the password, and the latest attempts to sign in to the account. */
-export function AccountPage() {
+function Profile() {
   const {user} = useAuth();
   return (
+    <Card>
+      <CardHeader title="Profile" />
+      <dl className="divide-y divide-border">
+        {[['Name', user.name], ['Email', user.email]].map(([label, value]) => (
+          <div key={label} className="grid gap-x-8 gap-y-1 px-(--pad) py-3 md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
+            <dt className="text-sm font-medium">{label}</dt>
+            <dd className="min-w-0 break-words text-sm">{value}</dd>
+          </div>
+        ))}
+      </dl>
+    </Card>
+  );
+}
+
+/** Who is signed in, a way to change the password, and the latest attempts to sign in to the account. */
+export function AccountPage() {
+  return (
     <ScrollPage>
-      <div className="max-w-3xl space-y-5">
-        <PageHeader title="My account" info="Check your sign-in details and manage your password." />
-        <Card>
-          <CardHeader title="Profile" />
-          <dl className="divide-y divide-border">
-            {[['Name', user.name], ['Email', user.email]].map(([label, value]) => (
-              <div key={label} className="grid gap-x-8 gap-y-1 px-(--pad) py-3 md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
-                <dt className="text-sm font-medium">{label}</dt>
-                <dd className="min-w-0 break-words text-sm">{value}</dd>
-              </div>
-            ))}
-          </dl>
-        </Card>
-        <Card><CardHeader title="Change password" description="Other browsers are signed out when you change it." /><PasswordForm /></Card>
-        <RecentSignIns />
-      </div>
+      <PageHeader title="My account" info="Check your sign-in details and manage your password." />
+      <SettingsTabs id="account" label="My account" items={sections}>
+        {(section) => (
+          <>
+            {section === 'profile' && <Profile />}
+            {/* Keep a half-typed password and any error when switching tabs. */}
+            <div hidden={section !== 'password'}>
+              <Card><CardHeader title="Change password" description="Other browsers are signed out when you change it." /><PasswordForm /></Card>
+            </div>
+            {section === 'sign-ins' && <RecentSignIns />}
+          </>
+        )}
+      </SettingsTabs>
     </ScrollPage>
   );
 }

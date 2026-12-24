@@ -1,6 +1,6 @@
 import {useState} from 'react';
 import {Ellipsis, UserMinus} from 'lucide-react';
-import {changeRole, errorMessage, removeMember, type Member, type Role} from '@/lib/api';
+import {changeRole, errorMessage, type Member, type Role} from '@/lib/api';
 import {useOrgId} from '@/features/organizations/organization-context';
 import {formatRelative, pluralize} from '@/lib/format';
 import {Alert} from '@/ui/alert';
@@ -12,12 +12,14 @@ import {Menu, MenuContent, MenuItem, MenuTrigger} from '@/ui/menu';
 import {Select} from '@/ui/select';
 import {Table, TableBody, TableCell, TableHead, TableHeaderCell, TableRow} from '@/ui/table';
 import {toast} from '@/ui/toast';
+import {RemoveMember} from './remove-member';
 import {canManage, ROLE_LABEL} from './team-labels';
 
 /** The people in the organization. Whoever may manage a person can change their role or remove them; anyone can leave. */
 export function MembersTable({members, me, myRole, onChanged}: {members: Member[]; me: string; myRole: Role; onChanged: () => void}) {
   const orgId = useOrgId();
   const [error, setError] = useState<string | null>(null);
+  const [removing, setRemoving] = useState<Member | null>(null);
 
   async function run(action: () => Promise<void>, done: string) {
     setError(null);
@@ -80,7 +82,7 @@ export function MembersTable({members, me, myRole, onChanged}: {members: Member[
                           <Button variant="ghost" size="icon-sm" aria-label={`Actions for ${member.name}`}><Ellipsis aria-hidden /></Button>
                         </MenuTrigger>
                         <MenuContent align="end">
-                          <MenuItem tone="danger" onSelect={() => void run(() => removeMember(orgId, member.userId), mine ? 'You left the organization' : `${member.name} was removed`)}>
+                          <MenuItem tone="danger" onSelect={() => setRemoving(member)}>
                             <UserMinus aria-hidden />{mine ? 'Leave organization' : 'Remove from organization'}
                           </MenuItem>
                         </MenuContent>
@@ -93,6 +95,7 @@ export function MembersTable({members, me, myRole, onChanged}: {members: Member[
           </TableBody>
         </Table>
       </Card>
+      {removing && <RemoveMember member={removing} mine={removing.userId === me} isAdmin={myRole !== 'member'} onRemoved={onChanged} onClose={() => setRemoving(null)} />}
     </div>
   );
 }

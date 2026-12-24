@@ -4,7 +4,8 @@ from fastapi import APIRouter, Path, Query, Request
 from fastapi.responses import StreamingResponse
 
 from app.core.errors import ServiceError
-from app.dependencies import ORG_PREFIX, OrgId, current_user
+from app.core.roles import at_least
+from app.dependencies import ORG_PREFIX, MemberAccess, OrgId, current_user
 from app.http_providers import AuthControllerDep, HistoryControllerDep, MemberControllerDep, VisitorUpdatesDep
 from app.schemas.history import (
     AnswerStatus,
@@ -14,6 +15,7 @@ from app.schemas.history import (
     ExchangePassage,
     ExchangeResponse,
     PromoteInput,
+    StepResponse,
 )
 
 router = APIRouter(prefix=f"{ORG_PREFIX}/visitors", tags=["Visitor history"])
@@ -61,6 +63,11 @@ def stream_updates(org_id: OrgId, request: Request, auth: AuthControllerDep,
 @router.get("/{exchange_id}", response_model=ExchangeResponse)
 def get_exchange(org_id: OrgId, exchange_id: str, controller: HistoryControllerDep):
     return controller.get(org_id, exchange_id)
+
+
+@router.get("/{exchange_id}/steps/{step_index}", response_model=StepResponse)
+def get_step_response(access: MemberAccess, exchange_id: str, step_index: Annotated[int, Path(ge=0)], controller: HistoryControllerDep):
+    return controller.step_response(access.org_id, exchange_id, step_index, admin=at_least(access.role, "admin"))
 
 
 @router.get("/{exchange_id}/sources/{source_index}", response_model=ExchangePassage)

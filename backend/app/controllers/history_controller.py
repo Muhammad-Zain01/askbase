@@ -11,6 +11,9 @@ class HistoryController:
     def get(self, org_id, exchange_id):
         return self.service.get(org_id, exchange_id)
 
+    def step_response(self, org_id, exchange_id, index, *, admin):
+        return self.service.step_response(org_id, exchange_id, index, admin=admin)
+
     def source_passage(self, org_id, exchange_id, source_index):
         return self.service.source_passage(org_id, exchange_id, source_index)
 

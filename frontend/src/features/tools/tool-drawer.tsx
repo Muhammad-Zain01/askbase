@@ -1,117 +1,100 @@
-import {Globe, Plug} from 'lucide-react';
+import {Plug} from 'lucide-react';
 import {useId, useState, type ReactElement} from 'react';
 import {useNavigate} from 'react-router';
-import type {Connector, Method} from '@/lib/api/tools';
+import {AppLogo} from '@/features/integrations/app-logo';
+import {APPS, appStatus, type App} from '@/features/integrations/apps';
+import {ConnectApp} from '@/features/integrations/connect-drawer';
+import type {Method, ToolCatalog} from '@/lib/api/tools';
 import {Badge} from '@/ui/badge';
 import {Button} from '@/ui/button';
 import {Sheet, SheetClose, SheetContent, SheetTrigger} from '@/ui/sheet';
 import {SheetChoice} from '@/ui/sheet-choice';
 import {ConnectorForm} from './connector-form';
 import {CONNECTOR_STEPS} from './connector-steps';
-import {WEB_SEARCH_PATH} from './tool-path';
+import {appPath} from './tool-path';
 
-type Kind = Connector['kind'];
+type Choice = App | 'api';
 
-const KINDS: Kind[] = ['api'];
-const REMOTE = {
-  api: {icon: Plug, label: 'Custom API', description: 'Call one HTTPS endpoint to read or change data.'},
-};
-
-export function ConnectorChoices() {
+/** Every app with its status, then the custom request. */
+export function ToolChoices({catalog, previous, onSelect}: {catalog: ToolCatalog; previous?: Choice; onSelect: (choice: Choice) => void}) {
   return (
-    <div className="@container px-(--pad) py-4">
-      <h4 className="mb-3 text-sm font-medium">Add a connection</h4>
-      <div className="grid gap-3 @2xl:grid-cols-2">
-        {KINDS.map(kind => {
-          const {icon: Icon, description} = REMOTE[kind];
-          const label = 'Connect custom API';
-          return (
-            <ToolDrawer key={kind} initialKind={kind}>
-              <SheetChoice icon={<Icon />} label={label} aria-label={label} description={description} />
-            </ToolDrawer>
-          );
-        })}
-      </div>
+    <div className="space-y-5">
+      <section aria-label="External tools" className="space-y-2">
+        <h3 className="text-xs font-medium text-muted">External tools</h3>
+        <ul className="space-y-2">
+          {APPS.map((app) => {
+            const status = appStatus(catalog, app);
+            return (
+              <li key={app.id}>
+                <SheetChoice logo={<AppLogo app={app} />} description={app.description} autoFocus={previous === app} onSelect={() => onSelect(app)}
+                  label={<>{app.name} {status && <Badge tone={status.tone} dot>{status.label}</Badge>}</>} />
+              </li>
+            );
+          })}
+        </ul>
+      </section>
+      <section aria-label="Custom" className="space-y-2">
+        <h3 className="text-xs font-medium text-muted">Custom</h3>
+        <SheetChoice icon={<Plug />} label="Custom API" description="Call one HTTPS endpoint to read or change data." autoFocus={previous === 'api'} onSelect={() => onSelect('api')} />
+      </section>
     </div>
   );
 }
 
-export function ToolChoices({added, previous, onSelect}: {added: boolean; previous?: Kind; onSelect: (kind: Kind | 'web') => void}) {
-  return (
-    <ul className="space-y-2">
-      <li>
-        <SheetChoice
-          icon={<Globe />}
-          label={<>Web search {added && <Badge tone="success" dot>Added</Badge>}</>}
-          description="Search the web, read pages and research topics with Context.dev or Firecrawl."
-          autoFocus={!previous}
-          onSelect={() => onSelect('web')}
-        />
-      </li>
-      {KINDS.map(kind => {
-        const {icon: Icon, label, description} = REMOTE[kind];
-        return (
-          <li key={kind}>
-            <SheetChoice icon={<Icon />} label={label} description={description} autoFocus={kind === previous} onSelect={() => onSelect(kind)} />
-          </li>
-        );
-      })}
-    </ul>
-  );
-}
-
-/** Tools starts at the picker. Settings opens the same drawer directly on a connector. */
-export function ToolDrawer({children, added = false, initialKind}: {children: ReactElement; added?: boolean; initialKind?: Kind}) {
+/** The picker, then the connection of the chosen app or the Custom API form in the same drawer. */
+export function ToolDrawer({children, catalog, reload}: {children: ReactElement; catalog: ToolCatalog; reload: () => void}) {
   const navigate = useNavigate();
   const formId = useId();
   const [open, setOpen] = useState(false);
-  const [kind, setKind] = useState(initialKind);
-  const [previous, setPrevious] = useState<Kind>();
+  const [choice, setChoice] = useState<Choice>();
+  const [previous, setPrevious] = useState<Choice>();
   const [method, setMethod] = useState<Method>('GET');
   const [busy, setBusy] = useState(false);
   const [step, setStep] = useState(0);
   const [json, setJson] = useState(false);
+  const api = choice === 'api';
+  const app = choice && choice !== 'api' ? choice : undefined;
 
   function changeOpen(next: boolean) {
     if (busy) return;
     setOpen(next);
-    setKind(initialKind);
+    setChoice(undefined);
     setPrevious(undefined);
     setMethod('GET');
     setStep(0);
     setJson(false);
   }
 
-  function choose(choice: Kind | 'web') {
-    if (choice === 'web') {
+  function choose(next: Choice) {
+    if (next !== 'api' && appStatus(catalog, next)?.tone === 'success') {
       changeOpen(false);
-      void navigate(WEB_SEARCH_PATH);
-    } else {
-      setPrevious(choice);
-      setKind(choice);
-      setStep(0);
+      void navigate(appPath(next.id));
+      return;
     }
+    setPrevious(next);
+    setChoice(next);
+    setStep(0);
   }
 
   return (
     <Sheet open={open} onOpenChange={changeOpen}>
       <SheetTrigger asChild>{children}</SheetTrigger>
       <SheetContent
-          title={kind ? `Connect ${REMOTE[kind].label}` : 'Add tool'}
-          description={!kind ? 'Choose a tool to set up for your assistant.' : 'Describe one HTTPS request. The assistant fills only the typed parameters, and sees only the fields you select.'}
+          title={api ? 'Connect Custom API' : app ? 'Connect ' + app.name : 'Add tool'}
+          description={app ? 'The key is shared by your whole organization.' : !api ? 'Choose an app, or describe your own request.' : 'Describe one HTTPS request. The assistant fills only the typed parameters, and sees only the fields you select.'}
           closeDisabled={busy}
           footer={
             <>
-              {kind && json ? (
+              {api && json ? (
                 <Button variant="outline" onClick={() => setJson(false)}>Discard JSON</Button>
-              ) : kind && step > 0 ? (
+              ) : api && step > 0 ? (
                 <Button variant="outline" disabled={busy} onClick={() => setStep(step - 1)}>Back</Button>
-              ) : kind && !initialKind ? (
-                <Button variant="outline" disabled={busy} onClick={() => { setKind(undefined); setMethod('GET'); }}>Back</Button>
+              ) : choice ? (
+                <Button variant="outline" disabled={busy} onClick={() => { setChoice(undefined); setMethod('GET'); }}>Back</Button>
               ) : (
                 <SheetClose asChild><Button variant="outline" disabled={busy}>Cancel</Button></SheetClose>
               )}
-              {kind && (
+              {api && (
                 <Button type="submit" form={formId} loading={busy}>
                   {json || step < CONNECTOR_STEPS.length - 1 ? 'Continue' : method === 'GET' ? 'Test and save' : 'Save'}
                 </Button>
@@ -119,12 +102,14 @@ export function ToolDrawer({children, added = false, initialKind}: {children: Re
             </>
           }
         >
-          {kind ? (
-            <ConnectorForm id={formId} kind={kind} step={step} setStep={setStep} json={json} setJson={setJson} method={method} setMethod={setMethod} busy={busy} setBusy={setBusy} />
+          {api ? (
+            <ConnectorForm id={formId} kind="api" step={step} setStep={setStep} json={json} setJson={setJson} method={method} setMethod={setMethod} busy={busy} setBusy={setBusy} />
+          ) : app ? (
+            <ConnectApp app={app} catalog={catalog} reload={reload} close={() => changeOpen(false)} onBusy={setBusy} />
           ) : (
             <div className="space-y-4">
-              <ToolChoices added={added} previous={previous} onSelect={choose} />
-              <p className="text-xs text-muted">Python tools registered in the backend appear directly in the Tools table.</p>
+              <ToolChoices catalog={catalog} previous={previous} onSelect={choose} />
+              <p className="text-xs text-muted">Python tools registered in the backend appear directly in Tools.</p>
             </div>
           )}
         </SheetContent>

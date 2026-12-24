@@ -37,9 +37,12 @@ from dispatch_fixture import (
     ControlledProvider, PausedAnswer, check_offers, observe_cancellation, observe_dispatch, race_scripts,
 )
 from knowledge_fixture import check_knowledge, website
+from langfuse_fixture import check_langfuse, langfuse
+from monid_fixture import check_monid, monid_answer, simulated_monid
 from gmail_fixture import check_gmail, simulated_gmail, worker_adapters
 from slack_fixture import check_slack, simulated_slack
 from push_fixture import check_push, push_servers, push_worker
+from telegram_fixture import check_telegram, simulated_telegram, telegram_worker
 from support import ProviderHandler, call, final
 from tests.postgres import test_schema
 from tool_adapters import day_tool
@@ -89,7 +92,12 @@ CASES = {
     "E3-E": Expected(embeddings=1, ingestion=1),
     "E3-F": Expected(embeddings=1, ingestion=1),
     "E3-G": Expected(embeddings=1, ingestion=1, chat=2),
-    "E3-H": Expected(embeddings=3, ingestion=1, chat=4, deliveries=1),
+    "E3-H": Expected(embeddings=4, ingestion=1, chat=6, deliveries=1),
+    "E3-I": Expected(embeddings=1, ingestion=1),
+    "E3-J": Expected(chat=5, streams=2),
+    "E3-K": Expected(chat=4, streams=4),
+    "E3-L": Expected(embeddings=2, ingestion=1, chat=2),
+    "E3-M": Expected(embeddings=3, ingestion=1, chat=4),
 }
 FRONTEND = Path(__file__).resolve().parents[2] / "frontend"
 
@@ -126,6 +134,8 @@ def worker(config: Settings, provider_url: str, ready, case: str) -> None:
             stack.enter_context(patch("app.services.website_crawler.fetch", website(case)))
         if case == "E3-H":
             stack.enter_context(push_worker())
+        elif case == "E3-I":
+            stack.enter_context(telegram_worker())
         elif adapters := worker_adapters():  # The worker checks mailboxes, so it must reach the local mail servers.
             stack.enter_context(patch("app.composition.channel_adapters", adapters))
         run_worker(config)
@@ -193,6 +203,8 @@ def model(case: str):
                 return call(tool["function"]["name"], title="Delivery")
 
             provider.structured = write_note
+        if case == "E3-J":
+            provider.structured = monid_answer
         if case == "E5-B":
             provider.structured = structured_reply
             provider.chat_usage = {"prompt_tokens": 50, "completion_tokens": 10, "total_tokens": 60, "cost": 0.003}
@@ -302,6 +314,9 @@ def run(case: str, width: int) -> None:
                           data_dir=directory, redis_url=broker, qdrant_url=url)
         if os.getenv("ASKBASE_TEST_FRONTEND"):
             config = replace(config, frontend_dir=Path(os.environ["ASKBASE_TEST_FRONTEND"]))
+        if case == "E3-K":
+            tracing = resources.enter_context(langfuse())
+            config = replace(config, langfuse_origins=frozenset({tracing.url}))
         vectors = VectorRepository(client, directory, config.max_chunks)
         resources.callback(cleanup, engine, vectors)
         provider = resources.enter_context(model(case))
@@ -331,6 +346,8 @@ def run(case: str, width: int) -> None:
         resources.enter_context(day_tool())
         slack = resources.enter_context(simulated_slack(case))
         gmail = resources.enter_context(simulated_gmail(case))
+        telegram = resources.enter_context(simulated_telegram(case))
+        monid = resources.enter_context(simulated_monid(case))
         if case == "E3-H":
             push = resources.enter_context(push_servers())
         with (running_worker(config, provider_url, case), serving(config) as origin,
@@ -340,6 +357,8 @@ def run(case: str, width: int) -> None:
             env = os.environ.copy()
             if case == "E2-A":
                 env["TEST_DOCX"] = base64.b64encode(word(paragraph("Fixture beta"))).decode("ascii")
+            if case == "E3-K":
+                env["TEST_LANGFUSE_URL"] = tracing.url
             subprocess.run(["node", str(FRONTEND / "e2e/workspace.cjs"), origin, case, str(width), provider_url],
                            check=True, timeout=120, env=env)
         starts = [run for run, kind in frames if kind == "run.started"]
@@ -389,13 +408,19 @@ def run(case: str, width: int) -> None:
             check_slack(engine, slack)
         elif case == "E3-F":
             check_gmail(engine, gmail)
+        elif case == "E3-I":
+            check_telegram(engine, telegram)
+        elif case == "E3-J":
+            check_monid(engine, monid, provider.requests)
+        elif case == "E3-K":
+            check_langfuse(engine, tracing)
         elif case.startswith("E3-"):
             check_assistant(engine, case, provider.requests)
             check_offers(case, provider.requests)
         else:
             verify(engine, vectors, case)
         print(case, width, "dispatches", dict(calls), "model", dict(Counter(p for p, _ in provider.requests)))
-        # Only API submissions are observed here. Mailbox polling submits from inside the worker.
+        # Only API submissions are observed here. Mailbox and chat polling submits from inside the worker.
         assert calls == Counter({"askbase.ingest": expected.ingestion, "askbase.evaluate": expected.evaluation,
                                  "askbase.deliver": expected.deliveries})
         assert Counter(path for path, _ in provider.requests) == Counter({

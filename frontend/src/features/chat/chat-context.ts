@@ -1,5 +1,6 @@
 import {createContext, useContext, useEffect} from 'react';
 import type {Target} from '@/features/versions/target';
+import type {ConfirmationAnswer} from '@/lib/api';
 import {conversationFor, NEW_CONVERSATION, type Conversation, type Conversations} from './conversation-store';
 
 export interface ChatValue {
@@ -12,6 +13,8 @@ export interface ChatValue {
   /** Sends the question. Resolves to the session it now belongs to, or null if it failed. */
   stop: (key: string) => void;
   send: (key: string, question: string, target: Target) => Promise<string | null>;
+  /** Answers the delete card of one message. Rejects with the reason when it did not work. */
+  confirm: (key: string, messageId: string, answer: ConfirmationAnswer) => Promise<void>;
   dismissError: (key: string) => void;
   /** Forgets a conversation (after deleting it, or to load it again). */
   forget: (key: string) => void;

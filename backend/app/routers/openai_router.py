@@ -1,24 +1,22 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Header, Request, Response
+from fastapi import APIRouter, Depends, Request, Response
 
 from app.controllers.openai_controller import OpenAIController
 from app.dependencies import MemberAccess, ORG_PREFIX
-from app.http_providers import ConversationControllerDep, VisitorControllerDep
-from app.routers.visitor_router import bearer_key, caller_of
+from app.http_providers import ApiKeyDep, ConversationControllerDep, VisitorControllerDep
+from app.routers.visitor_router import caller_of
 from app.schemas.openai_api import ChatCompletionRequest, ResponseRequest
 
 router = APIRouter(tags=["OpenAI compatible"])
 
 
-def for_key(controller: VisitorControllerDep, authorization: Annotated[str | None, Header()] = None):
-    key = bearer_key(authorization)
-    org_id, channel_id = controller.channel_of_key(key)
-    return OpenAIController.visitor(controller, org_id, channel_id, key)
+def for_key(controller: VisitorControllerDep, access: ApiKeyDep):
+    return OpenAIController.visitor(controller, access.org_id, access.channel_id, key_id=access.key_id)
 
 
 def hosted(channel_id: str, request: Request, controller: VisitorControllerDep):
-    return OpenAIController.visitor(controller, controller.browser_org(channel_id, "web"), channel_id, caller_of(request), keyed=False)
+    return OpenAIController.visitor(controller, controller.browser_org(channel_id, "web"), channel_id, caller=caller_of(request))
 
 
 def workspace(access: MemberAccess, controller: ConversationControllerDep):

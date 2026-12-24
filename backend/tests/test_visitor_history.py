@@ -45,7 +45,7 @@ class RecordingTests(HistoryCase):
     def test_question_is_live_while_the_answer_is_pending(self):
         self.go_live()
         visitor = self.api.visitors
-        generate = visitor.rag.chat
+        generate = visitor.agent.chat
         observed = []
 
         def inspect_history(org_id, request, target, **options):
@@ -53,7 +53,7 @@ class RecordingTests(HistoryCase):
             observed.append((items[0]["id"], items[0]["status"], items[0]["answer"], total))
             return generate(org_id, request, target, **options)
 
-        with patch.object(visitor.rag, "chat", side_effect=inspect_history), patch.object(visitor.updates, "publish") as publish:
+        with patch.object(visitor.agent, "chat", side_effect=inspect_history), patch.object(visitor.updates, "publish") as publish:
             answer = self.ask()
         self.assertEqual(observed, [(answer["id"], "pending", "", 1)])
         self.assertEqual([args.args for args in publish.call_args_list], [(self.org_id,), (self.org_id,)])
@@ -62,7 +62,7 @@ class RecordingTests(HistoryCase):
     def test_failed_answer_removes_the_pending_exchange_and_notifies_viewers(self):
         self.go_live()
         visitor = self.api.visitors
-        with patch.object(visitor.rag, "chat", side_effect=ServiceError(502, "Model unavailable")), patch.object(
+        with patch.object(visitor.agent, "chat", side_effect=ServiceError(502, "Model unavailable")), patch.object(
             visitor.updates, "publish"
         ) as publish:
             response = self.client.post(f"{self.public()}/chat", json={"question": "How long?"})

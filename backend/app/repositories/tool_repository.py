@@ -45,26 +45,23 @@ class ToolRepository(OrgRepository):
             connection.preferences = {**connection.preferences, "capabilities": enabled}
 
     def set_policy(self, org_id, changes):
+        """Apply only what is named. Each web capability has one provider, and assigning one leaves the others alone."""
         changes = changes.copy()
-        limits = changes.pop("limits", None)
+        limits, limited = changes.pop("limits", None), changes.pop("provider", None)
+        assigned = {field: changes.pop(field) for field in WEB_FIELDS if field in changes}
         with self.write(org_id) as db:
             item = db.get(ToolSettings, org_id) or ToolSettings(org_id=org_id)
-            if not changes.keys().isdisjoint(WEB_FIELDS) or limits is not None:
-                # Remember outgoing choices even for connections created before preferences existed.
+            if assigned or limits is not None:
                 previous = {getattr(item, field) for field in WEB_FIELDS} - {None}
-                active = {changes.get(field, getattr(item, field)) for field in WEB_FIELDS} - {None}
-                if len(active) > 1 or (limits is not None and not active):
-                    raise ServiceError(422, "Select one integration for all web capabilities.")
-                if active and not previous:
-                    item.draft_switches = {**(item.draft_switches or {}), "web": True}
+                active = {assigned.get(field, getattr(item, field)) for field in WEB_FIELDS} - {None}
+                # Remember what a provider served before it loses its last capability.
                 for provider in previous - active:
                     connection = db.get(ToolConnection, (org_id, provider))
                     if connection:
                         self.remember_capabilities(item, connection)
-                for field in WEB_FIELDS:
-                    if field in changes:
-                        setattr(item, field, changes.pop(field))
-                for provider in active:
+                for field, provider in assigned.items():
+                    setattr(item, field, provider)
+                for provider in active | ({limited} if limits is not None else set()):
                     connection = db.get(ToolConnection, (org_id, provider))
                     if not connection or not connection.verified:
                         raise ServiceError(409, "Connect and test this integration first.")
@@ -72,7 +69,7 @@ class ToolRepository(OrgRepository):
                             and connection.restrict_websites and len(connection.websites) > 3):
                         raise ServiceError(422, "Context.dev news supports up to three allowed websites.")
                     self.remember_capabilities(item, connection)
-                    if limits is not None:
+                    if limits is not None and provider == limited:
                         merged = {**connection.preferences.get("limits", {}), **limits}
                         connection.preferences = {**connection.preferences, "limits": WebLimits.model_validate(merged).model_dump()}
             for key, value in changes.items():

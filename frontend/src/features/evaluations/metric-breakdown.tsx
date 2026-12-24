@@ -43,7 +43,7 @@ export function MetricBreakdown({run, baseline, behavior}: {run: EvalRun; baseli
         {groups.map((group) => (
           <TableBody key={group.title} aria-label={group.title}>
             <tr className="border-b border-border bg-fg/[0.02]">
-              <th colSpan={columns} scope="colgroup" className="h-7 px-4 text-left text-2xs font-semibold uppercase tracking-wide text-muted">
+              <th colSpan={columns} scope="colgroup" className="h-7 px-(--pad) text-left text-2xs font-semibold uppercase tracking-wide text-muted">
                 {group.title}
               </th>
             </tr>
@@ -93,7 +93,7 @@ export function MetricBreakdown({run, baseline, behavior}: {run: EvalRun; baseli
         {behavior.total > 0 ? (
           <TableBody aria-label="Behavior">
             <tr className="border-b border-border bg-fg/[0.02]">
-              <th colSpan={columns} scope="colgroup" className="h-7 px-4 text-left text-2xs font-semibold uppercase tracking-wide text-muted">
+              <th colSpan={columns} scope="colgroup" className="h-7 px-(--pad) text-left text-2xs font-semibold uppercase tracking-wide text-muted">
                 Behavior
               </th>
             </tr>

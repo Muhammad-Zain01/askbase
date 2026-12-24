@@ -35,6 +35,29 @@ class RetrievedPassage(Citation):
     sent_to_model: bool
 
 
+class Confirmation(BaseModel):
+    """A delete that waits for a click in the browser."""
+
+    # "deleting" lasts only while the request is running, or stays when the server stopped during it.
+    status: Literal["waiting", "deleting", "deleted", "cancelled", "failed", "unconfirmed", "expired"] = "waiting"
+    label: str
+    app: str
+    record: dict[str, str | int | float]
+    expires_at: str
+
+
+class PendingDelete(Confirmation):
+    """What the server keeps beside it. None of these fields leaves the server."""
+
+    user_id: str
+    connector_id: str
+    operation: str
+    record_id: str
+    # How the tool was approved when it was asked for, checked again at the click.
+    revision: str | None
+    definition: dict | None
+
+
 class RetrievalTrace(BaseModel):
     latency_ms: float
     passages: list[RetrievedPassage]
@@ -42,6 +65,8 @@ class RetrievalTrace(BaseModel):
     requested_target: str | None = None
     target: str | None = None
     status: str | None = None
+    # Serialized as the public fields only.
+    confirmation: Confirmation | None = None
 
 
 class DocumentResponse(BaseModel):

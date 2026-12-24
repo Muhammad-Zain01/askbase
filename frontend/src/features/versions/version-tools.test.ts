@@ -1,7 +1,8 @@
 import {describe, expect, it} from 'vitest';
 import type {ToolCatalog} from '@/lib/api/tools';
+import {monidConnector, twentyConnector} from '@/features/tools/own-app-fixture';
 import {version} from './version-fixtures';
-import {operationKey, selectionFromVersion, toolChoice, toolOptions, toolSummary} from './version-tools';
+import {frozenSelection, operationKey, sameSelection, selectionFromVersion, selectionToSave, toolChoice, toolOptions, toolSummary} from './version-tools';
 
 const integration = (id: string, verified = true) => ({id, verified}) as ToolCatalog['integrations'][number];
 const connector = (tools: {name: string; enabled: boolean; changed?: boolean}[], method: string | null = 'GET') =>
@@ -37,6 +38,12 @@ describe('version tools', () => {
     expect(toolChoice({...selection, web: []}, options)).not.toHaveProperty('webCallLimit');
   });
 
+  it('groups web tools under the app that serves them now', () => {
+    const named = {...integration('contextdev'), name: 'Context.dev'};
+    const source = version(2, {tools: {knowledge: true, web: ['map_site'], webCallLimit: 2, operations: []}});
+    expect(toolOptions(catalog({integrations: [named]}), source).web.map(({id, group}) => [id, group])).toEqual([['search_web', 'Context.dev'], ['map_site', 'Web tools']]);
+  });
+
   it('sends only what is checked and summarises a version', () => {
     const options = toolOptions(catalog());
     expect(toolChoice({knowledge: true, web: ['search_web', 'map_site'], webCallLimit: null, operations: ['x/y']}, options)).toEqual({knowledge: true, web: ['search_web'], operations: []});
@@ -68,4 +75,45 @@ it('does not select a write when a delayed catalog replaces a source read', () =
   const options = toolOptions(live, source);
   expect(options.operations[0]?.method).toBe('POST');
   expect(toolChoice(selection, options).operations).toEqual([]);
+});
+
+describe('the tools of a saved version', () => {
+  const operation = (connectorId: string, method: string) => ({connectorId, connectorName: connectorId, kind: 'api' as const, name: 'request', method});
+  const source = version(2, {tools: {knowledge: true, web: ['search_web', 'scraper'], webCallLimit: 2, operations: [operation('read', 'GET'), operation('write', 'POST')]}});
+  const read = operationKey('read', 'request', 'GET'), write = operationKey('write', 'request', 'POST');
+
+  it('shows every frozen tool, writes included, and asks again for the writes when saving', () => {
+    expect(frozenSelection(source).operations).toEqual([read, write]);
+    expect(selectionToSave(source)).toEqual({tools: selectionFromVersion(source), confirm: [write]});
+  });
+
+  it('keeps a write chosen on the page and never asks for one that was cleared', () => {
+    const added = operationKey('new', 'request', 'DELETE');
+    expect(selectionToSave(source, {...frozenSelection(source), operations: [added]})).toMatchObject({tools: {operations: [added]}, confirm: []});
+  });
+
+  it('notices a change whatever the order, and ignores the web limit without web tools', () => {
+    const saved = frozenSelection(source);
+    expect(sameSelection(saved, {...saved, web: ['scraper', 'search_web'], operations: [write, read]})).toBe(true);
+    expect(sameSelection(saved, {...saved, knowledge: false})).toBe(false);
+    expect(sameSelection(saved, {...saved, webCallLimit: 4})).toBe(false);
+    expect(sameSelection({...saved, web: []}, {...saved, web: [], webCallLimit: 4})).toBe(true);
+  });
+});
+
+it('names an app’s tools, groups them under the app and says who can use them', () => {
+  const live = catalog({connectors: [{...twentyConnector, tools: twentyConnector.tools.map((tool) => ({...tool, enabled: true}))}]});
+  expect(toolOptions(live).operations.map(({group, label, badge, method}) => [group, label, badge, method])).toEqual([
+    ['Twenty', 'Find people', 'Members only', 'GET'], ['Twenty', 'Create a person', 'Visitors too', 'POST'],
+    ['Twenty', 'Find tasks', 'Members only', 'GET'], ['Twenty', 'Create a task', 'Members only', 'POST'],
+  ]);
+  const frozen = {connectorId: 'gone', connectorName: 'Twenty', kind: 'twenty' as const, name: 'create_person', method: 'POST', label: 'Create a person'};
+  const source = version(1, {tools: {knowledge: true, web: [], webCallLimit: 2, operations: [frozen]}});
+  expect(toolOptions(undefined, source).operations[0]).toMatchObject({group: 'Twenty', label: 'Create a person'});
+  expect(selectionFromVersion(source).operations).toEqual([]);
+  expect(toolSummary(source.tools)).toEqual(['Knowledge', 'Twenty: Create a person']);
+});
+
+it('never offers a tool that only the workspace Draft chat can use', () => {
+  expect(toolOptions(catalog({connectors: [monidConnector]})).operations).toEqual([]);
 });

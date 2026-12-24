@@ -193,8 +193,41 @@ class ApiUpdate(ApiInput):
     keep: list[str] = Field(default_factory=list, max_length=5)
 
 
+class AppInput(StrictInput):
+    """An app's address and key. The key is tested before it is saved and never returned. An app with one fixed address
+    takes the key alone."""
+
+    url: str | None = Field(default=None, min_length=1, max_length=300)
+    api_key: Annotated[SecretStr, Field(min_length=1, max_length=2048), AfterValidator(bearer_token)]
+
+    @field_validator("url")
+    @classmethod
+    def origin(cls, value):
+        if value is None:
+            return None
+        parts = urlsplit(value.strip())
+        if parts.path.strip("/") or "?" in value or "#" in value or "@" in parts.netloc:
+            raise ValueError("Enter the base URL only, such as https://crm.example.com.")
+        origin = f"{parts.scheme}://{parts.netloc}".lower()
+        if local_address(origin):
+            return origin
+        if parts.scheme != "https":
+            raise ValueError("Use an address that starts with https://, or one listed in ASKBASE_LOCAL_SERVICES.")
+        return normalize_url(origin).rstrip("/")
+
+
+class AppConnection(BaseModel):
+    """What the key can read, by kind of record."""
+
+    reach: dict[str, bool]
+
+
 class TestInput(StrictInput):
+    # Which tool to run, for an app that has several.
+    name: str | None = Field(default=None, max_length=128)
     args: dict[BodyParameter, Scalar] = Field(default_factory=dict, max_length=12)
+    # The record a delete found, sent back by the person who pressed Delete on it.
+    confirm: dict[str, str] | None = Field(default=None, max_length=12)
 
 
 class TestResult(BaseModel):
@@ -205,6 +238,8 @@ class TestResult(BaseModel):
     reply: JsonValue
     shared: JsonValue
     problem: str | None
+    # The record a delete would remove. Nothing is deleted until the same test is sent again with it.
+    confirm: dict[str, str] | None = None
 
 
 class KnowledgeTest(StrictInput):
@@ -232,6 +267,10 @@ class RemoteTool(BaseModel):
     parameters: dict
     enabled: bool
     changed: bool
+    # Set for an app's tools: what people see, the kind of record, and who may use it.
+    label: str | None = None
+    group: str | None = None
+    audience: Literal["workspace", "optional", "draft"] | None = None
 
 
 class ConnectorView(BaseModel):
@@ -239,11 +278,13 @@ class ConnectorView(BaseModel):
     revision: str
     name: str
     url: str
-    kind: Literal["api"]
+    kind: Literal["api", "twenty", "monid"]
     fields: list[str]
     headers: list[str]
     query: list[str]
     body: list[str]
+    # How many tools this release has for the app that the connection does not list yet.
+    new_tools: int = 0
     tools: list[RemoteTool]
 
 

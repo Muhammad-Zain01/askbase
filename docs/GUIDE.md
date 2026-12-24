@@ -75,6 +75,11 @@ is public. The image contains the frontend, API, worker code, migrations and
 `/app/VERSION`. It still needs PostgreSQL, Redis, Qdrant, persistent storage and the
 separate migration and worker commands in Compose.
 
+When a newer release is out, owners and admins see a notice in the sidebar. **What's new** opens the
+release notes and the update command. The account menu always shows the version you run. AskBase asks GitHub
+about once a day and sends nothing about your installation. Set `ASKBASE_UPDATE_CHECK=off` in `.env` and run
+`./setup.sh restart` to stop it.
+
 Publishing leaves your running installation alone. The existing `./setup.sh update`
 follows the checkout's configured upstream and builds from source. Use a clean tracking
 branch for this command. To test an exact release on a new installation, check out its
@@ -86,15 +91,16 @@ Do not track `dev` on a customer server. For release maintainers, see the
 
 - **Import documents and websites.** Upload text-based PDF (up to 100 pages), Word (`.docx`), Markdown or plain text files up to 2 MiB each. Save older `.doc` files as `.docx` first. Word imports use paragraphs and table text from the main document. Images, headers and attachments are excluded. Split large files if the main Word XML exceeds 8 MiB. For websites, enter a full HTTP or HTTPS URL to import one page or discover pages to scrape. The drawer flags invalid addresses next to the URL field. Review the sources before sending them for indexing.
 - **Check activity.** Dashboard opens after setup or sign-in. Choose 7 or 30 days.
+  Select **Review unanswered** or **Review not helpful** on a card to open those messages, or a recent conversation to read it.
   Hover or tap a day, or focus the chart and use the arrow keys, Home or End.
   The chart shows the selected day’s values. A dash marks unavailable history.
   A clock marks a partial UTC day. A zero counts exchanges during the observed time. A longer retention setting cannot bring back deleted history.
   A conversation that spans two days counts once. Votes belong to the date of the
-  exchange. Sharing and the current version are shown separately.
+  exchange. **Live channels** shows the version each channel answers with.
 - **Review usage.** Owners and admins can open **Usage details** on Dashboard
   and group recorded attempts by operation, channel, provider, model or UTC day. Totals cover recorded
   attempts in the selected period. Use the currency selector when multiple currencies appear.
-  Select a day to see reported amounts, estimates and missing prices. A dash means no amount is available.
+  Select a day to see its spend and missing prices. A dash means no amount is available. The information icon explains the marks on the chart.
   When prices are unavailable, the chart shows recorded attempts. Switch between **By operation** and
   **By day** to compare tasks or inspect the daily counts. Some cancelled
   requests can still cost money. Check the provider's records before retrying.
@@ -106,18 +112,18 @@ Do not track `dev` on a customer server. For release maintainers, see the
 - **Track background work.** The Jobs page shows progress, errors, and retry options for file ingestion, website discovery and indexing, question generation, and evaluation runs.
 - **Evaluate the pipeline.** Generate questions from the indexed text with an evidence review, or write your own. The suggested count starts at one question per passage up to the workspace default. Adjust the count and review provider pricing before generating. Rate supporting passages and approve questions before running an evaluation. Reports show Ragas judge verdicts and Recall@k, MRR@k, and nDCG@k for reviewed passage labels. Compare runs that tested the same questions, including draft against a version.
 - **Work in organizations.** Each organization has its own sources, documents, conversations, evaluations and settings, and cannot see another organization's data. Switch or create organizations from the sidebar and rename them in Settings.
-- **Publish versions.** Ingestion works on a draft. Choose **Publish version**, enter a name (required, unique in the organization) and an optional note, and check the saved settings, knowledge, tools and channel list before confirming. Channels that follow the latest version serve it at once. A version never changes except for its name and note: open its menu and choose **Rename** to edit them. To try other instructions, a different chat model or another number of passages without copying the knowledge again, choose **Save as new version**; the embedding model and chunking are shown read-only because they belong to the saved knowledge, and changing them needs a new Publish. A saved version becomes the latest, so channels that follow the latest version move to it while pinned channels stay. Owners and admins can use a version’s menu to permanently delete it unless a channel selects it (even while off) or a queued or running evaluation uses it. The saved passages are removed only when no other version still reads them. To roll back, change a channel's version on the Channels page. Chat and evaluations can target the draft or any version.
-- **Offer the assistant in channels.** Each organization has one assistant: instructions, model and passages per search, set under **Channels → Answer settings**. Turn on **Web chat** (a hosted chat link), **Widget** (embedded website chat) and **API** (an API-key protected response endpoint) separately, and add as many of each, and of Slack and Gmail, as you need. Each answers from the version it serves (the latest unless you pin it), under the name and instructions you give it. Choose whether to show citations in **Answer settings**.
-- **Review visitor conversations.** On **Conversations**, use **Threads** to see each conversation and its activity, or **Messages** to filter individual questions and feedback. Both views open a transcript with visitor bubbles on the right and assistant bubbles on the left. Above each answer you see the tools that ran, in order, and the sources each one found. A failed call is shown in red. Answers from before this was recorded list only their sources. “Answered” means the assistant supplied an answer. Review its accuracy separately. Choose **Use as a test** below the answer, select the source and decide whether it covers the question. If it doesn’t, select **The documents do not answer it** and describe the expected response.
+- **Publish versions.** Ingestion works on a draft. Choose **Publish version**, enter a name (required, unique in the organization) and an optional note, and check the saved settings, knowledge, tools and channel list before confirming. Channels that follow the latest version serve it at once. A version never changes except for its name and note: open its menu and choose **Rename** to edit them. To try other instructions, a different chat model or another number of passages without copying the knowledge again, choose **Save as new version**; the embedding model and chunking are shown read-only because they belong to the saved knowledge, and changing them needs a new Publish. Choose a version’s name to open its page, with its settings, the channels on it and its tools. Select or clear tools there and choose **Save as new version** to keep that choice under a new name. Tools that change data must be selected again each time. Tick **Move pinned channels to the new version** to take along the channels pinned to the one you started from. A saved version becomes the latest, so channels that follow the latest version move to it while pinned channels stay. Owners and admins can use a version’s menu to permanently delete it unless a channel selects it (even while off) or a queued or running evaluation uses it. The saved passages are removed only when no other version still reads them. To roll back, change a channel's version on the Channels page. Chat and evaluations can target the draft or any version.
+- **Offer the assistant in channels.** Each organization has one assistant: instructions, model and passages per search, set under **Channels → Answer settings**. Turn on **Web chat** (a hosted chat link), **Widget** (embedded website chat) and **API** (an API-key protected response endpoint) separately, and add as many of each, and of Slack, Gmail and Telegram, as you need. Each answers from the version it serves (the latest unless you pin it), under the name and instructions you give it. Choose whether to show citations in **Answer settings**.
+- **Review visitor conversations.** On **Conversations**, use **Threads** to see each conversation and its activity, or **Messages** to filter individual questions and feedback. Both views open a transcript with visitor bubbles on the right and assistant bubbles on the left. The top of the page shows the channel, when the conversation started, the number of messages and the version that answered. Above each answer you see the tools that ran, in order. A failed call is shown in red. Click a call to see what it gave back, then open a result to read it. When a service refused it, owners and admins also see the service’s own reply. Answers from before this was recorded list only their sources. “Answered” means the assistant supplied an answer. Review its accuracy separately. Choose **Use as a test** below the answer, select the source and decide whether it covers the question. If it doesn’t, select **The documents do not answer it** and describe the expected response.
 - **Inspect a visitor reply’s sources.** Click an indexed source to open the cited passage from the version that answered. Web and tool citations identify the source without saving the raw result. The drawer keeps the source location visible if the version has been removed.
 - **Learn from visitors.** Every visitor question is kept for a period you set, with the answer, the version that gave it, and any thumbs up or down. The Conversations page lists them, flags unanswered questions, and turns a question into a draft evaluation question once you write its reference answer.
 - **Adjust the settings.** Each organization chooses its chat model, embedding model, chunk size and overlap. Indexing settings apply the next time a source is indexed.
 
 ## Navigation
 
-Use the header to hide or show the sidebar, or open the navigation drawer on a phone.
+Use the header to collapse the sidebar to its icons or expand it again, or open the navigation drawer on a phone.
 The sidebar groups pages under Workspace, Evaluations and Organization. Open your account at the bottom of the sidebar or navigation drawer to visit **My account**
-or sign out. New installations open guided setup at `/setup`. After setup, private links
+(your profile, password and recent sign-ins, each in its own tab) or sign out. New installations open guided setup at `/setup`. After setup, private links
 take you to `/login` and return you to the requested page once you sign in. Choose **Create
 organization** in the sidebar to open the full-page wizard at `/organizations/new`.
 
@@ -142,13 +148,14 @@ Visitor follow-ups use the last answer’s ID as `previous_exchange_id`. Do not 
 
 ### Channels
 
-The page lists the channels you have added. **Last activity** shows the latest completed exchange still in history for each channel. Choose **Add channel** to add Web chat, Widget, API, Slack or Gmail, and give it a name that no other channel uses. You can add several channels of one kind, for example one Web chat for your docs pinned to an older version and another for your shop that follows the latest. In the drawer, choose the kind and enter a name. Slack and Gmail also require credentials. Select **Back** to pick a different kind and clear the form. A new channel starts off and its page opens. Use the search box and the **Kind** and **Status** filters to narrow the table; opening a channel and going back keeps them. Each row has a switch and a menu with **Configure**, **Change version** and **Remove channel**; the name opens the channel's page too. The page has a section each for **Status**, **Version**, **Name** and **Instructions** (optional, added after the assistant's own instructions on that channel only), then those of its kind. Each section has its own **Save changes**, so saving one never discards edits in another. A channel can be turned on only once a version exists. To remove a channel, use **Remove channel** on its page or in the row's menu. It stops answering at once; removing API also revokes its keys. Conversation history is kept. Each row shows the version the channel serves: **Follows latest** moves to each new version as it is published, and **Pinned** stays on one version. Use **Change version** (in the row's menu or on the channel's page) to pin a channel to an earlier version (a rollback) or to follow the latest again.
+The page lists the channels you have added. **Last activity** shows the latest completed exchange still in history for each channel. Choose **Add channel** to add Web chat, Widget, API, Slack, Gmail or Telegram, and give it a name that no other channel uses. You can add several channels of one kind, for example one Web chat for your docs pinned to an older version and another for your shop that follows the latest. In the drawer, choose the kind and enter a name. Slack, Gmail and Telegram also require credentials. Select **Back** to pick a different kind and clear the form. A new channel starts off and its page opens. Use the search box and the **Kind** and **Status** filters to narrow the table; opening a channel and going back keeps them. Each row has a switch and a menu with **Configure**, **Change version** and **Remove channel**; the name opens the channel's page too. The page has a section each for **Status**, **Version**, **Name** and **Instructions** (optional, added after the assistant's own instructions on that channel only), then those of its kind. Each section has its own **Save changes**, so saving one never discards edits in another. A channel can be turned on only once a version exists. To remove a channel, use **Remove channel** on its page or in the row's menu. It stops answering at once; removing API also revokes its keys. Conversation history is kept. Each row shows the version the channel serves: **Follows latest** moves to each new version as it is published, and **Pinned** stays on one version. Use **Change version** (in the row's menu or on the channel's page) to pin a channel to an earlier version (a rollback) or to follow the latest again.
 
 - **Web chat** provides the standalone hosted link once enabled. **Public title** replaces the organization name in the header and chat. Anyone with the link can ask questions.
 - **Widget** provides a chat button. Add the exact origins of the sites that will embed it under **Allowed websites**, for example `https://shop.example.org` or `http://localhost:3000`. Include the port when needed. Leave out page paths and wildcards. An empty list allows framing only on the AskBase site itself. Save, copy **Embed code** before the closing `</body>` on your site, enable the widget and reload the page. Set a welcome message or turn off automatic focus on the question box to avoid opening a mobile keyboard immediately. The website list controls framing. Treat the channel as public and allow only tools and data safe for anonymous visitors.
-- **API** shows the endpoint and creates and revokes keys for server applications. Copy a new key when it appears. A key works only through the API channel it was created on, so removing that channel revokes its keys.
+- **API** shows the endpoint and creates and revokes keys for server applications. Copy a new key when it appears. A key works only through the API channel it was created on, so removing that channel revokes its keys. [API keys](#api-keys) lists the keys of every channel.
 - **Slack** answers direct messages and mentions from the people you allow. See **Connect Slack** below.
 - **Gmail** answers email sent to a Gmail address you own, optionally only from the senders you allow, with no public address needed. See **Connect Gmail** below.
+- **Telegram** answers private messages to your bot, optionally only from the people you allow, with no public address needed. See **Connect Telegram** below.
 - **Answer settings** sets the instructions, answer model, number of passages per search, citations and how long to keep visitor history. **Next Draft turn** shows the saved values. Save your edits and try them in Draft chat. **Publish saved draft** makes a version from the saved settings and indexed content; channels that follow the latest version serve it at once. It leaves unsaved edits in the form and keeps every channel switch unchanged. Saving a shorter history period deletes older exchanges immediately.
 
 ### Customize Web chat or Widget
@@ -191,14 +198,60 @@ When the list has members, everyone else is ignored without a reply. A mention i
 
 AskBase checks the mailbox about every minute from the worker, so no public URL is needed. It answers mail that arrives after you connect, in the same thread, as plain text with the sources listed. It never marks, moves or deletes mail. It ignores senders that are not on the list, automated mail (bulk, mailing lists, bounces, no-reply addresses), its own messages and mail Gmail could not authenticate. Mail that arrives while Gmail is off is answered once you turn it on. **Needs attention** means the last login or reply failed (for example a revoked app password). Save a new app password and test again. **Remove channel** deletes the connection and its credentials but keeps the answers already shown in Conversations.
 
+### Connect Telegram
+
+1. In Telegram, open a chat with [@BotFather](https://t.me/BotFather) and send `/newbot`. Choose a name, then a username that ends in `bot`. BotFather replies with a **bot token**, a number, a colon and letters. Use a bot that no other service answers from.
+2. Open **Channels → Add channel → Telegram**. Give the connection a name and paste the token. Optionally list the people the assistant may answer, separated by commas or lines: usernames such as `@ann_lee`, or numeric user ids. Leave it empty to answer everyone who messages the bot. Choose **Connect Telegram**. The token is stored encrypted and cannot be shown again.
+3. Choose **Test connection** to see the bot's username. Then turn Telegram on from the Channels list. It needs a version.
+4. Copy **Bot link** from the channel's **Telegram** tab, open it and choose **Start**. Ask a question your documents answer.
+
+The worker reads new messages all the time, so no public URL is needed, only an outgoing connection to `api.telegram.org`. The bot shows that it is typing and answers in plain text with the sources listed. Each chat is one conversation. It answers text in private chats. It ignores groups, photos, files, voice messages, edits, messages over 1,000 characters, people who are not on the list and messages sent before you connected. If the bot was off or AskBase was stopped, only messages from the last hour are answered afterwards.
+
+A username can be given up and taken by someone else, so prefer numeric ids where access matters. **Needs attention** means the last check or reply failed. **Telegram rejected the bot token** means it was replaced in BotFather: paste the new one in **Credentials**. **Another program is using this bot** means a second AskBase or another service reads the same bot: stop it there or connect a different bot. **Telegram could not be reached** means the server cannot connect to Telegram; some networks and countries block it. Check from the server that runs AskBase:
+
+```bash
+curl -sS -m 10 -o /dev/null -w '%{http_code}\n' https://api.telegram.org
+```
+
+A number means Telegram answers. A timeout means the network blocks it. **Remove channel** deletes the connection and its token but keeps the answers already shown in Conversations. The bot itself stays in Telegram; delete it in BotFather.
+
+### Connect Vapi
+
+Answer phone calls with [Vapi](https://vapi.ai). Vapi handles the voice and AskBase writes the answers. Vapi must be able to reach
+AskBase at a public HTTPS address, so set `ASKBASE_PUBLIC_URL` and restart first.
+
+1. Publish a version, then choose **Channels → Add channel → Vapi** and name it.
+2. Copy the key. It is shown only once. In Vapi, open **Integrations → Custom LLM**, paste it into **API Key** and save.
+3. In your Vapi assistant's model settings choose **Custom LLM**, then paste the **Model** and **Custom LLM URL** from AskBase.
+4. Set Vapi's **First Message** and save the same text as the **Greeting** on the channel's **Vapi** tab, so the assistant knows how the call opened. Leave Vapi's system prompt and tools empty.
+5. Publish in Vapi, turn the channel on in AskBase, then choose **Talk** in Vapi.
+
+Turn the channel off to pause it. Callers then hear the paused message, and nothing changes in Vapi. Removing the channel revokes its
+keys, and calls end with an error. To hang up while paused, add the paused message to **End Call Phrases** in Vapi.
+
+Calls use the version's knowledge and its tools that only read. The channel stops at 1,000 answers in 24 hours; change or clear this under
+**Daily limit**. Each call is one conversation in Conversations. Vapi keeps its own recordings and transcripts under your Vapi settings.
+
 ### Settings tabs
 
-**Organization** changes the workspace name. **Model provider** manages the provider, API key and chat model. **Indexing** controls the embedding provider, credential, model, chunk size and overlap. **Integrations** connects external tools. Switching tabs keeps unfinished edits while Settings is open. Each form saves only its own changes.
+**Organization** changes the workspace name. **Model provider** manages the provider, API key and chat model. **Indexing** controls the embedding provider, credential, model, chunk size and overlap. **Integrations** connects external tools. **API keys** lists every key and what it can reach. **Observability** sends traces to Langfuse. Switching tabs keeps unfinished edits while Settings is open. Each form saves only its own changes.
+
+### API keys
+
+A key lets an app or server ask one channel. It opens nothing else in AskBase. Owners and admins manage every key under **Settings → API keys**; the page of an API or Vapi channel shows its own keys too.
+
+1. Add an API or Vapi channel under **Channels** if you have none.
+2. Open **Settings → API keys**, choose **New key**, name the app that will use it and choose the channel.
+3. Copy the key when it appears. It is shown only once.
+
+**Last used** is up to five minutes behind. To replace a key, create a new one, switch your app to it, check that the new key shows a recent **Last used**, then revoke the old one. A revoked key stops at once and stays under **Revoked** with who revoked it and when. Conversations names the key behind each API answer. Removing a channel deletes its keys and their records, so revoke a key instead when you want to keep the record.
+
+A key keeps working when the person who created it leaves. **Team → Remove from organization** tells you how many working keys they created; replace any they may have copied.
 
 ### Tools and integrations
 
 Owners and admins manage **Draft chat** switches on **Tools**. Each switch applies to the current
-organization and takes effect on the next message. Pausing Web search keeps the configured single-page
+organization and takes effect on the next message. Pausing web tools keeps the configured single-page
 import reader. These switches affect Draft chat only. A published version answers with the tools frozen when it
 was published or saved (knowledge by default; web capabilities and reviewed Custom API operations only
 if you checked them in the drawer), and evaluations always read indexed knowledge. **Save as new version**
@@ -214,7 +267,7 @@ and credentials out. Clear the field and save to restore the default. Try the re
 Draft with the tool selected. Copies of existing versions retain instructions for unchanged tools.
 
 Choose **Tools → Add tool** and pick **Custom API** in the drawer. **Back** clears the form and returns to the tool list.
-You can also open the form directly from **Settings → Integrations** with **Connect custom API**. Use only trusted services that grant the
+Use only trusted services that grant the
 same access to everyone in this organization. If the service requires a token or key, issue a dedicated one with
 no more rights than the tool needs. Personal credentials and services with per-user permissions are unsupported.
 The service receives the arguments. The model provider may receive the resulting evidence.
@@ -242,21 +295,71 @@ The service receives the arguments. The model provider may receive the resulting
   versions keep working.
   Use **Disconnect** on the connection's page to remove it and its tools. Edit its tabs to change an endpoint or its parameters.
 
+#### Twenty
+
+Connect [Twenty](https://twenty.com) to let your team find, add, update and delete CRM records in chat.
+
+1. In Twenty, open **Settings**, go to the API page and choose **Create API key**. Give the key a role that covers only the records your assistant needs.
+2. In AskBase, open **Settings → Integrations** and choose **Connect** beside Twenty.
+3. Enter the **Base URL**. Use `https://api.twenty.com` for Twenty Cloud or the public address of your own server, without a path.
+4. Paste the **API key** and choose **Connect Twenty**. AskBase checks both and says which records the key can read.
+5. Choose **Choose its tools** and turn on the ones you want. Try “Find Ann Example” in Draft chat.
+
+To change a record, name it by email address, domain, full name or title and give the new value, for example “Set the job title of
+ann@example.com to CTO”. If more than one record matches, nothing changes and the assistant asks which one you mean.
+
+To delete one, ask for it, check the record on the card under the reply and press **Delete**. The card works once, for five minutes,
+and only for the person who asked. Twenty keeps deleted records, so you can restore them there.
+
+If you connected Twenty before update and delete existed, open **Manage connection** and choose **Test connection** to list the new
+tools. If you made your own Custom API to add people, you can remove it once **Create a person** covers it.
+
+To use the tools in a version, select them when you publish. Only signed-in members can use them, except **Create a person**:
+people on a public channel can add themselves when its version includes that tool. To keep it off one channel, choose a version
+without it on that channel's page.
+
+For a Twenty server on the same computer as `./run.sh`, add its address to `ASKBASE_LOCAL_SERVICES`, for example
+`http://localhost:3001`. When AskBase runs in Docker, `localhost` is the container itself, so use a public address.
+
+The **Test** tab on Twenty's page runs any of its tools, also one that is off. Creating and updating there change real records,
+so use a test record. A delete shows the record and asks before it removes it.
+
+Use **Manage connection** on Twenty's page to replace the key, test it or disconnect.
+
+#### Monid
+
+Connect [Monid](https://monid.ai) to let your team ask for company, social, place, product and market data in Draft chat. One key covers all of its tools.
+
+1. Create a key on [Monid's API keys page](https://app.monid.ai/access/api-keys). Tools are paid from your Monid credit.
+2. In AskBase, open **Settings → Integrations** and choose **Connect** beside Monid.
+3. Paste the **API key** and choose **Connect Monid**. The check runs no paid tool. Monid is on straight away.
+4. In Draft chat try “What do people say about” and the name and city of a place.
+
+The assistant finds a tool, reads its fields and runs it by itself. It runs at most two tools an answer, each capped at an estimated
+$0.05; a tool priced per result can cost more. Monid receives the search terms and inputs. AskBase does not send names, numbers or phrases that appear only in your
+documents or records, but it compares wording and cannot catch a fact told in other words. Write a value in your message to allow it.
+
+Only signed-in members can use Monid, and only in Draft chat. Versions, channels and evaluations never do. Turn it off with its switch in
+**Tools**, or remove the key with **Manage connection → Disconnect**.
+
+If you go back to an AskBase release from before Monid, disconnect it first. Older releases cannot list it.
+
 #### Web tools
 
-Owners and admins choose **Connect** for Firecrawl or Context.dev in **Settings → Integrations**. This opens the same Web search page as **Tools → Add tool → Web search** with that provider selected. Use the provider dashboard link to create or copy a key and enter it on the Web search page. **Allowed websites** is off for new connections, so the provider can read any public HTTPS site. To limit access, turn it on and use **+ Add website** for each additional site. Enter up to 20 exact origins such as `https://docs.example.org` without paths, queries or wildcards. Turning it off keeps your saved list.
+Owners and admins choose **Connect** for Firecrawl or Context.dev in **Settings → Integrations**. Use the provider dashboard link in the drawer to create or copy a key, save it and test a public page. **Allowed websites** is off for new connections, so the provider can read any public HTTPS site. To limit access, turn it on and use **+ Add website** for each additional site. Enter up to 20 exact origins such as `https://docs.example.org` without paths, queries or wildcards. Turning it off keeps your saved list.
 
-Save the connection and test a public page that matches your settings. A successful **Page reading** test confirms the provider returned Markdown and verifies the connection for activation. Choose another **Test capability** to check a search query, map, crawl or research request with the saved limits. A failed check leaves working tools enabled. Tests and tool calls may use credits. The picker shows both providers and their connection status. After a successful test choose **Continue to capabilities**. For an existing connection, use **Edit** beside **Allowed websites** to change its list. Review the switches and limits before activating a provider. General search, news search and page reading start selected for a new tool. Choose **Add web search** to activate them. Existing configurations retain their saved capabilities.
+Save the connection and test a public page that matches your settings. A successful **Page reading** test confirms the provider returned Markdown and verifies the connection for activation. Choose another **Test capability** to check a search query, map, crawl or research request with the saved limits. A failed check leaves working tools enabled. Tests and tool calls may use credits. Then choose its tools from **Choose its tools** or in **Tools**. You can also connect an app from **Tools → Add tool**.
 
 - Choose **News search** for current events and **General search** for other public sources. In **Draft** chat try “Find today's AI news”. With **Page reading** enabled, follow up with “Read the second result”. The agent can also combine web evidence with your indexed documents.
 - Use **Website mapping** to list up to ten links or **Website crawling** to read up to three pages. Include a direct public HTTPS URL without a query or fragment. **Web research** uses Context.dev Answers or Firecrawl Agent for an explicit research request.
+- Use **Company lookup** (Context.dev) with a website domain, for example “What does example.com do?”. It returns the description, industry, size and links in the reply. Each lookup costs 10 Context.dev credits at the time of writing and counts as one web call.
 - The selected provider receives search terms or URLs and handles its own network requests. AskBase checks public addresses and robots rules for direct page reads and starting URLs. Enabled website lists filter results. Context.dev news supports up to three allowed websites. For today’s news, AskBase requests matches from the last 24 hours ranked by relevance.
 
-Each integration remembers its own switches and limits when you switch providers. Only the saved active selection can run. General search, news and research can each return 1–5 results. Mapping allows 1–10 links and crawling allows 1–3 pages at a link depth of 1 or 2. Firecrawl research also has a per-request credit cap of 1–50, initially 50. Reducing it may stop a job before completion.
+**Tools** shows each connected app as one row with the number of tools that are on. Select it to open its page, where each tool has its own switch. Each web tool is served by one app at a time: turning it on in one app replaces the other for that tool only, and the row says so first. **Turn on the usual tools** in the menu on that page turns on the ones it served last, or search and page reading for a new app. Each app keeps its own limits. General search, news and research can each return 1–5 results. Mapping allows 1–10 links and crawling allows 1–3 pages at a link depth of 1 or 2. Firecrawl research also has a per-request credit cap of 1–50, initially 50. Reducing it may stop a job before completion.
 
-Each turn allows four tool calls overall, including up to three web calls by default. Only web operations count toward the web limit. AskBase checks the entire group of parallel calls before starting any of them. Set **Web calls per turn** from one to four. A turn can include one crawl or research request, which can cost several credits. Web tools follow these settings in workspace Draft chat; a version uses only the web capabilities and call limit it froze, and evaluations never use them. **Activity settings** controls who sees tool activity in chat and in Conversations.
+Each turn allows four tool calls overall (eight while Monid is on), including up to three web calls by default. Only web operations count toward the web limit. AskBase checks the entire group of parallel calls before starting any of them. Set **Web calls per turn** from one to four. A turn can include one crawl or research request, which can cost several credits. Web tools follow these settings in workspace Draft chat; a version uses only the web capabilities and call limit it froze, and evaluations never use them. **Activity settings** controls who sees tool activity in chat and in Conversations.
 
-Use **Configure** in the Web search row menu to open its page and change providers or capabilities. **Save changes** updates the agent’s instructions and available actions for the next Draft message, even in an existing conversation. **Remove** disables all web capabilities and keeps the connection. Changing a key or its website settings clears that provider’s assignments until you test it and select its tools again.
+Use the search box on **Tools** or on an app's page to find a tool by name. An app's page also has its request limits, a test, model instructions and **Manage connection**. Changes apply to the next Draft message, even in an existing conversation. Draft chat can use every tool that is on. Turning off **Page reading** asks first, because single-page imports use it too. Changing a key or its website settings turns off that app's tools until you test it and select them again.
 
 To keep a page, choose **Knowledge → Add source → Web pages** and opt into the provider for a single page. Publish the indexed draft when ready. The default website reader works without an integration.
 
@@ -270,9 +373,10 @@ To keep a page, choose **Knowledge → Add source → Web pages** and opt into t
 | --- | --- |
 | React, TypeScript, and Vite interface | [`frontend/src`](../frontend/src) |
 | FastAPI routers, controllers, and services | [`backend/app`](../backend/app) |
-| LangGraph retrieval and generation | [`RagService`](../backend/app/services/rag_service.py) |
+| LangGraph retrieval and generation | [`AgentService`](../backend/app/services/agent_service.py) |
 | Per-turn authorization, prompts and limits | [Tool registry](../backend/app/tools/registry.py) |
 | Tool definitions and shared evidence | [Tool runtime](../backend/app/tools/runtime.py) |
+| Apps with their own tools | [Twenty](../backend/app/tools/apps/twenty.py) and [Monid](../backend/app/tools/monid.py) |
 | Custom APIs | [Remote tools](../backend/app/tools/remote.py), [API request template](../backend/app/tools/api_request.py) and [HTTPS transport](../backend/app/tools/outbound.py) |
 | AgentDock event contract | [Event mapper](../backend/app/agent_events/wire.py) |
 | Celery job execution | [`backend/app/workers`](../backend/app/workers) |
@@ -309,7 +413,7 @@ OpenAI services. Existing browser chat and `/api/v1/responses` retain their own 
 
 ## Configuration and storage
 
-- `CHAT_CONCURRENCY` defaults to 16 simultaneous browser turns. Excess turns receive a busy response. `WORKER_CONCURRENCY` defaults to 4 background threads. Jobs within an organization run one at a time. `WEB_RATE_LIMIT` defaults to 20 web attempts per organization per minute.
+- `CHAT_CONCURRENCY` defaults to 16 simultaneous browser turns. Excess turns receive a busy response. `VOICE_CONCURRENCY` defaults to 16 simultaneous phone call turns, and one Vapi channel uses at most half. `WORKER_CONCURRENCY` defaults to 4 background threads. Jobs within an organization run one at a time. `WEB_RATE_LIMIT` defaults to 20 web attempts per organization per minute.
 - `.env.example` lists the environment settings. `VERSION_RETENTION` (default 5) is how many of the newest versions are kept; any version a channel serves or an evaluation is using is always kept. The default embedding model is `openai/text-embedding-3-small`; each organization can choose another supported one in Settings. Every organization's vectors live in Qdrant collections named `org_<id>_...`.
 - The launchers generate `ASKBASE_DB_PASSWORD` once in the private root `.env`. Keep it with your volumes. PostgreSQL 17 stores the application data in `postgres_data`. The API and worker use the `askbase` role and database. Local development connects on `127.0.0.1:5433` by default. Containers use `postgres:5432`.
 - Both launchers run `alembic upgrade head` before starting AskBase. The initial PostgreSQL schema starts empty. Any previous SQLite files stay untouched. Create a new owner and enter your provider key again.
@@ -366,6 +470,25 @@ npm --prefix frontend ci
 Vite serves [the app](http://127.0.0.1:5173). FastAPI serves [API docs](http://127.0.0.1:8000/docs).
 Ctrl+C stops local processes and leaves PostgreSQL, Redis and Qdrant running.
 
+### Trace answers in Langfuse
+
+Connect your own [Langfuse](https://langfuse.com) project to follow each answer through its model and tool calls.
+
+1. In Langfuse, open the project's settings and create API keys.
+2. In AskBase, open **Settings → Observability**. Choose **Langfuse Cloud** and your region, or **Self-hosted** and the base URL.
+3. Paste the **Public key** and **Secret key** and choose **Connect**. AskBase checks them before it saves anything.
+4. Ask something in Chat, then open **Traces** in Langfuse. The answer is there within a few seconds.
+
+A trace shows the steps, times, models, token counts, tool names, channel, version and outcome. **Include message content** adds
+the text: questions, replies, instructions, passages, tool results and email senders' names and addresses. It starts switched off.
+Text you send stays in Langfuse until you delete it there, also after AskBase's history period ends or you disconnect.
+
+If the badge says **Needs attention**, the card says why. Answers go on without Langfuse, and traces it missed are not sent again.
+
+A self-hosted server needs Langfuse 3.63.0 or later. If it uses HTTP, another port or a private address, first add its origin to
+`ASKBASE_LANGFUSE_ORIGINS` in `.env`, for example `http://langfuse:3000`, and run `./setup.sh restart`. The API and the worker must both
+be able to reach it. Inside Docker, `localhost` is the container itself.
+
 ## Recover a failed request
 
 A model key error leaves your session active. An administrator can check the
@@ -373,6 +496,12 @@ connection in Settings. Check Jobs for upload or evaluation progress and the
 saved conversation for a chat result before retrying a timeout. The provider
 may have processed the request and charged for it. Test a connection again
 only when you are ready to make another request.
+
+Slack, Gmail and Telegram messages recover on their own. If the worker stops while
+it answers one, it continues after a restart from the last finished step and sends
+one reply. After two interrupted attempts the message is marked failed. If a tool
+was changing something when the worker stopped, AskBase does not send the change
+again. The reply says it may have been made, so check the other service first.
 
 ## Run the checks
 
@@ -391,6 +520,9 @@ npm --prefix frontend run build
 ```
 
 Set `TEST_WORKER_REDIS_URL` to a separate disposable broker for the Celery process test. To run paid web checks, supply dedicated `FIRECRAWL_API_KEY` and `CONTEXTDEV_API_KEY` environment variables and run `ASKBASE_TEST_LIVE_WEB=1 backend/.venv/bin/python -m pytest backend/tests/test_live_web.py`. These twelve checks include crawls and research and can spend credits.
+
+To check traces in a real Langfuse project, set `LANGFUSE_TEST_URL`, `LANGFUSE_TEST_PUBLIC_KEY` and `LANGFUSE_TEST_SECRET_KEY` to an empty test project in
+your own shell and run `ASKBASE_TEST_LIVE_LANGFUSE=1 backend/.venv/bin/python -m pytest backend/tests/test_answer_tracing.py -k live`. The model is scripted, so it costs no model credits.
 
 ### Workspace browser tests
 
@@ -417,8 +549,8 @@ switch, or `E1-D` for empty and populated activity.
 For Knowledge select `E2-A` for uploads, jobs and filters, `E2-B` for the saved page reader, `E2-C` for Draft
 retrieval, or `E2-D` for organization isolation. For Channels and Tools select `E3-A` for answer settings,
 `E3-B` for tool switches and racing turns, `E3-C` for web and connector setup, `E3-D` for roles and key scope,
-`E3-E` for Slack or `E3-F` for Gmail. Choose `E3-G` to publish a Custom API write, rotate credentials, save a
-read-only version and check channel pins, filters and organization isolation. Choose `E3-H` for Slack and Gmail
+`E3-E` for Slack, `E3-F` for Gmail, `E3-I` for Telegram, `E3-J` for Monid, `E3-K` for Langfuse, `E3-L` for API keys or `E3-M` for Vapi. Choose `E3-G` to publish a Custom API write, rotate credentials, save a
+read-only version and check channel pins, filters and organization isolation. Choose `E3-H` for Slack, Gmail and Telegram
 delivery through the worker and the Conversations page. These journeys use local fakes for external services.
 Use `E4-A` for a first turn without files, `E4-B` for the inspector and activity
 settings, `E4-C` for cancellation and disconnects, and `E4-D` for Draft versus

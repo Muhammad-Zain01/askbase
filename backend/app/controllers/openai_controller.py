@@ -8,18 +8,16 @@ from uuid import UUID
 
 from fastapi.responses import StreamingResponse
 
-from app.agent_events.openai_wire import Answer, Output, RequestBody
+from app.agent_events.openai_wire import HEADERS, Answer, Output, RequestBody
 from app.agent_events.stream import ChatPool
 from app.agent_events.wire import Events
 from app.controllers.conversation_controller import ConversationController
 from app.controllers.visitor_controller import VisitorController
 from app.core.errors import ServiceError
-from app.core.security import digest_of
 from app.schemas.assistant import VisitorQuestion
 from app.schemas.rag import ChatRequest
 
 Turn = Callable[[Events], Answer]
-HEADERS = {"Cache-Control": "no-store, no-transform", "X-Accel-Buffering": "no"}
 
 
 @dataclass(frozen=True)
@@ -29,7 +27,9 @@ class OpenAIController:
     public: bool
 
     @classmethod
-    def visitor(cls, controller: VisitorController, org_id: str, channel_id: str, caller: str, *, keyed: bool = True):
+    def visitor(cls, controller: VisitorController, org_id: str, channel_id: str, *,
+                caller: str = "", key_id: str | None = None):
+        """A browser is limited by its address, `caller`, and a program by its key."""
         assistant, _, _ = controller.service.open(org_id, channel_id)
 
         def prepare(body: RequestBody, identifier: str, previous: str | None) -> Turn:
@@ -37,12 +37,13 @@ class OpenAIController:
                 raise ServiceError(400, "Select the askbase model.")
             if previous:
                 controller.service.history.require_parent(org_id, channel_id, previous, assistant["history_retention_days"])
-            if keyed:
-                controller.limiter.hit("key", digest_of(caller))
+            if key_id:
+                controller.limiter.hit("key", key_id)
             else:
                 controller.limiter.hit(f"visitor:{channel_id}", caller)
             question = VisitorQuestion(question=body.question, previous_exchange_id=previous)
-            return lambda events: controller.service.answer(org_id, channel_id, question, events, response_id=identifier)
+            return lambda events: controller.service.answer(org_id, channel_id, question, events,
+                                                            response_id=identifier, key_id=key_id)
 
         return cls(controller.pool, prepare, True)
 

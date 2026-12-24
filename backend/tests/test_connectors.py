@@ -3,7 +3,7 @@ from unittest.mock import patch
 
 import httpx
 from api_fixture import KEY, TOKEN, FakeApi
-from app.services.rag_service import CHANGE_UNCONFIRMED
+from app.services.agent_service import CHANGE_UNCONFIRMED
 from support import AppTestCase, call, chat_frames, chat_result, final
 from tool_adapters import day_tool
 
@@ -104,9 +104,9 @@ class ConnectorTests(ConnectorCase):
         assert len(self.sent) == 1
         batch = call(name, code="A")
         batch["tool_calls"] = [call(name, value, code=value)["tool_calls"][0] for value in "ABC"]
-        self.provider.scripts["Orders A B C"] = [batch]
+        self.provider.scripts["Orders A B C"] = [batch, None, None, final("Send two at a time.", [], "conversation")]
         answer = chat_result(self.client.post(self.base + "/chat", json={"question": "Orders A B C"}))
-        assert answer["status"] == "no_answer" and len(self.sent) == 1
+        assert answer["answer"] == "Send two at a time." and len(self.sent) == 1
 
     def test_custom_api_filters_preview_and_evidence(self):
         result = self.connect(
@@ -157,31 +157,31 @@ class ConnectorTests(ConnectorCase):
         assert switch("test.days", False) == 204
         chat_result(self.client.post(self.base + "/chat", json={"question": "Hi"}))
         assert not self.provider.requests[-1][1].get("tools")
-        rag = self.services.rag
+        agent = self.services.agent
         target = Target.draft()
         turn = Turn(
             self.org_id,
             target,
-            rag.versions.pipeline(self.org_id, target),
+            agent.versions.pipeline(self.org_id, target),
             None,
             None,
-            rag.retrieval,
+            agent.retrieval,
             evaluation=True,
         )
-        assert list(ToolRegistry(turn, rag.tools, "").operations) == ["retrieve_knowledge"]
+        assert list(ToolRegistry(turn, agent.tools, "").operations) == ["retrieve_knowledge"]
 
     def test_production_registers_no_python_tools_and_ignores_a_stored_switch_for_a_removed_one(self):
         from app.core.target import Target
         from app.tools.registry import ToolRegistry
         from app.tools.runtime import Turn
 
-        self.services.rag.tools.repository.switch(self.org_id, "dates.difference", True)
+        self.services.agent.tools.repository.switch(self.org_id, "dates.difference", True)
         assert self.client.get(self.path).json()["python_tools"] == []
         target = Target.draft()
-        rag = self.services.rag
-        turn = Turn(self.org_id, target, rag.versions.pipeline(self.org_id, target), None, None,
-                    rag.retrieval, user_id=self.client.get("/api/v1/auth/me").json()["id"])
-        assert list(ToolRegistry(turn, rag.tools, "").operations) == ["retrieve_knowledge"]
+        agent = self.services.agent
+        turn = Turn(self.org_id, target, agent.versions.pipeline(self.org_id, target), None, None,
+                    agent.retrieval, user_id=self.client.get("/api/v1/auth/me").json()["id"])
+        assert list(ToolRegistry(turn, agent.tools, "").operations) == ["retrieve_knowledge"]
         chat_result(self.client.post(self.base + "/chat", json={"question": "Hi"}))
         request = self.provider.requests[-1][1]
         assert {tool["function"]["name"] for tool in request["tools"]} == {"retrieve_knowledge"}
@@ -197,18 +197,18 @@ class ConnectorTests(ConnectorCase):
         item = self.connect()["connector"]
         assert self.toggle(item).status_code == 204
         user_id = self.client.get("/api/v1/auth/me").json()["id"]
-        rag = self.services.rag
+        agent = self.services.agent
         target = Target.draft()
         turn = Turn(
             self.org_id,
             target,
-            rag.versions.pipeline(self.org_id, target),
+            agent.versions.pipeline(self.org_id, target),
             None,
             None,
-            rag.retrieval,
+            agent.retrieval,
             user_id=user_id,
         )
-        bound = ToolRegistry(turn, rag.tools, "")
+        bound = ToolRegistry(turn, agent.tools, "")
         assert self.toggle(item, False).status_code == 204
         with self.assertRaises(ServiceError):
             bound.prepare([{"name": item["tools"][0]["model_name"], "args": {"number": 2}}])
@@ -218,7 +218,7 @@ class ConnectorTests(ConnectorCase):
         assert self.client.post("/api/v1/auth/login", json=account).status_code == 200
         assert self.toggle(item).status_code == 403
         assert self.client.delete(self.path + "/connectors/" + item["id"]).status_code == 403
-        assert self.client.patch(self.path + "/switch", json={"name": "web", "enabled": False}).status_code == 403
+        assert self.client.patch(self.path + "/switch", json={"name": "knowledge", "enabled": False}).status_code == 403
 
     def test_destination_and_body_limits_no_plaintext_or_failed_saves(self):
         from app.services.website_crawler import public_addresses

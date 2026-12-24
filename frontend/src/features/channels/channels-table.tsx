@@ -9,6 +9,7 @@ import {Switch} from '@/ui/switch';
 import {Table, TableBody, TableCell, TableHead, TableHeaderCell, TableRow} from '@/ui/table';
 import {Tooltip} from '@/ui/tooltip';
 import {channelPath} from './channel-path';
+import {ChannelIcon} from './channel-icon';
 import {CHANNEL_TYPES, channelStatus, channelVersion} from './status';
 
 /**
@@ -42,16 +43,14 @@ export function ChannelsTable({channels, search, pending, onToggle, onChangeVers
       <TableBody>
         {channels.map((channel) => {
           const {name} = channel;
-          const {label, icon: Icon} = CHANNEL_TYPES[channel.kind];
+          const {label} = CHANNEL_TYPES[channel.kind];
           const status = channelStatus(channel);
           const badge = <Badge dot tone={status.tone}>{status.label}</Badge>;
           return (
             <TableRow key={channel.id} className="[&>td]:py-1">
               <TableCell className="max-w-0 @2xl:w-[30%]">
                 <div className="flex min-w-0 items-center gap-2.5">
-                  <span className="grid size-7 shrink-0 place-items-center rounded-md bg-primary/8 text-primary [&_svg]:size-4" aria-hidden>
-                    <Icon />
-                  </span>
+                  <ChannelIcon kind={channel.kind} size="sm" />
                   <div className="min-w-0">
                     <Link to={channelPath(channel.id)} state={{search}} className="focus-ring block truncate rounded-sm font-medium hover:underline" title={name}>
                       {name}

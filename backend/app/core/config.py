@@ -5,6 +5,8 @@ from pathlib import Path
 from dotenv import load_dotenv
 from sqlalchemy import URL
 
+from app.schemas.observability import exact_origin
+
 
 # The embedding models an organization can choose, with the length of the vectors each one returns. The draft
 # collection is created with that length, so a model can only be used with the dimension listed here.
@@ -32,6 +34,8 @@ class Settings:
     web_rate_limit: int = 20
     worker_concurrency: int = 4
     chat_concurrency: int = 16
+    # Phone calls have their own slots, so a busy line cannot block web chat. One channel uses at most half of them.
+    voice_concurrency: int = 16
     # How many days visitor questions and answers are kept, for a new organization.
     history_retention_days: int = 90
     frontend_dir: Path = Path(__file__).resolve().parents[3] / "frontend" / "dist"
@@ -43,6 +47,10 @@ class Settings:
     login_rate_limit: int = 10
     # Days the sign-in audit trail is kept.
     sign_in_audit_days: int = 90
+    # Ask GitHub once a day for a newer release. Off unless the environment is read, so tests never call out.
+    update_check: bool = False
+    # Langfuse servers the operator approved. They may use HTTP, a custom port or a private address.
+    langfuse_origins: frozenset[str] = frozenset()
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -55,6 +63,16 @@ class Settings:
             if not value.isascii() or not value.isdigit() or int(value) < 1:
                 raise ValueError(f"{name} must be a positive integer.")
             return int(value)
+
+        update_check = (os.getenv("ASKBASE_UPDATE_CHECK") or "on").strip().lower()
+        if update_check not in ("on", "off"):
+            raise ValueError("ASKBASE_UPDATE_CHECK must be on or off.")
+
+        try:
+            langfuse_origins = frozenset(
+                exact_origin(item) for item in os.getenv("ASKBASE_LANGFUSE_ORIGINS", "").split(",") if item.strip())
+        except ValueError:
+            raise ValueError("ASKBASE_LANGFUSE_ORIGINS must list origins such as http://langfuse:3000, separated by commas.") from None
 
         database_url = os.getenv("DATABASE_URL")
         if not database_url:
@@ -74,11 +92,14 @@ class Settings:
             web_rate_limit=positive_int("WEB_RATE_LIMIT", cls.web_rate_limit),
             worker_concurrency=positive_int("WORKER_CONCURRENCY", cls.worker_concurrency),
             chat_concurrency=positive_int("CHAT_CONCURRENCY", cls.chat_concurrency),
+            voice_concurrency=positive_int("VOICE_CONCURRENCY", cls.voice_concurrency),
             visitor_rate_limit=positive_int("VISITOR_RATE_LIMIT", cls.visitor_rate_limit),
             history_retention_days=positive_int("HISTORY_RETENTION_DAYS", cls.history_retention_days),
             session_days=positive_int("SESSION_DAYS", cls.session_days),
             login_rate_limit=positive_int("LOGIN_RATE_LIMIT", cls.login_rate_limit),
             sign_in_audit_days=positive_int("SIGN_IN_AUDIT_DAYS", cls.sign_in_audit_days),
+            update_check=update_check == "on",
+            langfuse_origins=langfuse_origins,
             data_dir=Path(os.getenv("DATA_DIR") or cls.data_dir).resolve(),
             public_url=os.getenv("ASKBASE_PUBLIC_URL", "").strip().rstrip("/"),
         )

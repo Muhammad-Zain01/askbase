@@ -11,7 +11,7 @@ export function UserMessage({content, label = 'Your question', meta}: {content: 
   return (
     <article aria-label={label} className="animate-rise flex flex-col items-end gap-1">
       {meta}
-      <p className="max-w-[80%] whitespace-pre-wrap wrap-anywhere rounded-lg border border-border bg-fg/[0.04] px-3 py-2 text-sm">{content}</p>
+      <p className="max-w-[min(80%,42rem)] whitespace-pre-wrap wrap-anywhere rounded-lg border border-border bg-fg/[0.04] px-3 py-2 text-sm">{content}</p>
     </article>
   );
 }
@@ -32,7 +32,7 @@ export function AssistantMessage({label = 'Answer', name, meta, children, action
   return (
     <article aria-label={label} className="animate-rise group min-w-0">
       <AssistantHeader name={name} meta={meta} />
-      <div className="min-w-0 text-sm">{children}</div>
+      <div className="min-w-0 max-w-3xl text-sm">{children}</div>
       {actions ? <div className="mt-1.5 -ml-1.5 flex items-center flex-wrap gap-0.5">{actions}</div> : null}
     </article>
   );

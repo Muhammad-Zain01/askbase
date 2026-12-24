@@ -4,6 +4,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Protocol, runtime_checkable
 
+from app.core.errors import ServiceError
+
 
 @dataclass(frozen=True, slots=True)
 class Inbound:
@@ -20,10 +22,13 @@ class Inbound:
     # What the reply needs besides the thread key (email: recipient and their name, subject and message ids). Stored with
     # the delivery.
     reply: dict | None = None
-    # A mailbox channel's position once this message is handled, so a check that stops midway resumes after it.
+    # A polled channel's position once this message is handled, so a check that stops midway resumes after it.
     cursor: dict | None = None
     # The addresses an email was written to (To, then Cc), lowercased. Empty for other channels.
     recipients: tuple[str, ...] = ()
+    # The sender's public name on the channel (Telegram's `@username`), lowercased. Only the allow list reads it: it can
+    # change hands, so `sender` is what history keeps.
+    handle: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -32,6 +37,11 @@ class Webhook:
 
     challenge: str | None = None
     message: Inbound | None = None
+
+
+class ReplyRefused(ServiceError):
+    """The provider refused this one reply, for example to a person who blocked the bot. The connection itself works, so
+    the channel does not need attention."""
 
 
 class ChannelAdapter(Protocol):
@@ -55,10 +65,18 @@ class WebhookAdapter(ChannelAdapter, Protocol):
 
 
 @runtime_checkable
-class MailboxAdapter(ChannelAdapter, Protocol):
+class TypingAdapter(ChannelAdapter, Protocol):
+    """A channel that can show the person that a reply is being written."""
+
+    def typing(self, credentials: dict, thread_key: str) -> None:
+        """Shows it for a few seconds, or until the reply arrives."""
+
+
+@runtime_checkable
+class PolledAdapter(ChannelAdapter, Protocol):
     """A channel AskBase checks for new messages, so it needs no public address."""
 
     def fetch(self, credentials: dict, cursor: dict | None) -> tuple[list[Inbound], dict]:
-        """The messages that arrived after `cursor`, oldest first, and the cursor to continue from. Without a cursor,
-        or when the mailbox was rebuilt, it returns nothing and a cursor at its current end, so older mail is never
-        answered. Raises `ServiceError` with application-owned text and leaves the mailbox unchanged."""
+        """The messages that arrived after `cursor`, oldest first, and the cursor to continue from: the same one while
+        nothing arrived. Without a cursor, or when a mailbox was rebuilt, it returns nothing and a cursor at the
+        current end, so older messages are never answered. Raises `ServiceError` with application-owned text."""

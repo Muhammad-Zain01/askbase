@@ -10,7 +10,7 @@ function draftHint(tools: ToolCatalog | undefined, ready: boolean | undefined) {
   if (!tools) return 'Say hello or ask what this assistant can do.';
   const other = tools.python_tools.some(item => item.enabled)
     || tools.connectors.some(item => item.tools.some(operation => operation.enabled))
-    || (tools.web_enabled && activeCapabilities(tools).length > 0);
+    || activeCapabilities(tools).length > 0;
   if (!tools.knowledge_enabled && !other) return 'All tools are off. You can still chat. Enable a tool to check facts.';
   if (tools.knowledge_enabled && ready) return 'Ask about your indexed knowledge or find out what this assistant can do.';
   if (other) return 'Try an enabled tool or ask what this assistant can do. No files are required.';

@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict');
 const checkDrawer = require('./drawer.cjs');
+const checkModal = require('./modal.cjs');
 
 module.exports = async function tools({page, origin, org, journey, press, visible, checkLayout, failures}) {
   const dialog = page.getByRole('dialog');
@@ -16,13 +17,17 @@ module.exports = async function tools({page, origin, org, journey, press, visibl
     await page.getByRole('option', {name: option}).press('Enter');
   };
 
-  async function centered(title) {
+  async function fillsPanel(title) {
     const heading = page.getByRole('heading', {name: title, exact: true}).first();
     await heading.waitFor();
-    assert.ok(await heading.evaluate(el => {
+    // Settings keeps its other tabs mounted, so measure a card people can see.
+    const card = page.locator('main .rounded-lg.border').filter({visible: true}).first();
+    await card.waitFor();
+    assert.ok(await card.evaluate(el => {
       const main = el.closest('main').getBoundingClientRect();
-      const frame = el.closest('.max-w-3xl').getBoundingClientRect();
-      return Math.abs((frame.left - main.left) - (main.right - frame.right)) < 3;
+      const box = el.getBoundingClientRect();
+      const gutter = innerWidth < 640 ? 16 : 32;
+      return Math.abs(box.left - main.left - gutter) < 2 && Math.abs(main.right - box.right - gutter) < 2;
     }));
   }
 
@@ -64,39 +69,44 @@ module.exports = async function tools({page, origin, org, journey, press, visibl
   async function web() {
     await press(page, 'Add tool');
     await checkDrawer(page);
-    await dialog.getByRole('button', {name: /Web search/}).press('Enter');
-    await page.waitForURL(origin + '/tools/web-search');
-    await choice('Integration', /Firecrawl/);
-    await page.getByPlaceholder('Enter API key').fill('fixture-web');
-    await page.getByRole('switch', {name: 'Allowed websites'}).press('Enter');
-    await page.getByLabel('Website 1', {exact: true}).fill('https://example.org');
-    await press(page, 'Save connection');
-    await visible(page, 'Needs test');
-    await press(page, 'Test connection');
-    await press(page, 'Continue to capabilities');
+    await dialog.getByRole('button', {name: /^Firecrawl/}).press('Enter');
+    await dialog.getByPlaceholder('Enter API key').fill('fixture-web');
+    await dialog.getByRole('switch', {name: 'Allowed websites'}).press('Enter');
+    await dialog.getByLabel('Website 1', {exact: true}).fill('https://example.org');
+    await press(dialog, 'Save connection');
+    await press(dialog, 'Test connection');
+    await dialog.getByRole('link', {name: /Choose its tools/}).press('Enter');
+    await page.waitForURL(origin + '/tools/apps/firecrawl');
+    const reader = control('Firecrawl Page reading');
+    assert.equal(await reader.getAttribute('aria-checked'), 'false');
     const added = page.waitForResponse(r => r.url() === endpoint && r.request().method() === 'PATCH');
-    await press(page, 'Add web search');
+    await reader.press('Enter');
     assert.equal((await added).status(), 204);
-    assert.equal((await catalog()).scraper, 'firecrawl');
-    await press(page, 'Edit connection');
+    const active = await catalog();
+    assert.equal(active.scraper, 'firecrawl');
+    assert.equal(active.search_web, null);
+    await press(page, 'Manage connection');
     await choice('Test capability', 'General search');
-    await page.getByLabel('Test query').fill('synthetic query');
+    await dialog.getByLabel('Test query').fill('synthetic query');
     const failure = page.waitForResponse(r => r.url().endsWith('/firecrawl/test'));
-    await press(page, 'Test connection');
+    await press(dialog, 'Test connection');
     assert.equal((await failure).status(), 422);
     await visible(page, 'No usable results. Try a different input or check allowed websites.');
     assert.deepEqual(failures.splice(0), ['console HTTP 422']);
     assert.equal((await catalog()).scraper, 'firecrawl');
     await page.goto(origin + '/tools');
-    await control('Web search').waitFor();
-    await row('Web search');
-    await page.getByRole('menuitem', {name: 'Remove'}).press('Enter');
+    await page.getByRole('listitem').filter({hasText: 'Firecrawl'}).getByText('1 of 6 on').waitFor();
+    await page.getByRole('link', {name: 'Firecrawl', exact: true}).press('Enter');
+    await page.waitForURL(origin + '/tools/apps/firecrawl');
+    await row('Firecrawl');
+    await page.getByRole('menuitem', {name: 'Turn off all its tools'}).press('Enter');
     const removed = page.waitForResponse(r => r.url() === endpoint && r.request().method() === 'PATCH');
-    await checkDrawer(page);
-    await press(dialog, 'Remove tool');
+    await checkModal(page);
+    await press(dialog, 'Turn off');
     assert.equal((await removed).status(), 204);
     await dialog.waitFor({state: 'hidden'});
-    await control('Web search').waitFor({state: 'hidden'});
+    await page.goto(origin + '/tools');
+    await page.getByRole('listitem').filter({hasText: 'Firecrawl'}).getByText('0 of 6 on').waitFor();
     const after = await catalog();
     const saved = after.integrations.find(item => item.id === 'firecrawl');
     assert.equal(after.scraper, null);
@@ -152,14 +162,24 @@ module.exports = async function tools({page, origin, org, journey, press, visibl
     await press(dialog, 'Save changes');
     await dialog.waitFor({state: 'hidden'});
     await page.goto(origin + '/evaluations/settings');
-    await centered('Evaluation defaults');
+    await fillsPanel('Evaluation defaults');
     await page.goto(origin + '/settings#integrations');
-    await centered('Settings');
-    for (const label of ['Connect custom API']) {
-      await press(page, label);
+    await fillsPanel('Settings');
+    await page.getByRole('button', {name: 'Connect Firecrawl'}).waitFor();
+    assert.equal(await page.getByRole('button', {name: /custom API/i}).count(), 0);
+    await press(page, 'Connect Firecrawl');
+    await checkDrawer(page);
+    await dialog.getByPlaceholder('Enter API key').waitFor();
+    assert.equal(await dialog.getByRole('link', {name: 'Firecrawl dashboard'}).getAttribute('href'), 'https://www.firecrawl.dev/app/api-keys');
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({state: 'hidden'});
+    await page.goto(origin + '/tools');
+    {
+      await press(page, 'Add tool');
+      await press(dialog, /^Custom API/);
       await checkDrawer(page);
       await dialog.getByLabel('Connection name').fill('Unsaved');
-      if (label === 'Connect custom API') {
+      {
         await press(dialog, 'Continue');
         await dialog.getByLabel('Endpoint URL').fill('https://orders.example.org/');
         await press(dialog, 'Continue');
@@ -179,13 +199,9 @@ module.exports = async function tools({page, origin, org, journey, press, visibl
         await remove.press('Enter');
         assert.equal(await test.count(), 0);
       }
-      await press(dialog, 'Cancel');
+      await page.keyboard.press('Escape');
       await dialog.waitFor({state: 'hidden'});
     }
-    await page.getByRole('link', {name: 'Connect Firecrawl'}).click();
-    await page.getByPlaceholder('Enter API key').waitFor();
-    await centered('Web search');
-    assert.equal(await page.getByRole('link', {name: 'Firecrawl dashboard'}).getAttribute('href'), 'https://www.firecrawl.dev/app/api-keys');
     await page.goto(origin + '/tools');
     await web();
     await customApi();

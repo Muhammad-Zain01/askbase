@@ -13,10 +13,9 @@ export const SheetClose = DialogPrimitive.Close;
  * fixed header, a scrolling body and, with `footer`, a fixed row of actions. `bodyClassName` styles the scrolling body
  * (pass 'p-0' when the content brings its own padding).
  */
-export function SheetContent({title, description, descriptionInBody, actions, footer, closeDisabled, children, className, bodyClassName, onCloseAutoFocus}: {
+export function SheetContent({title, description, actions, footer, closeDisabled, children, className, bodyClassName, onCloseAutoFocus}: {
   title: ReactNode;
   description?: ReactNode;
-  descriptionInBody?: boolean;
   actions?: ReactNode;
   footer?: ReactNode;
   closeDisabled?: boolean;
@@ -36,11 +35,9 @@ export function SheetContent({title, description, descriptionInBody, actions, fo
         <div className="flex max-h-[45dvh] shrink-0 items-start justify-between gap-4 overflow-y-auto border-b border-border px-(--pad) py-4">
           <div className="min-w-0">
             <DialogPrimitive.Title className="break-words font-heading text-base font-semibold tracking-tight">{title}</DialogPrimitive.Title>
-            {!descriptionInBody && (
-              <DialogPrimitive.Description className={description ? 'mt-0.5 break-words text-xs text-muted' : 'sr-only'}>
-                {description ?? 'Details'}
-              </DialogPrimitive.Description>
-            )}
+            <DialogPrimitive.Description className={description ? 'mt-0.5 break-words text-xs text-muted' : 'sr-only'}>
+              {description ?? 'Details'}
+            </DialogPrimitive.Description>
           </div>
           <div className="flex shrink-0 items-center gap-1">
             {actions}
@@ -50,7 +47,6 @@ export function SheetContent({title, description, descriptionInBody, actions, fo
           </div>
         </div>
         <div className={cn('min-h-0 flex-1 overflow-y-auto p-(--pad)', bodyClassName)}>
-          {descriptionInBody && <DialogPrimitive.Description className="break-words text-sm">{description}</DialogPrimitive.Description>}
           {children}
         </div>
         {footer ? <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-border bg-surface-alt px-(--pad) py-3.5">{footer}</div> : null}

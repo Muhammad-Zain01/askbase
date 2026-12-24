@@ -4,6 +4,7 @@ import {errorMessage} from '@/lib/api';
 import {useOrgId} from '@/features/organizations/organization-context';
 import {Alert} from '@/ui/alert';
 import {Button} from '@/ui/button';
+import {ConfirmSheet} from '@/ui/confirm-sheet';
 import {Field} from '@/ui/input';
 import {PasswordInput} from '@/ui/password-input';
 import {toast} from '@/ui/toast';
@@ -11,7 +12,7 @@ import {AllowedWebsites} from './allowed-websites';
 import {ConnectionTest, type TestState} from './connection-test';
 import {websiteFields, websiteList} from './website-fields';
 
-/** A web provider's connection: key, allowed websites, a test and disconnecting. It lives on the web search page. */
+/** A web provider's connection: key, allowed websites, a test and disconnecting. */
 export function ConnectionEditor({item, reload, close, onBusy}: {
   item: Integration;
   reload: () => void;
@@ -38,7 +39,6 @@ export function ConnectionEditor({item, reload, close, onBusy}: {
     if (action === 'test') setTest({status: 'testing', started: Date.now()});
     else setPending(action);
     setError('');
-    setConfirm(false);
     try {
       if (action === 'save') {
         await connect(org, item.id, key, {origins, restrict_websites: restricted});
@@ -52,6 +52,7 @@ export function ConnectionEditor({item, reload, close, onBusy}: {
         setTest({status: 'success'});
       } else {
         await disconnect(org, item.id);
+        setConfirm(false);
         close();
         toast('Integration disconnected');
       }
@@ -92,7 +93,6 @@ export function ConnectionEditor({item, reload, close, onBusy}: {
         <>
           <ConnectionTest
             item={item}
-            inline
             edited={edited}
             state={test}
             capability={capability}
@@ -107,16 +107,17 @@ export function ConnectionEditor({item, reload, close, onBusy}: {
               setTest({status: 'idle'});
             }}
             onTest={() => void submit('test')}
+            onLeave={close}
           />
-          <Button variant="ghost" loading={pending === 'disconnect'} disabled={busy} onClick={() => (confirm ? void submit('disconnect') : setConfirm(true))}>
-            {pending === 'disconnect' ? 'Disconnecting…' : confirm ? 'Confirm disconnect and remove key' : 'Disconnect'}
-          </Button>
+          <Button variant="ghost" disabled={busy} onClick={() => { setError(''); setConfirm(true); }}>Disconnect</Button>
+          {confirm && (
+            <ConfirmSheet title={`Disconnect ${item.name}?`} description="This removes the saved key. Draft chat and saved versions stop using its tools."
+              action="Disconnect" busy={pending === 'disconnect'} error={error}
+              onClose={() => { setConfirm(false); setError(''); }} onConfirm={() => void submit('disconnect')} />
+          )}
         </>
       )}
-      {item.verified && !edited && test.status !== 'failed' && (
-        <Button variant="outline" onClick={close}>Continue to capabilities</Button>
-      )}
-      {error ? <Alert tone="danger">{error}</Alert> : null}
+      {error && !confirm ? <Alert tone="danger">{error}</Alert> : null}
     </fieldset>
   );
 }

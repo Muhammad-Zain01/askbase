@@ -23,17 +23,14 @@ class ChannelController:
     def widget_frame(self, channel_id):
         return self.service.widget_frame(channel_id)
 
-    def create_key(self, org_id, channel_id, body):
-        return self.service.create_key(org_id, channel_id, body.name)
-
-    def delete_key(self, org_id, channel_id, key_id):
-        self.service.delete_key(org_id, channel_id, key_id)
-
     def connect_slack(self, org_id, body):
         return self.service.connect_slack(org_id, body)
 
     def connect_gmail(self, org_id, body):
         return self.service.connect_gmail(org_id, body)
+
+    def connect_telegram(self, org_id, body):
+        return self.service.connect_telegram(org_id, body)
 
     def remove(self, org_id, channel_id):
         self.service.remove(org_id, channel_id)

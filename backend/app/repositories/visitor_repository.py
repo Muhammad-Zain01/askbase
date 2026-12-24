@@ -5,17 +5,20 @@ from sqlalchemy import delete, func, select
 
 from app.core.errors import ServiceError
 
-from app.models.channel import Channel, ChannelDelivery
+from app.models.channel import ApiKey, Channel, ChannelDelivery
 from app.models.visitor import VisitorExchange
 from app.repositories.base import OrgRepository, row, utc_now
 
 
 def named(session, org_id: str, items: list[dict]) -> list[dict]:
-    """Adds the name of each exchange's channel, or None once the channel was removed."""
+    """Adds the names of each exchange's channel and API key, or None once they are gone."""
     ids = {item["channel_id"] for item in items if item["channel_id"]}
     names = {channel_id: name for channel_id, name in session.execute(select(Channel.id, Channel.name).where(
         Channel.org_id == org_id, Channel.id.in_(ids)))} if ids else {}
-    return [{**item, "channel_name": names.get(item["channel_id"])} for item in items]
+    ids = {item["key_id"] for item in items if item.get("key_id")}
+    keys = {key_id: name for key_id, name in session.execute(select(ApiKey.id, ApiKey.name).where(
+        ApiKey.org_id == org_id, ApiKey.id.in_(ids)))} if ids else {}
+    return [{**item, "channel_name": names.get(item["channel_id"]), "key_name": keys.get(item.get("key_id"))} for item in items]
 
 
 def cutoff(days: int) -> str:
@@ -29,11 +32,27 @@ class VisitorRepository(OrgRepository):
             if not parent or parent.channel_id != channel_id or parent.status == "pending" or parent.created_at < cutoff(retention_days):
                 raise ServiceError(400, "The previous response is unavailable.")
 
+    def latest_in_thread(self, org_id: str, channel_id: str, thread: str, retention_days: int) -> str | None:
+        """The newest finished exchange of one phone call. The same call name on another channel is another call."""
+        with self.read() as session:
+            return session.scalar(select(VisitorExchange.id).where(
+                VisitorExchange.org_id == org_id, VisitorExchange.channel_id == channel_id,
+                VisitorExchange.thread_key == thread, VisitorExchange.status != "pending",
+                VisitorExchange.created_at >= cutoff(retention_days),
+            ).order_by(VisitorExchange.created_at.desc(), VisitorExchange.id).limit(1))
+
     def start(self, org_id: str, version: int, question: str, *, previous_exchange_id: str | None,
               retention_days: int, channel_kind: str, channel_id: str,
-              response_id: str | None = None, sender: str | None = None) -> tuple[str, list[dict]]:
-        exchange_id = response_id or uuid4().hex
+              response_id: str | None = None, sender: str | None = None,
+              delivery_id: str | None = None, key_id: str | None = None,
+              thread: str | None = None) -> tuple[str, str, list[dict]]:
+        """The new exchange, its conversation, and the earlier messages it follows."""
+        exchange_id = response_id or delivery_id or uuid4().hex
         with self.write() as session:
+            if delivery_id:
+                # What an attempt cut off by a crash left behind. Its reply was never sent.
+                session.execute(delete(VisitorExchange).where(
+                    VisitorExchange.org_id == org_id, VisitorExchange.id == delivery_id))
             previous = self.find(session, VisitorExchange, org_id, previous_exchange_id) if previous_exchange_id else None
             oldest = cutoff(retention_days)
             history = []
@@ -59,10 +78,11 @@ class VisitorRepository(OrgRepository):
             item = VisitorExchange(id=exchange_id, org_id=org_id, conversation_id=conversation_id,
                                    previous_exchange_id=parent_id, version=version, question=question, answer="",
                                    status="pending", sources=[], steps=[], feedback=None, promoted_case_id=None,
-                                   channel_kind=channel_kind, channel_id=channel_id, sender=sender,
+                                   channel_kind=channel_kind, channel_id=channel_id, sender=sender, key_id=key_id,
+                                   thread_key=thread,
                                    created_at=utc_now())
             session.add(item)
-            return exchange_id, history
+            return exchange_id, conversation_id, history
 
     def finish(self, org_id: str, exchange_id: str, answer: str, status: str, sources: list, steps: list) -> None:
         with self.write() as session:

@@ -9,5 +9,6 @@ export * from './organizations';
 export * from './versions';
 export * from './assistant';
 export * from './channels';
+export * from './keys';
 export * from './visitor';
 export * from './history';

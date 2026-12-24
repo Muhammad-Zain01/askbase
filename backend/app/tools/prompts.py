@@ -1,7 +1,5 @@
 from pathlib import Path
 
-from app.tools.runtime import MAX_CALLS
-
 
 def load(name: str) -> str:
     return (Path(__file__).parent / name).read_text(encoding="utf-8").strip()
@@ -9,7 +7,11 @@ def load(name: str) -> str:
 
 # The base prompt is written in the .md files beside this module.
 KNOWLEDGE_INSTRUCTION = load("knowledge_prompt.md")
-ANSWER_PROMPT = load("answer_prompt.md").replace("{max_calls}", str(MAX_CALLS))
+ANSWER_PROMPT = load("answer_prompt.md")
+PHONE_PROMPT = load("phone_prompt.md")
+
+# How a phone call began. Vapi speaks the greeting, so the conversation does not hold it.
+CALL_OPENING = 'You opened this call by saying: "{greeting}"'
 
 WEB_FORMATTING = (
     "You are replying in a web chat that shows Markdown. Write short paragraphs, put key terms in **bold**, and use a "
@@ -28,13 +30,19 @@ CHANNEL_FORMATTING = {
         "You are replying to an email. Write plain text only: no markdown, headings, tables or links in "
         "markup, and keep the reply short."
     ),
+    "vapi": PHONE_PROMPT,
+    "telegram": (
+        "You are replying in a Telegram chat. Write short plain text only: no markdown, headings or tables. The message "
+        "/start only means the person just opened the chat: greet them, say what you can help with and ask what they need."
+    ),
 }
 
-# The model writes the source list of a Slack or email reply itself, so it cannot be cut out afterwards as `[n]` markers
+# The model writes the source list of a Slack, email or Telegram reply itself, so it cannot be cut out afterwards as `[n]` markers
 # are. The assistant's `show_sources` setting decides which of these the turn reads.
 SOURCE_LIST = {
     "slack": "List each cited source as a footnote line under the reply.",
     "gmail": "List each cited source as a short numbered list under the reply.",
+    "telegram": "List each cited source as a short numbered list under the reply.",
 }
 NO_SOURCE_LIST = (
     "Still cite inline, but never list, name or link the sources under the reply, even if an earlier reply did."

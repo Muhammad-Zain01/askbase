@@ -1,8 +1,10 @@
 import {useState} from 'react';
+import {ApiKeys} from '@/features/keys/api-keys';
 import {useJobs} from '@/features/jobs/jobs-context';
 import {useOrganizations} from '@/features/organizations/organization-context';
 import {OrganizationNameForm} from '@/features/organizations/organization-name-form';
 import {Integrations} from '@/features/settings/integrations';
+import {Observability} from '@/features/settings/observability';
 import {affectsIndex} from '@/features/settings/settings-form';
 import {SettingsFormView} from '@/features/settings/settings-form-view';
 import {useAppSettings} from '@/features/settings/use-app-settings';
@@ -16,36 +18,40 @@ import {SettingsTabs} from '@/features/settings/settings-tabs';
 import {PageHeader} from '../shell/page-header';
 import {ScrollPage} from '../shell/scroll-page';
 
-type Section = 'organization' | 'provider' | 'indexing' | 'integrations';
+type Section = 'organization' | 'provider' | 'indexing' | 'integrations' | 'keys' | 'observability';
 const sections = [
   {value: 'organization', label: 'Organization'},
   {value: 'provider', label: 'Model provider'},
   {value: 'indexing', label: 'Indexing'},
   {value: 'integrations', label: 'Integrations'},
+  {value: 'keys', label: 'API keys'},
+  {value: 'observability', label: 'Observability'},
 ] satisfies {value: Section; label: string}[];
 
 export function SettingsPage() {
   const {current, rename} = useOrganizations();
   return (
     <ScrollPage>
-      <div className="mx-auto max-w-3xl space-y-5">
-        <PageHeader title="Settings" info="Manage preferences and connected services for your organization." />
-        <SettingsTabs id="settings" label="Settings" items={sections}>
-          {(section) => (
-            <>
-              {/* Keep unfinished edits local to their own form when switching tabs. */}
-              <div hidden={section !== 'organization'}>
-                <Card>
-                  <CardHeader title="Organization" info="The name your team sees across AskBase." />
-                  <OrganizationNameForm key={current.name} initialName={current.name} submitLabel="Save" onSubmit={rename} />
-                </Card>
-              </div>
-              <ModelSettings key={current.id} section={section} />
-              {section === 'integrations' && <Integrations />}
-            </>
-          )}
-        </SettingsTabs>
-      </div>
+      <PageHeader title="Settings" info="Manage preferences and connected services for your organization." />
+      <SettingsTabs id="settings" label="Settings" items={sections}>
+        {(section) => (
+          <>
+            {/* Keep unfinished edits local to their own form when switching tabs. */}
+            <div hidden={section !== 'organization'}>
+              <Card>
+                <CardHeader title="Organization" info="The name your team sees across AskBase." />
+                <OrganizationNameForm key={current.name} initialName={current.name} submitLabel="Save" onSubmit={rename} />
+              </Card>
+            </div>
+            <ModelSettings key={current.id} section={section} />
+            {section === 'integrations' && <Integrations />}
+            {section === 'keys' && <ApiKeys key={`keys-${current.id}`} />}
+            <div hidden={section !== 'observability'}>
+              <Observability key={current.id} active={section === 'observability'} />
+            </div>
+          </>
+        )}
+      </SettingsTabs>
     </ScrollPage>
   );
 }

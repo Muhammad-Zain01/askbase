@@ -12,7 +12,7 @@ class Channel(OrgOwned, Base):
     __tablename__ = "channels"
     __table_args__ = (
         UniqueConstraint("org_id", "name", name="uq_channel_org_name"),
-        CheckConstraint("kind IN ('web', 'widget', 'api', 'slack', 'gmail')", name="ck_channel_kind"),
+        CheckConstraint("kind IN ('web', 'widget', 'api', 'slack', 'gmail', 'telegram', 'vapi')", name="ck_channel_kind"),
     )
     id: Mapped[str] = mapped_column(Text, primary_key=True)
     kind: Mapped[str] = mapped_column(Text)
@@ -28,13 +28,13 @@ class Channel(OrgOwned, Base):
     config: Mapped[dict] = mapped_column(JSON)
     # Encrypted JSON for kinds that hold credentials. Never returned.
     secret: Mapped[str | None] = mapped_column(Text)
-    # {"last_error": ..., "last_ok_at": ...}, and for a mailbox channel the cursor {"uidvalidity", "last_uid"}.
+    # {"last_error": ..., "last_ok_at": ...}, and for a polled channel the cursor its adapter reads.
     state: Mapped[dict] = mapped_column(JSON)
     updated_at: Mapped[str] = mapped_column(Text)
 
 
 class ApiKey(OrgOwned, Base):
-    """A key for one API channel. Only the digest is stored: the key itself is shown once, when created. Removing the
+    """A key for one API or Vapi channel. Only the digest is stored: the key itself is shown once, when created. Removing the
     channel removes its keys."""
 
     __tablename__ = "api_keys"
@@ -43,8 +43,15 @@ class ApiKey(OrgOwned, Base):
     name: Mapped[str] = mapped_column(Text)
     # The first characters of the key, so a person can tell keys apart.
     prefix: Mapped[str] = mapped_column(Text)
+    # Revoking replaces it, so no lookup can find a revoked key again.
     digest: Mapped[str] = mapped_column(Text, unique=True)
     created_at: Mapped[str] = mapped_column(Text)
+    # Empty for keys made before these were recorded.
+    created_by: Mapped[str | None] = mapped_column(Text, ForeignKey("users.id", ondelete="SET NULL"))
+    # Written at most once every few minutes, so it is a little behind.
+    last_used_at: Mapped[str | None] = mapped_column(Text)
+    revoked_at: Mapped[str | None] = mapped_column(Text)
+    revoked_by: Mapped[str | None] = mapped_column(Text, ForeignKey("users.id", ondelete="SET NULL"))
 
 
 class ChannelDelivery(OrgOwned, Base):
@@ -72,7 +79,22 @@ class ChannelDelivery(OrgOwned, Base):
     question: Mapped[str | None] = mapped_column(Text)
     exchange_id: Mapped[str | None] = mapped_column(Text, ForeignKey("visitor_exchanges.id", ondelete="SET NULL"))
     status: Mapped[str] = mapped_column(Text)
+    # How often a worker started to answer it. A crash allows one more attempt.
+    attempts: Mapped[int] = mapped_column(Integer, server_default="0")
     # An application-owned sentence, never provider text.
     reason: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[str] = mapped_column(Text)
+    updated_at: Mapped[str] = mapped_column(Text)
+
+
+class ToolWrite(OrgOwned, Base):
+    """One change a tool sent while answering a channel message, saved before it left. `started` without an end means
+    nobody knows whether the service made it. The key is a digest: no argument is kept here."""
+
+    __tablename__ = "tool_writes"
+    __table_args__ = (CheckConstraint("status IN ('started', 'done', 'failed')", name="ck_tool_write_status"),)
+    delivery_id: Mapped[str] = mapped_column(Text, ForeignKey("channel_deliveries.id", ondelete="CASCADE"), primary_key=True)
+    key: Mapped[str] = mapped_column(Text, primary_key=True)
+    status: Mapped[str] = mapped_column(Text)
     created_at: Mapped[str] = mapped_column(Text)
     updated_at: Mapped[str] = mapped_column(Text)

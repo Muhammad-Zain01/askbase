@@ -63,7 +63,9 @@ def dashboard_fixture(origin: str, database_url: str, case: str):
         yield
         return
     prepare(origin, database_url, case)
-    with patch("app.services.dashboard_service.utc_now", return_value=NOW):
+    # Opening Dashboard lists the latest conversations, which purges by retention. Keep that on the same fixed clock.
+    with (patch("app.services.dashboard_service.utc_now", return_value=NOW),
+          patch("app.repositories.visitor_repository.cutoff", lambda days: (NOW - days * DAY).isoformat())):
         yield
 
 
@@ -71,8 +73,9 @@ def check_dashboard(engine, case: str) -> None:
     with engine.connect() as db:
         orgs = dict(db.execute(text("select name, id from organizations")).all())
         assert set(orgs) == {"Workspace A", "Workspace B"}
+        # The expired and the abandoned pending exchange of seed_activity are gone once Dashboard has been opened.
         for name, expected in zip(("Workspace A", "Workspace B"),
-                                  {"E1-A": (0, 0), "E1-B": (7, 1), "E1-C": (7, 0), "E1-D": (0, 1000)}[case]):
+                                  {"E1-A": (0, 0), "E1-B": (5, 1), "E1-C": (5, 0), "E1-D": (0, 1000)}[case]):
             count = db.scalar(text("select count(*) from visitor_exchanges where org_id = :org"), {"org": orgs[name]})
             assert count == expected
         if case == "E1-B":

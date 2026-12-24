@@ -3,8 +3,6 @@ import {Card, CardContent, CardHeader} from '@/ui/card';
 import {activityDay, series} from './activity-days';
 import {DailyChart} from './daily-chart';
 
-const timestamp = new Intl.DateTimeFormat('en', {month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'UTC'});
-
 export function ReplySummary({data}: {data: Dashboard}) {
   const totals = series.map(item => ({
     ...item, count: data.daily.reduce((n, day) => day.coverage === 'unavailable' ? n : n + day[item.key], 0),
@@ -49,8 +47,7 @@ export function ActivityChart({data}: {data: Dashboard}) {
   return (
     <Card className="flex min-w-0 flex-col">
       <CardHeader title="Daily exchanges"
-        info="Each bar counts completed exchanges. Select a date for the breakdown. A dash marks a day outside available history."
-        description={`History available ${timestamp.formatRange(new Date(data.effective_from), new Date(data.computed_at))} UTC`} />
+        info="Each bar counts completed exchanges. Select a date for the breakdown. Days are in UTC. A clock marks a partial day and a dash a day outside available history." />
       <CardContent className="flex flex-1 flex-col justify-center">
         <DailyChart label="Exchanges by day" rows={data.daily.map(activityDay)} />
       </CardContent>

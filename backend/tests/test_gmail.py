@@ -9,10 +9,11 @@ from unittest.mock import patch
 import pytest
 from sqlalchemy import inspect
 
-from app.channels.adapter import MailboxAdapter, WebhookAdapter
+from app.channels.adapter import PolledAdapter, WebhookAdapter
 from app.channels.gmail import MAX_MESSAGES, GmailAdapter, parse, question_of
 from app.tools.prompts import CHANNEL_FORMATTING, NO_SOURCE_LIST, SOURCE_LIST
 from app.workers.worker import poll_mailboxes
+from channel_fixture import restart_worker
 from gmail_fixture import ANN, APP_PASSWORD, BOB, BOT, GOOD, STRANGER, FakeGmail, email
 from postgres import migrate_to, test_schema as isolated_schema
 from test_assistant import AssistantCase
@@ -60,7 +61,7 @@ class GmailCase(AssistantCase):
 
     def check(self, org_id=None, channel_id=None):
         org_id = org_id or self.org_id
-        return self.services.channels.check_mailbox(org_id, channel_id or self.channel_id("gmail", org_id) or "removed")
+        return self.services.channels.check(org_id, channel_id or self.channel_id("gmail", org_id) or "removed")
 
     def deliver_all(self, org_id=None):
         for (delivery_id,) in self.query("select id from channel_deliveries where org_id = %s and status = 'queued' "
@@ -222,7 +223,7 @@ class SetupTests(GmailCase):
         channel_id = self.channel_id("gmail")
         for body in (b"{}", b""):
             self.assertEqual(self.client.post(f"/api/v1/channels/{channel_id}/webhook", content=body).status_code, 404)
-        self.assertTrue(isinstance(self.adapter, MailboxAdapter) and not isinstance(self.adapter, WebhookAdapter))
+        self.assertTrue(isinstance(self.adapter, PolledAdapter) and not isinstance(self.adapter, WebhookAdapter))
         self.assertIsNone(self.row()["webhook_url"])
 
 
@@ -277,8 +278,8 @@ class CursorTests(GmailCase):
         self.client.patch(self.channel_url("gmail"), json={"enabled": False})
         self.mail.deliver()
         before = len(self.mail.commands)
-        self.assertEqual((self.check(), len(self.mail.commands), self.services.channels.mailboxes("gmail")), (0, before, []))
-        self.assertEqual(self.services.channels.mailboxes("slack"), [])
+        self.assertEqual((self.check(), len(self.mail.commands), self.services.channels.polled("gmail")), (0, before, []))
+        self.assertEqual(self.services.channels.polled("slack"), [])
 
 
 class ConversationTests(GmailCase):
@@ -616,8 +617,8 @@ class CompetingChecksTests(GmailCase):
             if channel_id == "first":
                 raise RuntimeError("private-mailbox-sentinel")
 
-        with patch.object(channels, "mailboxes", return_value=mailboxes), \
-                patch.object(channels, "check_mailbox", check), patch.object(stopped, "wait", lambda _: stopped.set()), \
+        with patch.object(channels, "polled", return_value=mailboxes), \
+                patch.object(channels, "check", check), patch.object(stopped, "wait", lambda _: stopped.set()), \
                 self.assertLogs(level=logging.WARNING) as logs:
             poll_mailboxes(self.services, lambda _: lock, stopped)
         self.assertEqual(checked, mailboxes)
@@ -637,7 +638,7 @@ class CompetingChecksTests(GmailCase):
             def release(self):
                 taken.append("released")
 
-        real = self.services.channels.check_mailbox
+        real = self.services.channels.check
 
         def check(org_id, channel_id):
             rounds.append(org_id)
@@ -647,7 +648,7 @@ class CompetingChecksTests(GmailCase):
             stopped.set()
             return result
 
-        with patch.object(self.services.channels, "check_mailbox", check), self.assertLogs(level=logging.WARNING) as logs:
+        with patch.object(self.services.channels, "check", check), self.assertLogs(level=logging.WARNING) as logs:
             thread = Thread(target=poll_mailboxes, args=(self.services, lambda org_id: Lock(), stopped, 0.01))
             thread.start()
             self.assertTrue(stopped.wait(30))
@@ -671,7 +672,7 @@ class FailureTests(GmailCase):
         row = self.row()
         self.assertEqual((row["status"], row["error"]), ("attention", reason))
         self.mail.refuse_send = False
-        self.deliveries.recover(self.org_id)
+        restart_worker(self.deliveries, self.org_id)
         self.deliver_all()
         self.assertEqual((self.mail.attempts, self.mail.sent), (1, []), "a failed reply is not sent again")
         self.assertEqual(self.check(), 0)
@@ -686,7 +687,7 @@ class FailureTests(GmailCase):
         with patch.object(self.adapter, "send", side_effect=SystemExit("the process died")), pytest.raises(SystemExit):
             self.deliveries.execute(self.org_id, delivery_id)
         self.assertEqual(self.query("select status from channel_deliveries"), [("sending",)])
-        self.deliveries.recover(self.org_id)
+        restart_worker(self.deliveries, self.org_id)
         self.deliveries.execute(self.org_id, delivery_id)
         self.assertEqual((self.query("select status from channel_deliveries"), self.mail.sent), ([("failed",)], []))
 
@@ -695,12 +696,12 @@ class FailureTests(GmailCase):
         self.mail.deliver()
         cursor = self.state()["cursor"]
         with patch.object(self.adapter, "imap_port", 9):
-            self.assertEqual(self.check(), 0)
+            self.assertIsNone(self.check())
         row = self.row()
         self.assertEqual((row["status"], row["error"]), ("attention", "Gmail could not be reached. Try again."))
         self.assertEqual(self.state()["cursor"], cursor)
         self.mail.accounts[BOT] = "rotated-password-1"
-        self.assertEqual(self.check(), 0)
+        self.assertIsNone(self.check())
         self.assertEqual(self.row()["error"][:14], "Gmail rejected")
         self.mail.accounts[BOT] = APP_PASSWORD
         self.assertEqual(self.check(), 1, "the mail that waited is answered, once")
@@ -775,7 +776,7 @@ class IsolationTests(GmailCase):
         self.live(other, address=OTHER_BOT, password=OTHER_PASSWORD, users=[BOB])
         self.assertEqual(self.client.delete(self.channel_url("gmail", other)).status_code, 204)
         self.assertEqual(self.row()["config"], {"address": BOT, "allowed_users": [ANN]})
-        self.assertEqual(self.services.channels.mailboxes("gmail"), [(self.org_id, self.channel_id("gmail"))])
+        self.assertEqual(self.services.channels.polled("gmail"), [(self.org_id, self.channel_id("gmail"))])
         self.assertNotIn("gmail", [i["kind"] for i in self.client.get(f"{self.base_of(other)}/channels").json()])
         self.assertEqual(self.client.post(f"{self.channel_url('gmail', other)}/test").status_code, 404)
 

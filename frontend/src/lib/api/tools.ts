@@ -1,7 +1,7 @@
 import {z} from 'zod';
 import {json, orgBase, request, requestNoContent} from './http';
 
-const WebToolSchema = z.enum(['search_web', 'search_news', 'scraper', 'map_site', 'crawl_site', 'research_web']);
+const WebToolSchema = z.enum(['search_web', 'search_news', 'scraper', 'map_site', 'crawl_site', 'research_web', 'lookup_company']);
 export type WebTool = z.infer<typeof WebToolSchema>;
 const LimitsSchema = z.object({
   search_results: z.number().int().min(1),
@@ -17,6 +17,8 @@ export type WebLimits = z.infer<typeof LimitsSchema>;
 const IntegrationSchema = z.object({
   id: z.string(),
   name: z.string(),
+  /** The web tools this app offers. */
+  tools: z.array(WebToolSchema),
   connected: z.boolean(),
   verified: z.boolean(),
   limits: LimitsSchema,
@@ -35,10 +37,13 @@ export type Method = (typeof METHODS)[number];
 
 const ConnectorSchema = z.object({
   id: z.string(), name: z.string(), revision: z.string(), url: z.string(),
-  kind: z.enum(['api']), fields: z.array(z.string()),
+  /** A Custom API, or the app whose own tools these are. */
+  kind: z.enum(['api', 'twenty', 'monid']), fields: z.array(z.string()),
   /** The names of a Custom API's secret headers. Their values are never returned. */
   headers: z.array(z.string()),
   query: z.array(z.string()), body: z.array(z.string()),
+  /** Tools a newer release has for this app. Testing the connection lists them. */
+  new_tools: z.number().int().optional(),
   tools: z.array(z.object({
     channels: z.array(z.string()).optional(), members: z.boolean().optional(),
     held: z.boolean().optional(), destination: z.string().nullish(),
@@ -46,6 +51,8 @@ const ConnectorSchema = z.object({
     instructions: z.string().max(400).optional(),
     name: z.string(), method: z.enum(METHODS).nullable(), description: z.string(), model_name: z.string(), enabled: z.boolean(), changed: z.boolean(),
     parameters: z.record(z.string(), z.unknown()),
+    /** Set for an app's tools: what people see, the kind of record, and who can use it. Visitors get an `optional` one from the version their channel serves. */
+    label: z.string().nullish(), group: z.string().nullish(), audience: z.enum(['workspace', 'optional', 'draft']).nullish(),
   })),
 });
 const ResultSchema = z.object({
@@ -64,7 +71,6 @@ const Catalog = z.object({
   descriptions: z.record(z.string(), z.string()).optional(),
   instructions: z.record(z.string(), z.string().max(400)).optional(),
   knowledge_enabled: z.boolean(),
-  web_enabled: z.boolean(),
   python_tools: z.array(z.object({name: z.string(), label: z.string(), description: z.string(), enabled: z.boolean()})),
   connectors: z.array(ConnectorSchema),
   integrations: z.array(IntegrationSchema),
@@ -76,11 +82,15 @@ const Catalog = z.object({
   map_site: z.string().nullable(),
   crawl_site: z.string().nullable(),
   research_web: z.string().nullable(),
+  lookup_company: z.string().nullable(),
   web_call_limit: z.number().int().positive(),
 });
 export type Integration = z.infer<typeof IntegrationSchema>;
 export type ToolCatalog = z.infer<typeof Catalog>;
-export type Policy = Omit<ToolCatalog, 'descriptions' | 'instructions' | 'integrations' | 'connectors' | 'python_tools' | 'knowledge_enabled' | 'web_enabled'> & {limits: WebLimits};
+export type Policy = Omit<ToolCatalog, 'descriptions' | 'instructions' | 'integrations' | 'connectors' | 'python_tools' | 'knowledge_enabled'> & {
+  /** Limits belong to one app, so they are sent with its id. */
+  limits: WebLimits; provider: string;
+};
 const path = (org: string, provider: string) => `${orgBase(org)}/settings/integrations/${encodeURIComponent(provider)}`;
 
 export const getTools = (org: string, signal?: AbortSignal) => request(`${orgBase(org)}/tools`, {}, Catalog, signal);
@@ -88,7 +98,7 @@ export const updateTools = (org: string, change: Partial<Policy>) => requestNoCo
 export const connect = (org: string, provider: string, key: string, sites: Pick<Integration, 'origins' | 'restrict_websites'>) =>
   requestNoContent(path(org, provider), json('POST', {api_key: key.trim() || undefined, ...sites}));
 export const disconnect = (org: string, provider: string) => requestNoContent(path(org, provider), {method: 'DELETE'});
-export const usesQuery = (tool: WebTool) => ['search_web', 'search_news', 'research_web'].includes(tool);
+export const usesQuery = (tool: WebTool) => ['search_web', 'search_news', 'research_web', 'lookup_company'].includes(tool);
 export const testConnection = (org: string, provider: string, value: string, capability: WebTool = 'scraper') =>
   requestNoContent(path(org, provider) + '/test', json('POST', {capability, [usesQuery(capability) ? 'query' : 'url']: value}));
 
@@ -103,10 +113,23 @@ export const addConnector = (org: string, body: ConnectorInput) =>
 export type ConnectorUpdate = Omit<ConnectorInput, 'sample'> & {revision: string; keep: string[]};
 export const updateConnector = (org: string, id: string, body: ConnectorUpdate) =>
   request(connectors(org) + '/' + encodeURIComponent(id), json('PUT', body), ConnectorSchema);
-const TestSchema = z.object({sent: z.unknown(), status: z.number(), reply: z.unknown(), shared: z.unknown(), problem: z.string().nullable()});
+const TestSchema = z.object({sent: z.unknown(), status: z.number(), reply: z.unknown(), shared: z.unknown(), problem: z.string().nullable(), confirm: z.record(z.string(), z.string()).nullable()});
 export type TestResult = z.infer<typeof TestSchema>;
-export const testConnector = (org: string, id: string, args: Record<string, string | number | boolean>) =>
-  request(connectors(org) + '/' + encodeURIComponent(id) + '/test', json('POST', {args}), TestSchema);
+export type TestArgs = Record<string, string | number | boolean>;
+/** `confirm` is the record a delete found before. Without it a delete only looks the record up. */
+export const testConnector = (org: string, id: string, args: TestArgs, name?: string, confirm?: Record<string, string>) =>
+  request(connectors(org) + '/' + encodeURIComponent(id) + '/test', json('POST', {args, name, confirm}), TestSchema);
+
+/** Which kinds of record an app's key can read. */
+const ReachSchema = z.object({reach: z.record(z.string(), z.boolean())});
+export type Reach = z.infer<typeof ReachSchema>['reach'];
+const appUrl = (org: string, app: string) => orgBase(org) + '/tools/apps/' + encodeURIComponent(app);
+/** Connects an app, or gives a connected one a new address and key. One with a fixed address takes the key alone. The
+ * server tests the key before it saves anything. */
+export const connectApp = async (org: string, app: string, body: {url?: string; api_key: string}, replace: boolean) =>
+  ReachSchema.parse((await request(appUrl(org, app), json(replace ? 'PUT' : 'POST', body), ResultSchema)).preview).reach;
+export const checkApp = async (org: string, app: string) =>
+  (await request(appUrl(org, app) + '/test', {method: 'POST'}, ReachSchema)).reach;
 const OutputSchema = z.object({results: z.unknown()});
 export const testKnowledge = (org: string, query: string) =>
   request(`${orgBase(org)}/tools/knowledge/test`, json('POST', {query}), OutputSchema);

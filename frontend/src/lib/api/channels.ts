@@ -1,28 +1,22 @@
 import {ChatAppearanceSchema, WidgetAppearanceSchema, type ChatAppearance, type WidgetAppearance} from './appearance';
 import {z} from 'zod';
 import {json, orgBase, request, requestNoContent} from './http';
+import {ApiKeySchema} from './keys';
 
 /** Limits from backend/app/schemas/channels.py. */
 export const MAX_ORIGINS = 20;
-export const MAX_KEY_NAME = 80;
 export const MAX_CHANNEL_NAME = 80;
 export const MAX_ALLOWED_USERS = 50;
+/** What Vapi can speak: its end call phrases hold no more, so the paused message can also hang up. */
+export const MAX_SPOKEN = 140;
+export const MAX_GREETING = 300;
+export const MAX_DAILY_LIMIT = 100_000;
 /** A Slack member id: "U" or "W" and capital letters or digits. */
 export const SLACK_USER = /^[UW][A-Z0-9]{8,14}$/;
+/** A Telegram person the assistant may answer: a username in lowercase, or a numeric user id. */
+export const TELEGRAM_USER = /^([1-9][0-9]{0,15}|@[a-z][a-z0-9_]{3,31})$/;
 /** An email sender the assistant may answer: an address, or a whole domain written @example.com. */
 export const EMAIL_SENDER = /^([^\s@<>,;"()[\]\\]+@[a-z0-9-]+(\.[a-z0-9-]+)+|@[a-z0-9-]+(\.[a-z0-9-]+)+)$/i;
-
-const ApiKeySchema = z
-  .object({id: z.string(), name: z.string(), prefix: z.string(), created_at: z.string()})
-  .transform((row) => ({id: row.id, name: row.name, prefix: row.prefix, createdAt: row.created_at}));
-
-const CreatedKeySchema = z
-  .object({id: z.string(), name: z.string(), prefix: z.string(), created_at: z.string(), key: z.string()})
-  .transform((row) => ({id: row.id, name: row.name, prefix: row.prefix, createdAt: row.created_at, key: row.key}));
-
-export type ApiKey = z.output<typeof ApiKeySchema>;
-/** A key just created. `key` is the only copy there will ever be. */
-export type CreatedApiKey = z.output<typeof CreatedKeySchema>;
 
 const common = {
   id: z.string(),
@@ -46,17 +40,23 @@ const ChannelSchema = z
     z.object({kind: z.literal('widget'), ...common, accepts_legacy_embed: z.boolean(), config: z.object({header_title: z.string().nullish(), appearance: WidgetAppearanceSchema.nullish(), allowed_origins: z.array(z.string()), welcome: z.string(), autofocus: z.boolean()})}),
     // The response API's keys come with its row, so opening its page needs no request.
     z.object({kind: z.literal('api'), ...common, config: z.object({}), keys: z.array(ApiKeySchema)}),
+    // Vapi's address is null while the installation has no public address. A daily limit of null is no limit.
+    z.object({kind: z.literal('vapi'), ...common, endpoint_url: z.string().nullable(), keys: z.array(ApiKeySchema), config: z.object({greeting: z.string(), paused_message: z.string(), waiting_message: z.string(), trouble_message: z.string(), daily_limit: z.number().int().nullable()})}),
     // Slack's event URL is null while the installation has no public address.
     z.object({kind: z.literal('slack'), ...common, config: z.object({allowed_users: z.array(z.string())}), webhook_url: z.string().nullable()}),
     // Gmail needs no public address: AskBase checks the inbox itself. Its app password is never returned.
     z.object({kind: z.literal('gmail'), ...common, config: z.object({address: z.string(), allowed_users: z.array(z.string()), answer_addresses: z.array(z.string()).default([]), sender_name: z.string().default('')})}),
+    // Telegram needs no public address either. Its bot token is never returned.
+    z.object({kind: z.literal('telegram'), ...common, config: z.object({username: z.string(), allowed_users: z.array(z.string())})}),
   ])
   .transform((row) => {
     const shared = {id: row.id, name: row.name, instructions: row.instructions, enabled: row.enabled, status: row.status, updatedAt: row.updated_at, lastActivityAt: row.last_activity_at, error: row.error, versionPin: row.version_pin, version: row.version};
     if (row.kind === 'web') return {kind: row.kind, ...shared, ...row.config};
     if (row.kind === 'widget') return {kind: row.kind, ...shared, headerTitle: row.config.header_title, appearance: row.config.appearance, acceptsLegacyEmbed: row.accepts_legacy_embed, allowedOrigins: row.config.allowed_origins, welcome: row.config.welcome, autofocus: row.config.autofocus};
     if (row.kind === 'api') return {kind: row.kind, ...shared, keys: row.keys};
+    if (row.kind === 'vapi') return {kind: row.kind, ...shared, keys: row.keys, endpointUrl: row.endpoint_url, greeting: row.config.greeting, pausedMessage: row.config.paused_message, waitingMessage: row.config.waiting_message, troubleMessage: row.config.trouble_message, dailyLimit: row.config.daily_limit};
     if (row.kind === 'gmail') return {kind: row.kind, ...shared, address: row.config.address, allowedUsers: row.config.allowed_users, answerAddresses: row.config.answer_addresses, senderName: row.config.sender_name};
+    if (row.kind === 'telegram') return {kind: row.kind, ...shared, username: row.config.username, allowedUsers: row.config.allowed_users};
     return {kind: row.kind, ...shared, allowedUsers: row.config.allowed_users, webhookUrl: row.webhook_url};
   });
 
@@ -65,12 +65,14 @@ export type ChannelKind = Channel['kind'];
 export type WebChannel = Extract<Channel, {kind: 'web'}>;
 export type WidgetChannel = Extract<Channel, {kind: 'widget'}>;
 export type ApiChannel = Extract<Channel, {kind: 'api'}>;
+export type VapiChannel = Extract<Channel, {kind: 'vapi'}>;
 export type SlackChannel = Extract<Channel, {kind: 'slack'}>;
 export type GmailChannel = Extract<Channel, {kind: 'gmail'}>;
+export type TelegramChannel = Extract<Channel, {kind: 'telegram'}>;
 /** Every kind there is, in the order the page lists them. */
-export const CHANNEL_KINDS: readonly ChannelKind[] = ['web', 'widget', 'api', 'slack', 'gmail'];
-/** Kinds added with a name alone. Slack and Gmail are added by connecting them with their credentials. */
-export type AddableKind = Exclude<ChannelKind, 'slack' | 'gmail'>;
+export const CHANNEL_KINDS: readonly ChannelKind[] = ['web', 'widget', 'api', 'vapi', 'slack', 'gmail', 'telegram'];
+/** Kinds added with a name alone. The others are added by connecting them with their credentials. */
+export type AddableKind = Exclude<ChannelKind, 'slack' | 'gmail' | 'telegram'>;
 
 /** What can be changed on one channel: its name, instructions, switch, the websites allowed to embed the widget, or the people or senders it answers. */
 export interface ChannelChanges {
@@ -88,6 +90,13 @@ export interface ChannelChanges {
   answerAddresses?: string[];
   /** Gmail: the name shown beside the address on replies. */
   senderName?: string;
+  /** Vapi: what callers hear besides the answers. */
+  greeting?: string;
+  pausedMessage?: string;
+  waitingMessage?: string;
+  troubleMessage?: string;
+  /** Vapi: answers in 24 hours, or null for no limit. */
+  dailyLimit?: number | null;
 }
 
 const base = (orgId: string) => `${orgBase(orgId)}/channels`;
@@ -104,9 +113,13 @@ const one = (orgId: string, channelId: string) => `${base(orgId)}/${encodeURICom
 export const removeChannel = (orgId: string, channelId: string) => requestNoContent(one(orgId, channelId), {method: 'DELETE'});
 
 export function updateChannel(orgId: string, channelId: string, changes: ChannelChanges): Promise<Channel> {
-  const {title, headerTitle, appearance, welcome, autofocus, allowedOrigins, allowedUsers, answerAddresses, senderName} = changes;
-  const config = [title, headerTitle, appearance, welcome, autofocus, allowedOrigins, allowedUsers, answerAddresses, senderName].some(v => v !== undefined)
-    ? {title, header_title: headerTitle, appearance, welcome, autofocus, allowed_origins: allowedOrigins, allowed_users: allowedUsers, answer_addresses: answerAddresses, sender_name: senderName} : undefined;
+  const settings = {
+    title: changes.title, header_title: changes.headerTitle, appearance: changes.appearance, welcome: changes.welcome, autofocus: changes.autofocus,
+    allowed_origins: changes.allowedOrigins, allowed_users: changes.allowedUsers, answer_addresses: changes.answerAddresses, sender_name: changes.senderName,
+    greeting: changes.greeting, paused_message: changes.pausedMessage, waiting_message: changes.waitingMessage, trouble_message: changes.troubleMessage,
+    daily_limit: changes.dailyLimit,
+  };
+  const config = Object.values(settings).some((value) => value !== undefined) ? settings : undefined;
   const body = {name: changes.name, instructions: changes.instructions, enabled: changes.enabled, config};
   return request(one(orgId, channelId), json('PATCH', body), ChannelSchema);
 }
@@ -114,12 +127,6 @@ export function updateChannel(orgId: string, channelId: string, changes: Channel
 /** Pins a channel to a version, or `null` to follow the latest version. */
 export const setChannelVersion = (orgId: string, channelId: string, version: number | null) =>
   request(`${one(orgId, channelId)}/version`, json('PUT', {version}), ChannelSchema);
-
-export const createApiKey = (orgId: string, channelId: string, name: string) =>
-  request(`${one(orgId, channelId)}/keys`, json('POST', {name}), CreatedKeySchema);
-
-export const deleteApiKey = (orgId: string, channelId: string, keyId: string) =>
-  requestNoContent(`${one(orgId, channelId)}/keys/${encodeURIComponent(keyId)}`, {method: 'DELETE'});
 
 /** Both secrets are write-only: the server stores them encrypted and never returns them. */
 export interface SlackConnection {
@@ -154,6 +161,23 @@ export const connectGmail = (orgId: string, connection: GmailConnection) =>
 /** Logs in again with the saved app password and reports the address. */
 export const testGmail = (orgId: string, channelId: string) => request(`${one(orgId, channelId)}/test`, {method: 'POST'}, GmailTestSchema);
 
-export const replaceChannelCredentials = (orgId: string, channelId: string,
-  credentials: {bot_token: string; signing_secret: string} | {app_password: string}) =>
+/** The bot token is write-only: the server stores it encrypted and never returns it. */
+export interface TelegramConnection {
+  name: string;
+  botToken: string;
+  allowedUsers: string[];
+}
+
+const TelegramTestSchema = z.object({username: z.string(), name: z.string()});
+
+/** Asks Telegram which bot the token belongs to before anything is saved. */
+export const connectTelegram = (orgId: string, connection: TelegramConnection) =>
+  request(`${base(orgId)}/telegram`, json('POST', {name: connection.name, bot_token: connection.botToken, allowed_users: connection.allowedUsers}), ChannelSchema);
+
+/** Asks again with the saved token. */
+export const testTelegram = (orgId: string, channelId: string) => request(`${one(orgId, channelId)}/test`, {method: 'POST'}, TelegramTestSchema);
+
+export type CredentialKey = 'bot_token' | 'signing_secret' | 'app_password';
+
+export const replaceChannelCredentials = (orgId: string, channelId: string, credentials: Partial<Record<CredentialKey, string>>) =>
   request(`${one(orgId, channelId)}/credentials`, json('PUT', credentials), ChannelSchema);

@@ -1,4 +1,4 @@
-import type {ReactNode} from 'react';
+import {useEffect, useRef, type ReactNode} from 'react';
 import {cn} from '@/lib/cn';
 
 export interface TabItem<T extends string> {
@@ -13,8 +13,26 @@ const tabId = (id: string, value: string) => `${id}-tab-${value}`;
 /** Underlined tabs that show one part of a page at a time. Arrow keys move between them. */
 export function Tabs<T extends string>({id, value, onValueChange, items, className, 'aria-label': ariaLabel}: {id: string; className?: string; value: T; onValueChange: (value: T) => void; items: TabItem<T>[]; 'aria-label': string}) {
   const index = items.findIndex((item) => item.value === value);
+  const list = useRef<HTMLDivElement>(null);
+  // On a narrow screen the row scrolls sideways. A link can open a tab at its far end, so bring that one into view.
+  useEffect(() => {
+    const row = list.current;
+    const tab = row?.children[index];
+    if (!row || !tab) return;
+    // Runs at once, and again when the font loads or the window changes the sizes.
+    const sizes = new ResizeObserver(() => {
+      const edge = row.getBoundingClientRect();
+      const {left, right} = tab.getBoundingClientRect();
+      if (left < edge.left) row.scrollLeft -= edge.left - left;
+      else if (right > edge.right) row.scrollLeft += right - edge.right;
+    });
+    sizes.observe(row);
+    sizes.observe(tab);
+    return () => sizes.disconnect();
+  }, [index]);
   return (
     <div
+      ref={list}
       role="tablist"
       aria-label={ariaLabel}
       className={cn('flex gap-5 overflow-x-auto overflow-y-hidden shadow-[inset_0_-1px_0_var(--border)]', className)}
@@ -51,7 +69,7 @@ export function Tabs<T extends string>({id, value, onValueChange, items, classNa
 
 export function TabPanel({id, value, children}: {id: string; value: string; children: ReactNode}) {
   return (
-    <div role="tabpanel" aria-labelledby={tabId(id, value)} className="space-y-4">
+    <div role="tabpanel" aria-labelledby={tabId(id, value)} className="space-y-6">
       {children}
     </div>
   );

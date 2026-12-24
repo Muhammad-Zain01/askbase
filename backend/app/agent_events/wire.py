@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+from contextvars import ContextVar
 from datetime import datetime, timezone
 from threading import Event
 from time import perf_counter
@@ -18,7 +19,15 @@ PROGRESS = {
     "map_site": "Mapping website",
     "crawl_site": "Crawling website",
     "research_web": "Researching the web",
+    "lookup_company": "Looking up a company",
+    "monid_discover": "Finding a data tool",
+    "monid_inspect": "Reading the tool's fields",
+    "monid_run": "Getting the data",
 }
+
+
+# The record of the call that is running, for the code that reads a service's reply.
+current_step: ContextVar[dict | None] = ContextVar("current_step", default=None)
 
 
 def saved_activity(items: list[dict]) -> list[dict]:
@@ -48,7 +57,8 @@ class Events:
         self.sequence = 0
         # What this run's audience may see. Empty when activity is hidden from it.
         self.activity = []
-        # Every call in order for the organization's own records, whatever the audience may see. No arguments or results.
+        # Every call in order for the organization's own records, whatever the audience may see. `response` is what the
+        # assistant was given and `reply` a failed service's own words. Neither is ever sent as an event.
         self.steps: list[dict] = []
         # The step that first supplied each piece of evidence, by its citation ID.
         self.found_in: dict[int, int] = {}
@@ -91,6 +101,13 @@ class Events:
         self.emit("message.completed", role="assistant", messageId=message_id, content=content)
         self.emit("run.completed", finishReason="stop", content=content)
 
+    def restore(self, calls: list[tuple[dict, list[int]]]) -> None:
+        """The finished calls of an answer that continues after a crash, in order, with the evidence each supplied."""
+        for number, (step, identifiers) in enumerate(calls):
+            self.steps.append(step)
+            for identifier in identifiers:
+                self.found_in.setdefault(identifier, number)
+
     def observer(self):
         @wrap_tool_call
         async def observe(request, handler):
@@ -113,18 +130,28 @@ class Events:
                 self.emit("tool.progress", toolCallId=call["toolCallId"], content=[{"type": "text", "text": label}])
             started = perf_counter()
             success = False
+            kept = {}
+            token = current_step.set(step)
             try:
                 result = await handler(request)
                 success = result.status == "success"
+                if isinstance(result.content, str):
+                    step["response"] = result.content
+                result.artifact = {**(result.artifact or {}), "step": kept, "number": number}
                 return result
             finally:
+                current_step.reset(token)
+                if success:
+                    step.pop("reply", None)
                 step["status"] = "complete" if success else "failed"
                 step["elapsed"] = round((perf_counter() - started) * 1000)
-                if success and isinstance(result.content, str):
+                if success and isinstance(result.content, str) and not metadata.get("guidance"):
                     supplied = [row["id"] for row in json.loads(result.content)]
                     step["count"] = len(supplied)
                     for identifier in supplied:
                         self.found_in.setdefault(identifier, number)
+                # A service's own words stay out of the graph's state, which a trace may include.
+                kept.update({key: value for key, value in step.items() if key != "reply"})
                 if self.visible:
                     output = {} if self.public else {key: step[key] for key in ("count", "elapsed") if key in step}
                     item.update(output, status=step["status"])

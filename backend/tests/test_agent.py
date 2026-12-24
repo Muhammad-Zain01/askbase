@@ -3,7 +3,7 @@ import json
 from app.core.errors import ServiceError
 from app.core.target import Target
 from app.schemas.rag import ChatRequest
-from app.services.rag_service import NO_ANSWER
+from app.services.agent_service import NO_ANSWER
 from dispatch_fixture import expect_dispatch
 from support import AppTestCase, agent_message, call, chat_frames, chat_result, final
 from tool_adapters import day_tool
@@ -125,9 +125,12 @@ class AgentTests(AppTestCase):
     def test_parallel_budget_checked_before_dispatch_and_failed_turn_is_atomic(self):
         batch = call("retrieve_knowledge", query="policy")
         batch["tool_calls"] = [call("retrieve_knowledge", str(i), query=str(i))["tool_calls"][0] for i in range(5)]
-        self.provider.scripts["Parallel"] = [batch]
+        self.provider.scripts["Parallel"] = [batch, *[None] * 4, final("Ask me one of these first.", [], "conversation")]
+        self.provider.requests.clear()
         response = self.client.post(self.base + "/chat", json={"question": "Parallel"})
-        assert chat_result(response)["status"] == "no_answer"
+        assert (chat_result(response)["status"], chat_result(response)["answer"]) == ("conversation", "Ask me one of these first.")
+        told = self.provider.requests[-1][1]
+        assert len(self.provider.requests) == 2 and not told.get("tools") and "were not run" in told["messages"][-1]["content"]
         assert "tool.called" not in response.text
         failed = self.client.post(self.base + "/chat", json={"question": "Invalid JSON?"})
         assert chat_frames(failed)[-1]["type"] == "run.failed"
@@ -140,11 +143,11 @@ class AgentTests(AppTestCase):
             call("retrieve_knowledge", "second", query="expiry"),
             final("30 days. [1]", [1]),
         ]
-        rag, user = self.services.rag, self.owner()
+        agent, user = self.services.agent, self.owner()
         self.provider.requests.clear()
-        rag.chat(self.org_id, ChatRequest(question="Hi"), Target.draft(), user_id=user)
+        agent.chat(self.org_id, ChatRequest(question="Hi"), Target.draft(), user_id=user)
         self.assertEqual(len(self.provider.requests), 1)
-        response = rag.chat(self.org_id, ChatRequest(question="Trial?"), Target.draft(), user_id=user)
+        response = agent.chat(self.org_id, ChatRequest(question="Trial?"), Target.draft(), user_id=user)
         self.assertEqual([(p.id, p.search) for p in response.retrieval.passages], [(1, 1), (1, 2)])
         self.assertEqual(
             [b["input"] for path, b in self.provider.requests if path.endswith("embeddings")],
@@ -154,16 +157,16 @@ class AgentTests(AppTestCase):
 
     def test_repeated_query_stops_and_a_removed_version_aborts(self):
         self.upload()
-        rag, user = self.services.rag, self.owner()
+        agent, user = self.services.agent, self.owner()
         self.provider.scripts["Repeat"] = [call("retrieve_knowledge", str(i), query="policy") for i in range(2)] + [final("30 days. [1]", [1])]
-        response = rag.chat(self.org_id, ChatRequest(question="Repeat"), Target.draft(), user_id=user)
+        response = agent.chat(self.org_id, ChatRequest(question="Repeat"), Target.draft(), user_id=user)
         self.assertEqual(response.status, "answered")
         self.assertEqual(len(response.retrieval.passages), 1)
-        rag.versions.create(self.org_id, **named(), source=Target.draft())
-        rag.versions.create(self.org_id, **named(), source=Target.draft())
-        rag.versions.delete(self.org_id, 1)
+        agent.versions.create(self.org_id, **named(), source=Target.draft())
+        agent.versions.create(self.org_id, **named(), source=Target.draft())
+        agent.versions.delete(self.org_id, 1)
         with self.assertRaises(ServiceError) as caught:
-            rag.chat(self.org_id, ChatRequest(question="How long?"), Target.of_version(1), user_id=user)
+            agent.chat(self.org_id, ChatRequest(question="How long?"), Target.of_version(1), user_id=user)
         self.assertEqual((caught.exception.status_code, caught.exception.detail), (404, "Version not found."))
 
     def test_history_filters_old_activity_fields_and_respects_visibility(self):
@@ -184,12 +187,12 @@ class AgentTests(AppTestCase):
         from app.agent_events.wire import Events
 
         self.upload()
-        rag, user = self.services.rag, self.owner()
+        agent, user = self.services.agent, self.owner()
         for visible, public in ((True, False), (False, True), (True, True)):
             frames = []
             events = Events(frames.append, visible=visible, public=public)
             events.emit("run.started")
-            response = rag.chat(self.org_id, ChatRequest(question="private-query"), Target.draft(), events=events,
+            response = agent.chat(self.org_id, ChatRequest(question="private-query"), Target.draft(), events=events,
                                 user_id=user)
             events.finish("msg", response.answer, {"status": response.status})
             assert [e["sequence"] for e in frames] == list(range(1, len(frames) + 1))
@@ -231,6 +234,18 @@ class AgentTests(AppTestCase):
         result = chat_result(self.client.post(self.base + "/chat", json={"question": "Check"}))
         assert result["status"] == "answered"
         assert len(result["citations"]) == 1 and "[2024]" in result["answer"]
+
+    def test_a_reply_that_names_its_source_without_a_marker_is_cited(self):
+        self.upload()
+        for text, ids, kind, shown in (
+            ("30 days.", [1, 1], "answer", True), ("30 days.", ["1"], "conversation", True),
+            ("30 days.", [], "answer", False), ("30 days.", [1, 9], "answer", False), ("30 days [9].", [1], "answer", False),
+        ):
+            with self.subTest(text=text, ids=ids, kind=kind):
+                self.provider.scripts["Check"] = [call("retrieve_knowledge", query="policy"), final(text, ids, kind)]
+                result = chat_result(self.client.post(self.base + "/chat", json={"question": "Check"}))
+                assert (result["answer"], result["status"]) == ((text, "answered") if shown else (NO_ANSWER, "no_answer"))
+                assert [c["id"] for c in result["citations"]] == ([1] if shown else [])
 
     def test_replies_without_evidence_are_the_models_own_words(self):
         for kind, status in (("conversation", "conversation"), ("insufficient_information", "no_answer")):

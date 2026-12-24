@@ -70,7 +70,7 @@ function ReportsList() {
           {runs.loading ? (
             <div className="divide-y divide-border" role="status" aria-label="Loading reports">
               {Array.from({length: 4}, (_, index) => (
-                <div key={index} className="px-4 py-3">
+                <div key={index} className="px-(--pad) py-3">
                   <Skeleton className="h-4" />
                 </div>
               ))}
@@ -78,7 +78,7 @@ function ReportsList() {
           ) : (
             <ReportsTable runs={list} documentNames={names} onOpen={(run) => void navigate(`/evaluations/reports/${run.id}`)} onDelete={setDeleting} />
           )}
-          {list.length === 100 ? <p className="border-t border-border px-4 py-2 text-xs text-muted">Showing the latest 100. Pick a document to narrow the list.</p> : null}
+          {list.length === 100 ? <p className="border-t border-border px-(--pad) py-2 text-xs text-muted">Showing the latest 100. Pick a document to narrow the list.</p> : null}
         </Card>
       ) : null}
       {!runs.loading && !runs.error && !list.length ? (

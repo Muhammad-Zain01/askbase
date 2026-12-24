@@ -12,10 +12,10 @@ from app.core.target import Target
 from app.schemas.rag import ChatRequest, Citation
 from app.services.tool_service import SCRAPERS
 from app.tools import registry
-from app.tools.runtime import Turn
+from app.tools.runtime import MAX_EVIDENCE_BYTES, MAX_GUIDANCE_BYTES, Turn
 from langchain_core.tools import ToolException
 from support import AppTestCase, call, chat_frames, chat_result, final
-from tool_adapters import TicketAdapter
+from tool_adapters import GuidedAdapter, TicketAdapter
 from version_names import DEFAULT_TOOLS
 
 
@@ -29,7 +29,7 @@ class RegistryTests(AppTestCase):
         self.adapter = TicketAdapter(self.org_id)
         self.enterContext(patch.object(registry, "DRAFT_GROUPS", (*registry.DRAFT_GROUPS, self.adapter.group)))
         self.user_id = self.client.get("/api/v1/auth/me").json()["id"]
-        self.rag = self.services.rag
+        self.agent = self.services.agent
         assert self.client.patch(self.base + "/tools/switch", json={"name": "support.ticket", "enabled": True}).status_code == 204
 
     def ask(self, question, *steps, **options):
@@ -44,23 +44,23 @@ class RegistryTests(AppTestCase):
         return Turn(
             self.org_id,
             Target.draft(),
-            self.rag.versions.pipeline(self.org_id, Target.draft()),
+            self.agent.versions.pipeline(self.org_id, Target.draft()),
             None,
             None,
-            self.rag.retrieval,
+            self.agent.retrieval,
             user_id=self.user_id,
             **options,
         )
 
     def test_a_failed_search_goes_to_the_model_in_chat_and_fails_an_evaluation_case(self):
-        settings = self.rag.versions.pipeline(self.org_id, Target.draft()).model_dump()
-        failing = patch.object(self.rag.retrieval, "search", side_effect=ServiceError(502, "Invalid embedding batch."))
+        settings = self.agent.versions.pipeline(self.org_id, Target.draft()).model_dump()
+        failing = patch.object(self.agent.retrieval, "search", side_effect=ServiceError(502, "Invalid embedding batch."))
         steps = (call("retrieve_knowledge", query="coverage"), final("The search did not work.", [], "conversation"))
         with failing:
             assert chat_result(self.ask("What is covered?", *steps))["answer"] == "The search did not work."
             self.provider.scripts["What is covered?"] = steps
-            with self.rag.usage.scope(self.org_id, "evaluation"), self.assertRaisesRegex(ServiceError, "Invalid embedding batch"):
-                self.rag.evaluate(self.org_id, Target.draft(), "What is covered?", settings)
+            with self.agent.usage.scope(self.org_id, "evaluation"), self.assertRaisesRegex(ServiceError, "Invalid embedding batch"):
+                self.agent.evaluate(self.org_id, Target.draft(), "What is covered?", settings)
 
     def test_instructions_follow_only_authorized_declarations(self):
         path = self.base + "/tools/instructions"
@@ -76,7 +76,7 @@ class RegistryTests(AppTestCase):
         assert "Find return policies." in tools["retrieve_knowledge"]
         assert "Use a ticket number." in tools["lookup_ticket"]
         assert "ticket number." not in tools["retrieve_knowledge"]
-        evaluation = registry.ToolRegistry(replace(self.turn(), evaluation=True), self.rag.tools, "")
+        evaluation = registry.ToolRegistry(replace(self.turn(), evaluation=True), self.agent.tools, "")
         assert [tool.name for tool in evaluation.tools()] == ["retrieve_knowledge"]
         assert "Find return policies." not in evaluation.tools()[0].description
         assert self.client.patch(self.base + "/tools/switch", json=dict(name="knowledge", enabled=False)).status_code == 204
@@ -116,21 +116,21 @@ class RegistryTests(AppTestCase):
         assert "lookup_ticket" not in json.dumps(self.provider.requests[-1][1]["tools"])
         turn = self.turn()
         # Versions 1 and 2 need not exist here: only what their frozen tools allow is under test.
-        self.enterContext(patch.object(self.rag.versions, "tools", return_value=DEFAULT_TOOLS))
+        self.enterContext(patch.object(self.agent.versions, "tools", return_value=DEFAULT_TOOLS))
         for scoped in (
             replace(turn, evaluation=True),
             replace(turn, target=Target.of_version(1)),
             replace(turn, target=Target.of_version(2)),
             replace(turn, events=Events(lambda _: None, visible=True, public=True)),
         ):
-            tools = registry.ToolRegistry(scoped, self.rag.tools, "Check")
+            tools = registry.ToolRegistry(scoped, self.agent.tools, "Check")
             assert list(tools.operations) == ["retrieve_knowledge"]
             with self.assertRaises(ServiceError):
-                tools.register(self.adapter.group(turn, self.rag.tools, "Check").operations[0])
+                tools.register(self.adapter.group(turn, self.agent.tools, "Check").operations[0])
         with self.assertRaises(ServiceError):
-            registry.ToolRegistry(replace(turn, user_id="removed-user"), self.rag.tools, "Check")
+            registry.ToolRegistry(replace(turn, user_id="removed-user"), self.agent.tools, "Check")
         with self.assertRaises(ServiceError):
-            registry.ToolRegistry(replace(turn, user_id=None), self.rag.tools, "Check")
+            registry.ToolRegistry(replace(turn, user_id=None), self.agent.tools, "Check")
         assert not self.adapter.calls
 
     def test_revocation_after_model_request_and_before_dispatch(self):
@@ -145,7 +145,7 @@ class RegistryTests(AppTestCase):
         assert chat_frames(response)[-1]["type"] == "run.failed"
         assert self.client.get(self.base + "/sessions").json() == []
         self.adapter.enabled.add(self.org_id)
-        bound = registry.ToolRegistry(self.turn(), self.rag.tools, "Check")
+        bound = registry.ToolRegistry(self.turn(), self.agent.tools, "Check")
         bound.prepare([{"name": "lookup_ticket", "args": {"ticket": 42}}])
         self.adapter.enabled.clear()
         lookup = next(t for t in bound.tools() if t.name == "lookup_ticket")
@@ -203,7 +203,7 @@ class RegistryTests(AppTestCase):
         assert self.adapter.calls == [(self.org_id, self.user_id, 1)]
 
     def test_duplicate_ids_and_ambiguous_names_fail_registration(self):
-        bound = registry.ToolRegistry(self.turn(), self.rag.tools, "Check")
+        bound = registry.ToolRegistry(self.turn(), self.agent.tools, "Check")
         lookup = bound.operations["lookup_ticket"]
         with self.assertRaises(ServiceError) as refused:
             bound.register(replace(lookup, name="other_lookup", operation_id="other"))
@@ -222,7 +222,7 @@ class RegistryTests(AppTestCase):
 
     def test_duplicate_evidence_keys_across_connections_and_replay_protection(self):
         turn = self.turn()
-        bound = registry.ToolRegistry(turn, self.rag.tools, "Check")
+        bound = registry.ToolRegistry(turn, self.agent.tools, "Check")
         other = replace(
             bound.operations["lookup_ticket"],
             name="other_lookup",
@@ -262,7 +262,7 @@ class RegistryTests(AppTestCase):
         assert added.status_code == 201
         user_id = added.json()["user_id"]
         turn = replace(self.turn(), user_id=user_id)
-        bound = registry.ToolRegistry(turn, self.rag.tools, "Check")
+        bound = registry.ToolRegistry(turn, self.agent.tools, "Check")
         bound.prepare([{"name": "lookup_ticket", "args": {"ticket": 42}}])
         assert self.client.delete(path + "/" + user_id).status_code == 204
         lookup = next(t for t in bound.tools() if t.name == "lookup_ticket")
@@ -295,7 +295,7 @@ class RegistryTests(AppTestCase):
         url = "https://example.org/"
 
         def revoke(value, origins):
-            self.rag.tools.update(self.org_id, {"scraper": None})
+            self.agent.tools.update(self.org_id, {"scraper": None})
             return value
 
         with patch("app.tools.scrapers.check_page", revoke), patch.object(adapter, "request") as send:
@@ -313,14 +313,14 @@ class RegistryTests(AppTestCase):
             call("retrieve_knowledge", "five", query="c"),
         )
         with patch("app.tools.knowledge.search") as search:
-            response = self.ask("Too many", mixed)
-            assert chat_result(response)["status"] == "no_answer"
+            response = self.ask("Too many", mixed, *[None] * 4, final("Ask for less.", [], "conversation"))
+            assert chat_result(response)["answer"] == "Ask for less."
             search.assert_not_called()
         assert not self.adapter.calls
 
     def test_invalid_connector_evidence_cannot_appear_in_a_saved_response(self):
         turn = self.turn()
-        bound = registry.ToolRegistry(turn, self.rag.tools, "Check")
+        bound = registry.ToolRegistry(turn, self.agent.tools, "Check")
         lookup = bound.operations["lookup_ticket"]
 
         async def wrong_kind(args):
@@ -346,18 +346,95 @@ class RegistryTests(AppTestCase):
             asyncio.run(invalid.ainvoke({"ticket": 1}))
         assert not turn.evidence and not turn.web_urls and not turn.trace.passages
 
-    def test_web_pause_retains_configuration_and_blocks_pending_calls(self):
+    def test_draft_always_has_its_web_tools_until_they_are_turned_off(self):
         path = self.base + "/settings/integrations/firecrawl"
         with patch.object(SCRAPERS["firecrawl"], "scrape"):
             assert self.client.post(path, json={"api_key": "fixture"}).status_code == 204
             assert self.client.post(path + "/test", json={"url": "https://example.org/"}).status_code == 204
         assert self.client.patch(self.base + "/tools", json={"search_web": "firecrawl"}).status_code == 204
-        bound = registry.ToolRegistry(self.turn(), self.rag.tools, "news")
-        for enabled in (False, True):
-            assert self.client.patch(self.base + "/tools/switch", json={"name": "web", "enabled": enabled}).status_code == 204
-            current = registry.ToolRegistry(self.turn(), self.rag.tools, "news")
-            assert ("search_web" in current.operations) is enabled
-            assert self.client.get(self.base + "/tools").json()["search_web"] == "firecrawl"
-            if not enabled:
-                with self.assertRaises(ServiceError):
-                    bound.prepare([{"name": "search_web", "args": {"query": "news"}}])
+        bound = registry.ToolRegistry(self.turn(), self.agent.tools, "news")
+        assert self.client.patch(self.base + "/tools/switch", json={"name": "web", "enabled": False}).status_code == 404
+        # A pause that an older release saved no longer applies, and is not mistaken for a tool.
+        self.services.tools.repository.switch(self.org_id, "web", False)
+        assert "search_web" in registry.ToolRegistry(self.turn(), self.agent.tools, "news").operations
+        assert "web" not in self.services.tools.draft_policy(self.org_id).python
+        assert "web_enabled" not in self.client.get(self.base + "/tools").json()
+        assert self.client.patch(self.base + "/tools", json={"search_web": None}).status_code == 204
+        assert "search_web" not in registry.ToolRegistry(self.turn(), self.agent.tools, "news").operations
+        with self.assertRaises(ServiceError):
+            bound.prepare([{"name": "search_web", "args": {"query": "news"}}])
+
+
+class GuidedToolTests(AppTestCase):
+    """A tool with several steps has more calls, and what only guides the model is never a source."""
+
+    def setUp(self):
+        super().setUp()
+        self.adapter = GuidedAdapter()
+        self.enterContext(patch.object(registry, "DRAFT_GROUPS", (*registry.DRAFT_GROUPS, self.adapter.group)))
+
+    def allow(self, on=True):
+        """The test tool is switched on in the policy itself: the Tools page lists one switch per operation."""
+        policy = self.services.tools.draft_policy
+        return patch.object(self.services.tools, "draft_policy",
+                            lambda org_id: replace(policy(org_id), python=frozenset({"test.guided"} if on else ()), live=False))
+
+    def ask(self, question, *steps):
+        self.provider.scripts[question] = steps
+        self.provider.requests.clear()
+        return self.client.post(self.base + "/chat", json={"question": question})
+
+    def told(self):
+        return [message["content"] for message in self.provider.requests[-1][1]["messages"] if message["role"] == "tool"]
+
+    def test_the_budget_and_the_prompt_belong_to_the_turn(self):
+        nothing = final("Nothing.", [], "insufficient_information")
+        self.ask("Plain?", nothing)
+        plain = self.provider.requests[0][1]["messages"][0]["content"]
+        assert "at most 4 calls" in plain and "Guide first" not in plain and "Web access is off for this turn." in plain
+        with self.allow():
+            self.ask("Guided?", nothing)
+            guided = self.provider.requests[0][1]["messages"][0]["content"]
+            assert "at most 6 calls" in guided and guided.count("Guide first, then fetch.") == 1 and "Web access is off" not in guided
+            steps = [call("fetch", f"c{n}", step=str(n)) for n in range(7)]
+            assert chat_result(self.ask("Six?", *steps[:6], final("Six. [6]", [6])))["status"] == "answered"
+            assert len(self.told()) == 6 and "tools" not in self.provider.requests[-1][1]
+            # The seventh is refused whether it is asked for alone or in one batch with the others.
+            assert chat_result(self.ask("Seven?", *steps))["status"] == "no_answer"
+            asked = self.ask("Batch?", batch(*steps), *[None] * 6, final("Ask for less.", [], "conversation"))
+            assert chat_result(asked)["answer"] == "Ask for less." and "tool.called" not in asked.text
+            assert len(self.told()) == 7 and all("were not run" in str(text) for text in self.told())
+        with self.allow(False):
+            self.ask("Off?", nothing)
+            assert self.provider.requests[0][1]["messages"][0]["content"] == plain
+
+    def test_four_calls_stay_the_limit_without_such_a_tool(self):
+        steps = [call("retrieve_knowledge", f"c{n}", query=f"topic {n}") for n in range(5)]
+        self.upload()
+        result = chat_result(self.ask("Four?", *steps[:4], final("Four. [1]", [1])))
+        assert result["status"] == "answered" and len(self.told()) == 4 and "tools" not in self.provider.requests[-1][1]
+
+    def test_guidance_is_not_a_source_and_takes_no_room_from_sources(self):
+        self.adapter.text = "é" * 5000
+        seen = []
+        original = self.adapter.group
+
+        def group(turn, *args):
+            seen.append(turn)
+            return original(turn, *args)
+
+        with self.allow(), patch.object(registry, "DRAFT_GROUPS", (*registry.BUILT_IN_GROUPS, group)):
+            result = chat_result(self.ask("Cite the guide?", call("guide", step="a"), final("As the guide says. [1]", [1])))
+            assert result["status"] == "no_answer" and not result["citations"] and not result["retrieval"]["passages"]
+            assert self.told() == ["é" * (MAX_GUIDANCE_BYTES // 2)] and seen[-1].remaining == MAX_EVIDENCE_BYTES
+            result = chat_result(self.ask("Both at once?", batch(call("guide", "g", step="a"), call("fetch", "f", step="b")), None,
+                                          final("Ready. [1]", [1])))
+            assert [source["filename"] for source in result["citations"]] == ["Guided"]
+            assert [(step["name"], step.get("count")) for step in result["retrieval"]["activity"]] == [("guide", None), ("fetch", 1)]
+            assert seen[-1].evidence_limit == MAX_EVIDENCE_BYTES * 3 // 4
+
+    def test_a_guidance_tool_that_returns_anything_else_fails(self):
+        self.adapter.text = ["not text"]
+        with self.allow():
+            last = chat_frames(self.ask("Odd?", call("guide", step="a"), final("Never sent.", [], "conversation")))[-1]
+            assert last["type"] == "run.failed" and last["message"] == "The tool returned invalid guidance."

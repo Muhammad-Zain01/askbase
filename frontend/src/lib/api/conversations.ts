@@ -16,7 +16,17 @@ export const CitationSchema = z.object({
   truncated: z.boolean().optional(),
 });
 
+const ConfirmationSchema = z.object({
+  status: z.enum(['waiting', 'deleting', 'deleted', 'cancelled', 'failed', 'unconfirmed', 'expired']),
+  label: z.string(),
+  app: z.string(),
+  record: z.record(z.string(), z.union([z.string(), z.number()])),
+  expires_at: z.string(),
+});
+
 const RetrievalTraceSchema = z.object({
+  /** A delete that waits for a click on the card under the answer. */
+  confirmation: ConfirmationSchema.nullish(),
   status: z.enum(['answered', 'conversation', 'no_answer']).nullish(),
   requested_target: z.string().regex(/^(draft|latest|v[1-9]\d*)$/).nullish(),
   target: z.string().regex(/^(draft|v[1-9]\d*)$/).nullish(),
@@ -67,6 +77,8 @@ const StoredMessageSchema = z
   }));
 
 export type Citation = z.infer<typeof CitationSchema>;
+export type Confirmation = z.infer<typeof ConfirmationSchema>;
+export type ConfirmationAnswer = 'delete' | 'cancel';
 export type RetrievalTrace = z.infer<typeof RetrievalTraceSchema>;
 export type ChatResult = z.output<typeof ChatResultSchema>;
 /** A saved conversation, from /sessions. */
@@ -89,6 +101,11 @@ const sessionPath = (orgId: string, sessionId: string) => `${orgBase(orgId)}/ses
 export function askQuestion(orgId: string, question: string, sessionId: string | null, target: string, signal?: AbortSignal, progress?: Progress): Promise<ChatResult> {
   const body = {question, target, ...(sessionId ? {session_id: sessionId} : {})};
   return streamAnswer(`${orgBase(orgId)}/chat`, body, ChatResultSchema, signal, progress);
+}
+
+/** Answers a delete card. The server accepts one answer, from the person who asked. */
+export function answerConfirmation(orgId: string, messageId: string, action: ConfirmationAnswer): Promise<Confirmation> {
+  return request(`${orgBase(orgId)}/messages/${encodeURIComponent(messageId)}/confirmation`, json('POST', {action}), ConfirmationSchema);
 }
 
 /** Saved conversations, most recently active first. */

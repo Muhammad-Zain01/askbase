@@ -2,6 +2,7 @@
 // Pure state, so it is tested without React. Each conversation keeps its own draft, answer in progress and error,
 // so switching sessions while an answer is on its way loses nothing.
 import {DRAFT, type Target} from '@/features/versions/target';
+import type {Confirmation} from '@/lib/api';
 import type {ChatMessage} from './conversation';
 
 /** The key for the conversation that has no session yet; the backend creates one with its first question. */
@@ -33,6 +34,7 @@ export type ConversationAction =
   | {type: 'target-changed'; key: string; target: Target}
   | {type: 'draft-changed'; key: string; draft: string}
   | {type: 'progress'; key: string; activity: ChatMessage['activity']}
+  | {type: 'confirmation-changed'; key: string; messageId: string; confirmation: Confirmation}
   | {type: 'send-started'; key: string; message: ChatMessage}
   /** `sessionId` is where the conversation lives now: a new conversation moves to the session the backend created. */
   | {type: 'send-succeeded'; key: string; sessionId: string; answer: ChatMessage}
@@ -71,6 +73,12 @@ export function conversationsReducer(conversations: Conversations, action: Conve
       return change(conversations, action.key, (current) => ({...current, draft: action.draft, sendError: null}));
     case 'progress':
       return change(conversations, action.key, (current) => ({...current, activity: action.activity}));
+    case 'confirmation-changed':
+      return change(conversations, action.key, (current) => ({
+        ...current,
+        messages: current.messages.map((message) => message.id === action.messageId && message.retrieval
+          ? {...message, retrieval: {...message.retrieval, confirmation: action.confirmation}} : message),
+      }));
     case 'send-started':
       return change(conversations, action.key, (current) => ({
         ...current,

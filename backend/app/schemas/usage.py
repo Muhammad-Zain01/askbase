@@ -12,12 +12,13 @@ from app.core.providers import PROVIDERS
 
 Channel = Literal[
     "draft", "version", "hosted", "widget", "response_api", "evaluation", "generation", "ingestion",
-    "reindex", "import", "probe", "publication", "slack", "gmail",
+    "reindex", "import", "probe", "publication", "slack", "gmail", "telegram", "vapi",
 ]
 Operation = Literal[
     "answer", "embed_query", "embed_document", "embed_generation", "generate", "review", "judge",
-    "scraper", "search_web", "search_news", "map_site", "crawl_site", "research_web", "poll", "cancel",
+    "scraper", "search_web", "search_news", "map_site", "crawl_site", "research_web", "lookup_company", "poll", "cancel",
 
+    "discover", "inspect", "run",
     "api_get", "api_write", "fetch", "python", "extract", "vector_search", "vector_write",
 ]
 MAX_COUNT = 2**63 - 1
@@ -67,7 +68,7 @@ def model_usage(usage: object, *, texts: int | None = None) -> Quantities:
     )
 
 
-Provider = Literal["openrouter", "openai", "anthropic", "gemini", "contextdev", "firecrawl", "api", "website", "local", "qdrant"]
+Provider = Literal["openrouter", "openai", "anthropic", "gemini", "contextdev", "firecrawl", "monid", "api", "website", "local", "qdrant"]
 Outcome = Literal["completed", "failed", "rejected", "uncertain", "cancelled"]
 PUBLIC_MODELS = frozenset(EMBEDDING_MODELS).union(*(provider.chat_models for provider in PROVIDERS.values()))
 
@@ -144,4 +145,6 @@ def web_usage(operation: Operation, payload: object) -> Quantities:
         markdown = payload.get("markdown")
         success = markdown.get("success") if isinstance(markdown, dict) else payload.get("success")
         pages = 1 if success is True else None
+    if operation == "lookup_company":
+        return Quantities(credits=_count(payload.get("key_metadata"), "credits_consumed"))
     return Quantities(pages=pages, credits=_count(payload, "creditsUsed"))

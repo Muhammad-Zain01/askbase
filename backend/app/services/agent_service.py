@@ -1,7 +1,9 @@
 import asyncio
 import hashlib
+import json
 import logging
 import re
+from functools import partial
 from time import perf_counter
 from typing import Literal
 
@@ -17,8 +19,10 @@ from pydantic import ValidationError
 from app.core.errors import TIMEOUT, TURN_SECONDS, ServiceError
 from app.core.target import Target
 from app.services.retrieval_service import RetrievalService
+from app.repositories.checkpoint_repository import CheckpointRepository
 from app.schemas.rag import ChatRequest, ChatResponse, Citation, ModelAnswer, Person
 from app.schemas.settings import PipelineSettings
+from app.services.answer_tracing import UNTRACED, AnswerTracing, Trace
 from app.services.usage_service import UsageRecorder
 from app.tools.prompts import (
     ANSWER_PROMPT,
@@ -38,9 +42,12 @@ NO_ANSWER = "I couldn't find enough information in the available sources to answ
 CHANGE_UNCONFIRMED = "The change may already have been made. Check the service before you try again."
 
 
-class RagService:
-    def __init__(self, models: ModelService, retrieval: RetrievalService, tools: ToolService, usage: UsageRecorder):
+class AgentService:
+    def __init__(self, models: ModelService, retrieval: RetrievalService, tools: ToolService, usage: UsageRecorder,
+                 checkpoints: CheckpointRepository, tracing: AnswerTracing):
         self.usage = usage
+        self.tracing = tracing
+        self.checkpoints = checkpoints
         self.tools = tools
         self.models = models
         self.retrieval = retrieval
@@ -48,7 +55,9 @@ class RagService:
 
     @staticmethod
     def system_prompt(registry):
-        prompt = ANSWER_PROMPT.format(knowledge=KNOWLEDGE_INSTRUCTION if "retrieve_knowledge" in registry.operations else "")
+        prompt = ANSWER_PROMPT.format(
+            max_calls=registry.max_calls,
+            knowledge=KNOWLEDGE_INSTRUCTION if "retrieve_knowledge" in registry.operations else "")
         if registry.turn.pipeline.instructions:
             prompt += "\n\nInstructions from the owner of this assistant:\n" + registry.turn.pipeline.instructions
         if registry.turn.channel_instructions:
@@ -71,12 +80,18 @@ class RagService:
             "max_calls": MAX_CALLS,
         }
 
-    async def run(self, request: ChatRequest, turn: Turn):
+    async def run(self, request: ChatRequest, turn: Turn, trace: Trace = UNTRACED):
         """One turn. Once a write has been sent, whatever goes wrong afterwards is reported as a possible change: the
         user must not read a failure or "no answer" and ask for the same change again."""
         unconfirmed = ChatResponse(answer=CHANGE_UNCONFIRMED, status="conversation")
+        if turn.delivery_id:
+            # What an attempt cut off by a crash already sent.
+            earlier = self.tools.writes.statuses(turn.org_id, turn.delivery_id)
+            if "started" in earlier:
+                return unconfirmed, None  # Nobody knows whether it was made, so nothing is sent again.
+            turn.write_sent = "done" in earlier
         try:
-            response, usage = await self.answer_turn(request, turn)
+            response, usage = await self.answer_turn(request, turn, trace)
         except Exception as error:
             if not turn.write_sent:
                 raise
@@ -87,21 +102,20 @@ class RagService:
             return unconfirmed, usage
         return response, usage
 
-    async def answer_turn(self, request: ChatRequest, turn: Turn):
+    async def answer_turn(self, request: ChatRequest, turn: Turn, trace: Trace):
         if turn.events:
             turn.events.attach()
         registry = ToolRegistry(turn, self.tools, request.question)
         model = self.models.chat_model(turn.org_id, turn.pipeline)
         middleware = [
-            ModelCallLimitMiddleware(run_limit=MAX_CALLS + 1, exit_behavior="error"),
+            ModelCallLimitMiddleware(run_limit=registry.max_calls + 1, exit_behavior="error"),
             registry.batch_guard(),
             registry.final_answer(),
         ]
         if turn.events:
             middleware.append(turn.events.observer())
-        agent = create_agent(
-            model, tools=registry.tools(), system_prompt=self.system_prompt(registry), middleware=middleware
-        )
+        prompt = self.system_prompt(registry)
+        build = partial(create_agent, model, tools=registry.tools(), system_prompt=prompt, middleware=middleware)
         messages = [m.model_dump() for m in request.history]
         messages.extend(registry.context)
         if turn.person:
@@ -109,9 +123,14 @@ class RagService:
             messages.append({"role": "user", "content": details})
         messages.append({"role": "user", "content": request.question})
         try:
-            async with model.root_async_client, asyncio.timeout(TURN_SECONDS):
-                result = await agent.ainvoke({"messages": messages})
-            replies = [m for m in result["messages"][len(messages) :] if isinstance(m, AIMessage)]
+            async with model.root_async_client, asyncio.timeout(turn.seconds):
+                given = {"messages": messages, "answer": {
+                    "given": len(messages), "conditions": self.conditions(turn, prompt, registry)}}
+                if turn.delivery_id:
+                    result = await self.answer_saved(build, given, registry, trace)
+                else:
+                    result = await build().ainvoke(given, {"callbacks": trace.callbacks()})
+            replies = [m for m in result["messages"][result["answer"]["given"] :] if isinstance(m, AIMessage)]
             if not replies:
                 raise ServiceError(502, "The model returned an invalid tool call.")
             output = ModelAnswer.model_validate_json(replies[-1].text)
@@ -136,11 +155,44 @@ class RagService:
                                          ("input_token_details", "cache_creation", "cache_write_tokens"),
                                          ("output_token_details", "reasoning", "reasoning_tokens")):
                 usage[field] = sum((m.usage_metadata.get(group) or {}).get(source, 0) for m in replies)
-        response = self.answer_response(output, list(turn.evidence.values()))
+        acted = turn.confirmation is not None or (turn.write_sent and not turn.writes_unknown)
+        response = self.answer_response(output, list(turn.evidence.values()), acted=acted)
         # The form belongs to the model's own words, whether or not they also answer from the knowledge.
         if response.answer == output.answer and not turn.write_sent:
             response.form = registry.form(output.form)
         return response, usage
+
+    @staticmethod
+    def conditions(turn: Turn, prompt: str, registry: ToolRegistry) -> str:
+        """What an answer began with. One cut off by a crash continues only while all of it is still the same."""
+        tools = [(op.name, op.description, op.schema.model_json_schema()) for op in registry.operations.values()]
+        used = [turn.version, turn.pipeline.provider, turn.pipeline.chat_model, prompt, tools]
+        return hashlib.sha256(json.dumps(used, sort_keys=True).encode()).hexdigest()
+
+    async def answer_saved(self, build, given: dict, registry: ToolRegistry, trace: Trace) -> dict:
+        """Answers a channel message with every finished step saved, and continues from the last one after a crash."""
+        turn = registry.turn
+        thread = self.checkpoints.thread(turn.org_id, turn.delivery_id)
+        config = {"configurable": {"thread_id": thread}, "callbacks": trace.callbacks()}
+        async with self.checkpoints.open() as saver:
+            agent = build(checkpointer=saver)
+            try:
+                saved = await agent.aget_state(config)
+                resumed = saved.values.get("answer", {}).get("conditions") == given["answer"]["conditions"]
+                if resumed:
+                    registry.restore(saved.values)
+            except Exception as error:  # Whatever is wrong with it, the answer can start over.
+                logger.warning("The saved progress of an answer could not be read (%s)", type(error).__name__)
+                resumed = False
+            if resumed:
+                trace.note(resumed=True)
+                # Not "is anything next?": a step can be finished and saved while the one after it is not planned yet.
+                # A finished answer has nothing left to run and is returned as it was saved.
+                return await agent.ainvoke(None, config, durability="sync")
+            if turn.write_sent:
+                raise ServiceError(409, "An interrupted answer made a change and cannot be continued.")
+            await saver.adelete_thread(thread)
+            return await agent.ainvoke(given, config, durability="sync")
 
     def chat(
         self,
@@ -149,56 +201,83 @@ class RagService:
         target: Target,
         *,
         events=None,
-        channel: Literal["hosted", "widget", "response_api", "slack", "gmail"] | None = None,
+        channel: Literal["hosted", "widget", "response_api", "slack", "gmail", "telegram", "vapi"] | None = None,
         channel_id: str | None = None,
         instructions: str = "",
         previous_urls=(),
         user_id=None,
         person: Person | None = None,
         show_sources: bool = True,
+        can_confirm: bool = False,
+        public_replies=(),
+        delivery_id: str | None = None,
+        conversation_id: str | None = None,
+        seconds: float = TURN_SECONDS,
     ) -> ChatResponse:
-        pipeline = self.versions.pipeline(org_id, target)
-        turn = Turn(org_id, target, pipeline, target.version, None, self.retrieval, events, user_id=user_id,
-                    channel=channel, channel_id=channel_id, channel_instructions=instructions, person=person,
-                    show_sources=show_sources)
-        turn.web_urls.update(dict.fromkeys(previous_urls))
-        if channel is None:
-            channel = "draft" if target.kind == "draft" else "version"
-        with self.usage.scope(org_id, channel, version=target.version):
-            response, usage = asyncio.run(self.run(request, turn))
-            if events is not None:
-                events.usage = usage
+        """`public_replies` are the earlier replies that rest on public data alone. Any other may repeat private text.
+        `delivery_id` is the received channel message this answers, which a worker may have to answer a second time."""
+        with self.tracing.answer(org_id, channel=channel or "workspace", version=target.version,
+                                 conversation=conversation_id) as trace:
+            pipeline = self.versions.pipeline(org_id, target)
+            turn = Turn(org_id, target, pipeline, target.version, None, self.retrieval, events, user_id=user_id,
+                        channel=channel, channel_id=channel_id, channel_instructions=instructions, person=person,
+                        show_sources=show_sources, can_confirm=can_confirm, delivery_id=delivery_id, seconds=seconds,
+                        said=tuple(m.content for m in request.history if m.role == "user"),
+                        private_replies=tuple(m.content for m in request.history
+                                              if m.role == "assistant" and m.content not in public_replies))
+            turn.web_urls.update(dict.fromkeys(previous_urls))
+            if channel is None:
+                channel = "draft" if target.kind == "draft" else "version"
+            with self.usage.scope(org_id, channel, version=target.version):
+                response, usage = asyncio.run(self.run(request, turn, trace))
+                if events is not None:
+                    events.usage = usage
+                    # Stopped after the model finished: the answer is not kept, so its trace may not hold it either.
+                    events.check()
+            trace.finish(self.outcome(response), request.question, response.answer)
+        # A card belongs to a reply that asks for it.
+        if response.status != "no_answer":
+            turn.trace.confirmation = turn.confirmation
         return response.model_copy(update={"retrieval": turn.trace})
 
     @staticmethod
-    def answer_response(output: ModelAnswer, context: list[Citation]) -> ChatResponse:
+    def outcome(response: ChatResponse) -> str:
+        return "change_unconfirmed" if response.answer == CHANGE_UNCONFIRMED else response.status
+
+    @staticmethod
+    def answer_response(output: ModelAnswer, context: list[Citation], *, acted: bool = False) -> ChatResponse:
         """The model's own words are the reply. NO_ANSWER replaces them only when they cannot be shown: empty text, a
-        citation this turn did not supply, or a factual answer that cites nothing."""
+        citation this turn did not supply, or a factual answer that cites nothing. A reply that names its sources only
+        in `citation_ids` is cited too: models often leave the marker out of a short one. When the turn
+        made changes the service accepted, or asks to confirm a delete (`acted`), "Task created" needs no source."""
         by_id = {citation.id: citation for citation in context}
         inline = list(dict.fromkeys(
             int(n) for n in re.findall(r"\[(\d{1,8})\](?!\()", output.answer)
             if not 1000 <= int(n) <= 2999 or int(n) in by_id
         ))
+        cited = inline or list(dict.fromkeys(output.citation_ids))
         status = None
         if output.answer.strip() and set(inline) <= by_id.keys():
             if output.kind == "insufficient_information":
-                status = "no_answer"
-            elif inline:
+                status, cited = "no_answer", inline
+            elif cited and set(cited) <= by_id.keys():
                 status = "answered"
-            elif output.kind == "conversation" and not output.citation_ids:
+            elif not cited and (acted or output.kind == "conversation"):
                 status = "conversation"
         if status is None:
             return ChatResponse(answer=NO_ANSWER, status="no_answer")
-        return ChatResponse(answer=output.answer, status=status, citations=[by_id[i] for i in inline])
+        return ChatResponse(answer=output.answer, status=status, citations=[by_id[i] for i in cited])
 
-    def evaluate(self, org_id, target, question, settings, document_id=None):
+    def evaluate(self, org_id, target, question, settings, document_id=None, *, run_id=None):
         started = perf_counter()
         pipeline = PipelineSettings.model_validate(settings)
         turn = Turn(
             org_id, target, pipeline, target.version, document_id, self.retrieval, evaluation=True
         )
-        with self.usage.within(org_id, "evaluation"):
-            response, usage = asyncio.run(self.run(ChatRequest(question=question), turn))
+        with (self.tracing.answer(org_id, channel="evaluation", version=target.version, conversation=run_id) as trace,
+              self.usage.within(org_id, "evaluation")):
+            response, usage = asyncio.run(self.run(ChatRequest(question=question), turn, trace))
+            trace.finish(self.outcome(response), question, response.answer)
         return {
             "kind": {
                 "no_answer": "insufficient_information",

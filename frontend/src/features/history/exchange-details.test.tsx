@@ -8,7 +8,7 @@ const exchange: Exchange = {
   conversationId: 'conversation-1',
   channelKind: 'web',
   channelId: 'channel-1',
-  channelName: 'Web chat',
+  channelName: 'Web chat', keyName: null,
   question: 'How long is the trial?',
   answer: 'The trial lasts **30 days**. [1][3][4]\n\nIt began in [2024]. What are you building?',
   version: 2,
@@ -44,7 +44,15 @@ describe('visitor transcript exchange', () => {
     expect(html).not.toContain('Reference answer');
   });
 
-  it('lists the tool calls in order, each with the sources it found', () => {
+  it('leaves out the version and key when the page already shows them', () => {
+    const shown = {...exchange, keyName: 'Phone'};
+    expect(renderToStaticMarkup(<ExchangeDetails exchange={shown} onPromoted={() => {}} />)).toContain(' · Version 2 · Key “Phone”');
+    const html = renderToStaticMarkup(<ExchangeDetails exchange={shown} showOrigin={false} onPromoted={() => {}} />);
+    expect(html).not.toContain('Version 2');
+    expect(html).not.toContain('Phone');
+  });
+
+  it('lists only the tool calls, in order, and leaves their sources to the drawer', () => {
     const source = exchange.sources[0]!;
     const input = {label: undefined, provider: undefined};
     const html = renderToStaticMarkup(<ExchangeDetails onPromoted={() => {}} exchange={{
@@ -55,12 +63,14 @@ describe('visitor transcript exchange', () => {
       ],
       sources: [{...source, source_title: 'Terms', step: 0}, {...source, source_title: 'Unplaced'}, {...source, source_title: 'Pricing', step: 0}],
     }} />);
-    const order = ['Search knowledge · complete', '6 results', 'Terms', 'Pricing', 'Create lead · failed', '30 days', 'Unplaced'];
+    const order = ['Search knowledge · complete', '6 results', 'Create lead · failed', '30 days', 'Unplaced'];
     const found = order.map((text) => html.indexOf(text));
     expect(found).toEqual([...found].sort((a, b) => a - b));
     expect(found).not.toContain(-1);
     expect(html).not.toContain('Create lead · Create lead');
     expect(html.match(/aria-haspopup="dialog"/g)).toHaveLength(4);
+    expect(html).not.toContain('Terms');
+    expect(html).not.toContain('Pricing');
   });
 
   it('keeps every source when the calls are hidden', () => {

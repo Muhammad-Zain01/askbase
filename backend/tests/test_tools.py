@@ -1,3 +1,4 @@
+from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
@@ -9,7 +10,7 @@ from tests.version_names import named
 
 class ToolTests(AssistantCase):
     def test_connections_are_encrypted_separate_and_opt_in(self):
-        fake = SimpleNamespace(name="Example", scrape=Mock())
+        fake = SimpleNamespace(name="Example", operations=("scraper",), scrape=Mock())
         with patch.dict(SCRAPERS, {"example": fake}, clear=True):
             path = self.base + "/settings/integrations/example"
             settings = self.base + "/tools"
@@ -73,17 +74,38 @@ class ToolTests(AssistantCase):
                 assert self.client.post(path + name, json={"api_key": "fixture"}).status_code == 204
                 assert self.client.post(path + name + "/test", json={"url": "https://example.org"}).status_code == 204
         changes = {"search_news": "contextdev", "search_web": "contextdev", "scraper": "firecrawl", "web_call_limit": 2}
-        assert self.client.patch(settings, json=changes).status_code == 422
-        changes["scraper"] = "contextdev"
         assert self.client.patch(settings, json=changes).status_code == 204
+        # Moving one capability leaves the others with the provider they have.
+        assert self.client.patch(settings, json={"search_web": "firecrawl"}).status_code == 204
+        state = self.client.get(settings).json()
+        assert [state[key] for key in ("search_web", "search_news", "scraper", "map_site")] == ["firecrawl", "contextdev", "firecrawl", None]
+        assert self.client.patch(settings, json={"search_web": "contextdev", "map_site": "firecrawl"}).status_code == 204
         assert self.client.patch(other + "/tools", json=changes).status_code == 409
         assert self.client.get(other + "/tools").json()["search_web"] is None
         assert self.client.patch(settings, json={"web_call_limit": 5}).status_code == 422
         assert self.client.patch(settings, json={"scraper": None, "map_site": "missing"}).status_code == 404
+        # Only Context.dev looks companies up.
+        assert self.client.patch(settings, json={"lookup_company": "firecrawl"}).status_code == 422
+        assert self.client.get(settings).json()["lookup_company"] is None
         assert self.client.delete(path + "contextdev").status_code == 204
         state = self.client.get(settings).json()
         assert state["search_web"] is state["search_news"] is None
-        assert state["scraper"] is None and state["web_call_limit"] == 2
+        assert state["scraper"] == state["map_site"] == "firecrawl" and state["web_call_limit"] == 2
+
+    def test_two_admins_changing_different_capabilities_keep_both_changes(self):
+        path = self.base + "/settings/integrations/"
+        for name, adapter in SCRAPERS.items():
+            with patch.object(adapter, "scrape"):
+                assert self.client.post(path + name, json={"api_key": "fixture"}).status_code == 204
+                assert self.client.post(path + name + "/test", json={"url": "https://example.org"}).status_code == 204
+        repository = self.api.shared.tools.repository
+        changes = [{"search_web": "firecrawl"}, {"scraper": "contextdev"}, {"map_site": "firecrawl"}, {"search_news": "contextdev"}]
+        org_id = self.base.rsplit("/", 1)[1]
+        with ThreadPoolExecutor(len(changes)) as pool:
+            list(pool.map(lambda change: repository.set_policy(org_id, change), changes))
+        state = self.client.get(self.base + "/tools").json()
+        for change in changes:
+            assert change.items() <= state.items()
 
     def test_only_admins_manage_connections(self):
         assert (

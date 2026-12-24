@@ -36,6 +36,14 @@ describe('conversationsReducer', () => {
     expect(conversationFor(state, 's-1').status).toBe('loading');
   });
 
+  it('changes only the answered delete card', () => {
+    const card = {status: 'waiting', label: 'Delete a person', app: 'Twenty', record: {name: 'Ann'}, expires_at: 'later'} as const;
+    const asking = (id: string): ChatMessage => ({...answer(id), retrieval: {latency_ms: 1, passages: [], confirmation: card}});
+    let state = conversationsReducer({}, {type: 'loaded', key: 's', messages: [asking('a'), asking('b')]});
+    state = conversationsReducer(state, {type: 'confirmation-changed', key: 's', messageId: 'b', confirmation: {...card, status: 'deleted'}});
+    expect(state.s?.messages.map(({retrieval}) => retrieval?.confirmation?.status)).toEqual(['waiting', 'deleted']);
+  });
+
   it('shows the question at once and clears the box while the answer is generated', () => {
     let state = conversationsReducer({}, {type: 'draft-changed', key: 's-1', draft: 'How long?'});
     state = conversationsReducer(state, {type: 'send-started', key: 's-1', message: question('q')});

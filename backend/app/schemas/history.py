@@ -26,7 +26,7 @@ class ExchangeSource(BaseModel):
 
 
 class ExchangeStep(BaseModel):
-    """One tool call behind an answer, without its arguments or results."""
+    """One tool call behind an answer. What it gave back is loaded on its own."""
 
     name: str
     label: str | None = None
@@ -34,6 +34,23 @@ class ExchangeStep(BaseModel):
     status: Literal["complete", "failed"]
     count: int | None = None
     elapsed: int | None = None
+
+
+class ServiceReply(BaseModel):
+    """What a service said when it refused a call."""
+
+    status: int
+    text: str | None
+    # Why there is no text: only admins may read it, or it held a credential and was not saved.
+    withheld: Literal["role", "credential"] | None = None
+
+
+class StepResponse(BaseModel):
+    """What one tool call gave back."""
+
+    # What the assistant was given. None when the answer was saved before responses were kept.
+    response: str | None
+    reply: ServiceReply | None
 
 
 class ExchangePassage(BaseModel):
@@ -47,6 +64,8 @@ class ExchangeResponse(BaseModel):
     # The channel while it exists. None once it was removed: the conversation stays, shown by its kind.
     channel_id: str | None
     channel_name: str | None
+    # The API key that asked, while its record exists.
+    key_name: str | None = None
     version: int
     question: str
     answer: str

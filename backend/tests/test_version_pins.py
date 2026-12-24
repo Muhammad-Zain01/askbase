@@ -160,7 +160,7 @@ class PinRaceTests(PinCase):
     def test_a_turn_finishes_on_its_version_when_a_newer_one_is_published_mid_turn(self):
         self.go_live()
         self.upload("exchanges.md", EXCHANGES)
-        entered, resume, paused = self.pause_before(self.services.rag.retrieval.models, "embed")
+        entered, resume, paused = self.pause_before(self.services.agent.retrieval.models, "embed")
         with patch_embed(self, paused), ThreadPoolExecutor(2) as pool:
             turn = pool.submit(self.web)
             self.assertTrue(entered.wait(5))
@@ -175,7 +175,7 @@ class PinRaceTests(PinCase):
     def test_a_pin_change_mid_turn_does_not_fail_the_turn(self):
         self.go_live()
         self.publish()
-        entered, resume, paused = self.pause_before(self.services.rag.retrieval.models, "embed")
+        entered, resume, paused = self.pause_before(self.services.agent.retrieval.models, "embed")
         with patch_embed(self, paused), ThreadPoolExecutor(2) as pool:
             turn = pool.submit(self.web)
             self.assertTrue(entered.wait(5))
@@ -209,7 +209,7 @@ class PinRaceTests(PinCase):
         self.go_live()
         self.publish()
         self.pin("web", 1)
-        entered, resume, paused = self.pause_before(self.services.rag.retrieval.models, "embed")
+        entered, resume, paused = self.pause_before(self.services.agent.retrieval.models, "embed")
         with patch_embed(self, paused), ThreadPoolExecutor(2) as pool:
             turn = pool.submit(self.web)
             self.assertTrue(entered.wait(5))
@@ -243,7 +243,7 @@ class PinRaceTests(PinCase):
 
 def patch_embed(case, paused):
     from unittest.mock import patch
-    return patch.object(case.services.rag.retrieval.models, "embed", side_effect=paused)
+    return patch.object(case.services.agent.retrieval.models, "embed", side_effect=paused)
 
 
 def patch_search(vectors, paused):

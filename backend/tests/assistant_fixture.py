@@ -102,7 +102,7 @@ def check_assistant(engine: Engine, case: str, requests: list) -> None:
         assert version["instructions"] == "" and version["top_k"] == 5
         prompts = [body["messages"][0]["content"] for path, body in requests if path.endswith("/chat/completions")]
         assert len(prompts) == 2 and all(saved.instructions in prompt for prompt in prompts)
-    elif case == "E3-D":
+    elif case in ("E3-D", "E3-L", "E3-M"):
         assert saved == ("", 5, True, True) and len(versions) == 1
     else:
         assert saved == ("", 5, True, False)

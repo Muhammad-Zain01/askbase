@@ -8,6 +8,7 @@ import {Badge} from '@/ui/badge';
 import {ModelInstructions} from './model-instructions';
 import {Button} from '@/ui/button';
 import {Card, CardHeader} from '@/ui/card';
+import {ConfirmSheet} from '@/ui/confirm-sheet';
 import {toast} from '@/ui/toast';
 
 /** What the service returned when it was connected: shown once, on the page the connection opens. */
@@ -116,25 +117,18 @@ export function ConnectionSection({item}: {item: Connector}) {
         <div className="space-y-3 p-(--pad) text-sm">
           <p className="break-all font-mono text-xs">{item.url}</p>
           {item.headers.length > 0 && <p className="text-xs text-muted">Secret headers: {item.headers.join(', ')}. Their values are never shown.</p>}
-          {confirm ? (
-            <>
-              {item.tools.length > 0 && <p className="break-words">Affected tools in Draft and versions include {item.tools.map(t => t.name).join(', ')}.</p>}
-              <p>Disconnect {item.name} and remove its tools and saved credentials?</p>
-              <div className="flex gap-2">
-                <Button variant="outline" disabled={busy} onClick={() => setConfirm(false)}>Cancel</Button>
-                <Button variant="destructive" loading={busy} onClick={() => void run(async () => {
-                  await removeConnector(org, item.id);
-                  toast.success('Connection removed');
-                  void navigate('/tools', {replace: true});
-                })}>Disconnect</Button>
-              </div>
-            </>
-          ) : (
-            <div className="flex flex-wrap gap-2">
-              <Button variant="ghost" disabled={busy} onClick={() => setConfirm(true)}>Disconnect</Button>
-            </div>
+          <Button variant="ghost" disabled={busy} onClick={() => setConfirm(true)}>Disconnect</Button>
+          {confirm && (
+            <ConfirmSheet title={`Disconnect ${item.name}?`} description="This removes its tools and saved credentials." action="Disconnect" busy={busy} error={error}
+              onClose={() => { setConfirm(false); setError(''); }}
+              onConfirm={() => void run(async () => {
+                await removeConnector(org, item.id);
+                toast.success('Connection removed');
+                void navigate('/tools', {replace: true});
+              })}>
+              {item.tools.length > 0 && <p className="text-sm wrap-anywhere">Affected tools in Draft and versions include {item.tools.map(t => t.name).join(', ')}.</p>}
+            </ConfirmSheet>
           )}
-          {error && <Alert tone="danger">{error}</Alert>}
         </div>
       </section>
     </Card>

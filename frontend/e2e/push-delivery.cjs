@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const {createHmac} = require('node:crypto');
 
-// The journey runner points both adapters at local fixtures, in the API and in the worker.
+// The journey runner points every adapter at local fixtures, in the API and in the worker.
 module.exports = async function pushDelivery({page, org, origin, visible, checkLayout, upload}) {
   await upload(page);
   await visible(page, 'Ready');
@@ -16,6 +16,7 @@ module.exports = async function pushDelivery({page, org, origin, visible, checkL
   const secret = 'local-signature';
   const slack = await connect('slack', {name: 'Team', bot_token: 'xoxb-journey-token', signing_secret: secret});
   const gmail = await connect('gmail', {name: 'Inbox', address: 'journey.bot@gmail.com', app_password: 'journeypasswordxx'});
+  const telegram = await connect('telegram', {name: 'Bot', bot_token: '123456789:journey-telegram-token-first-aaaa'});
   const question = 'How long are returns accepted?';
   const data = JSON.stringify({type: 'event_callback', event_id: 'Ev0001', event: {
     type: 'message', user: 'U01ALLOWED', channel_type: 'im', channel: 'D0001', ts: '1700000000.000100', text: question,
@@ -31,8 +32,8 @@ module.exports = async function pushDelivery({page, org, origin, visible, checkL
   await page.goto(origin + '/visitors');
   const selector = page.getByRole('combobox', {name: 'Channel'});
   const rows = page.getByRole('link', {name: question, exact: true});
-  await rows.nth(1).waitFor();
-  for (const [id, name] of [[slack, 'Team'], [gmail, 'Inbox']]) {
+  await rows.nth(2).waitFor();
+  for (const [id, name] of [[slack, 'Team'], [gmail, 'Inbox'], [telegram, 'Bot']]) {
     const response = page.waitForResponse(r => r.url().includes('/visitors/conversations?') && r.url().includes(id));
     await selector.press('Enter');
     await page.getByRole('option', {name: new RegExp('^' + name)}).click();

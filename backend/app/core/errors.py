@@ -114,7 +114,7 @@ def is_provider_outage(error: BaseException) -> bool:
 
 
 def compatible_path(path: str) -> bool:
-    return path == "/v1" or path.startswith("/v1/") or "/openai/v1/" in path
+    return path == "/v1" or path.startswith("/v1/") or path.startswith("/api/v1/vapi/") or "/openai/v1/" in path
 
 
 def compatible_error(status: int, detail: str) -> JSONResponse:

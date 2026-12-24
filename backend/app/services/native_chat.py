@@ -18,6 +18,8 @@ from app.services.usage_service import Scope, measure_async
 
 INVALID = "The model did not return a usable answer. Try a different question or model."
 MAX_REPLY_BYTES = 2 * 1024 * 1024
+# Where a message keeps the provider's own form of its tool calls, signatures included.
+PARTS = "native_parts"
 
 
 def token_sum(usage: dict, required: str, *optional: str) -> int | None:
@@ -47,18 +49,22 @@ def quantities(data: dict, anthropic: bool) -> Quantities:
 
 
 class NativeChat(BaseChatModel):
-    """One instance per turn. Keep signed tool parts in memory only for that turn."""
+    """One instance per turn. The signed parts of a tool call stay on its message, which never outlives the turn."""
 
     reference: ChatModel
     credential: SecretStr = Field(exclude=True, repr=False)
     scope: Scope = Field(exclude=True, repr=False)
     root_async_client: httpx.AsyncClient = Field(exclude=True, repr=False)
-    _parts: dict[str, list[dict]] = PrivateAttr(default_factory=dict)
     _names: dict[str, str] = PrivateAttr(default_factory=dict)
 
     @property
     def _llm_type(self) -> str:
         return self.reference.provider
+
+    def _get_ls_params(self, stop=None, **kwargs):
+        """The names a trace shows for this call. LangChain cannot read them from `reference`."""
+        return {**super()._get_ls_params(stop=stop, **kwargs), "ls_provider": self.reference.provider,
+                "ls_model_name": self.reference.model}
 
     @property
     def anthropic(self) -> bool:
@@ -94,7 +100,8 @@ class NativeChat(BaseChatModel):
                 if isinstance(message, AIMessage):
                     role = "assistant" if self.anthropic else "model"
                 if isinstance(message, AIMessage) and message.tool_calls:
-                    parts = self._parts[message.tool_calls[0]["id"]]
+                    parts = message.additional_kwargs[PARTS]
+                    self._names.update({call["id"]: call["name"] for call in message.tool_calls})
                 else:
                     parts = [dict(type="text", text=message.text) if self.anthropic else dict(text=message.text)]
             if turns and role == turns[-1]["role"]:
@@ -148,8 +155,6 @@ class NativeChat(BaseChatModel):
             calls.append(dict(name=name, args=args, id=identifier))
         if self.anthropic and (data["stop_reason"] == "tool_use") != bool(calls):
             raise ServiceError(502, INVALID)
-        if calls:
-            self._parts[calls[0]["id"]] = parts
         metadata = None
         if units.input_tokens is not None and units.output_tokens is not None:
             metadata = dict(input_tokens=units.input_tokens, output_tokens=units.output_tokens,
@@ -157,7 +162,8 @@ class NativeChat(BaseChatModel):
                             input_token_details=dict(cache_read=units.cached_tokens or 0,
                                                      cache_creation=units.cache_write_tokens or 0),
                             output_token_details=dict(reasoning=units.reasoning_tokens or 0))
-        message = AIMessage(content="".join(texts), tool_calls=calls, usage_metadata=metadata)
+        message = AIMessage(content="".join(texts), tool_calls=calls, usage_metadata=metadata,
+                            additional_kwargs={PARTS: parts} if calls else {})
         return ChatResult(generations=[ChatGeneration(message=message)])
 
     async def _agenerate(self, messages: list[BaseMessage], **kwargs: Any) -> ChatResult:

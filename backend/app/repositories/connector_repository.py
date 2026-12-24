@@ -30,6 +30,46 @@ class ConnectorRepository(OrgRepository):
             db.flush()
             db.expunge(item)
 
+    def save_app(self, org_id, kind, name, url, definitions, encrypted_headers, *, replace, enabled=()):
+        """An organization connects an app once. A new key keeps every switch. A new address, or a definition this
+        release changed, turns the tools it concerns off until they are switched on again. `enabled` names the tools that
+        are on from the first connection."""
+        with self.write(org_id) as db:
+            items = db.scalars(select(DraftConnector).where(DraftConnector.org_id == org_id)).all()
+            item = next((item for item in items if item.kind == kind), None)
+            if replace and item is None:
+                raise ServiceError(404, "Connection not found.")
+            if item is None:
+                if len(items) >= 8:
+                    raise ServiceError(409, "Remove a connection before adding another. The limit is eight.")
+                if name.casefold() in {other.name.casefold() for other in items}:
+                    raise ServiceError(409, f"A Custom API is already called {name}. Rename it first.")
+                item = DraftConnector(org_id=org_id, id=uuid4().hex, kind=kind, name=name, url=url,
+                                      definitions=definitions, enabled=list(enabled), revision=uuid4().hex)
+                db.add(item)
+            elif not replace:
+                raise ServiceError(409, f"{name} is already connected.")
+            elif definitions != item.definitions:
+                same = {key for key, value in definitions.items() if item.definitions.get(key) == value}
+                item.enabled = [key for key in item.enabled if key in same]
+                item.changed = [key for key in item.changed if key in same]
+                item.instructions = {key: text for key, text in item.instructions.items() if key in definitions}
+                item.definitions, item.url, item.revision = definitions, url, uuid4().hex
+            item.encrypted_headers = encrypted_headers
+            db.flush()
+            db.refresh(item)
+            db.expunge(item)
+            return item
+
+    def add_tools(self, org_id, identifier, definitions):
+        """Lists the tools a newer release brought, switched off. Saved ones stay exactly as they were reviewed."""
+        with self.write(org_id) as db:
+            item = self._get(db, org_id, identifier, None)
+            if added := {name: value for name, value in definitions.items() if name not in item.definitions}:
+                # In the release's order, so each kind of record stays together.
+                everything = item.definitions | added
+                item.definitions = {name: everything[name] for name in [*definitions, *(everything.keys() - definitions.keys())]}
+
     @staticmethod
     def _get(db, org_id, identifier, revision=None):
         item = db.get(DraftConnector, (org_id, identifier))

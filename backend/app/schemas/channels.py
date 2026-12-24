@@ -13,19 +13,27 @@ MAX_ALLOWED_USERS = 50
 MAX_ANSWER_ADDRESSES = 20
 # A Slack member id: "U" or "W" and capital letters or digits.
 SLACK_USER = re.compile(r"[UW][A-Z0-9]{8,14}")
+# A Telegram user id, or a username, which is matched in lowercase.
+TELEGRAM_USER = re.compile(r"[1-9][0-9]{0,15}|@[a-z][a-z0-9_]{3,31}")
+# The token goes into the address of every request, so nothing else may.
+TELEGRAM_TOKEN = re.compile(r"[0-9]{5,20}:[A-Za-z0-9_-]{30,64}")
 
-ChannelKind = Literal["web", "widget", "api", "slack", "gmail"]
+ChannelKind = Literal["web", "widget", "api", "vapi", "slack", "gmail", "telegram"]
 # Created with the organization and added again without credentials, then those a person connects with credentials.
 # This is the order the page lists them.
 CREATED: tuple[ChannelKind, ...] = ("web", "api")
 # What the organization's first Web chat and API channel are called.
 DEFAULT_NAMES = {"web": "Web chat", "api": "API"}
-AddableKind = Literal["web", "widget", "api"]
-CONNECTED: tuple[ChannelKind, ...] = ("slack", "gmail")
-# Of those, the ones whose provider calls AskBase, and the ones AskBase checks for new messages.
+AddableKind = Literal["web", "widget", "api", "vapi"]
+CONNECTED: tuple[ChannelKind, ...] = ("slack", "gmail", "telegram")
+# Of those, the ones whose provider calls AskBase.
 WEBHOOKED: tuple[ChannelKind, ...] = ("slack",)
-MAILBOXES: tuple[ChannelKind, ...] = ("gmail",)
-KINDS: tuple[ChannelKind, ...] = ("web", "widget", "api", *CONNECTED)
+# The part of `config` that says which outside account is connected. The first key is unique in the organization, and
+# only connecting sets them.
+IDENTITY: dict[str, tuple[str, ...]] = {"gmail": ("address",), "telegram": ("bot_id", "username")}
+KINDS: tuple[ChannelKind, ...] = ("web", "widget", "api", "vapi", *CONNECTED)
+# The kinds a program asks with an API key.
+KEYED: tuple[ChannelKind, ...] = ("api", "vapi")
 ChannelStatus = Literal["off", "attention", "connected"]
 
 
@@ -129,6 +137,41 @@ class WidgetConfig(BaseModel):
 
 class ApiConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
+
+
+# The longest Vapi end call phrase, so the paused message can also hang up.
+MAX_SPOKEN = 140
+
+
+class VapiConfig(BaseModel):
+    """What callers hear besides the answers. Each setting is saved on its own and keeps the others."""
+
+    model_config = ConfigDict(extra="forbid")
+    # Vapi speaks the greeting itself. The model is told, so it understands a caller who answers it.
+    greeting: str = Field(default="", max_length=300)
+    paused_message: str = Field(default="Our assistant is unavailable right now. Please try again later.",
+                                min_length=1, max_length=MAX_SPOKEN)
+    # Said once when an answer takes a moment. Empty says nothing.
+    waiting_message: str = Field(default="One moment, let me check.", max_length=MAX_SPOKEN)
+    trouble_message: str = Field(default="Sorry, I'm having trouble right now. Please say that again in a moment.",
+                                 min_length=1, max_length=MAX_SPOKEN)
+    # Answers in 24 hours, so a leaked key or a robot caller cannot spend without end. None sets no limit.
+    daily_limit: int | None = Field(default=1000, ge=1, le=100_000, strict=True)
+
+    @field_validator("greeting", "paused_message", "waiting_message", "trouble_message", mode="before")
+    @classmethod
+    def clean_spoken(cls, value):
+        if not isinstance(value, str):
+            return value
+        value = " ".join(value.split())
+        if re.search(r"[<>]", value) or not value.isprintable():
+            raise ValueError("Write plain words without angle brackets.")
+        return value
+
+    def notices(self) -> tuple[str, ...]:
+        """What the caller may have heard that was not an answer, alone or after the waiting message."""
+        waited = [f"{self.waiting_message} {text}" for text in (self.paused_message, self.trouble_message)]
+        return (self.waiting_message, self.paused_message, self.trouble_message, *waited)
 
 
 def clean_users(value: list[str]) -> list[str]:
@@ -269,7 +312,57 @@ class GmailConnect(GmailCredentials):
         return clean_senders(value)
 
 
-CONFIGS: dict[str, type[BaseModel]] = {"web": WebConfig, "widget": WidgetConfig, "api": ApiConfig, "slack": SlackConfig, "gmail": GmailConfig}
+def clean_telegram_users(value: list[str]) -> list[str]:
+    users = list(dict.fromkeys(user.strip().lower() for user in value if user.strip()))
+    if any(not TELEGRAM_USER.fullmatch(user) for user in users):
+        raise ValueError("Enter Telegram usernames such as @ann_lee, or numeric user ids.")
+    return users
+
+
+class TelegramConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    bot_id: str
+    username: str
+    allowed_users: list[str] = Field(default_factory=list, max_length=MAX_ALLOWED_USERS)
+
+    @field_validator("allowed_users")
+    @classmethod
+    def clean_allowed(cls, value: list[str]) -> list[str]:
+        return clean_telegram_users(value)
+
+
+class TelegramCredentials(BaseModel):
+    """The token is write-only: stored encrypted and never returned."""
+
+    model_config = ConfigDict(extra="forbid")
+    bot_token: str = Field(min_length=1, max_length=200)
+
+    @field_validator("bot_token")
+    @classmethod
+    def clean_token(cls, value: str) -> str:
+        value = value.strip()
+        if not TELEGRAM_TOKEN.fullmatch(value):
+            raise ValueError("Paste the whole bot token from @BotFather.")
+        return value
+
+
+class TelegramConnect(TelegramCredentials):
+    name: str = Field(min_length=1, max_length=MAX_NAME)
+    allowed_users: list[str] = Field(default_factory=list, max_length=MAX_ALLOWED_USERS)
+
+    @field_validator("name")
+    @classmethod
+    def trim_name(cls, value: str) -> str:
+        return clean_name(value)
+
+    @field_validator("allowed_users")
+    @classmethod
+    def clean_allowed(cls, value: list[str]) -> list[str]:
+        return clean_telegram_users(value)
+
+
+CONFIGS: dict[str, type[BaseModel]] = {"web": WebConfig, "widget": WidgetConfig, "api": ApiConfig, "vapi": VapiConfig, "slack": SlackConfig, "gmail": GmailConfig,
+                                      "telegram": TelegramConfig}
 
 
 def default_config(kind: str) -> dict:
@@ -277,7 +370,7 @@ def default_config(kind: str) -> dict:
 
 
 class ChannelAdd(BaseModel):
-    """A channel that needs no credentials: Web chat, Widget or the response API."""
+    """A channel that needs no credentials: Web chat, Widget, the response API or Vapi."""
 
     model_config = ConfigDict(extra="forbid")
     kind: AddableKind
@@ -335,11 +428,21 @@ class ApiKeyInput(BaseModel):
         return value
 
 
+class KeyPerson(BaseModel):
+    """Who created or revoked a key. They may have left the organization since."""
+
+    email: str
+    member: bool
+
+
 class ApiKeyResponse(BaseModel):
     id: str
     name: str
     prefix: str
     created_at: str
+    # None for a key made before this was recorded.
+    created_by: KeyPerson | None
+    last_used_at: str | None
 
 
 class ApiKeyCreated(ApiKeyResponse):
@@ -366,7 +469,7 @@ class ChannelResponse(BaseModel):
     status: ChannelStatus
     config: dict
     accepts_legacy_embed: bool = False
-    # This API channel's keys, so opening it needs no request. None for other kinds.
+    # The channel's working keys, so opening it needs no request. None for a kind that has none.
     keys: list[ApiKeyResponse] | None = None
     updated_at: str | None
     last_activity_at: str | None = None
@@ -374,6 +477,8 @@ class ChannelResponse(BaseModel):
     error: str | None = None
     # Slack's event URL. None for other channels, and while ASKBASE_PUBLIC_URL is not set.
     webhook_url: str | None = None
+    # The address to paste into Vapi. None for other channels, and while ASKBASE_PUBLIC_URL is not set.
+    endpoint_url: str | None = None
     # The pinned version number, or None while the channel follows the latest version.
     version_pin: int | None
     # The version the channel serves now: the pin, or the newest version. None before the first publication.
@@ -391,3 +496,10 @@ class GmailTest(BaseModel):
     """The address the saved credentials sign in as."""
 
     address: str
+
+
+class TelegramTest(BaseModel):
+    """The bot the saved token belongs to."""
+
+    username: str
+    name: str

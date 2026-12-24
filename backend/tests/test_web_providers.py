@@ -135,3 +135,66 @@ def test_caps_limit_outgoing_requests_and_returned_rows(name):
             answer = run("research_web", 1, {"id": "job"}, {"status": "completed", "data": {"findings": hits}})
             assert answer["json"]["maxCredits"] == 20
             assert "up to 1" in answer["json"]["prompt"]
+
+
+BRAND = {
+    "domain": "example.com", "name": "Example Labs", "description": "Makes test tools.", "slogan": None, "socials": {"x": "https://x.com/example"},
+    "links": {"careers": "https://example.com/jobs", "blog": None, "terms": "https://127.0.0.1/terms"},
+    "industries": [{"industry": "Technology", "subindustry": "Software"}, "invalid"],
+    "employees": {"count": None, "min": 11, "max": 50}, "stock": None,
+    "address": {"street_address": "1 Private Road", "city": "Oslo", "region": None, "country": "Norway"},
+    "email": "ann@example.com", "phone": "+47 000", "logo": {"light": {"url": "https://media.example.com/logo.svg"}},
+}
+
+
+def lookup(value, reply=None, origins=None, **options):
+    adapter = SCRAPERS["contextdev"]
+    with patch.object(adapter, "send", return_value=reply or {"partial": False, "brand": BRAND}, **options) as send:
+        return adapter.run("fixture", "lookup_company", value, origins, Mock()), send
+
+
+@pytest.mark.parametrize("value", ["example.com", "EXAMPLE.com", "www.example.com", "https://www.example.com/about?x=1"])
+def test_company_lookup_sends_the_domain_and_keeps_only_company_facts(value):
+    rows, send = lookup(value)
+    send.assert_called_once_with("fixture", "https://api.context.dev/v1/brand", operation="lookup_company", timeout=40, json={
+        "type": "by_domain", "domain": "example.com", "timeoutOpts": {"milliseconds": 30_000, "behavior": "return-partial"}})
+    (row,) = rows
+    assert (row.title, row.url) == ("Example Labs", "https://example.com/")
+    assert row.text.splitlines() == [
+        "Description: Makes test tools.", "Industry: Technology / Software", "Employees: 11-50", "Headquarters: Oslo, Norway",
+        "Links: https://example.com/jobs, https://x.com/example"]
+
+
+def test_company_lookup_says_when_the_profile_is_incomplete_and_returns_nothing_for_an_empty_one():
+    rows, _ = lookup("example.com", {"partial": True, "brand": {"name": "Example", "description": "Tools."}})
+    assert rows[0].text.endswith("Some details could not be found in time.")
+    assert lookup("example.com", {"partial": True, "brand": {"name": "Example", "links": [], "industries": None}})[0] == []
+    for reply in ({"brand": None}, {"brand": []}, {"status": "ok"}):
+        with pytest.raises(ServiceError) as error:
+            lookup("example.com", reply)
+        assert error.value.status_code == 502
+
+
+@pytest.mark.parametrize("value", ["localhost", "127.0.0.1", "service.internal", "example", "a b.com", "ann@example.com/x y"])
+def test_company_lookup_refuses_a_private_or_invalid_domain_before_sending(value):
+    with patch.object(SCRAPERS["contextdev"], "send") as send, pytest.raises(ServiceError) as error:
+        SCRAPERS["contextdev"].run("fixture", "lookup_company", value, None, Mock())
+    assert error.value.status_code == 422
+    send.assert_not_called()
+
+
+def test_company_lookup_follows_the_allowed_websites():
+    assert lookup("example.com", origins=["https://www.example.com"])[0]
+    with pytest.raises(ServiceError, match="allowed website"):
+        lookup("other.org", origins=["https://example.com"])
+
+
+def test_company_lookup_reports_an_unknown_domain_without_the_provider_text():
+    response = httpx.Response(400, request=httpx.Request("POST", "https://api.context.dev/v1/brand"),
+                              json={"error_code": "NOT_FOUND", "message": "sensitive provider response"})
+    with patch("app.tools.scrapers.httpx.stream", return_value=nullcontext(response)):
+        with pytest.raises(ServiceError) as error:
+            SCRAPERS["contextdev"].run("fixture", "lookup_company", "example.com", None, Mock())
+    assert error.value.detail == "Context.dev found no company for this domain."
+    with pytest.raises(ServiceError, match="Unknown web tool"):
+        SCRAPERS["firecrawl"].run("fixture", "lookup_company", "example.com", None, Mock())

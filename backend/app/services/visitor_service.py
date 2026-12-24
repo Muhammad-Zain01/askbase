@@ -1,7 +1,7 @@
 import re
 
 from app.agent_events.wire import Events
-from app.core.errors import ServiceError
+from app.core.errors import TURN_SECONDS, ServiceError
 from app.core.visitor_presence import VisitorPresence
 from app.core.visitor_updates import VisitorUpdates
 from app.repositories.assistant_repository import AssistantRepository
@@ -11,11 +11,28 @@ from app.repositories.visitor_repository import VisitorRepository
 from app.schemas.assistant import PublicAssistant, VisitorAnswer, VisitorPresenceInput, VisitorQuestion
 from app.schemas.rag import ChatRequest, Citation, Person
 from app.services.channel_service import ChannelService
-from app.services.rag_service import RagService
+from app.services.agent_service import AgentService
+from app.tools.prompts import CALL_OPENING
 
 UNAVAILABLE = "This assistant is not available."
+
+
+class NotServing(ServiceError):
+    """The channel is off, gone or has no version. A phone call says so; every other door answers 404."""
+
+    def __init__(self):
+        super().__init__(404, UNAVAILABLE)
+
+
 # What usage calls each kind of door; a push channel is named after its kind. Never the channel's own name.
 USAGE_CHANNELS = {"web": "hosted", "api": "response_api"}
+
+
+def opening_line(channel: dict) -> str:
+    """The channel's instructions, with what a phone call opened with. It comes from our own settings: what a request
+    says was said earlier is never trusted."""
+    greeting = channel["config"].get("greeting") if channel["kind"] == "vapi" else ""
+    return "\n\n".join(filter(None, [channel["instructions"], greeting and CALL_OPENING.format(greeting=greeting)]))
 
 
 def source_of(citation: Citation, step: int | None) -> dict:
@@ -30,12 +47,12 @@ class VisitorService:
     for the organization's retention period."""
 
     def __init__(self, assistants: AssistantRepository, channels: ChannelService, organizations: OrganizationRepository,
-                 rag: RagService, history: VisitorRepository, updates: VisitorUpdates,
+                 agent: AgentService, history: VisitorRepository, updates: VisitorUpdates,
                  presence: VisitorPresence):
         self.assistants = assistants
         self.channels = channels
         self.organizations = organizations
-        self.rag = rag
+        self.agent = agent
         self.history = history
         self.updates = updates
         self.presence = presence
@@ -47,10 +64,10 @@ class VisitorService:
             assistant = self.assistants.get(org_id)
             channel = self.channels.channel(org_id, channel_id)
         except ServiceError:
-            raise ServiceError(404, UNAVAILABLE)
+            raise NotServing from None
         number = self.channels.resolve_version(org_id, channel_id) if channel["enabled"] else None
         if number is None:
-            raise ServiceError(404, UNAVAILABLE)
+            raise NotServing
         return assistant, number, channel
 
     def about(self, org_id: str, channel_id: str) -> PublicAssistant:
@@ -64,25 +81,32 @@ class VisitorService:
                                appearance=appearance, welcome=config.get("welcome"), autofocus=config.get("autofocus"))
 
     def answer(self, org_id: str, channel_id: str, body: VisitorQuestion, events=None, *,
-               response_id: str | None = None, sender: str | None = None,
-               person: Person | None = None) -> VisitorAnswer:
-        """Answers one question through a channel: Web chat, Widget, the API, or a push channel."""
+               response_id: str | None = None, sender: str | None = None, key_id: str | None = None,
+               person: Person | None = None, delivery_id: str | None = None,
+               thread: str | None = None, seconds: float = TURN_SECONDS) -> VisitorAnswer:
+        """Answers one question through a channel: Web chat, Widget, the API, or a push channel. `delivery_id` names the
+        message a push channel received. A second attempt at it replaces what the first one saved.
+        `thread` is the phone call the question belongs to: it continues from that call's newest answer."""
         assistant, version, channel = self.open(org_id, channel_id)
         kind = channel["kind"]
         if events is None:
-            visible = self.rag.tools.activity_visible(org_id, public=True)
+            visible = self.agent.tools.activity_visible(org_id, public=True)
             events = Events(lambda _: None, public=True, visible=visible)
-        exchange_id, history = self.history.start(
-            org_id, version, body.question, previous_exchange_id=body.previous_exchange_id,
-            retention_days=assistant["history_retention_days"], response_id=response_id,
-            channel_kind=kind, channel_id=channel_id, sender=sender,
+        previous = body.previous_exchange_id
+        if thread:
+            previous = self.history.latest_in_thread(org_id, channel_id, thread, assistant["history_retention_days"])
+        exchange_id, conversation_id, history = self.history.start(
+            org_id, version, body.question, previous_exchange_id=previous,
+            retention_days=assistant["history_retention_days"], response_id=response_id, delivery_id=delivery_id,
+            channel_kind=kind, channel_id=channel_id, sender=sender, key_id=key_id, thread=thread,
         )
         self.updates.publish(org_id)
         try:
-            response = self.rag.chat(org_id, ChatRequest(question=body.question, history=history),
+            response = self.agent.chat(org_id, ChatRequest(question=body.question, history=history),
                                      Target.of_version(version), events=events,
                                      channel=USAGE_CHANNELS.get(kind, kind), channel_id=channel_id,
-                                     instructions=channel["instructions"], person=person,
+                                     instructions=opening_line(channel), person=person, seconds=seconds,
+                                     delivery_id=delivery_id, conversation_id=conversation_id,
                                      show_sources=assistant["show_sources"])
             if events:
                 events.check()

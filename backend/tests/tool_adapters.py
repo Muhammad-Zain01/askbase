@@ -106,3 +106,30 @@ def day_group(turn, service, question):
 
 def day_tool():
     return patch.object(registry, "DRAFT_GROUPS", (*registry.DRAFT_GROUPS, day_group))
+
+
+class Step(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    step: str
+
+
+class GuidedAdapter:
+    """A tool with several steps: `guide` returns text that helps the model, and `fetch` returns a source."""
+
+    text = "Use fetch with step=ready."
+
+    def group(self, turn, service, question):
+        async def guide(args):
+            return self.text
+
+        async def fetch(args):
+            return [Citation(id=1, kind="tool", filename="Guided", text="Ready " + args.step, page=None, chunk=1, point_id=args.step,
+                             chunk_size=5, chunk_overlap=0, score=None)]
+
+        def operation(name, execute, **extra):
+            return Operation(operation_id="test." + name, switch="test.guided", name=name, label=name, description=name + " a step.",
+                             schema=Step, kind="tool", connection_id="local", provider="Python", execute=execute,
+                             check_access=lambda: service.check_member(turn), identity=lambda args: args.step, **extra)
+
+        return ToolGroup([operation("guide", guide, guidance=True), operation("fetch", fetch)], max_calls=6, outside=True,
+                         instructions="Guide first, then fetch.")

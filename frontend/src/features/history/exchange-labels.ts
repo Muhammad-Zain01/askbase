@@ -11,7 +11,7 @@ export const ANSWER_STATUS: Record<Exchange['status'], {label: string; tone: Bad
 export const FEEDBACK_LABEL: Record<NonNullable<Exchange['feedback']>, string> = {up: 'Helpful', down: 'Not helpful'};
 
 /** What the Conversations lists call each kind of channel. */
-export const CHANNEL_LABEL: Record<VisitorChannel, string> = {web: 'Web chat', widget: 'Widget', api: 'API', slack: 'Slack', gmail: 'Gmail'};
+export const CHANNEL_LABEL: Record<VisitorChannel, string> = {web: 'Web chat', widget: 'Widget', api: 'API', vapi: 'Vapi', slack: 'Slack', gmail: 'Gmail', telegram: 'Telegram'};
 
 /** The channel's own name, or its kind once it has been removed: its conversations stay. */
 export function channelLabel(item: {channelKind: VisitorChannel; channelName: string | null}): string {

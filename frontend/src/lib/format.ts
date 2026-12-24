@@ -22,6 +22,13 @@ export function formatDateTime(iso: string): string {
   return new Intl.DateTimeFormat('en-US', {dateStyle: 'medium', timeStyle: 'short'}).format(date);
 }
 
+/** '2026-12-22T14:46:19Z' -> 'Dec 22, 2026' in the viewer's time zone. Unreadable input is shown as is. */
+export function formatDate(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  return new Intl.DateTimeFormat('en-US', {dateStyle: 'medium'}).format(date);
+}
+
 /** How long between two ISO times: '850 ms', '3.2 s', '2 min 5 s'. Null when either is missing or unreadable. */
 export function formatDuration(startIso: string, endIso: string | null): string | null {
   if (!endIso) return null;

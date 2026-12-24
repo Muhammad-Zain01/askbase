@@ -14,7 +14,7 @@ function OrganizationTile({name, className}: {name: string; className?: string})
   );
 }
 
-export function OrganizationSwitcher({onNavigate}: {onNavigate?: () => void}) {
+export function OrganizationSwitcher({collapsed = false, onNavigate}: {collapsed?: boolean; onNavigate?: () => void}) {
   const {organizations, current, select} = useOrganizations();
   const navigate = useNavigate();
   const location = useLocation();
@@ -23,12 +23,14 @@ export function OrganizationSwitcher({onNavigate}: {onNavigate?: () => void}) {
   return (
     <Menu>
       <MenuTrigger aria-label={`Organization: ${current.name}`}
-        className="bevel-neutral pressable focus-ring flex h-10 w-full items-center gap-2.5 rounded-lg px-2 text-left text-sm font-semibold">
+        className={cn('bevel-neutral pressable focus-ring flex w-full items-center gap-2.5 rounded-lg text-left text-sm font-semibold', collapsed ? 'h-9 justify-center' : 'h-10 px-2')}>
         <OrganizationTile name={current.name} />
-        <span className="min-w-0 flex-1 truncate">{current.name}</span>
-        <ChevronsUpDown className="size-4 shrink-0 text-muted" aria-hidden />
+        {collapsed ? null : <>
+          <span className="min-w-0 flex-1 truncate">{current.name}</span>
+          <ChevronsUpDown className="size-4 shrink-0 text-muted" aria-hidden />
+        </>}
       </MenuTrigger>
-      <MenuContent className="w-(--radix-dropdown-menu-trigger-width) min-w-56">
+      <MenuContent side={collapsed ? 'right' : 'bottom'} className="w-(--radix-dropdown-menu-trigger-width) min-w-56">
         <MenuLabel>Organizations</MenuLabel>
         {organizations.map((organization) => (
           <MenuItem key={organization.id} onSelect={() => {

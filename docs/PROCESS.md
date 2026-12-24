@@ -148,7 +148,7 @@ page. A delayed response for page A must never replace page B after the user swi
 - [ ] **DRY.** Give each business rule, default and limit one authoritative definition.
       Reuse existing helpers and UI controls. Keep independent rules separate even if they look similar.
       Keep authorization and validation on the server even when the UI offers early feedback.
-- [ ] **One agent, built once.** Only [rag_service.py](../backend/app/services/rag_service.py) builds
+- [ ] **One agent, built once.** Only [agent_service.py](../backend/app/services/agent_service.py) builds
       the agent graph, system prompt and turn budgets. Draft and version chat, both APIs, every
       channel and evaluations call it. A new entry point only loads history, chooses the target
       and saves the result. Pass differences in as arguments. `grep -rn "create_agent\|StateGraph" backend/app`
@@ -205,7 +205,8 @@ The reply a person reads is the model's. Server code checks it. It does not writ
       intent label that picks one. This covers greetings, thanks, clarifications, "what can
       you do" and "not found". Search the diff for string literals that reach `answer`.
 - [ ] **Allowed fixed text.** Only errors, safety notices (`CHANGE_UNCONFIRMED`) and
-      `NO_ANSWER` for a reply that cannot be shown. A new one needs its reason in
+      `NO_ANSWER` for a reply that cannot be shown, and on phone calls the paused, trouble and
+      waiting messages ([why](SPEC.md#vapi)). A new one needs its reason in
       [SPEC.md](SPEC.md) and in the change summary.
 - [ ] **No silent overrides.** List every branch that drops, rewrites or reroutes a
       question or reply. Each needs a test and a stated reason. Prompt wording must not

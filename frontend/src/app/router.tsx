@@ -4,7 +4,7 @@ import {DashboardPage} from './pages/dashboard-page';
 import {ToolsPage} from './pages/tools-page';
 import {ConnectorPage} from './pages/connector-page';
 import {KnowledgeRetrievalPage} from './pages/knowledge-retrieval-page';
-import {WebSearchPage} from './pages/web-search-page';
+import {AppPage, WebSearchRedirect} from './pages/app-page';
 import {ToolNotFound, ToolPage} from '@/features/tools/tool-page';
 import {ChannelPage} from './pages/channel-page';
 import {WidgetTestPage} from './pages/widget-test-page';
@@ -18,6 +18,7 @@ import {EvaluationSettingsPage} from './pages/evaluation-settings-page';
 import {HostedAssistantPage} from './pages/hosted-assistant-page';
 import {KnowledgePage} from './pages/knowledge-page';
 import {JobsPage} from './pages/jobs-page';
+import {VersionPage} from './pages/version-page';
 import {VersionsPage} from './pages/versions-page';
 import {VisitorsPage} from './pages/visitors-page';
 import {VisitorConversationPage} from './pages/visitor-conversation-page';
@@ -69,9 +70,12 @@ export const router = createBrowserRouter([
             children: [
               {index: true, element: <Navigate to={HOME_PATH} replace />},
               {path: '/knowledge/sources/:sourceId', element: <WebsiteSourcePage />},
+              {path: '/versions/:number', element: <VersionPage />},
               {path: '/channels/:channelId', element: <AdminOnly><ChannelPage /></AdminOnly>},
               {path: '/tools/knowledge-retrieval', element: <AdminOnly><KnowledgeRetrievalPage /></AdminOnly>},
-              {path: '/tools/web-search', element: <AdminOnly><WebSearchPage /></AdminOnly>},
+              {path: '/tools/apps/:app', element: <AdminOnly><AppPage /></AdminOnly>},
+              // The address of the single Web search tool, before its tools were grouped by app.
+              {path: '/tools/web-search', element: <WebSearchRedirect />},
               {path: '/tools/custom-api/:id', element: <AdminOnly><ConnectorPage kind="api" /></AdminOnly>},
               {path: '/tools/*', element: <AdminOnly><ToolPage>{() => <ToolNotFound />}</ToolPage></AdminOnly>},
               {path: '/visitors/conversations/:conversationId', element: <VisitorConversationPage />},

@@ -34,6 +34,7 @@ export function VersionsPage() {
             <p><strong>Publish</strong> saves a named copy of the draft for visitors without indexing again. Only the name and note can change later.</p>
             <p><strong>Save as new version</strong> reuses the same knowledge with different answer settings.</p>
             <p><strong>Channels</strong> can follow the latest version or stay pinned to one version.</p>
+            <p>Each new version keeps the newest ones and any in use. Older ones are removed.</p>
           </>
         }
         actions={

@@ -8,6 +8,7 @@ from urllib.parse import urlsplit
 import httpx
 
 from app.core.errors import ServiceError
+from app.models.tools import WEB_FIELDS
 from app.schemas.web import WebLimits
 from app.schemas.usage import Operation, Provider, web_usage
 from app.services.usage_service import measure
@@ -18,7 +19,7 @@ from app.services.website_crawler import (
     fetch,
 )
 from app.tools.web_results import (
-    approved_url, crawl_results, public_result_url, results,
+    approved_url, company_domain, company_profile, crawl_results, public_result_url, results,
 )
 
 
@@ -33,6 +34,8 @@ def check_page(url, origins):
 
 class Scraper:
     provider: Provider
+    # The web capabilities this provider offers.
+    operations: tuple[str, ...] = tuple(field for field in WEB_FIELDS if field != "lookup_company")
 
     def scrape(self, key: str, url: str, origins: list[str] | None, *, before_request=None) -> ScrapedPage:
         url = check_page(url, origins)
@@ -181,6 +184,7 @@ class Firecrawl(Scraper):
 
 class ContextDev(Scraper):
     provider = "contextdev"
+    operations = WEB_FIELDS
     name = "Context.dev"
     endpoint = "https://api.context.dev/v1/web/scrape"
 
@@ -242,4 +246,14 @@ class ContextDev(Scraper):
             data = self.send(key, base + "/web/answers", operation=operation, json=body, timeout=40)
             sources = {public_result_url(url, origins) for url in data["sources"]}
             return results(data["json_content"]["findings"], origins, limit=limits.research_sources, sources=sources)
+        if operation == "lookup_company":
+            domain = company_domain(value, origins)
+            body = dict(type="by_domain", domain=domain, timeoutOpts=dict(milliseconds=30_000, behavior="return-partial"))
+            try:
+                data = self.send(key, base + "/brand", operation=operation, json=body, timeout=40)
+            except httpx.HTTPStatusError as exc:
+                if exc.response.status_code == 400:
+                    raise ServiceError(502, "Context.dev found no company for this domain.") from exc
+                raise
+            return company_profile(data["brand"], domain, data.get("partial") is True)
         raise ServiceError(422, "Unknown web tool.")

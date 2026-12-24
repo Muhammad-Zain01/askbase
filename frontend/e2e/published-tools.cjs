@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict');
 const checkDrawer = require('./drawer.cjs');
+const checkModal = require('./modal.cjs');
 const openTab = require('./tab.cjs');
 
 // Exercise the real forms and key routing. Only the model and outbound HTTPS service are simulated.
@@ -110,7 +111,7 @@ module.exports = async function publishedTools({page, org, origin, api, width, p
   for (const item of ['Rename', 'Delete version']) {
     await press(page, 'Actions for Order notes (#1)');
     await page.getByRole('menuitem', {name: item, exact: true}).press('Enter');
-    await checkDrawer(page);
+    await (item === 'Rename' ? checkDrawer : checkModal)(page);
     await press(dialog, 'Cancel');
     await dialog.waitFor({state: 'hidden'});
   }
@@ -229,7 +230,7 @@ module.exports = async function publishedTools({page, org, origin, api, width, p
   await press(dialog, 'Done');
   await press(page, 'Actions for key Temporary');
   await page.getByRole('menuitem', {name: 'Revoke key'}).press('Enter');
-  await checkDrawer(page);
+  await checkModal(page);
   await press(dialog, 'Revoke key');
   await visible(page, 'No keys yet.');
   // Each opened tab is a step in the browser history. The link returns straight to the filtered table.
@@ -277,7 +278,7 @@ module.exports = async function publishedTools({page, org, origin, api, width, p
   const chart = page.getByRole('group', {name: 'Attempts by day'});
   const selected = chart.getByRole('button', {pressed: true});
   const today = ledger.daily.at(-1);
-  assert.ok((await selected.getAttribute('aria-label')).includes(today.attempts + ' recorded attempt'));
+  assert.ok((await selected.getAttribute('aria-label')).includes(today.attempts + ' attempt'));
   await selected.press('Home');
   await visible(chart, 'Before tracking began');
   await checkLayout(page);

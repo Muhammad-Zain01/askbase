@@ -3,7 +3,7 @@ import {flushSync} from 'react-dom';
 import {useNavigate} from 'react-router';
 import {useOrgId} from '@/features/organizations/organization-context';
 import {errorMessage} from '@/lib/api';
-import {addConnector, METHODS, type Connector, type Method} from '@/lib/api/tools';
+import {addConnector, METHODS, type ConnectorInput, type Method} from '@/lib/api/tools';
 import {Alert} from '@/ui/alert';
 import {Checkbox} from '@/ui/checkbox';
 import {InfoTip} from '@/ui/info-tip';
@@ -26,7 +26,7 @@ import {useConnection} from './use-connection';
  */
 export function ConnectorForm({id, kind, step, setStep, json, setJson, method, setMethod, busy, setBusy}: {
   id: string;
-  kind: Connector['kind'];
+  kind: ConnectorInput['kind'];
   step: number;
   setStep: (step: number) => void;
   json: boolean;

@@ -98,7 +98,8 @@ module.exports = async function assistant({
       const column = await page.getByRole('region', {name: 'Status', exact: true}).boundingBox();
       const left = column.x - panel.x;
       const right = panel.x + panel.width - column.x - column.width;
-      assert.ok(left > 0 && right > 0 && Math.abs(left - right) <= 1, 'Channel settings should be centered in the panel');
+      const gutter = page.viewportSize().width < 640 ? 16 : 32;
+      assert.ok(Math.abs(left - gutter) <= 1 && Math.abs(right - gutter) <= 1, 'Channel settings should fill the panel');
       assert.deepEqual(loads, {channels: before.channels + 1, assistant: before.assistant});
       await page.goBack();
       await page.getByRole('link', {name, exact: true}).waitFor();
@@ -198,6 +199,11 @@ module.exports = async function assistant({
   else if (journey === 'E3-G') await require('./published-tools.cjs')({page, org, origin, api, width, press, visible, checkLayout, upload});
   else if (journey === 'E3-E') await require('./slack.cjs')({page, org, origin, press, visible, checkLayout, upload, failures});
   else if (journey === 'E3-F') await require('./gmail.cjs')({page, org, origin, press, visible, checkLayout, upload, failures});
+  else if (journey === 'E3-I') await require('./telegram.cjs')({page, org, origin, press, visible, checkLayout, upload, failures});
+  else if (journey === 'E3-J') await require('./monid.cjs')({page, org, origin, press, visible, checkLayout, failures});
+  else if (journey === 'E3-K') await require('./langfuse.cjs')({page, org, origin, press, visible, checkLayout, failures});
+  else if (journey === 'E3-L') await require('./keys.cjs')({page, org, origin, press, visible, checkLayout, upload, failures});
+  else if (journey === 'E3-M') await require('./vapi.cjs')({page, org, origin, press, visible, checkLayout, upload, failures});
   else if (journey === 'E3-B' || journey === 'E3-C') {
     await require('./tools.cjs')({page, origin, org, journey, press, visible, checkLayout, failures});
     if (journey === 'E3-B') await require('./dispatch.cjs').race({page, origin, org, password, model});

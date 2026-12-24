@@ -48,7 +48,10 @@ export function VisitorsPage() {
 
 function VisitorMessages() {
   const orgId = useOrgId();
-  const [view, setView] = useState<View>('all');
+  // Dashboard links here with the messages that need a look: ?view=messages&show=unanswered or show=down.
+  const [params] = useSearchParams();
+  const show = params.get('show');
+  const [view, setView] = useState<View>(show === 'unanswered' || show === 'down' ? show : 'all');
   const [version, setVersion] = useState<number | null>(null);
   const [offset, setOffset] = useState(0);
   const filters: ExchangeFilters = {status: view === 'unanswered' ? 'no_answer' : '', feedback: view === 'down' ? 'down' : '', version, limit: PAGE_SIZE, offset};

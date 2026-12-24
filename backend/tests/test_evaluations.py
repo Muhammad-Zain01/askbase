@@ -265,7 +265,7 @@ class EvaluationTests(EvaluationHarness):
         url = self.base + "/evaluations/runs"
         ids = self.client.post(url, json={"document_id": self.doc["id"]}).json()
         case = dict(kind="answer", ranked_passages=[], retrieved_contexts=[], answer="OK")
-        with patch.object(self.service.rag, "evaluate", return_value=case), patch.object(
+        with patch.object(self.service.agent, "evaluate", return_value=case), patch.object(
             self.service.adapter, "score", side_effect=[{} for _ in range(100)] + [ValueError()]
         ):
             self.service.process(self.claim())
@@ -294,7 +294,7 @@ class EvaluationTests(EvaluationHarness):
         acquired=[]
         def score(*args,**kwargs):
             # Uploads and deletes are refused while the draft is held; a version run leaves the draft free.
-            lock=self.service.rag.retrieval.vectors.corpus_lock(self.org_id)
+            lock=self.service.agent.retrieval.vectors.corpus_lock(self.org_id)
             acquired.append(lock.acquire(blocking=False))
             if acquired[-1]: lock.release()
             return {}
@@ -350,7 +350,7 @@ class EvaluationTests(EvaluationHarness):
     def test_upload_is_queued_while_evaluation_holds_corpus(self):
         acquired, proceed=Event(), Event()
         def hold():
-            with self.service.rag.retrieval.vectors.corpus_lock(self.org_id):
+            with self.service.agent.retrieval.vectors.corpus_lock(self.org_id):
                 acquired.set();proceed.wait(5)
         thread=Thread(target=hold);thread.start();acquired.wait(5)
         try:
@@ -553,7 +553,7 @@ class EvaluationReviewTests(EvaluationHarness):
 
     def test_provider_outage_fails_the_job_instead_of_filling_the_report_with_errors(self):
         ids = self.generate(); self.approve(ids['dataset_id']); run = self.run_dataset(ids['dataset_id'])
-        with patch.object(self.service.rag, 'evaluate', side_effect=provider_error(402)):
+        with patch.object(self.service.agent, 'evaluate', side_effect=provider_error(402)):
             self.service.process(self.claim())
         job = self.repo.get(Job, self.org_id, run['job_id'])
         self.assertEqual(job['status'], 'failed')
@@ -567,7 +567,7 @@ class EvaluationReviewTests(EvaluationHarness):
 
     def test_one_bad_question_is_recorded_with_a_readable_reason(self):
         ids = self.generate(); self.approve(ids['dataset_id']); run = self.run_dataset(ids['dataset_id'])
-        with patch.object(self.service.rag, 'evaluate', side_effect=provider_error(429)):
+        with patch.object(self.service.agent, 'evaluate', side_effect=provider_error(429)):
             self.service.process(self.claim())
         result = self.client.get(f'{self.base}/evaluations/runs/{run["run_id"]}/results').json()[0]
         self.assertEqual(result['status'], 'error')

@@ -232,6 +232,26 @@ async function versionsPage({page, origin, org, visible, press, checkLayout}) {
   await checkLayout(page);
   const all = await (await page.request.get(org + '/versions')).json();
   assert.deepEqual(all.map(item => item.name), ['Short answers', 'Policy v1']);
+
+  // The version's page: another choice of tools is saved as a new version, and the version itself stays as it was.
+  await page.getByRole('link', {name: 'Policy v1', exact: true}).click();
+  await page.waitForURL(origin + '/versions/1');
+  const save = page.getByRole('button', {name: 'Save as new version', exact: true});
+  const knowledge = page.getByRole('checkbox', {name: /Knowledge/});
+  await page.getByRole('heading', {name: 'Policy v1', exact: true}).waitFor();
+  assert.ok(await save.isDisabled());
+  await knowledge.click();
+  await checkLayout(page);
+  await save.click();
+  await dialog.getByLabel('Version name').fill('No knowledge');
+  await press(dialog, 'Save as new version');
+  await page.waitForURL(origin + '/versions/3');
+  await page.getByRole('heading', {name: 'No knowledge', exact: true}).waitFor();
+  assert.equal(await knowledge.isChecked(), false);
+  const after = await (await page.request.get(org + '/versions')).json();
+  assert.deepEqual(after.map(item => item.tools.knowledge), [false, true, true]);
+  await page.goto(origin + '/versions/99');
+  await visible(page, 'Version not found');
 }
 
 module.exports.widgetHost = widgetHost;

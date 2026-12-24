@@ -146,6 +146,6 @@ def test_shutdown_drains_chat_and_still_unwinds_after_close_failure(tmp_path):
         with pytest.raises(RuntimeError, match="cleanup failed"):
             with TestClient(create_app(settings)):
                 assert not order
-    assert order == ["chat", "updates", "database"]
+    assert order == ["chat", "chat", "updates", "database"]  # the calls pool, then the chat pool
     vectors.return_value.close.assert_called_once()
     queue.return_value.close.assert_called_once()

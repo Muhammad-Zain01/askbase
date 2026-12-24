@@ -1,7 +1,8 @@
 import {ArrowRight, Globe, Play, RotateCw} from 'lucide-react';
 import {Link} from 'react-router';
 import {Select} from '@/ui/select';
-import {capabilities} from '@/features/tools/web-tools';
+import {appPath} from '@/features/tools/tool-path';
+import {appTools, capabilities, testInput} from '@/features/tools/web-tools';
 import {usesQuery, type WebTool, type Integration} from '@/lib/api/tools';
 import {formatDateTime, formatElapsed} from '@/lib/format';
 import {useNow} from '@/lib/use-now';
@@ -20,12 +21,12 @@ export function Elapsed({started}: {started: number}) {
   return <span aria-hidden className="text-xs tabular-nums text-muted">{formatElapsed(now - started)}</span>;
 }
 
-function TestFeedback({item, state, inline, capability}: {capability: WebTool; item: Integration; state: TestState; inline?: boolean}) {
+function TestFeedback({item, state, capability, onLeave}: {onLeave: () => void; capability: WebTool; item: Integration; state: TestState}) {
   const reader = capability === 'scraper';
   const name = capabilities.find((option) => option.id === capability)?.name;
-  const tools = !inline && (
-    <Link to="/tools" className="inline-flex items-center gap-1 text-xs text-link">
-      Manage in Tools <ArrowRight className="size-3" aria-hidden />
+  const tools = (
+    <Link to={appPath(item.id)} onClick={onLeave} className="inline-flex items-center gap-1 text-xs text-link">
+      Choose its tools <ArrowRight className="size-3" aria-hidden />
     </Link>
   );
   switch (state.status) {
@@ -57,10 +58,11 @@ function TestFeedback({item, state, inline, capability}: {capability: WebTool; i
   }
 }
 
-export function ConnectionTest({item, edited, state, url, onChange, onTest, inline, capability, onSelect}: {
+export function ConnectionTest({item, edited, state, url, onChange, onTest, capability, onSelect, onLeave}: {
+  /** The app's page may be the one under the drawer, so following its link closes the drawer. */
+  onLeave: () => void;
   capability: WebTool;
   onSelect: (value: WebTool) => void;
-  inline?: boolean;
   item: Integration;
   edited: boolean;
   state: TestState;
@@ -77,10 +79,10 @@ export function ConnectionTest({item, edited, state, url, onChange, onTest, inli
     <section aria-label="Connection test" className="space-y-3 border-y border-border py-4">
       <Field label="Test capability" hint={!item.verified ? 'Test Page reading to verify this connection before activating it.' : undefined}>
         {(props) => <Select {...props} disabled={testing || edited} value={capability}
-          options={capabilities.map(({id, name}) => ({value: id, label: name}))}
+          options={appTools(item).map(({id, name}) => ({value: id, label: name}))}
           onValueChange={(value) => onSelect(value as WebTool)} />}
       </Field>
-      <Field label={query ? 'Test query' : 'Test page'} hint={edited ? 'Save your changes before testing the connection.' : `Use ${query ? 'public search terms' : page}. Each test may use credits.`}>
+      <Field label={query ? testInput(capability).label : 'Test page'} hint={edited ? 'Save your changes before testing the connection.' : `Use ${query ? 'public search terms' : page}. Each test may use credits.`}>
         {(props) => (
           <div className="flex flex-col gap-2 min-[440px]:flex-row">
             <Input
@@ -89,7 +91,7 @@ export function ConnectionTest({item, edited, state, url, onChange, onTest, inli
               className="min-w-0 min-[440px]:flex-1"
               type={query ? 'text' : 'url'}
               disabled={testing}
-              placeholder={query ? 'Open source software' : 'https://example.org'}
+              placeholder={query ? testInput(capability).placeholder : 'https://example.org'}
               value={url}
               onChange={(event) => onChange(event.target.value)}
             />
@@ -105,7 +107,7 @@ export function ConnectionTest({item, edited, state, url, onChange, onTest, inli
           </div>
         )}
       </Field>
-      {!edited && <TestFeedback capability={capability} item={item} state={state} inline={inline} />}
+      {!edited && <TestFeedback capability={capability} item={item} state={state} onLeave={onLeave} />}
     </section>
   );
 }

@@ -8,7 +8,7 @@ from app.repositories.visitor_repository import VisitorRepository
 from app.schemas.evaluation import ManualCaseCreate
 from app.schemas.history import (
     ConversationPage, ConversationResponse, ConversationStatus, ConversationSummary, ExchangePage, ExchangePassage,
-    ExchangeResponse, PromoteInput,
+    ExchangeResponse, PromoteInput, ServiceReply, StepResponse,
 )
 from app.services.evaluation_service import EvaluationService
 from app.services.tool_service import ToolService
@@ -50,6 +50,18 @@ class HistoryService:
     def get(self, org_id: str, exchange_id: str) -> ExchangeResponse:
         self.exchanges.purge(org_id, self.assistants.get(org_id)["history_retention_days"])
         return self.responses(org_id, [self.exchanges.get(org_id, exchange_id)])[0]
+
+    def step_response(self, org_id: str, exchange_id: str, index: int, *, admin: bool) -> StepResponse:
+        """A service's own reply is unfiltered, so only the people who manage tools may read it."""
+        self.exchanges.purge(org_id, self.assistants.get(org_id)["history_retention_days"])
+        steps = self.exchanges.get(org_id, exchange_id)["steps"] if self.tools.activity_visible(org_id) else []
+        if not 0 <= index < len(steps):
+            raise ServiceError(404, "Tool call not found for this exchange.")
+        reply = steps[index].get("reply")
+        if reply:
+            withheld = "role" if not admin else "credential" if reply["text"] is None else None
+            reply = ServiceReply(status=reply["status"], text=None if withheld else reply["text"], withheld=withheld)
+        return StepResponse(response=steps[index].get("response"), reply=reply)
 
     def source_passage(self, org_id: str, exchange_id: str, source_index: int) -> ExchangePassage:
         exchange = self.get(org_id, exchange_id)

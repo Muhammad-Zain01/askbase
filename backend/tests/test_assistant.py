@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 
 from app.core.providers import PROVIDERS
 from app.application import create_app
-from support import AppTestCase
+from support import OWNER_EMAIL, AppTestCase
 from tests.version_names import named
 
 POLICY = b"Returns are accepted within 30 days."
@@ -190,7 +190,8 @@ class ApiKeyTests(AssistantCase):
         self.assertEqual((created["name"], created["prefix"]), ("Server", key[:10]))
         listed = self.keys()
         self.assertEqual([{k: v for k, v in item.items() if k != "created_at"} for item in listed],
-                         [{"id": created["id"], "name": "Server", "prefix": key[:10]}])
+                         [{"id": created["id"], "name": "Server", "prefix": key[:10], "last_used_at": None,
+                           "created_by": {"email": OWNER_EMAIL, "member": True}}])
         with self.database() as db:
             stored = db.execute("select * from api_keys").fetchall()
         self.assertEqual(len(stored), 1)

@@ -9,7 +9,7 @@ from app.models.tools import WEB_FIELDS
 # Tool calls one answering turn may make, whatever the tool. A version freezes a web limit within it.
 MAX_CALLS = 4
 
-WebCapability = Literal["scraper", "search_web", "search_news", "map_site", "crawl_site", "research_web"]
+WebCapability = Literal["scraper", "search_web", "search_news", "map_site", "crawl_site", "research_web", "lookup_company"]
 
 
 class WebLimits(BaseModel):
@@ -33,7 +33,7 @@ class FrozenOperation(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
     connector_id: str = Field(pattern=r"^[a-f0-9]{32}$")
     connector_name: str = Field(min_length=1, max_length=200)
-    kind: Literal["api"]
+    kind: Literal["api", "twenty"]
     name: str = Field(min_length=1, max_length=128)
     instructions: Instruction | None = Field(default=None, exclude_if=lambda v: v is None)
     definition: dict

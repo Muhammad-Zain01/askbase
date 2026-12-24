@@ -84,7 +84,7 @@ class FailureBoundaryTests(AssistantCase):
     def test_provider_rejection_preserves_auth_and_hides_private_settings_from_visitors(self):
         self.go_live()
         key = self.create_key()["key"]
-        with patch.object(self.services.rag, "chat", side_effect=rejected(401)) as chat:
+        with patch.object(self.services.agent, "chat", side_effect=rejected(401)) as chat:
             body = {"question": "How long?"}
             private = chat_frames(self.client.post(self.base + "/chat", json=body))
             public = chat_frames(self.client.post(self.public() + "/chat", json=body))

@@ -1,14 +1,9 @@
 import {expect, it} from 'vitest';
-import {connectorPath, KNOWLEDGE_PATH, WEB_SEARCH_PATH, webSearchPath} from './tool-path';
+import {appPath, connectorPath, KNOWLEDGE_PATH} from './tool-path';
 
-it('gives every tool a deep-linkable address of its own', () => {
+it('gives every tool its own address and encodes ids', () => {
   expect(KNOWLEDGE_PATH).toBe('/tools/knowledge-retrieval');
-  expect(WEB_SEARCH_PATH).toBe('/tools/web-search');
-  expect(connectorPath({id: 'abc'})).toBe('/tools/custom-api/abc');
-  expect(webSearchPath('firecrawl')).toBe('/tools/web-search?integration=firecrawl');
-});
-
-it('encodes what an id could do to an address', () => {
-  expect(connectorPath({id: '../x?y#z'})).toBe('/tools/custom-api/..%2Fx%3Fy%23z');
-  expect(webSearchPath('a&b=c')).toBe('/tools/web-search?integration=a%26b%3Dc');
+  expect(appPath('firecrawl')).toBe('/tools/apps/firecrawl');
+  expect(appPath('a/b')).toBe('/tools/apps/a%2Fb');
+  expect(connectorPath({id: 'a/b'})).toBe('/tools/custom-api/a%2Fb');
 });

@@ -1,9 +1,9 @@
 import {afterEach, describe, expect, it, vi} from 'vitest';
-import {addChannel, connectSlack, createApiKey, deleteApiKey, listChannels, removeChannel, SLACK_USER, setChannelVersion, testSlack, updateChannel} from './channels';
+import {addChannel, connectSlack, listChannels, removeChannel, SLACK_USER, setChannelVersion, testSlack, updateChannel} from './channels';
 
 // Shaped like the FastAPI response in backend/app/schemas/channels.py.
 const web = {id: 'w1', name: 'Web chat', instructions: '', kind: 'web', enabled: true, status: 'connected', config: {title: 'Docs'}, keys: null, updated_at: 't', last_activity_at: null, error: null, webhook_url: null, version_pin: null, version: 3};
-const api = {id: 'a1', name: 'API', instructions: 'Be brief.', kind: 'api', enabled: false, status: 'off', config: {}, keys: [{id: 'k1', name: 'Server', prefix: 'ab_12345678', created_at: 't'}], updated_at: 't', last_activity_at: null, error: null, webhook_url: null, version_pin: 2, version: 2};
+const api = {id: 'a1', name: 'API', instructions: 'Be brief.', kind: 'api', enabled: false, status: 'off', config: {}, keys: [{id: 'k1', name: 'Server', prefix: 'ab_12345678', created_at: 't', created_by: null, last_used_at: null}], updated_at: 't', last_activity_at: null, error: null, webhook_url: null, version_pin: 2, version: 2};
 const slack = {id: 's1', name: 'Slack', instructions: '', kind: 'slack', enabled: false, status: 'off', config: {allowed_users: []}, updated_at: 't', last_activity_at: null, error: null, webhook_url: null, version_pin: null, version: 3};
 const respond = (status: number, body: unknown) => vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(JSON.stringify(body), {status}));
 
@@ -16,7 +16,7 @@ describe('channels', () => {
     const fetch = respond(200, [web, api]);
     expect(await listChannels('org-1')).toEqual([
       {id: 'w1', name: 'Web chat', instructions: '', kind: 'web', enabled: true, status: 'connected', updatedAt: 't', lastActivityAt: null, error: null, versionPin: null, version: 3, title: 'Docs'},
-      {id: 'a1', name: 'API', instructions: 'Be brief.', kind: 'api', enabled: false, status: 'off', updatedAt: 't', lastActivityAt: null, error: null, versionPin: 2, version: 2, keys: [{id: 'k1', name: 'Server', prefix: 'ab_12345678', createdAt: 't'}]},
+      {id: 'a1', name: 'API', instructions: 'Be brief.', kind: 'api', enabled: false, status: 'off', updatedAt: 't', lastActivityAt: null, error: null, versionPin: 2, version: 2, keys: [{id: 'k1', name: 'Server', prefix: 'ab_12345678', createdAt: 't', createdBy: null, lastUsedAt: null}]},
     ]);
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(fetch.mock.calls[0]![0]).toBe('/api/v1/orgs/org-1/channels');
@@ -56,19 +56,20 @@ describe('channels', () => {
     expect(JSON.parse(String(fetch.mock.calls[2]![1]!.body))).toEqual({name: 'Docs', instructions: 'Answer briefly.'});
   });
 
+  it('reads a Vapi channel and saves one of its settings, including no daily limit', async () => {
+    const config = {greeting: 'Hi', paused_message: 'Closed.', waiting_message: '', trouble_message: 'Sorry.', daily_limit: null};
+    const fetch = respond(200, {...api, kind: 'vapi', config, endpoint_url: 'https://ask.example.com/api/v1/vapi'});
+    expect(await updateChannel('org-1', 'a1', {dailyLimit: null})).toMatchObject({
+      kind: 'vapi', endpointUrl: 'https://ask.example.com/api/v1/vapi', greeting: 'Hi', pausedMessage: 'Closed.', waitingMessage: '', troubleMessage: 'Sorry.', dailyLimit: null,
+    });
+    expect(JSON.parse(String(fetch.mock.calls[0]![1]!.body))).toEqual({config: {daily_limit: null}});
+    await updateChannel('org-1', 'a1', {waitingMessage: ''});
+    expect(JSON.parse(String(fetch.mock.calls[1]![1]!.body))).toEqual({config: {waiting_message: ''}});
+  });
+
   it('shows why a channel could not be turned on', async () => {
     respond(409, {detail: 'Publish a version before turning a channel on.'});
     await expect(updateChannel('org-1', 'a1', {enabled: true})).rejects.toThrow('Publish a version');
-  });
-
-  it('returns a key once, when it is created, and deletes it by id', async () => {
-    const fetch = respond(201, {id: 'k1', name: 'Server', prefix: 'ab_12345678', created_at: 't', key: 'ab_12345678secret'});
-    expect((await createApiKey('org-1', 'a1', 'Server')).key).toBe('ab_12345678secret');
-    expect(fetch.mock.calls[0]![0]).toBe('/api/v1/orgs/org-1/channels/a1/keys');
-    expect(JSON.parse(String(fetch.mock.calls[0]![1]!.body))).toEqual({name: 'Server'});
-    fetch.mockImplementation(async () => new Response(null, {status: 204}));
-    await deleteApiKey('org-1', 'a1', 'k/1');
-    expect(fetch.mock.calls[1]![0]).toBe('/api/v1/orgs/org-1/channels/a1/keys/k%2F1');
   });
 
   it('lists Slack with its event URL once the installation has a public address', async () => {

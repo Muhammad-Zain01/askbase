@@ -1,6 +1,6 @@
 import type {ReactNode} from 'react';
 import {Copy, Search} from 'lucide-react';
-import type {Citation} from '@/lib/api';
+import type {Citation, ConfirmationAnswer} from '@/lib/api';
 import {targetLabel} from '@/features/versions/target';
 import {Button} from '@/ui/button';
 import {Skeleton} from '@/ui/skeleton';
@@ -8,6 +8,7 @@ import {toast} from '@/ui/toast';
 import {Tooltip} from '@/ui/tooltip';
 import {ToolActivity} from './tool-activity';
 import {AnswerText} from './answer-text';
+import {DeleteCard} from './delete-card';
 import {hasIndexedPassages, withoutMarkers, type ChatMessage} from './conversation';
 import {AssistantHeader, AssistantMessage, PendingStatus, SourceChip, UserMessage} from './message-parts';
 import {sourceDetail} from './source-detail';
@@ -36,14 +37,16 @@ function Sources({citations, onOpen}: {citations: Citation[]; onOpen: (citation:
 
 /**
  * One message. `actions` are extra buttons next to an answer's own (the visitor chat puts its rating there).
+ * `onConfirm` shows the delete card of an answer that asks for one.
  * `onInspect` adds the retrieval button; `inspected` marks the answer the inspector is showing.
  */
-export function MessageView({message, onOpenCitation, actions, name, onInspect, inspected = false}: {
+export function MessageView({message, onOpenCitation, actions, name, onInspect, onConfirm, inspected = false}: {
   message: ChatMessage;
   onOpenCitation: (citation: Citation) => void;
   actions?: ReactNode;
   name?: string;
   onInspect?: (message: ChatMessage) => void;
+  onConfirm?: (message: ChatMessage, answer: ConfirmationAnswer) => Promise<void>;
   inspected?: boolean;
 }) {
   if (message.role === 'user') return <UserMessage content={message.content} />;
@@ -77,6 +80,7 @@ export function MessageView({message, onOpenCitation, actions, name, onInspect, 
     >
       <ToolActivity items={message.retrieval?.activity ?? message.activity} />
       <AnswerText content={answer} />
+      {message.retrieval?.confirmation && onConfirm && <DeleteCard confirmation={message.retrieval.confirmation} onAnswer={(next) => onConfirm(message, next)} />}
       {message.citations.length ? <Sources citations={message.citations} onOpen={onOpenCitation} /> : null}
     </AssistantMessage>
   );

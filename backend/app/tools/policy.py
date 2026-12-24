@@ -3,10 +3,15 @@
 The workspace Draft follows the Tools page switches, which stay authoritative and are rechecked at dispatch. A turn
 on a version uses that version's frozen tools. Everything else, evaluations included, reads the knowledge only.
 """
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from app.schemas.web import VersionTools
 from app.tools.runtime import Operation
+
+
+# Channels where the answer is spoken, and the web capabilities quick enough for one.
+VOICE_CHANNELS = ("vapi",)
+QUICK_WEB = frozenset({"scraper", "search_web", "search_news"})
 
 
 @dataclass(frozen=True)
@@ -51,6 +56,12 @@ class ToolPolicy:
                          for item in tools.operations),
         )
 
+    def on_a_call(self) -> "ToolPolicy":
+        """What a phone call may use of these: nothing that changes data, because a misheard word would be written, and
+        no web tool that can outlast the turn."""
+        return replace(self, web=self.web & QUICK_WEB, remote=tuple(
+            choice for choice in self.remote if choice.definition and choice.definition["request"]["method"] == "GET"))
+
     def guidance(self, operation: Operation) -> str:
         if operation.kind == "indexed":
             key = "knowledge"
@@ -68,7 +79,8 @@ class ToolPolicy:
             return self.knowledge
         if operation.kind == "web":
             return operation.operation_id.rsplit(".", 1)[-1] in self.web
-        return operation.operation_id in self.python or any(operation.operation_id == item.operation_id for item in self.remote)
+        wanted = operation.switch or operation.operation_id
+        return wanted in self.python or any(wanted == item.operation_id for item in self.remote)
 
 
 KNOWLEDGE_ONLY = ToolPolicy()
