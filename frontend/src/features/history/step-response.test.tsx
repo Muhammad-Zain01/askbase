@@ -27,11 +27,20 @@ describe('tool call response', () => {
     expect(show({response: null, reply: null})).toContain('saved before AskBase kept tool responses');
   });
 
-  it('lists each result under its source', () => {
+  it('keeps the cited sources of an answer without a saved response', () => {
+    const sources = <span>Trial policy</span>;
+    expect(renderToStaticMarkup(<StepResult step={step} data={{response: null, reply: null}} sources={sources} />)).toContain('Trial policy');
+    expect(renderToStaticMarkup(<StepResult step={step} data={{response: 'Failed', reply: null}} sources={sources} />)).not.toContain('Trial policy');
+  });
+
+  it('lists each result as a closed row under its source, and opens a single one', () => {
     const response = JSON.stringify([{id: 1, source: 'Leads', text: '{"status":"Created"}'}, {id: 2, source: 'policy.md', text: 'Returns take 30 days.'}]);
     const html = show({response, reply: null}, 'complete');
     for (const text of ['Leads', 'Created', 'policy.md', 'Returns take 30 days.']) expect(html).toContain(text);
     expect(html).not.toContain('Service reply');
+    expect(html.match(/<details/g)).toHaveLength(2);
+    expect(html).not.toContain('open=""');
+    expect(show({response: JSON.stringify([{source: 'Leads', text: 'Created'}]), reply: null}, 'complete')).toContain('open=""');
     expect(show({response: '[]', reply: null}, 'complete')).toContain('No new results.');
   });
 

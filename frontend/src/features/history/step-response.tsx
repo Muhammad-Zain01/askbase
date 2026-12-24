@@ -1,3 +1,4 @@
+import {ChevronRight} from 'lucide-react';
 import type {ReactNode} from 'react';
 import {useOrgId} from '@/features/organizations/organization-context';
 import {getStepResponse, type Exchange, type StepResponse} from '@/lib/api';
@@ -27,8 +28,28 @@ function Section({title, badge, children}: {title: string; badge?: ReactNode; ch
   );
 }
 
-/** What one tool call gave back: a refusing service's own words first, then what the assistant was given. */
-export function StepResult({step, data}: {step: Step; data: StepResponse}) {
+/** The results as rows that open one by one. A single result is already open. */
+function Results({rows}: {rows: {source: string; text: string}[]}) {
+  return (
+    <ul className="divide-y divide-border rounded-lg border border-border">
+      {rows.map((row, index) => (
+        <li key={index}>
+          <details className="group" open={rows.length === 1}>
+            <summary className="focus-ring flex cursor-pointer list-none items-center gap-2 rounded-lg px-3 py-2.5 text-sm hover:bg-primary/5 [&::-webkit-details-marker]:hidden">
+              <ChevronRight className="size-4 shrink-0 text-muted transition-transform group-open:rotate-90" aria-hidden />
+              <span className="min-w-0 wrap-anywhere">{row.source}</span>
+            </summary>
+            <div className="px-3 pb-3"><Block>{pretty(row.text)}</Block></div>
+          </details>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** What one tool call gave back: a refusing service's own words first, then what the assistant was given. Answers saved
+ * before that was kept still have their cited `sources`. */
+export function StepResult({step, data, sources}: {step: Step; data: StepResponse; sources?: ReactNode}) {
   const {response, reply} = data;
   const rows = response === null || step.status === 'failed' ? null : results(response);
   return (
@@ -40,22 +61,17 @@ export function StepResult({step, data}: {step: Step; data: StepResponse}) {
         </Section>
       )}
       <Section title="Given to the assistant">
-        {response === null ? <p className="text-sm text-muted">This answer was saved before AskBase kept tool responses.</p>
+        {response === null ? <><p className="text-sm text-muted">This answer was saved before AskBase kept tool responses.</p>{sources}</>
           : rows === null ? <Block>{pretty(response)}</Block>
           : rows.length === 0 ? <p className="text-sm text-muted">No new results.</p>
-          : rows.map((row, index) => (
-            <div key={index} className="space-y-1">
-              <p className="text-xs text-muted wrap-anywhere">{row.source}</p>
-              <Block>{pretty(row.text)}</Block>
-            </div>
-          ))}
+          : <Results rows={rows} />}
       </Section>
     </>
   );
 }
 
 /** The body of a tool call's drawer. It loads the response only when the drawer opens. */
-export function StepDetails({exchangeId, index, step}: {exchangeId: string; index: number; step: Step}) {
+export function StepDetails({exchangeId, index, step, sources}: {exchangeId: string; index: number; step: Step; sources?: ReactNode}) {
   const orgId = useOrgId();
   const details = useResource(`visitor-step:${orgId}:${exchangeId}:${index}`,
     (signal) => getStepResponse(orgId, exchangeId, index, signal));
@@ -69,7 +85,7 @@ export function StepDetails({exchangeId, index, step}: {exchangeId: string; inde
       </p>
       {details.loading ? <p role="status" className="text-sm text-muted">Loading response…</p>
         : details.error ? <Alert tone="danger" title="Response unavailable">{details.error}</Alert>
-        : details.data ? <StepResult step={step} data={details.data} /> : null}
+        : details.data ? <StepResult step={step} data={details.data} sources={sources} /> : null}
     </div>
   );
 }

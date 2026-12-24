@@ -1,12 +1,13 @@
 import {useEffect, useRef} from 'react';
 import {useParams, useSearchParams} from 'react-router';
+import {conversationFacts} from '@/features/history/conversation-facts';
 import {ConversationStatus} from '@/features/history/conversation-status';
+import {ConversationSummary} from '@/features/history/conversation-summary';
 import {ExchangeDetails} from '@/features/history/exchange-details';
 import {useVisitorUpdates, VISITOR_REFRESH_FALLBACK_MS} from '@/features/history/use-visitor-updates';
 import {useOrgId} from '@/features/organizations/organization-context';
 import {getVisitorConversation} from '@/lib/api';
 import {cn} from '@/lib/cn';
-import {pluralize} from '@/lib/format';
 import {useResource} from '@/lib/use-resource';
 import {Alert} from '@/ui/alert';
 import {Button} from '@/ui/button';
@@ -27,6 +28,7 @@ export function VisitorConversationPage() {
   useVisitorUpdates(conversation.reload);
   const data = conversation.data;
   const exchanges = data?.exchanges;
+  const showOrigin = !!exchanges && !conversationFacts(exchanges).sameOrigin;
   const selectedExists = exchanges?.some((turn) => turn.id === selectedId);
 
   useEffect(() => {
@@ -41,10 +43,10 @@ export function VisitorConversationPage() {
     <ScrollPage>
       <BackLink to={back}>{selectedId ? 'Messages' : 'Conversations'}</BackLink>
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <PageHeader title="Visitor conversation"
-          description={exchanges ? pluralize(exchanges.length, 'saved exchange') : undefined} />
+        <PageHeader title="Visitor conversation" />
         {data ? <ConversationStatus status={data.status} /> : null}
       </div>
+      {exchanges ? <ConversationSummary exchanges={exchanges} /> : null}
       {conversation.loading ? <Skeleton className="h-40" role="status" aria-label="Loading transcript" /> : null}
       {conversation.error ? (
         <Alert tone="danger" title="Could not load this conversation"
@@ -57,7 +59,7 @@ export function VisitorConversationPage() {
             return (
               <li key={turn.id} ref={selected ? target : undefined} aria-current={selected ? 'true' : undefined}
                 className={cn('scroll-m-4 space-y-4 rounded-lg p-3', selected && 'bg-primary/5')}>
-                <ExchangeDetails exchange={turn} onPromoted={conversation.reload} />
+                <ExchangeDetails exchange={turn} showOrigin={showOrigin} onPromoted={conversation.reload} />
               </li>
             );
           })}

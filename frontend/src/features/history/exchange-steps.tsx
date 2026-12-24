@@ -7,7 +7,7 @@ import {StepDetails} from './step-response';
 
 const sourcesOf = (exchange: Exchange, step: number) => exchange.sources.flatMap((source, index) => (source.step === step ? [index] : []));
 
-/** The tool calls behind an answer, in the order they ran, each with the cited sources it found. A call opens what it gave back. */
+/** The tool calls behind an answer, in the order they ran. A call opens what it gave back, so its results stay out of the transcript. */
 export function ExchangeSteps({exchange}: {exchange: Exchange}) {
   if (!exchange.steps.length) return null;
   return (
@@ -18,16 +18,16 @@ export function ExchangeSteps({exchange}: {exchange: Exchange}) {
         return (
           <li key={index} className="flex gap-2">
             <span aria-hidden className="py-1 text-xs tabular-nums text-muted">{index + 1}</span>
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1">
               <Sheet>
                 <SheetTrigger className="focus-ring -mx-1.5 block max-w-full cursor-pointer rounded-md px-1.5 text-left transition-colors hover:bg-primary/5">
                   <ToolCall item={step} />
                 </SheetTrigger>
                 <SheetContent title={label} description={provider && provider !== label ? provider : 'Tool call'}>
-                  <StepDetails exchangeId={exchange.id} index={index} step={step} />
+                  <StepDetails exchangeId={exchange.id} index={index} step={step}
+                    sources={<ExchangeSources exchange={exchange} indexes={sourcesOf(exchange, index)} className="mt-0" />} />
                 </SheetContent>
               </Sheet>
-              <ExchangeSources exchange={exchange} indexes={sourcesOf(exchange, index)} className="mb-1.5 mt-0.5 pl-5.5" />
             </div>
           </li>
         );
