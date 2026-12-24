@@ -2,7 +2,7 @@ import {Plug} from 'lucide-react';
 import {useId, useState, type ReactElement} from 'react';
 import {useNavigate} from 'react-router';
 import {AppLogo} from '@/features/integrations/app-logo';
-import {appStatus, byCategory, type App} from '@/features/integrations/apps';
+import {APPS, appStatus, type App} from '@/features/integrations/apps';
 import {ConnectApp} from '@/features/integrations/connect-drawer';
 import type {Method, ToolCatalog} from '@/lib/api/tools';
 import {Badge} from '@/ui/badge';
@@ -15,26 +15,24 @@ import {appPath} from './tool-path';
 
 type Choice = App | 'api';
 
-/** Every app by category with its status, then the custom request. */
+/** Every app with its status, then the custom request. */
 export function ToolChoices({catalog, previous, onSelect}: {catalog: ToolCatalog; previous?: Choice; onSelect: (choice: Choice) => void}) {
   return (
     <div className="space-y-5">
-      {byCategory().map(([category, apps]) => (
-        <section key={category} aria-label={category} className="space-y-2">
-          <h3 className="text-xs font-medium text-muted">{category}</h3>
-          <ul className="space-y-2">
-            {apps.map((app) => {
-              const status = appStatus(catalog, app);
-              return (
-                <li key={app.id}>
-                  <SheetChoice logo={<AppLogo app={app} />} description={app.description} autoFocus={previous === app} onSelect={() => onSelect(app)}
-                    label={<>{app.name} {status && <Badge tone={status.tone} dot>{status.label}</Badge>}</>} />
-                </li>
-              );
-            })}
-          </ul>
-        </section>
-      ))}
+      <section aria-label="External tools" className="space-y-2">
+        <h3 className="text-xs font-medium text-muted">External tools</h3>
+        <ul className="space-y-2">
+          {APPS.map((app) => {
+            const status = appStatus(catalog, app);
+            return (
+              <li key={app.id}>
+                <SheetChoice logo={<AppLogo app={app} />} description={app.description} autoFocus={previous === app} onSelect={() => onSelect(app)}
+                  label={<>{app.name} {status && <Badge tone={status.tone} dot>{status.label}</Badge>}</>} />
+              </li>
+            );
+          })}
+        </ul>
+      </section>
       <section aria-label="Custom" className="space-y-2">
         <h3 className="text-xs font-medium text-muted">Custom</h3>
         <SheetChoice icon={<Plug />} label="Custom API" description="Call one HTTPS endpoint to read or change data." autoFocus={previous === 'api'} onSelect={() => onSelect('api')} />

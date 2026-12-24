@@ -2,7 +2,7 @@ import type {Connector} from '@/lib/api/tools';
 
 const tool = (name: string, label: string, group: string, method: 'GET' | 'POST'): Connector['tools'][number] => ({
   name, label, group, method, description: label + ' in the CRM', model_name: 'twenty_' + name, enabled: method === 'GET', changed: false,
-  audience: name === 'create_person' ? 'optional' : 'workspace', visitors: name === 'create_person',
+  audience: name === 'create_person' ? 'optional' : 'workspace',
   parameters: {type: 'object', properties: {query: {type: 'string', description: 'A name or email address.'}}, required: []},
 });
 
@@ -17,5 +17,5 @@ export const twentyConnector: Connector = {
 export const monidConnector: Connector = {
   id: 'data', kind: 'monid', name: 'Monid', url: 'https://api.monid.ai', revision: 'r1', fields: [], headers: ['Authorization'], query: [], body: [],
   tools: [{name: 'research', label: 'Monid tools', group: 'Data tools', method: 'POST', model_name: 'monid_research', enabled: true, changed: false,
-    audience: 'draft', visitors: false, description: 'Finds the right data tool for a question, reads its fields and runs it.', parameters: {}}],
+    audience: 'draft', description: 'Finds the right data tool for a question, reads its fields and runs it.', parameters: {}}],
 };

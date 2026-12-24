@@ -4,6 +4,7 @@ import {errorMessage} from '@/lib/api';
 import {useOrgId} from '@/features/organizations/organization-context';
 import {Alert} from '@/ui/alert';
 import {Button} from '@/ui/button';
+import {ConfirmSheet} from '@/ui/confirm-sheet';
 import {Field} from '@/ui/input';
 import {PasswordInput} from '@/ui/password-input';
 import {toast} from '@/ui/toast';
@@ -38,7 +39,6 @@ export function ConnectionEditor({item, reload, close, onBusy}: {
     if (action === 'test') setTest({status: 'testing', started: Date.now()});
     else setPending(action);
     setError('');
-    setConfirm(false);
     try {
       if (action === 'save') {
         await connect(org, item.id, key, {origins, restrict_websites: restricted});
@@ -52,6 +52,7 @@ export function ConnectionEditor({item, reload, close, onBusy}: {
         setTest({status: 'success'});
       } else {
         await disconnect(org, item.id);
+        setConfirm(false);
         close();
         toast('Integration disconnected');
       }
@@ -108,12 +109,15 @@ export function ConnectionEditor({item, reload, close, onBusy}: {
             onTest={() => void submit('test')}
             onLeave={close}
           />
-          <Button variant="ghost" loading={pending === 'disconnect'} disabled={busy} onClick={() => (confirm ? void submit('disconnect') : setConfirm(true))}>
-            {pending === 'disconnect' ? 'Disconnecting…' : confirm ? 'Confirm disconnect and remove key' : 'Disconnect'}
-          </Button>
+          <Button variant="ghost" disabled={busy} onClick={() => { setError(''); setConfirm(true); }}>Disconnect</Button>
+          {confirm && (
+            <ConfirmSheet title={`Disconnect ${item.name}?`} description="This removes the saved key. Draft chat and saved versions stop using its tools."
+              action="Disconnect" busy={pending === 'disconnect'} error={error}
+              onClose={() => { setConfirm(false); setError(''); }} onConfirm={() => void submit('disconnect')} />
+          )}
         </>
       )}
-      {error ? <Alert tone="danger">{error}</Alert> : null}
+      {error && !confirm ? <Alert tone="danger">{error}</Alert> : null}
     </fieldset>
   );
 }

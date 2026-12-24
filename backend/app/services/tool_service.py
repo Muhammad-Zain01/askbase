@@ -88,12 +88,13 @@ class ToolService:
         switches = settings["draft_switches"]
         return ToolPolicy(
             knowledge=switches.get("knowledge", True),
-            web=frozenset(WEB_FIELDS) if switches.get("web", True) else frozenset(),
+            web=frozenset(WEB_FIELDS),
             web_call_limit=settings["web_call_limit"],
             instructions=settings["instructions"],
             remote=tuple(RemoteChoice(item.id, item.kind, name, revision=item.revision,
                                       instructions=item.instructions.get(name, ""))
                          for item in self.connectors.catalog(org_id) for name in item.enabled),
+            # An older release also saved a pause for the web tools under "web".
             python=frozenset(name for name, on in switches.items() if on and name not in ("knowledge", "web")),
             live=True,
         )
@@ -125,7 +126,7 @@ class ToolService:
         catalog = self.web_catalog(org_id)
         switches = catalog.pop("draft_switches")
         catalog["descriptions"] = BUILTIN_DESCRIPTIONS
-        return dict(**catalog, knowledge_enabled=switches.get("knowledge", True), web_enabled=switches.get("web", True),
+        return dict(**catalog, knowledge_enabled=switches.get("knowledge", True),
                     python_tools=[dict(**op, enabled=switches.get(op["name"], False))
                                   for op in self.python_tools(org_id, user_id)],
                     connectors=[remote.view(item) for item in self.connectors.catalog(org_id)])
@@ -145,7 +146,7 @@ class ToolService:
         self.connectors.instruct(org_id, item, change)
 
     def switch(self, org_id, user_id, change):
-        if change.name not in ("knowledge", "web") and not any(
+        if change.name != "knowledge" and not any(
             op["name"] == change.name for op in self.python_tools(org_id, user_id)
         ):
             raise ServiceError(404, "Tool not found.")
@@ -234,7 +235,8 @@ class ToolService:
 
         try:
             with self.usage.scope(org_id, "version" if pending.definition else "draft"):
-                asyncio.run(remote.app_delete(definition, headers, pending, check, changed))
+                asyncio.run(remote.app_delete(
+                    definition, headers, {"id": pending.record_id, "record": pending.record}, check, changed))
         except (ServiceError, TimeoutError) as error:
             # A refusal is an answer: the record is still there. Without one, nobody knows.
             if sent and not isinstance(error, Refused):
@@ -261,9 +263,6 @@ class ToolService:
                 return asyncio.run(ask())
             except TimeoutError:
                 raise ServiceError(502, f"{app.NAME} took too long to respond.") from None
-
-    def allow_visitors(self, org_id, identifier, change):
-        self.connectors.allow_visitors(org_id, identifier, change)
 
     def update_remote(self, org_id, user_id, identifier, body):
         """Saves an edit without calling the service. A saved secret is never sent to a new address unasked."""
@@ -317,8 +316,8 @@ class ToolService:
         definition = item.definitions.get(name)
         if definition is None:
             raise ServiceError(404, "Tool not found.")
-        if item.kind != "api" and definition["request"]["method"] != "GET":
-            raise ServiceError(422, "Only tools that read can be tested here.")
+        if definition.get("audience") == "draft":
+            raise ServiceError(422, "Try this tool in Draft chat.")
         try:
             args = remote.given(input_model(definition["parameters"]).model_validate(body.args))
         except ValueError:
@@ -331,11 +330,37 @@ class ToolService:
                 return asyncio.run(remote.probe(definition, headers, args, check))
             if problem := self.app(item.kind).problem(definition, args):
                 raise ServiceError(422, problem)
-            try:
-                shared = asyncio.run(remote.app_call(definition, headers, args, check))
-            except TimeoutError:
+            return {"sent": {"method": definition["request"]["method"], "url": item.url}, "status": 200, "reply": None,
+                    "problem": None, **self.test_app(item, definition, headers, args, body.confirm, check)}
+
+    @staticmethod
+    def test_app(item, definition, headers, args, confirmed, check):
+        """Runs an app's operation as the assistant would. A delete first returns the record it found, and goes on only
+        when the same record is sent back."""
+        sent = False
+
+        def changed():
+            nonlocal sent
+            sent = True
+
+        try:
+            shared = asyncio.run(remote.app_call(definition, headers, args, check, changed))
+            found = definition.get("confirm") and shared.get("confirm")
+            if not found:
+                return {"shared": shared}
+            if confirmed is None:
+                return {"shared": None, "confirm": found["record"]}
+            if found["record"] != confirmed:
+                raise ServiceError(409, "This record changed. Nothing was deleted. Run the test again to see it as it is now.")
+            asyncio.run(remote.app_delete(definition, headers, found, check, changed))
+            return {"shared": {"deleted": True, "record": found["record"]}}
+        except (ServiceError, TimeoutError) as error:
+            # A refusal is an answer: nothing changed. Without one, nobody knows.
+            if sent and not isinstance(error, Refused):
+                raise ServiceError(502, f"{item.name} did not confirm this. Check the record there before you try again.") from None
+            if isinstance(error, TimeoutError):
                 raise ServiceError(502, "The service took too long to respond.") from None
-            return {"sent": {"method": "GET", "url": item.url}, "status": 200, "reply": None, "shared": shared, "problem": None}
+            raise
 
     def replace_credentials(self, org_id, user_id, identifier, body):
         """Only the secrets change, so switches and the versions that froze this operation stay as they are."""

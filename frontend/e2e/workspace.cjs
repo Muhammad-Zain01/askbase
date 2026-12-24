@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict');
 const channelUrl = require('./channel-url.cjs');
 const checkDrawer = require('./drawer.cjs');
+const checkModal = require('./modal.cjs');
 const {chromium} = require('playwright');
 const [origin, journey, size, model] = process.argv.slice(2);
 const width = Number(size);
@@ -45,7 +46,7 @@ async function evaluate(page) {
   await visible(page, 'Ready');
   await press(page, 'Actions for policy.md');
   await page.getByRole('menuitem', {name: 'Delete document'}).press('Enter');
-  await checkDrawer(page);
+  await checkModal(page);
   await press(page.getByRole('dialog'), 'Cancel');
   await page.goto(origin + '/tools');
   const toggle = page.getByRole('switch', {name: 'Knowledge retrieval in draft chat'});
@@ -65,7 +66,7 @@ async function evaluate(page) {
   if (width === 360) await press(page, 'Conversations');
   await page.getByRole('button', {name: /^Delete “/}).press('Enter');
   const confirmation = page.getByRole('dialog', {name: 'Delete this conversation?'});
-  await checkDrawer(page, confirmation);
+  await checkModal(page, confirmation);
   await press(confirmation, 'Cancel');
   await confirmation.waitFor({state: 'hidden'});
   if (width === 360) await press(page.getByRole('dialog'), 'Close');
@@ -116,7 +117,7 @@ async function evaluate(page) {
   const question = page.getByRole('dialog', {name: 'Question', exact: true});
   await press(question, 'Delete question');
   const remove = page.getByRole('dialog', {name: 'Delete this question?'});
-  await checkDrawer(page, remove);
+  await checkModal(page, remove);
   await press(remove, 'Cancel');
   await press(question, 'Close');
   await press(page, 'Generate questions');
@@ -146,7 +147,7 @@ async function evaluate(page) {
   await visible(page, 'Completed');
   await page.getByRole('button', {name: /^Actions for the report/}).press('Enter');
   await page.getByRole('menuitem', {name: 'Delete report'}).press('Enter');
-  await checkDrawer(page);
+  await checkModal(page);
   await press(dialog, 'Cancel');
   await page.goto(origin + '/visitors?view=messages');
   await page.getByRole('link', {name: 'How long are returns accepted?', exact: true}).click();

@@ -104,7 +104,7 @@ describe('the tools of a saved version', () => {
 it('names an app’s tools, groups them under the app and says who can use them', () => {
   const live = catalog({connectors: [{...twentyConnector, tools: twentyConnector.tools.map((tool) => ({...tool, enabled: true}))}]});
   expect(toolOptions(live).operations.map(({group, label, badge, method}) => [group, label, badge, method])).toEqual([
-    ['Twenty', 'Find people', 'Members only', 'GET'], ['Twenty', 'Create a person', 'Visitors allowed', 'POST'],
+    ['Twenty', 'Find people', 'Members only', 'GET'], ['Twenty', 'Create a person', 'Visitors too', 'POST'],
     ['Twenty', 'Find tasks', 'Members only', 'GET'], ['Twenty', 'Create a task', 'Members only', 'POST'],
   ]);
   const frozen = {connectorId: 'gone', connectorName: 'Twenty', kind: 'twenty' as const, name: 'create_person', method: 'POST', label: 'Create a person'};

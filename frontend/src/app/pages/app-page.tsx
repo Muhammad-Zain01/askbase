@@ -1,4 +1,5 @@
 import {MoreHorizontal, Power, PowerOff} from 'lucide-react';
+import {useState} from 'react';
 import {Navigate, useParams, useSearchParams} from 'react-router';
 import {appConnector, APPS, appStatus, type App} from '@/features/integrations/apps';
 import {ConnectDrawer} from '@/features/integrations/connect-drawer';
@@ -10,11 +11,12 @@ import {ModelInstructions} from '@/features/tools/model-instructions';
 import {OwnAppTools} from '@/features/tools/own-app-tools';
 import {ToolNotFound, ToolPage} from '@/features/tools/tool-page';
 import {appPath} from '@/features/tools/tool-path';
+import {ToolSearch} from '@/features/tools/tool-search';
 import {useAssign} from '@/features/tools/use-assign';
 import {useToolAction} from '@/features/tools/use-tool-action';
 import {WebAppTools} from '@/features/tools/web-app-tools';
 import {appTools, connectionStatus, servedTools, usualTools} from '@/features/tools/web-tools';
-import {allowVisitors, switchTool, updateTools, type Connector, type Integration, type ToolCatalog} from '@/lib/api/tools';
+import {switchTool, updateTools, type Connector, type Integration, type ToolCatalog} from '@/lib/api/tools';
 import {Alert} from '@/ui/alert';
 import {Badge} from '@/ui/badge';
 import {Button} from '@/ui/button';
@@ -70,9 +72,10 @@ export function AppPage() {
   );
 }
 
-/** An app that brings its own tools: its switches, a test of the ones that read, and the guidance for the model. */
+/** An app that brings its own tools: its switches, a test, and the guidance for the model. */
 function OwnApp({app, item, reload}: {app: App; item?: Connector; reload: () => void}) {
   const org = useOrgId();
+  const [query, setQuery] = useState('');
   const {busy, error, run} = useToolAction(reload);
   if (!item) return <Alert>Connect {app.name} to use its tools.</Alert>;
   const draftOnly = item.tools.every(({audience}) => audience === 'draft');
@@ -83,15 +86,16 @@ function OwnApp({app, item, reload}: {app: App; item?: Connector; reload: () => 
           <div hidden={section !== 'tools'}>
             <Card>
               <CardHeader title="Tools" info={`Changes apply to the next Draft chat message.${draftOnly ? '' : ' A published version keeps the tools it was made with.'}`}
-                actions={<Badge dot tone="success">Connected</Badge>} />
+                actions={<Badge dot tone="success">Connected</Badge>}>
+                {item.tools.length > 1 && <CardSearch app={app.name} value={query} onChange={setQuery} />}
+              </CardHeader>
               {error && <Alert tone="danger" title="Changes were not saved" className="m-(--pad)">{error}</Alert>}
               {!!item.new_tools && <Alert className="m-(--pad)">New tools are available. Open Manage connection and test it to list them, switched off.</Alert>}
-              <OwnAppTools item={item} busy={busy}
-                onToggle={(name, enabled) => void run(() => switchTool(org, name, enabled, item))}
-                onVisitors={(name, allowed) => void run(() => allowVisitors(org, item, name, allowed))} />
+              <OwnAppTools item={item} query={query} busy={busy}
+                onToggle={(name, enabled) => void run(() => switchTool(org, name, enabled, item))} />
               {!draftOnly && (
                 <CardFooter>
-                  <p className="text-xs text-muted">Only signed-in members can use these tools, unless you allow visitors. A change needs every value written in the message and exactly one matching record. A delete waits for a press of Delete in the chat.</p>
+                  <p className="text-xs text-muted">Signed-in members can use these tools. Visitors get Create a person only, on a channel whose version includes it. A change needs every value written in the message and exactly one matching record. A delete waits for a press of Delete in the chat.</p>
                 </CardFooter>
               )}
             </Card>
@@ -116,8 +120,18 @@ function OwnApp({app, item, reload}: {app: App; item?: Connector; reload: () => 
   );
 }
 
+/** The search box of an app's Tools card. It takes its own line on a narrow screen. */
+function CardSearch({app, value, onChange}: {app: string; value: string; onChange: (value: string) => void}) {
+  return (
+    <div className="max-sm:order-last max-sm:w-full sm:ml-auto sm:w-56">
+      <ToolSearch label={`Search ${app} tools`} value={value} onChange={onChange} />
+    </div>
+  );
+}
+
 function WebTools({catalog, item, reload}: {catalog: ToolCatalog; item: Integration; reload: () => void}) {
   const org = useOrgId();
+  const [query, setQuery] = useState('');
   const action = useToolAction(reload);
   const {asking, onAssign, dialog} = useAssign(action);
   const {busy, error, run} = action;
@@ -139,10 +153,12 @@ function WebTools({catalog, item, reload}: {catalog: ToolCatalog; item: Integrat
               </MenuContent>
             </Menu>
           )}
-        </>} />
+        </>}>
+        <CardSearch app={item.name} value={query} onChange={setQuery} />
+      </CardHeader>
       {!item.verified && <Alert className="m-(--pad)">{item.connected ? 'Test the connection before turning on its tools.' : `Connect ${item.name} to use its tools.`}</Alert>}
       {error && !asking && <Alert tone="danger" title="Changes were not saved" className="m-(--pad)">{error}</Alert>}
-      <WebAppTools catalog={catalog} item={item} busy={busy}
+      <WebAppTools catalog={catalog} item={item} query={query} busy={busy}
         onAssign={(tool, provider) => onAssign([tool], provider)}
         onLimits={(limits) => void run(() => updateTools(org, {limits, provider: item.id}))} />
       <CardFooter className="flex-wrap justify-between gap-y-2">

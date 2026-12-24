@@ -18,7 +18,7 @@ function ToolSummary({catalog}: {catalog: ToolCatalog}) {
   const enabled = operations.filter(operation => operation.enabled).length;
   return (
     <p className="text-xs text-muted">
-      Knowledge {catalog.knowledge_enabled ? 'on' : 'off'} · Web {web.length === 0 ? 'unassigned' : catalog.web_enabled ? 'on' : 'off'}
+      Knowledge {catalog.knowledge_enabled ? 'on' : 'off'} · Web {web.length === 0 ? 'unassigned' : 'on'}
       {' · '}{pluralize(enabled, 'other operation')} enabled
     </p>
   );

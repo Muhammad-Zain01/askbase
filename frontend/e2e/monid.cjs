@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict');
 const checkDrawer = require('./drawer.cjs');
+const checkModal = require('./modal.cjs');
 const openTab = require('./tab.cjs');
 
 const KEY = 'monid_live_fixture-key';
@@ -56,7 +57,8 @@ module.exports = async function monid({page, org, origin, press, visible, checkL
   await openTab(page, 'Tools');
   await checkLayout(page);
 
-  // Three steps, one source, and the same after a reload.
+  // Three steps, one source, and the same after a reload. Knowledge search is off, so every step is Monid's.
+  assert.equal((await page.request.patch(org + '/tools/switch', {data: {name: 'knowledge', enabled: false}})).status(), 204);
   await page.goto(origin + '/chat');
   await ask(QUESTION);
   const steps = async () => {
@@ -87,7 +89,9 @@ module.exports = async function monid({page, org, origin, press, visible, checkL
   await press(page, 'Manage Monid');
   await press(dialog, 'Disconnect');
   const removed = saved('/tools/connectors/', 204);
-  await press(dialog, 'Disconnect and remove key');
+  const confirmation = page.getByRole('dialog', {name: 'Disconnect Monid?'});
+  await checkModal(page, confirmation);
+  await press(confirmation, 'Disconnect');
   await removed;
   await page.getByRole('button', {name: 'Connect Monid', exact: true}).waitFor();
   assert.equal(await connector(), undefined);

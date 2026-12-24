@@ -7,6 +7,7 @@ import {errorMessage} from '@/lib/api';
 import {checkApp, connectApp, removeConnector, type Connector, type Reach} from '@/lib/api/tools';
 import {Alert} from '@/ui/alert';
 import {Button} from '@/ui/button';
+import {ConfirmSheet} from '@/ui/confirm-sheet';
 import {Field, Input} from '@/ui/input';
 import {PasswordInput} from '@/ui/password-input';
 import {toast} from '@/ui/toast';
@@ -47,7 +48,6 @@ export function AppConnection({app, item, reload, close, onBusy}: {
     setPending(action);
     setError(undefined);
     setReach(undefined);
-    setConfirm(false);
     try {
       await task();
     } catch (caught) {
@@ -91,25 +91,28 @@ export function AppConnection({app, item, reload, close, onBusy}: {
           <Link to={appPath(app.id)} className="text-link" onClick={close}>{app.keyOnly ? 'See its tools' : 'Choose its tools'}</Link>
         </Alert>
       )}
-      {error && <Alert tone="danger" title={error.title}>{error.text}</Alert>}
+      {error && !confirm && <Alert tone="danger" title={error.title}>{error.text}</Alert>}
       {item && (
         <div className="space-y-3 border-t border-border pt-5">
           {!!item.new_tools && <p className="text-xs text-muted">New tools are available. Test the connection to list them.</p>}
-          {confirm && <p className="text-sm">Disconnect {app.name}? This removes the saved key. {app.keyOnly ? 'Draft chat stops' : 'Draft chat and saved versions stop'} using its tools.</p>}
           <div className="flex flex-wrap gap-2">
             <Button variant="outline" loading={pending === 'test'} disabled={busy}
               onClick={() => void run('test', `${app.name} connection test failed`, async () => setReach(await checkApp(org, app.id)))}>
               {pending === 'test' ? 'Testing…' : 'Test connection'}
             </Button>
-            <Button variant={confirm ? 'destructive' : 'ghost'} loading={pending === 'disconnect'} disabled={busy} onClick={() => !confirm ? setConfirm(true)
-              : void run('disconnect', `${app.name} was not disconnected`, async () => {
+            <Button variant="ghost" disabled={busy} onClick={() => { setError(undefined); setConfirm(true); }}>Disconnect</Button>
+          </div>
+          {confirm && (
+            <ConfirmSheet title={`Disconnect ${app.name}?`} description={`This removes the saved key. ${app.keyOnly ? 'Draft chat stops' : 'Draft chat and saved versions stop'} using its tools.`}
+              action="Disconnect" busy={pending === 'disconnect'} error={error?.text}
+              onClose={() => { setConfirm(false); setError(undefined); }}
+              onConfirm={() => void run('disconnect', `${app.name} was not disconnected`, async () => {
                 await removeConnector(org, item.id);
+                setConfirm(false);
                 close();
                 toast(`${app.name} disconnected`);
-              })}>
-              {confirm ? 'Disconnect and remove key' : 'Disconnect'}
-            </Button>
-          </div>
+              })} />
+          )}
         </div>
       )}
     </div>

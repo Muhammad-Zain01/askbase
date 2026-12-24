@@ -8,6 +8,8 @@ import {assign, newsUnavailable, usualTools} from './web-tools';
 import {ToolChoices} from './tool-drawer';
 import {ToolGroups} from './tool-groups';
 import {twentyConnector} from './own-app-fixture';
+import {OwnAppTools} from './own-app-tools';
+import {toolMatches} from './tool-match';
 import {WebAppTools} from './web-app-tools';
 
 const firecrawl: Integration = {
@@ -25,7 +27,7 @@ const firecrawl: Integration = {
 const context: Integration = {...firecrawl, id: 'contextdev', name: 'Context.dev', restrict_websites: false, tools: [...firecrawl.tools, 'lookup_company']};
 
 const catalog: ToolCatalog = {
-  knowledge_enabled: true, web_enabled: true, python_tools: [], connectors: [],
+  knowledge_enabled: true, python_tools: [], connectors: [],
   integrations: [firecrawl, context], workspace_activity: true, visitor_activity: false,
   scraper: null, search_web: null, search_news: null, crawl_site: null, map_site: null, research_web: null, lookup_company: null, web_call_limit: 3,
 };
@@ -40,9 +42,9 @@ const tools = (data: ToolCatalog, item: Integration) =>
 const control = (html: string, name: string) => html.match(new RegExp(`<button[^>]*aria-label="${name} in draft chat"[^>]*>`))?.[0] ?? '';
 const titles = (html: string) => [...html.matchAll(/<section aria-label="([^"]+)"/g)].map((match) => match[1]);
 
-it('offers each app under its category, then a Custom API', () => {
+it('offers the external apps together, then a Custom API', () => {
   const html = wrap(<ToolChoices catalog={{...catalog, integrations: [firecrawl, {...context, connected: false, verified: false}]}} onSelect={() => {}} />);
-  expect(titles(html)).toEqual(['Website crawling', 'CRM', 'Data &amp; research', 'Custom']);
+  expect(titles(html)).toEqual(['External tools', 'Custom']);
   expect(html.match(/<button/g)).toHaveLength(5);
   expect(html.match(/Connected/g)).toHaveLength(1);
   expect(html).not.toContain('Web search');
@@ -57,9 +59,9 @@ it('shows only the built-in tool while nothing is connected', () => {
 
 it('lists each connected app as one row that opens its page', () => {
   const html = groups({...catalog, search_web: firecrawl.id, scraper: firecrawl.id, search_news: context.id});
-  expect(titles(html)).toEqual(['Built-in', 'Website crawling']);
-  // Knowledge and the pause for web tools. An app's own switches are on its page.
-  expect(html.match(/role="switch"/g)).toHaveLength(2);
+  expect(titles(html)).toEqual(['Built-in', 'External tools']);
+  // Knowledge only. An app's own switches are on its page.
+  expect(html.match(/role="switch"/g)).toHaveLength(1);
   expect(html).toContain('href="/tools/apps/firecrawl"');
   expect(html).toContain('href="/tools/apps/contextdev"');
   expect(html).toContain('2 of 6 on');
@@ -79,13 +81,6 @@ it('says which app a tool would be taken from before it is switched on', () => {
   const data = {...catalog, search_web: context.id};
   expect(tools(data, firecrawl)).toContain('On in Context.dev. Turning it on here replaces that.');
   expect(tools(data, context)).not.toContain('replaces that');
-});
-
-it('offers the pause for web tools only while one is on', () => {
-  expect(control(groups(catalog), 'Website crawling')).toBe('');
-  const html = groups({...catalog, web_enabled: false, scraper: context.id});
-  expect(control(html, 'Website crawling')).toContain('aria-checked="false"');
-  expect(html).toContain('Paused in draft chat');
 });
 
 it('keeps the tools of an untested app off', () => {
@@ -136,14 +131,14 @@ it('shows independent draft switches for built-in, Python and remote tools with 
     id: 'one', kind: 'api' as const, name: 'Support', url: 'https://support.example.org/x', revision: 'r1', fields: [], headers: [], query: [], body: [],
     tools: [{name: 'lookup', method: null, description: 'Read status', model_name: 'support_lookup', enabled: false, changed: true, parameters: {}}],
   };
-  const data = {...catalog, knowledge_enabled: false, web_enabled: false, search_web: firecrawl.id,
+  const data = {...catalog, knowledge_enabled: false, search_web: firecrawl.id,
     python_tools: [{label: 'Day count', name: 'test.days', description: 'Count days', enabled: true}],
     connectors: [connector, {...connector, id: 'two', name: 'Sales', tools: [{...connector.tools[0]!, model_name: 'sales_lookup', enabled: true, changed: false}]}],
   };
   const html = groups({...data, integrations: [firecrawl]});
-  expect(titles(html)).toEqual(['Built-in', 'Website crawling', 'Python', 'Custom']);
-  // Knowledge, the pause, one Python tool and two Custom APIs.
-  expect(html.match(/role="switch"/g)).toHaveLength(5);
+  expect(titles(html)).toEqual(['Built-in', 'External tools', 'Python', 'Custom']);
+  // Knowledge, one Python tool and two Custom APIs.
+  expect(html.match(/role="switch"/g)).toHaveLength(4);
   expect(html.match(/aria-checked="true"/g)).toHaveLength(2);
   expect(control(html, 'Support lookup')).toContain('disabled');
   expect(control(html, 'Sales lookup')).toContain('aria-checked="true"');
@@ -152,15 +147,40 @@ it('shows independent draft switches for built-in, Python and remote tools with 
   expect(html).toContain('Definition changed');
 });
 
-it('shows an app with its own tools as one row, apart from the web pause and Custom APIs', () => {
+it('shows an app with its own tools as one row, apart from Custom APIs', () => {
   const html = groups({...catalog, search_web: firecrawl.id, connectors: [twentyConnector]});
-  expect(titles(html)).toEqual(['Built-in', 'Website crawling', 'CRM']);
+  expect(titles(html)).toEqual(['Built-in', 'External tools']);
   expect(html).toContain('href="/tools/apps/twenty"');
   expect(html).toContain('2 of 4 on');
-  expect(control(html, 'CRM')).toBe('');
-  expect(html.match(/Visitors allowed/g)).toHaveLength(1);
   expect(html).not.toContain('New tools');
   expect(html).not.toContain('Definition changed');
   const later = {...twentyConnector, new_tools: 2, tools: twentyConnector.tools.map((tool) => ({...tool, changed: true}))};
   expect(groups({...catalog, connectors: [later]})).toMatch(/Definition changed.*New tools/);
+});
+
+it('finds a tool by any words of its name or description', () => {
+  expect(toolMatches('', 'General search')).toBe(true);
+  expect(toolMatches('  SEARCH general ', 'General search')).toBe(true);
+  expect(toolMatches('general news', 'General search', 'Find public sources')).toBe(false);
+});
+
+it('searches the tools of an app', () => {
+  const found = (query: string) => wrap(<WebAppTools catalog={catalog} item={context} query={query} busy={false} onAssign={() => {}} onLimits={() => {}} />);
+  expect(found('headlines').match(/role="switch"/g)).toHaveLength(1);
+  expect(control(found('headlines'), 'Context.dev News search')).not.toBe('');
+  expect(found('invoice')).toContain('No matching tools');
+  const own = wrap(<OwnAppTools item={twentyConnector} query="task" busy={false} onToggle={() => {}} />);
+  expect(titles(own)).toEqual(['Twenty Tasks']);
+  expect(own.match(/role="switch"/g)).toHaveLength(2);
+});
+
+it('searches the Tools page, and finds an app by a tool on its page', () => {
+  const found = (query: string) => wrap(<ToolGroups reload={() => {}} catalog={{...catalog, connectors: [twentyConnector]}} query={query} busy={false} onToggle={() => {}} />);
+  expect(titles(found('indexed'))).toEqual(['Built-in']);
+  expect(titles(found('lookup'))).toEqual(['External tools']);
+  expect(found('lookup').match(/<a /g)).toHaveLength(1);
+  expect(found('lookup')).toContain('/tools/apps/contextdev');
+  expect(found('create a person')).toContain('/tools/apps/twenty');
+  expect(titles(found('invoice'))).toEqual([]);
+  expect(found('invoice')).toContain('No matching tools');
 });

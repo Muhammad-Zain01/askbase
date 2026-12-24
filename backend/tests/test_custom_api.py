@@ -132,7 +132,7 @@ def test_the_saved_definition_names_the_headers_and_never_holds_a_value():
     }
     assert KEY not in json.dumps(definition) and TOKEN not in json.dumps(definition)
     assert remote.view(SimpleNamespace(
-        id="i", revision="r", name="Orders", url=PATH, kind="api", enabled=[], changed=[], visitor_tools=[],
+        id="i", revision="r", name="Orders", url=PATH, kind="api", enabled=[], changed=[],
         instructions={}, definitions={"request": definition}
     )).headers == ["X-Api-Key", "x-team"]
 

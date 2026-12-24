@@ -248,7 +248,7 @@ def test_supabase_upgrade_and_rollback_preserve_existing_connectors():
         with pytest.raises(RuntimeError, match="definitions remain"):
             migrate_to(engine, "pg_0006", downgrade=True)
         with engine.connect() as db:
-            assert db.exec_driver_sql("select version_num from alembic_version").scalar() == "pg_0020"
+            assert db.exec_driver_sql("select version_num from alembic_version").scalar() == "pg_0021"
 
 
 def test_remote_upgrade_separates_identity_without_rewriting_pins():
@@ -327,6 +327,25 @@ def test_company_lookup_upgrade_keeps_settings_and_refuses_to_drop_a_frozen_choi
             migrate_to(engine, "pg_0013", downgrade=True)
         with engine.connect() as db:
             assert "lookup_company" in {column["name"] for column in inspect(db).get_columns("tool_settings")}
+
+
+def test_dropping_the_visitor_choice_keeps_connections_and_a_rollback_opens_nothing():
+    with isolated_schema(initialize=False) as engine:
+        migrate_to(engine, "pg_0020")
+        with engine.begin() as db:
+            db.exec_driver_sql("""
+                insert into organizations (id,name,created_at,updated_at) values ('a','A','t','t');
+                insert into draft_connectors (org_id,id,kind,name,url,revision,definitions,enabled,visitor_tools)
+                values ('a','one','twenty','Twenty','https://example.org','r','{}','["create_person"]','["create_person"]')
+            """)
+        for revision in ("pg_0021", "pg_0020", "pg_0021"):
+            migrate_to(engine, revision, downgrade=revision == "pg_0020")
+            with engine.connect() as db:
+                assert db.exec_driver_sql("select id, enabled, revision from draft_connectors").one() == ("one", ["create_person"], "r")
+                columns = {column["name"] for column in inspect(db).get_columns("draft_connectors")}
+                assert ("visitor_tools" in columns) == (revision == "pg_0020")
+                if revision == "pg_0020":
+                    assert db.exec_driver_sql("select visitor_tools from draft_connectors").scalar() == []
 
 
 def test_api_key_use_upgrade_keeps_keys_working_and_the_rollback_never_revives_one():

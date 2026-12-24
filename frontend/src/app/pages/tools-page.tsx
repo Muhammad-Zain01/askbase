@@ -4,6 +4,7 @@ import {Link} from 'react-router';
 import {useOrgId} from '@/features/organizations/organization-context';
 import {ToolDrawer} from '@/features/tools/tool-drawer';
 import {ToolGroups} from '@/features/tools/tool-groups';
+import {ToolSearch} from '@/features/tools/tool-search';
 import {useToolAction} from '@/features/tools/use-tool-action';
 import {getTools, updateTools, switchTool} from '@/lib/api/tools';
 import {useResource} from '@/lib/use-resource';
@@ -21,6 +22,7 @@ export function ToolsPage() {
   const {data, error, loading, refreshing, reload} = useResource(org, (signal) => getTools(org, signal));
   const formId = useId();
   const [activity, setActivity] = useState(false);
+  const [query, setQuery] = useState('');
   const action = useToolAction(reload);
   const {busy, error: failure, run, clearError} = action;
   const blocked = busy || refreshing || !!error;
@@ -113,8 +115,11 @@ export function ToolsPage() {
       {loading && <Skeleton role="status" aria-label="Loading tools" className="h-28 rounded-lg" />}
       {!activity && failure && <Alert tone="danger" title="Changes were not saved">{failure}</Alert>}
       {data && (
-        <ToolGroups reload={reload} catalog={data} busy={blocked}
-          onToggle={(name, enabled, item) => void run(() => switchTool(org, name, enabled, item))} />
+        <>
+          <div className="sm:w-72"><ToolSearch value={query} onChange={setQuery} /></div>
+          <ToolGroups reload={reload} catalog={data} query={query} busy={blocked}
+            onToggle={(name, enabled, item) => void run(() => switchTool(org, name, enabled, item))} />
+        </>
       )}
     </ScrollPage>
   );

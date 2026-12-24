@@ -218,7 +218,7 @@ class ConnectorTests(ConnectorCase):
         assert self.client.post("/api/v1/auth/login", json=account).status_code == 200
         assert self.toggle(item).status_code == 403
         assert self.client.delete(self.path + "/connectors/" + item["id"]).status_code == 403
-        assert self.client.patch(self.path + "/switch", json={"name": "web", "enabled": False}).status_code == 403
+        assert self.client.patch(self.path + "/switch", json={"name": "knowledge", "enabled": False}).status_code == 403
 
     def test_destination_and_body_limits_no_plaintext_or_failed_saves(self):
         from app.services.website_crawler import public_addresses

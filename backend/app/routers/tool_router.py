@@ -19,7 +19,6 @@ from app.schemas.connectors import (
     TestResult,
     ToolInstructions,
     ToolOutput,
-    VisitorAccess,
     WebTest,
 )
 from app.schemas.tools import Connection, ConnectionCheck, Policy
@@ -77,11 +76,6 @@ def reconnect_app(access: AdminAccess, app: str, body: AppInput, tools: ToolsDep
 @router.post("/tools/apps/{app}/test", response_model=AppConnection)
 def check_app(access: AdminAccess, app: str, tools: ToolsDep):
     return tools.check_app(access.org_id, access.user["id"], app)
-
-
-@router.patch("/tools/connectors/{identifier}/visitors", status_code=204)
-def allow_visitors(org_id: AdminOrgId, identifier: str, body: VisitorAccess, tools: ToolsDep):
-    tools.allow_visitors(org_id, identifier, body)
 
 
 @router.put("/tools/connectors/{identifier}", response_model=ConnectorView)

@@ -1,5 +1,5 @@
 import {afterEach, expect, it, vi} from 'vitest';
-import {addConnector, approveChangedTool, connect, disconnect, getTools, removeConnector, saveInstructions, switchTool, testConnection, updateTools} from './tools';
+import {addConnector, approveChangedTool, connect, disconnect, getTools, removeConnector, saveInstructions, switchTool, testConnection, testConnector, updateTools} from './tools';
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -27,7 +27,7 @@ it('sends a key only on save and enables a tested integration independently', as
 it('keeps only public connection fields in the settings state', async () => {
   const row = {id: 'contextdev', tools: ['search_web', 'lookup_company'], max_calls: 4, maxima: {search_results: 5, news_results: 5, map_links: 10, crawl_pages: 3, crawl_depth: 2, research_sources: 5, firecrawl_credits: 50}, saved_capabilities: [], limits: {search_results: 5, news_results: 5, map_links: 10, crawl_pages: 3, crawl_depth: 1, research_sources: 5, firecrawl_credits: 50}, name: 'Context.dev', origins: [], restrict_websites: false, connected: true, verified: false, tested_at: null};
   vi.spyOn(globalThis, 'fetch').mockResolvedValue(
-    Response.json({knowledge_enabled: true, web_enabled: true, python_tools: [], connectors: [], integrations: [{...row, api_key: 'unexpected'}], scraper: null, search_web: null, search_news: null, map_site: null, crawl_site: null, research_web: null, lookup_company: null, web_call_limit: 3, workspace_activity: true, visitor_activity: false}),
+    Response.json({knowledge_enabled: true, python_tools: [], connectors: [], integrations: [{...row, api_key: 'unexpected'}], scraper: null, search_web: null, search_news: null, map_site: null, crawl_site: null, research_web: null, lookup_company: null, web_call_limit: 3, workspace_activity: true, visitor_activity: false}),
   );
   expect((await getTools('example')).integrations).toEqual([row]);
 });
@@ -51,6 +51,19 @@ it('scopes activation, review and removal and discards secrets in responses', as
     [path + '/connectors/abc', 'PATCH', {name: 'lookup', revision: 'rev', enabled: true, reviewed: true}],
     [path + '/connectors/abc', 'DELETE', undefined],
     [path + '/switch', 'PATCH', {name: 'test.days', enabled: false}],
+  ]);
+});
+
+it('sends a delete only with the record the person was shown', async () => {
+  const record = {name: 'Ann Example', email: 'ann@example.com'};
+  const reply = {sent: {}, status: 200, reply: null, shared: null, problem: null, confirm: record};
+  const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json(reply));
+  const args = {record: 'ann@example.com'};
+  const {confirm} = await testConnector('org', 'crm', args, 'delete_person');
+  expect(confirm).toEqual(record);
+  await testConnector('org', 'crm', args, 'delete_person', confirm ?? undefined);
+  expect(fetch.mock.calls.map(([, opts]) => JSON.parse(String(opts?.body)))).toEqual([
+    {args, name: 'delete_person'}, {args, name: 'delete_person', confirm: record},
   ]);
 });
 

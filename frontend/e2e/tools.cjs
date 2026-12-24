@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict');
 const checkDrawer = require('./drawer.cjs');
+const checkModal = require('./modal.cjs');
 
 module.exports = async function tools({page, origin, org, journey, press, visible, checkLayout, failures}) {
   const dialog = page.getByRole('dialog');
@@ -19,11 +20,14 @@ module.exports = async function tools({page, origin, org, journey, press, visibl
   async function fillsPanel(title) {
     const heading = page.getByRole('heading', {name: title, exact: true}).first();
     await heading.waitFor();
-    assert.ok(await heading.evaluate(el => {
+    // Settings keeps its other tabs mounted, so measure a card people can see.
+    const card = page.locator('main .rounded-lg.border').filter({visible: true}).first();
+    await card.waitFor();
+    assert.ok(await card.evaluate(el => {
       const main = el.closest('main').getBoundingClientRect();
-      const card = el.closest('main').querySelector('.rounded-lg.border').getBoundingClientRect();
+      const box = el.getBoundingClientRect();
       const gutter = innerWidth < 640 ? 16 : 32;
-      return Math.abs(card.left - main.left - gutter) < 2 && Math.abs(main.right - card.right - gutter) < 2;
+      return Math.abs(box.left - main.left - gutter) < 2 && Math.abs(main.right - box.right - gutter) < 2;
     }));
   }
 
@@ -91,20 +95,18 @@ module.exports = async function tools({page, origin, org, journey, press, visibl
     assert.deepEqual(failures.splice(0), ['console HTTP 422']);
     assert.equal((await catalog()).scraper, 'firecrawl');
     await page.goto(origin + '/tools');
-    await control('Website crawling').waitFor();
     await page.getByRole('listitem').filter({hasText: 'Firecrawl'}).getByText('1 of 6 on').waitFor();
     await page.getByRole('link', {name: 'Firecrawl', exact: true}).press('Enter');
     await page.waitForURL(origin + '/tools/apps/firecrawl');
     await row('Firecrawl');
     await page.getByRole('menuitem', {name: 'Turn off all its tools'}).press('Enter');
     const removed = page.waitForResponse(r => r.url() === endpoint && r.request().method() === 'PATCH');
-    await checkDrawer(page);
+    await checkModal(page);
     await press(dialog, 'Turn off');
     assert.equal((await removed).status(), 204);
     await dialog.waitFor({state: 'hidden'});
     await page.goto(origin + '/tools');
     await page.getByRole('listitem').filter({hasText: 'Firecrawl'}).getByText('0 of 6 on').waitFor();
-    assert.equal(await control('Website crawling').count(), 0);
     const after = await catalog();
     const saved = after.integrations.find(item => item.id === 'firecrawl');
     assert.equal(after.scraper, null);

@@ -59,7 +59,7 @@ def monid_group(turn, service, question, policy) -> ToolGroup:
         return ToolGroup([])
     item = connectors[choice.connector_id]
     definition = item.definitions[choice.name]
-    if not available(turn, item, choice.name, definition) or not credentials_available(item, definition):
+    if not available(turn, definition) or not credentials_available(item, definition):
         return ToolGroup([])
 
     found: set[tuple[str, str]] = set()
@@ -76,7 +76,7 @@ def monid_group(turn, service, question, policy) -> ToolGroup:
             turn.events.check()
         service.check_caller(turn)
         live = service.connectors.check(turn.org_id, item.id, choice.name, revision=choice.revision)
-        if not available(turn, live, choice.name, live.definitions[choice.name]):
+        if not available(turn, live.definitions[choice.name]):
             raise ServiceError(409, "This tool is not available here.")
         return live
 

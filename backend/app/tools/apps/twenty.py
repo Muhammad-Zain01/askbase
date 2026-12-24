@@ -90,7 +90,7 @@ def changes() -> dict:
 
 OPERATIONS |= changes()
 METHODS = {"find": "GET", "create": "POST", "update": "PATCH", "delete": "DELETE"}
-# The one tool an administrator may also offer to visitors.
+# The one tool visitors get too, on a channel whose version includes it.
 OPTIONAL = {"create_person"}
 
 

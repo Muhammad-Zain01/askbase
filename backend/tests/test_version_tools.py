@@ -360,8 +360,7 @@ class FrozenToolsTests(ToolVersionCase):
         self.web_tools()
         self.make("Searching", {"knowledge": True, "web": ["search_web"], "operations": []})
         before = self.stored(1)
-        for name, enabled in (("web", False), ("knowledge", False)):
-            self.assertEqual(self.client.patch(f"{self.tools_url}/switch", json={"name": name, "enabled": enabled}).status_code, 204)
+        self.assertEqual(self.client.patch(f"{self.tools_url}/switch", json={"name": "knowledge", "enabled": False}).status_code, 204)
         self.assertEqual(self.stored(1), before)
         self.share(True)
         self.provider.scripts["How long?"] = [call("retrieve_knowledge", query="returns"), final("30 days [1]", [1])]

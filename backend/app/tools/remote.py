@@ -231,11 +231,11 @@ def app_sender(base, headers, check, changed=None, begin=None):
     return send
 
 
-async def app_delete(definition, headers, pending, check, changed):
-    """The delete a person pressed the button for."""
+async def app_delete(definition, headers, found, check, changed):
+    """The delete a person pressed the button for. `found` is the id and identity of the record they were shown."""
     async with asyncio.timeout(15):
-        await app_of(definition).delete(definition, {"id": pending.record_id, "record": pending.record},
-                                        app_sender(definition["request"]["url"], headers, check, changed))
+        await app_of(definition).delete(
+            definition, found, app_sender(definition["request"]["url"], headers, check, changed))
 
 
 async def probe(definition, headers, args, check):
@@ -330,7 +330,6 @@ def view(item):
                 label=definition.get("label"),
                 group=definition.get("group"),
                 audience=definition.get("audience"),
-                visitors=name in item.visitor_tools,
             )
             for name, definition in item.definitions.items()
         ],
@@ -341,9 +340,9 @@ def view(item):
 CONFIRM_FOR = timedelta(minutes=5)
 
 
-def available(turn, item, name, definition):
+def available(turn, definition):
     """Whether this turn's audience may use the operation. A Custom API has no audience of its own: a version decides.
-    An app's tools serve signed-in members only, except one an administrator has opened to visitors. A `draft` one serves
+    So it does for an app's `optional` tool. The app's other tools serve signed-in members only, and a `draft` one serves
     the workspace Draft chat and nothing else."""
     audience = definition.get("audience")
     member = bool(turn.user_id) and not (turn.events and turn.events.public)
@@ -351,7 +350,7 @@ def available(turn, item, name, definition):
         return False
     if audience == "draft":
         return turn.workspace_draft
-    return audience is None or member or (audience == "optional" and name in item.visitor_tools)
+    return audience in (None, "optional") or member
 
 
 def remote_operation(turn, service, item, choice, question):
@@ -371,7 +370,7 @@ def remote_operation(turn, service, item, choice, question):
             turn.events.check()
         service.check_caller(turn)
         live = service.connectors.check(turn.org_id, item.id, name, revision=choice.revision, definition=choice.definition)
-        if not available(turn, live, name, definition):
+        if not available(turn, definition):
             raise ServiceError(409, "This tool is not available here.")
         return live
 
@@ -528,8 +527,7 @@ def remote_group(turn, service, question, policy):
         if choice.kind != "monid" and choice.connector_id in connectors and choice.name in connectors[choice.connector_id].definitions
         and credentials_available(connectors[choice.connector_id],
                                   choice.definition or connectors[choice.connector_id].definitions[choice.name])
-        and available(turn, connectors[choice.connector_id], choice.name,
-                      choice.definition or connectors[choice.connector_id].definitions[choice.name])
+        and available(turn, choice.definition or connectors[choice.connector_id].definitions[choice.name])
     ]
     return ToolGroup(
         operations,

@@ -1,5 +1,5 @@
 const assert = require('node:assert/strict');
-const checkDrawer = require('./drawer.cjs');
+const checkModal = require('./modal.cjs');
 const openTab = require('./tab.cjs');
 
 const PUBLIC = 'pk-lf-fixture', SECRET = 'sk-lf-fixture-secret';
@@ -23,14 +23,22 @@ module.exports = async function langfuse({page, org, origin, press, visible, che
     await press(form, name);
     await done;
   };
+  // On a phone the switcher is in the navigation drawer, which closes after a choice.
+  const change = async (from, to) => {
+    const phone = page.viewportSize().width < 768;
+    if (phone) await press(page, 'Open navigation');
+    await page.getByRole('button', {name: 'Organization: Workspace ' + from}).press('Enter');
+    await page.getByRole('menuitem', {name: 'Workspace ' + to}).press('Enter');
+    if (phone) await page.getByRole('dialog').waitFor({state: 'hidden'});
+    else await page.getByRole('button', {name: 'Organization: Workspace ' + to}).waitFor();
+  };
   const ask = async question => {
     await page.goto(origin + '/chat');
     await page.getByPlaceholder('Ask a question…').fill(question);
     const reply = page.waitForResponse(r => r.url().endsWith('/chat') && r.request().method() === 'POST');
     await press(page, 'Send question');
-    const response = await reply;
-    assert.equal(response.status(), 200);
-    await response.finished();
+    assert.equal((await reply).status(), 200);
+    // The answer appears only once it is complete. Chromium may never report the stream itself as finished.
     await page.getByText('Hello! How can I help with your documents?').first().waitFor();
   };
 
@@ -110,21 +118,17 @@ module.exports = async function langfuse({page, org, origin, press, visible, che
   await page.goto(settings);
   await status('Off');
   await form.getByLabel('Public key', {exact: true}).fill('pk-lf-unsaved');
-  await page.getByRole('button', {name: 'Organization: Workspace A'}).press('Enter');
-  await page.getByRole('menuitem', {name: /Workspace B/}).press('Enter');
-  await page.getByRole('button', {name: 'Organization: Workspace B'}).waitFor();
+  await change('A', 'B');
   await page.goto(settings);
   await visible(page, 'Not connected.');
   assert.equal(await form.getByLabel('Public key', {exact: true}).inputValue(), '');
-  await page.getByRole('button', {name: 'Organization: Workspace B'}).press('Enter');
-  await page.getByRole('menuitem', {name: /Workspace A/}).press('Enter');
-  await page.getByRole('button', {name: 'Organization: Workspace A'}).waitFor();
+  await change('B', 'A');
 
   // Disconnecting asks first, and works while Langfuse is down.
   await page.goto(settings);
   await press(form, 'Disconnect');
   const dialog = page.getByRole('dialog', {name: 'Disconnect Langfuse?'});
-  await checkDrawer(page, dialog);
+  await checkModal(page, dialog);
   await press(dialog, 'Cancel');
   await dialog.waitFor({state: 'hidden'});
   await press(form, 'Disconnect');

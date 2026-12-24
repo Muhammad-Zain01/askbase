@@ -192,9 +192,9 @@ class ToolRegistry:
         self.service.check_caller(self.turn)
         if self.policy.live:
             # The Draft follows the switches as they are now, not as they were when the turn started.
-            key = {"indexed": "knowledge", "web": "web"}.get(operation.kind) or (
+            key = "knowledge" if operation.kind == "indexed" else (
                 operation.operation_id if operation.operation_id in self.python_ids else None)
-            if key and not self.service.repository.policy(self.turn.org_id)["draft_switches"].get(key, key in ("knowledge", "web")):
+            if key and not self.service.repository.policy(self.turn.org_id)["draft_switches"].get(key, key == "knowledge"):
                 raise ServiceError(409, "This tool is off.")
         if operation.check_access:
             operation.check_access()

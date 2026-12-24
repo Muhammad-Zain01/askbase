@@ -25,7 +25,7 @@ const firecrawl = {
   maxima: {search_results: 5, news_results: 5, map_links: 10, crawl_pages: 3, crawl_depth: 2, research_sources: 5, firecrawl_credits: 50},
 } as Integration;
 const catalog: ToolCatalog = {
-  knowledge_enabled: true, web_enabled: true, python_tools: [], integrations: [firecrawl], workspace_activity: true, visitor_activity: false,
+  knowledge_enabled: true, python_tools: [], integrations: [firecrawl], workspace_activity: true, visitor_activity: false,
   connectors: [connector('api1', 'api', 'Orders'), connector('api2', 'api', 'Support'), connector('changed', 'api', 'Drift')],
   scraper: null, search_web: null, search_news: null, map_site: null, crawl_site: null, research_web: null, lookup_company: null, web_call_limit: 3,
 };
@@ -139,16 +139,17 @@ it('offers model instructions for knowledge, every web capability and each conne
   }
 });
 
-it('gives an app with its own tools their switches, a test that only reads and guidance', () => {
+it('gives an app with its own tools their switches, a test for every tool and guidance', () => {
   expect(render('/tools/apps/twenty')).toContain('Connect Twenty to use its tools.');
   resource.mockReturnValue({data: {...catalog, connectors: [twentyConnector]}, error: undefined, loading: false, refreshing: false, reload: vi.fn()});
   const html = render('/tools/apps/twenty');
   expect(html).toContain('Manage connection');
   expect(html.match(/role="switch"/g)).toHaveLength(4);
-  expect(html.match(/Allow visitors/g)).toHaveLength(1);
+  expect(html).toContain('Visitors get Create a person only, on a channel whose version includes it.');
   expect(html.match(/Model instructions for /g)).toHaveLength(4);
-  expect(html).toContain('Nothing is changed.');
-  expect(html).not.toContain('This sends a real');
+  expect(html).toContain('Runs one of the Twenty tools');
+  // The first tool reads, so there is nothing to warn about yet.
+  expect(html).not.toContain('This changes real records');
   // An app is never a Custom API, even by its id.
   expect(render('/tools/custom-api/crm')).toContain('Tool not found');
 });
@@ -161,6 +162,5 @@ it('gives Monid one switch, no test and no visitor choice', () => {
   expect(html.match(/role="tab"/g)).toHaveLength(2);
   expect(html.match(/Model instructions for /g)).toHaveLength(1);
   expect(html).not.toContain('Only the workspace Draft chat can use this.');
-  expect(html).not.toContain('Allow visitors');
   expect(html).not.toContain('A published version keeps');
 });

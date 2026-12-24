@@ -53,7 +53,6 @@ class ConnectorRepository(OrgRepository):
                 same = {key for key, value in definitions.items() if item.definitions.get(key) == value}
                 item.enabled = [key for key in item.enabled if key in same]
                 item.changed = [key for key in item.changed if key in same]
-                item.visitor_tools = [key for key in item.visitor_tools if key in same]
                 item.instructions = {key: text for key, text in item.instructions.items() if key in definitions}
                 item.definitions, item.url, item.revision = definitions, url, uuid4().hex
             item.encrypted_headers = encrypted_headers
@@ -70,14 +69,6 @@ class ConnectorRepository(OrgRepository):
                 # In the release's order, so each kind of record stays together.
                 everything = item.definitions | added
                 item.definitions = {name: everything[name] for name in [*definitions, *(everything.keys() - definitions.keys())]}
-
-    def allow_visitors(self, org_id, identifier, change):
-        with self.write(org_id) as db:
-            item = self._get(db, org_id, identifier, change.revision)
-            if item.definitions.get(change.name, {}).get("audience") != "optional":
-                raise ServiceError(404, "Tool not found.")
-            item.visitor_tools = sorted({*item.visitor_tools, change.name} if change.allowed
-                                        else {*item.visitor_tools} - {change.name})
 
     @staticmethod
     def _get(db, org_id, identifier, revision=None):

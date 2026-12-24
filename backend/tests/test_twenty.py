@@ -238,12 +238,6 @@ class TwentyCase(ToolVersionCase):
         self.names = {tool["name"]: tool["model_name"] for tool in item["tools"]}
         return item
 
-    def visitors(self, allowed, name="create_person", status=204):
-        item = self.view()
-        response = self.client.patch(f"{self.tools_url}/connectors/{item['id']}/visitors",
-                                     json={"name": name, "allowed": allowed, "revision": item["revision"]})
-        assert response.status_code == status, response.text
-
     def ask(self, question, *replies, **body):
         self.provider.scripts[question] = list(replies)
         self.crm.requests.clear()
@@ -254,7 +248,7 @@ class ConnectTests(TwentyCase):
     def test_a_url_and_a_key_are_enough_and_every_tool_starts_off(self):
         item = self.connect()
         assert [tool["name"] for tool in item["tools"]] == list(twenty.OPERATIONS)
-        assert not any(tool["enabled"] or tool["visitors"] for tool in item["tools"])
+        assert not any(tool["enabled"] for tool in item["tools"])
         assert (item["name"], item["url"], item["headers"]) == ("Twenty", URL, ["Authorization"])
         assert [request.method for request in self.crm.requests] == ["GET"] * 5
         assert self.connect(status=409)["detail"] == "Twenty is already connected."
@@ -284,7 +278,6 @@ class ConnectTests(TwentyCase):
     def test_a_new_key_keeps_the_switches_and_a_new_address_turns_them_off(self):
         self.connect()
         self.turn_on("find_people", "create_person")
-        self.visitors(True)
         before = self.view()
         assert "refused this API key" in self.connect(method="put", key="wrong-key", status=422)["detail"]
         self.connect(method="put", status=200)
@@ -292,7 +285,7 @@ class ConnectTests(TwentyCase):
         self.connect(method="put", url="https://other.example.org", status=200)
         after = self.view()
         assert after["id"] == before["id"] and after["revision"] != before["revision"]
-        assert not any(tool["enabled"] or tool["visitors"] for tool in after["tools"])
+        assert not any(tool["enabled"] for tool in after["tools"])
 
     def test_members_and_other_organizations_cannot_touch_a_connection(self):
         item = self.connect()
@@ -303,7 +296,6 @@ class ConnectTests(TwentyCase):
         change = {"name": "create_person", "revision": item["revision"]}
         path = f"{base}/tools/connectors/{item['id']}"
         assert self.client.patch(path, json={**change, "enabled": True}).status_code == 404
-        assert self.client.patch(path + "/visitors", json={**change, "allowed": True}).status_code == 404
         assert self.client.post(path + "/test", json={"name": "find_people", "args": {}}).status_code == 404
         assert self.client.post(base + "/tools/apps/twenty/test").status_code == 404
         assert self.client.put(base + "/tools/apps/twenty", json={"url": URL, "api_key": "another"}).status_code in (404, 422)
@@ -342,14 +334,67 @@ class ConnectTests(TwentyCase):
         assert self.client.delete(f"{self.base_of(other)}/tools/connectors/{self.view(other)['id']}").status_code == 204
         assert self.view(other) is None and self.view()["tools"][0]["enabled"]
 
-    def test_a_tool_that_reads_can_be_tried_and_one_that_writes_cannot(self):
+    def try_tool(self, item, name, confirm=None, /, **args):
+        body = {"name": name, "args": args} | ({"confirm": confirm} if confirm else {})
+        return self.client.post(f"{self.tools_url}/connectors/{item['id']}/test", json=body)
+
+    def test_every_tool_can_be_tried_while_it_is_off(self):
         item = self.connect()
         path = f"{self.tools_url}/connectors/{item['id']}/test"
         found = self.client.post(path, json={"name": "find_people", "args": {"query": "O'Brien"}}).json()
         assert found["shared"] == {"found": 1, "people": [{"name": "Bo O'Brien", "email": "bo@example.com", "created": "2026-12-02"}]}
-        assert self.client.post(path, json={"name": "create_person", "args": {"firstName": "A", "lastName": "B", "email": "a@b.co"}}).status_code == 422
         assert self.client.post(path, json={"args": {}}).status_code == 404
         assert not self.crm.writes
+        values = {"firstName": "Cy", "lastName": "Lee", "email": "cy@example.com"}
+        assert self.try_tool(item, "create_person", **values).json()["shared"] == {"created": "person", **values}
+        assert self.try_tool(item, "create_person", **values | {"email": "cy"}).status_code == 422
+        updated = self.try_tool(item, "update_person", record="cy@example.com", jobTitle="CTO").json()
+        assert updated["shared"]["new_values"] == {"jobTitle": "CTO"} and updated["sent"]["method"] == "PATCH"
+        assert self.crm.records["people"][-1]["jobTitle"] == "CTO"
+        assert self.try_tool(item, "update_person", record="nobody@example.com", jobTitle="CTO").json()["shared"]["changed"] is False
+        assert [request.method for request in self.crm.writes] == ["POST", "PATCH"]
+        # Every kind has all four, and none of them had to be switched on.
+        assert len(item["tools"]) == 20 and not any(tool["enabled"] for tool in self.view()["tools"])
+
+    def test_trying_a_delete_shows_the_record_first_and_deletes_only_that_one(self):
+        item = self.connect()
+        ann = self.crm.records["people"][0]
+        shown = self.try_tool(item, "delete_person", record="ann@example.com").json()
+        assert shown["confirm"]["email"] == "ann@example.com" and shown["shared"] is None
+        assert ann["id"] not in str(shown) and not self.crm.writes
+        # Someone changed it after it was shown.
+        ann["jobTitle"], ann["name"]["lastName"] = "CTO", "Other"
+        assert self.try_tool(item, "delete_person", shown["confirm"], record="ann@example.com").status_code == 409
+        assert not self.crm.writes
+        again = self.try_tool(item, "delete_person", record="ann@example.com").json()["confirm"]
+        done = self.try_tool(item, "delete_person", again, record="ann@example.com").json()
+        assert done["shared"] == {"deleted": True, "record": again} and self.crm.deleted == [ann["id"]]
+        assert self.try_tool(item, "delete_person", again, record="ann@example.com").json()["shared"]["changed"] is False
+        assert len(self.crm.writes) == 1
+
+    def test_a_tried_change_without_an_answer_is_unconfirmed_and_sent_once(self):
+        item = self.connect()
+        respond = FakeTwenty.__call__
+        shown = self.try_tool(item, "delete_person", record="ann@example.com").json()["confirm"]
+        tries = (("create_company", None, {"name": "Acme Two"}), ("update_person", None, {"record": "ann@example.com", "jobTitle": "CTO"}),
+                 ("delete_person", shown, {"record": "ann@example.com"}))
+        for answer, words in ((httpx.ReadTimeout("private"), "did not confirm"), (httpx.Response(500), "did not confirm"),
+                              (httpx.Response(403), "refused")):
+            def reply_to_change(crm, request, answer=answer):
+                if request.method == "GET":
+                    return respond(crm, request)
+                crm.requests.append(request)
+                if isinstance(answer, Exception):
+                    raise answer
+                return answer
+
+            for name, confirm, args in tries:
+                self.crm.requests.clear()
+                with pytest.MonkeyPatch.context() as patch:
+                    patch.setattr(FakeTwenty, "__call__", reply_to_change)
+                    reply = self.try_tool(item, name, confirm, **args)
+                assert reply.status_code == 502 and words in reply.json()["detail"], (name, reply.text)
+                assert len(self.crm.writes) == 1 and "private" not in reply.text
 
 
 class ChatTests(TwentyCase):
@@ -536,61 +581,55 @@ class VisitorTests(TwentyCase):
     def twenty_tools(self):
         return {name for name in self.offered() if name.startswith("twenty_")}
 
-    def test_a_visitor_has_no_twenty_tool_until_one_is_allowed_and_a_member_has_them_all(self):
-        self.visit()
-        assert not self.twenty_tools()
-        self.ask("What can you do?", final("Many things", [], "conversation"), target="v1")
-        assert self.twenty_tools() == set(self.names.values())
-        self.visitors(True)
+    def test_a_visitor_gets_only_create_a_person_and_a_member_has_every_tool(self):
         self.visit()
         assert self.twenty_tools() == {self.names["create_person"]}
-        self.visitors(False)
-        self.visit()
-        assert not self.twenty_tools()
+        self.ask("What can you do?", final("Many things", [], "conversation"), target="v1")
+        assert self.twenty_tools() == set(self.names.values())
 
-    def test_only_create_a_person_can_be_opened(self):
-        for name in set(twenty.OPERATIONS) - {"create_person"} | {"missing"}:
-            self.visitors(True, name, status=404)
+    def test_the_version_a_channel_serves_decides_whether_its_visitors_get_it(self):
+        self.make("Two", {"knowledge": True, "operations": []})
+        key = self.create_key()["key"]
+        self.provider.scripts[self.question] = [final("Hello", [], "conversation")] * 2
+        for web, api in ((1, 2), (2, 1)):
+            assert self.pin("web", web).status_code == self.pin("api", api).status_code == 200
+            self.visit()
+            assert self.twenty_tools() == ({self.names["create_person"]} if web == 1 else set())
+            self.provider.scripts[self.question] = [final("Hello", [], "conversation")]
+            assert self.key_answer(key).status_code == 200
+            assert self.twenty_tools() == ({self.names["create_person"]} if api == 1 else set())
 
-    def test_an_allowed_visitor_creates_one_person(self):
-        self.visitors(True)
+    def test_a_visitor_creates_one_person(self):
         self.visit(call(self.names["create_person"], firstName="Cy", lastName="Lee", email="cy@example.com"), final("You are added [1]", [1]))
         assert [request.method for request in self.crm.requests] == ["POST"]
 
     def test_an_api_key_gets_no_more_than_a_visitor(self):
         key = self.create_key()["key"]
-        for allowed, expected in ((False, set()), (True, {self.names["create_person"]})):
-            self.visitors(allowed)
-            self.provider.scripts[self.question] = [final("Hello", [], "conversation")]
-            assert self.key_answer(key).status_code == 200
-            assert self.twenty_tools() == expected
+        self.provider.scripts[self.question] = [final("Hello", [], "conversation")]
+        assert self.key_answer(key).status_code == 200
+        assert self.twenty_tools() == {self.names["create_person"]}
 
-    def test_a_visitor_sees_the_form_only_while_the_tool_is_allowed(self):
-        for allowed in (True, False):
-            self.visitors(allowed)
-            reply = chat_result(self.visit(asking(self.names["create_person"])))
-            labels = [field["label"] for field in reply.get("form") or []]
-            assert labels == (["First name", "Last name", "Email", "Phone", "Job title"] if allowed else [])
+    def test_a_visitor_sees_the_form_of_that_tool_only(self):
+        reply = chat_result(self.visit(asking(self.names["create_person"])))
+        assert [field["label"] for field in reply["form"]] == ["First name", "Last name", "Email", "Phone", "Job title"]
         reply = chat_result(self.visit(asking(self.names["create_company"])))
         assert "form" not in reply
 
     def test_a_visitor_is_not_told_that_a_person_exists(self):
-        self.visitors(True)
         values = {"firstName": "Cy", "lastName": "Lee", "email": "cy@example.com"}
         self.crm.fail = [httpx.Response(400, json={"messages": ["Duplicate email cy@example.com"]})]
         self.visit(call(self.names["create_person"], **values), final("That did not work.", [], "conversation"))
         told = self.provider.requests[-1][1]["messages"][-1]["content"]
         assert "A value may be invalid or the record may already exist" in told and "Duplicate" not in told
 
-    def test_access_withdrawn_during_a_turn_stops_the_call(self):
-        self.visitors(True)
+    def test_disconnecting_during_a_turn_stops_the_call(self):
         script = call(self.names["create_person"], firstName="Cy", lastName="Lee", email="cy@example.com")
         prepare = remote.available
 
-        def withdrawn(turn, item, name, definition):
-            allowed = prepare(turn, item, name, definition)
-            if allowed and name == "create_person":
-                self.visitors(False)
+        def withdrawn(turn, definition):
+            allowed = prepare(turn, definition)
+            if allowed and definition["operation"] == "create_person":
+                self.client.delete(f"{self.tools_url}/connectors/{self.item['id']}")
             return allowed
 
         with pytest.MonkeyPatch.context() as patch:
@@ -612,7 +651,6 @@ class InterruptedCreateTests(TwentyCase):
         self.upload()
         self.make("One", {"knowledge": True, "operations": [
             {"connector_id": self.item["id"], "name": "create_person"}]})
-        self.visitors(True)
         self.slack = FakeAdapter()
         deliveries = self.services.channel_deliveries
         self.enterContext(patch.dict(deliveries.adapters, {"slack": self.slack}))

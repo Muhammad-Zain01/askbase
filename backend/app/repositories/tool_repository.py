@@ -54,8 +54,6 @@ class ToolRepository(OrgRepository):
             if assigned or limits is not None:
                 previous = {getattr(item, field) for field in WEB_FIELDS} - {None}
                 active = {assigned.get(field, getattr(item, field)) for field in WEB_FIELDS} - {None}
-                if active and not previous:
-                    item.draft_switches = {**(item.draft_switches or {}), "web": True}
                 # Remember what a provider served before it loses its last capability.
                 for provider in previous - active:
                     connection = db.get(ToolConnection, (org_id, provider))

@@ -346,21 +346,23 @@ class RegistryTests(AppTestCase):
             asyncio.run(invalid.ainvoke({"ticket": 1}))
         assert not turn.evidence and not turn.web_urls and not turn.trace.passages
 
-    def test_web_pause_retains_configuration_and_blocks_pending_calls(self):
+    def test_draft_always_has_its_web_tools_until_they_are_turned_off(self):
         path = self.base + "/settings/integrations/firecrawl"
         with patch.object(SCRAPERS["firecrawl"], "scrape"):
             assert self.client.post(path, json={"api_key": "fixture"}).status_code == 204
             assert self.client.post(path + "/test", json={"url": "https://example.org/"}).status_code == 204
         assert self.client.patch(self.base + "/tools", json={"search_web": "firecrawl"}).status_code == 204
         bound = registry.ToolRegistry(self.turn(), self.agent.tools, "news")
-        for enabled in (False, True):
-            assert self.client.patch(self.base + "/tools/switch", json={"name": "web", "enabled": enabled}).status_code == 204
-            current = registry.ToolRegistry(self.turn(), self.agent.tools, "news")
-            assert ("search_web" in current.operations) is enabled
-            assert self.client.get(self.base + "/tools").json()["search_web"] == "firecrawl"
-            if not enabled:
-                with self.assertRaises(ServiceError):
-                    bound.prepare([{"name": "search_web", "args": {"query": "news"}}])
+        assert self.client.patch(self.base + "/tools/switch", json={"name": "web", "enabled": False}).status_code == 404
+        # A pause that an older release saved no longer applies, and is not mistaken for a tool.
+        self.services.tools.repository.switch(self.org_id, "web", False)
+        assert "search_web" in registry.ToolRegistry(self.turn(), self.agent.tools, "news").operations
+        assert "web" not in self.services.tools.draft_policy(self.org_id).python
+        assert "web_enabled" not in self.client.get(self.base + "/tools").json()
+        assert self.client.patch(self.base + "/tools", json={"search_web": None}).status_code == 204
+        assert "search_web" not in registry.ToolRegistry(self.turn(), self.agent.tools, "news").operations
+        with self.assertRaises(ServiceError):
+            bound.prepare([{"name": "search_web", "args": {"query": "news"}}])
 
 
 class GuidedToolTests(AppTestCase):

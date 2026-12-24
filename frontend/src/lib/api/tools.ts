@@ -51,8 +51,8 @@ const ConnectorSchema = z.object({
     instructions: z.string().max(400).optional(),
     name: z.string(), method: z.enum(METHODS).nullable(), description: z.string(), model_name: z.string(), enabled: z.boolean(), changed: z.boolean(),
     parameters: z.record(z.string(), z.unknown()),
-    /** Set for an app's tools: what people see, the kind of record, who can use it and whether visitors may. */
-    label: z.string().nullish(), group: z.string().nullish(), audience: z.enum(['workspace', 'optional', 'draft']).nullish(), visitors: z.boolean().optional(),
+    /** Set for an app's tools: what people see, the kind of record, and who can use it. Visitors get an `optional` one from the version their channel serves. */
+    label: z.string().nullish(), group: z.string().nullish(), audience: z.enum(['workspace', 'optional', 'draft']).nullish(),
   })),
 });
 const ResultSchema = z.object({
@@ -71,7 +71,6 @@ const Catalog = z.object({
   descriptions: z.record(z.string(), z.string()).optional(),
   instructions: z.record(z.string(), z.string().max(400)).optional(),
   knowledge_enabled: z.boolean(),
-  web_enabled: z.boolean(),
   python_tools: z.array(z.object({name: z.string(), label: z.string(), description: z.string(), enabled: z.boolean()})),
   connectors: z.array(ConnectorSchema),
   integrations: z.array(IntegrationSchema),
@@ -88,7 +87,7 @@ const Catalog = z.object({
 });
 export type Integration = z.infer<typeof IntegrationSchema>;
 export type ToolCatalog = z.infer<typeof Catalog>;
-export type Policy = Omit<ToolCatalog, 'descriptions' | 'instructions' | 'integrations' | 'connectors' | 'python_tools' | 'knowledge_enabled' | 'web_enabled'> & {
+export type Policy = Omit<ToolCatalog, 'descriptions' | 'instructions' | 'integrations' | 'connectors' | 'python_tools' | 'knowledge_enabled'> & {
   /** Limits belong to one app, so they are sent with its id. */
   limits: WebLimits; provider: string;
 };
@@ -114,10 +113,12 @@ export const addConnector = (org: string, body: ConnectorInput) =>
 export type ConnectorUpdate = Omit<ConnectorInput, 'sample'> & {revision: string; keep: string[]};
 export const updateConnector = (org: string, id: string, body: ConnectorUpdate) =>
   request(connectors(org) + '/' + encodeURIComponent(id), json('PUT', body), ConnectorSchema);
-const TestSchema = z.object({sent: z.unknown(), status: z.number(), reply: z.unknown(), shared: z.unknown(), problem: z.string().nullable()});
+const TestSchema = z.object({sent: z.unknown(), status: z.number(), reply: z.unknown(), shared: z.unknown(), problem: z.string().nullable(), confirm: z.record(z.string(), z.string()).nullable()});
 export type TestResult = z.infer<typeof TestSchema>;
-export const testConnector = (org: string, id: string, args: Record<string, string | number | boolean>, name?: string) =>
-  request(connectors(org) + '/' + encodeURIComponent(id) + '/test', json('POST', {args, name}), TestSchema);
+export type TestArgs = Record<string, string | number | boolean>;
+/** `confirm` is the record a delete found before. Without it a delete only looks the record up. */
+export const testConnector = (org: string, id: string, args: TestArgs, name?: string, confirm?: Record<string, string>) =>
+  request(connectors(org) + '/' + encodeURIComponent(id) + '/test', json('POST', {args, name, confirm}), TestSchema);
 
 /** Which kinds of record an app's key can read. */
 const ReachSchema = z.object({reach: z.record(z.string(), z.boolean())});
@@ -129,8 +130,6 @@ export const connectApp = async (org: string, app: string, body: {url?: string; 
   ReachSchema.parse((await request(appUrl(org, app), json(replace ? 'PUT' : 'POST', body), ResultSchema)).preview).reach;
 export const checkApp = async (org: string, app: string) =>
   (await request(appUrl(org, app) + '/test', {method: 'POST'}, ReachSchema)).reach;
-export const allowVisitors = (org: string, connector: Connector, name: string, allowed: boolean) =>
-  requestNoContent(connectors(org) + '/' + encodeURIComponent(connector.id) + '/visitors', json('PATCH', {name, allowed, revision: connector.revision}));
 const OutputSchema = z.object({results: z.unknown()});
 export const testKnowledge = (org: string, query: string) =>
   request(`${orgBase(org)}/tools/knowledge/test`, json('POST', {query}), OutputSchema);

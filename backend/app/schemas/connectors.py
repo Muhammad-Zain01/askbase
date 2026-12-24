@@ -222,16 +222,12 @@ class AppConnection(BaseModel):
     reach: dict[str, bool]
 
 
-class VisitorAccess(StrictInput):
-    name: str = Field(min_length=1, max_length=128)
-    allowed: StrictBool
-    revision: str = Field(pattern="^[a-f0-9]{32}$")
-
-
 class TestInput(StrictInput):
     # Which tool to run, for an app that has several.
     name: str | None = Field(default=None, max_length=128)
     args: dict[BodyParameter, Scalar] = Field(default_factory=dict, max_length=12)
+    # The record a delete found, sent back by the person who pressed Delete on it.
+    confirm: dict[str, str] | None = Field(default=None, max_length=12)
 
 
 class TestResult(BaseModel):
@@ -242,6 +238,8 @@ class TestResult(BaseModel):
     reply: JsonValue
     shared: JsonValue
     problem: str | None
+    # The record a delete would remove. Nothing is deleted until the same test is sent again with it.
+    confirm: dict[str, str] | None = None
 
 
 class KnowledgeTest(StrictInput):
@@ -273,7 +271,6 @@ class RemoteTool(BaseModel):
     label: str | None = None
     group: str | None = None
     audience: Literal["workspace", "optional", "draft"] | None = None
-    visitors: bool = False
 
 
 class ConnectorView(BaseModel):
