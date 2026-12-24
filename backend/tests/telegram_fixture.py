@@ -57,6 +57,13 @@ class FakeTelegram:
                 self.end_headers()
                 self.wfile.write(encoded)
 
+            def do_GET(self):
+                """Not Telegram's: tells a journey whether AskBase has called this method with this token yet."""
+                token, _, method = self.path.removeprefix("/bot").rpartition("/")
+                self.send_response(204 if fake.calls(method, token) else 404)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
             def log_message(self, *args):
                 pass
 

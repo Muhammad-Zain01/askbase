@@ -110,6 +110,11 @@ module.exports = async function telegram({page, org, origin, press, visible, che
   assert.equal((await emptied).status(), 200);
   await visible(people, 'Saved');
   assert.deepEqual((await row()).config, {bot_id: '123456789', username: 'journey_bot', allowed_users: []});
+  // The worker reads in its own time. Switch off only after it has used the new token.
+  const reads = `${process.env.ASKBASE_TEST_TELEGRAM}/bot${RENEWED}/getUpdates`;
+  for (const end = Date.now() + 12000; (await fetch(reads)).status !== 204; await page.waitForTimeout(100)) {
+    assert.ok(Date.now() < end, 'The worker reads with the renewed token');
+  }
   await openTab(page, 'General');
   assert.equal(await section('Name').getByLabel('Name').inputValue(), 'Unsaved name');
   await press(section('Name'), 'Discard changes');
