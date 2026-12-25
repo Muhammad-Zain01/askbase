@@ -15,6 +15,8 @@ export const MAX_DAILY_LIMIT = 100_000;
 export const SLACK_USER = /^[UW][A-Z0-9]{8,14}$/;
 /** A Telegram person the assistant may answer: a username in lowercase, or a numeric user id. */
 export const TELEGRAM_USER = /^([1-9][0-9]{0,15}|@[a-z][a-z0-9_]{3,31})$/;
+/** A phone number with its country code, as WhatsApp's allow list and human contact hold it. */
+export const PHONE = /^\+[1-9][0-9]{6,14}$/;
 /** An email sender the assistant may answer: an address, or a whole domain written @example.com. */
 export const EMAIL_SENDER = /^([^\s@<>,;"()[\]\\]+@[a-z0-9-]+(\.[a-z0-9-]+)+|@[a-z0-9-]+(\.[a-z0-9-]+)+)$/i;
 
@@ -34,6 +36,10 @@ const common = {
   version: z.number().int().positive().nullable(),
 };
 
+/** What is known of the provider's side: nothing arrived, it confirmed the address, a secret does not fit, messages arrive, or this installation moved. */
+const WebhookStateSchema = z.enum(['waiting', 'verified', 'refused', 'receiving', 'moved']);
+export type WebhookState = z.output<typeof WebhookStateSchema>;
+
 const ChannelSchema = z
   .discriminatedUnion('kind', [
     z.object({kind: z.literal('web'), ...common, config: z.object({title: z.string(), welcome: z.string().nullish(), appearance: ChatAppearanceSchema.nullish()})}),
@@ -48,6 +54,8 @@ const ChannelSchema = z
     z.object({kind: z.literal('gmail'), ...common, config: z.object({address: z.string(), allowed_users: z.array(z.string()), answer_addresses: z.array(z.string()).default([]), sender_name: z.string().default('')})}),
     // Telegram needs no public address either. Its bot token is never returned.
     z.object({kind: z.literal('telegram'), ...common, config: z.object({username: z.string(), allowed_users: z.array(z.string())})}),
+    // WhatsApp's keys are never returned. The verify token is not a secret: it is pasted into Meta beside the address.
+    z.object({kind: z.literal('whatsapp'), ...common, webhook_url: z.string().nullable(), webhook_state: WebhookStateSchema, registered: z.boolean(), config: z.object({provider: z.enum(['meta', 'twilio']), number: z.string(), name: z.string(), verify_token: z.string(), contact: z.string(), daily_limit: z.number().int().nullable(), allowed_users: z.array(z.string())})}),
   ])
   .transform((row) => {
     const shared = {id: row.id, name: row.name, instructions: row.instructions, enabled: row.enabled, status: row.status, updatedAt: row.updated_at, lastActivityAt: row.last_activity_at, error: row.error, versionPin: row.version_pin, version: row.version};
@@ -57,6 +65,7 @@ const ChannelSchema = z
     if (row.kind === 'vapi') return {kind: row.kind, ...shared, keys: row.keys, endpointUrl: row.endpoint_url, greeting: row.config.greeting, pausedMessage: row.config.paused_message, waitingMessage: row.config.waiting_message, troubleMessage: row.config.trouble_message, dailyLimit: row.config.daily_limit};
     if (row.kind === 'gmail') return {kind: row.kind, ...shared, address: row.config.address, allowedUsers: row.config.allowed_users, answerAddresses: row.config.answer_addresses, senderName: row.config.sender_name};
     if (row.kind === 'telegram') return {kind: row.kind, ...shared, username: row.config.username, allowedUsers: row.config.allowed_users};
+    if (row.kind === 'whatsapp') return {kind: row.kind, ...shared, provider: row.config.provider, number: row.config.number, accountName: row.config.name, verifyToken: row.config.verify_token, contact: row.config.contact, dailyLimit: row.config.daily_limit, allowedUsers: row.config.allowed_users, webhookUrl: row.webhook_url, webhookState: row.webhook_state, registered: row.registered};
     return {kind: row.kind, ...shared, allowedUsers: row.config.allowed_users, webhookUrl: row.webhook_url};
   });
 
@@ -69,10 +78,11 @@ export type VapiChannel = Extract<Channel, {kind: 'vapi'}>;
 export type SlackChannel = Extract<Channel, {kind: 'slack'}>;
 export type GmailChannel = Extract<Channel, {kind: 'gmail'}>;
 export type TelegramChannel = Extract<Channel, {kind: 'telegram'}>;
+export type WhatsAppChannel = Extract<Channel, {kind: 'whatsapp'}>;
 /** Every kind there is, in the order the page lists them. */
-export const CHANNEL_KINDS: readonly ChannelKind[] = ['web', 'widget', 'api', 'vapi', 'slack', 'gmail', 'telegram'];
+export const CHANNEL_KINDS: readonly ChannelKind[] = ['web', 'widget', 'api', 'vapi', 'slack', 'gmail', 'telegram', 'whatsapp'];
 /** Kinds added with a name alone. The others are added by connecting them with their credentials. */
-export type AddableKind = Exclude<ChannelKind, 'slack' | 'gmail' | 'telegram'>;
+export type AddableKind = Exclude<ChannelKind, 'slack' | 'gmail' | 'telegram' | 'whatsapp'>;
 
 /** What can be changed on one channel: its name, instructions, switch, the websites allowed to embed the widget, or the people or senders it answers. */
 export interface ChannelChanges {
@@ -95,7 +105,9 @@ export interface ChannelChanges {
   pausedMessage?: string;
   waitingMessage?: string;
   troubleMessage?: string;
-  /** Vapi: answers in 24 hours, or null for no limit. */
+  /** WhatsApp: how to reach a person. */
+  contact?: string;
+  /** Vapi and WhatsApp: answers in 24 hours, or null for no limit. */
   dailyLimit?: number | null;
 }
 
@@ -117,7 +129,7 @@ export function updateChannel(orgId: string, channelId: string, changes: Channel
     title: changes.title, header_title: changes.headerTitle, appearance: changes.appearance, welcome: changes.welcome, autofocus: changes.autofocus,
     allowed_origins: changes.allowedOrigins, allowed_users: changes.allowedUsers, answer_addresses: changes.answerAddresses, sender_name: changes.senderName,
     greeting: changes.greeting, paused_message: changes.pausedMessage, waiting_message: changes.waitingMessage, trouble_message: changes.troubleMessage,
-    daily_limit: changes.dailyLimit,
+    daily_limit: changes.dailyLimit, contact: changes.contact,
   };
   const config = Object.values(settings).some((value) => value !== undefined) ? settings : undefined;
   const body = {name: changes.name, instructions: changes.instructions, enabled: changes.enabled, config};
@@ -177,7 +189,53 @@ export const connectTelegram = (orgId: string, connection: TelegramConnection) =
 /** Asks again with the saved token. */
 export const testTelegram = (orgId: string, channelId: string) => request(`${one(orgId, channelId)}/test`, {method: 'POST'}, TelegramTestSchema);
 
-export type CredentialKey = 'bot_token' | 'signing_secret' | 'app_password';
+/** Both keys are write-only: the server stores them encrypted and never returns them. */
+export interface MetaConnection {
+  name: string;
+  phoneNumberId: string;
+  accountId: string;
+  accessToken: string;
+  appSecret: string;
+  contact: string;
+  allowedUsers: string[];
+}
+
+/** Twilio's auth token both sends and proves who calls AskBase. It is write-only too. */
+export interface TwilioConnection {
+  name: string;
+  accountSid: string;
+  authToken: string;
+  number: string;
+  contact: string;
+  allowedUsers: string[];
+}
+
+const WhatsAppTestSchema = z.object({number: z.string(), name: z.string(), registered: z.boolean(), connected: z.boolean()});
+
+/** Checks the keys with Meta before anything is saved, then asks Meta to send the number's messages here. */
+export const connectMeta = (orgId: string, connection: MetaConnection) =>
+  request(`${base(orgId)}/whatsapp`, json('POST', {
+    provider: 'meta', name: connection.name, phone_number_id: connection.phoneNumberId, account_id: connection.accountId, access_token: connection.accessToken,
+    app_secret: connection.appSecret, contact: connection.contact, allowed_users: connection.allowedUsers,
+  }), ChannelSchema);
+
+/** Checks the account with Twilio before anything is saved, then points the number at this channel if Twilio lists it. */
+export const connectTwilio = (orgId: string, connection: TwilioConnection) =>
+  request(`${base(orgId)}/whatsapp`, json('POST', {
+    provider: 'twilio', name: connection.name, account_sid: connection.accountSid, auth_token: connection.authToken, number: connection.number,
+    contact: connection.contact, allowed_users: connection.allowedUsers,
+  }), ChannelSchema);
+
+/** Checks the saved keys, the number's registration and where its messages go. */
+export const testWhatsApp = (orgId: string, channelId: string) => request(`${one(orgId, channelId)}/test`, {method: 'POST'}, WhatsAppTestSchema);
+
+/** Registers the number with its six-digit PIN. The PIN is passed on and not kept. */
+export const registerNumber = (orgId: string, channelId: string, pin: string) => request(`${one(orgId, channelId)}/registration`, json('POST', {pin}), ChannelSchema);
+
+/** Points the number at this channel, also when it points at another service. */
+export const relinkChannel = (orgId: string, channelId: string) => request(`${one(orgId, channelId)}/webhook`, {method: 'PUT'}, ChannelSchema);
+
+export type CredentialKey = 'bot_token' | 'signing_secret' | 'app_password' | 'access_token' | 'app_secret' | 'auth_token';
 
 export const replaceChannelCredentials = (orgId: string, channelId: string, credentials: Partial<Record<CredentialKey, string>>) =>
   request(`${one(orgId, channelId)}/credentials`, json('PUT', credentials), ChannelSchema);

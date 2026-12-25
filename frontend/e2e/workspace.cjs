@@ -138,9 +138,9 @@ async function evaluate(page) {
   await press(page.getByRole('dialog'), 'Run evaluation');
   await queued;
   await page.goto(origin + '/jobs');
-  await page.getByText('Completed', {exact: true}).nth(1).waitFor();
+  await page.getByRole('table', {name: 'Background jobs'}).getByText('Completed', {exact: true}).nth(1).waitFor();
   await page.reload();
-  await page.getByText('Completed', {exact: true}).nth(1).waitFor();
+  await page.getByRole('table', {name: 'Background jobs'}).getByText('Completed', {exact: true}).nth(1).waitFor();
   await page.goto(origin + '/evaluations/reports');
   await visible(page, 'Completed');
   await page.reload();
@@ -215,6 +215,7 @@ async function accessFixture(page, org) {
 // After verifying the real job, control the read transport to delay a refresh
 // beyond one polling period and return its stale result after a newer response.
 async function delayedJobs(page, org, fixture) {
+  const table = page.getByRole('table', {name: 'Background jobs'});
   let reads = 0;
   const match = url => url.href.startsWith(org + '/jobs?');
   const refresh = () => page.evaluate(() => window.dispatchEvent(new Event('focus')));
@@ -234,11 +235,11 @@ async function delayedJobs(page, org, fixture) {
   await nextFrame();
   assert.equal(reads, 2, 'a slow poll must not be replaced by its own interval');
   await refresh();
-  await visible(page, 'Completed');
+  await visible(table, 'Completed');
   await slow.fulfill({json: [fixture]});
   await nextFrame();
   assert.equal(reads, 3);
-  await visible(page, 'Completed');
+  await visible(table, 'Completed');
   await page.unroute(match);
 }
 
@@ -246,10 +247,11 @@ async function retryUpload(page, jobId) {
   const [tenant] = await (await page.request.get(origin + '/api/v1/orgs')).json();
   const org = origin + '/api/v1/orgs/' + tenant.id;
   await page.clock.install();
+  const table = page.getByRole('table', {name: 'Background jobs'});
   await page.goto(origin + '/jobs');
-  await visible(page, 'Failed');
+  await visible(table, 'Failed');
   await page.reload();
-  await visible(page, 'Failed');
+  await visible(table, 'Failed');
   const jobs = await (await page.request.get(org + '/jobs')).json();
   assert.equal(jobs.length, 1);
   assert.equal(jobs[0].id, jobId);
@@ -275,7 +277,7 @@ async function retryUpload(page, jobId) {
   assert.equal(submissions, 1);
   assert.doesNotMatch(await page.locator('body').innerText(), /private-marker|Job queued for retry/);
   await press(page, 'Retry');
-  await visible(page, 'Completed');
+  await visible(table, 'Completed');
   assert.equal(await page.getByText('Could not retry job').count(), 0);
   let polls = 0;
   page.on('request', request => {

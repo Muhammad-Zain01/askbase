@@ -11,7 +11,7 @@ import {MessagesSkeleton, MessageView, PendingAnswer} from '@/features/chat/mess
 import {RetrievalInspector, RetrievalPassages} from '@/features/chat/retrieval-inspector';
 import {useMediaQuery} from '@/features/chat/use-media-query';
 import {StartHere} from '@/features/chat/start-here';
-import {targetLabel, targetOptions, versionLabel, versionTarget} from '@/features/versions/target';
+import {targetLabel, targetOptions} from '@/features/versions/target';
 import {useVersions} from '@/features/versions/use-versions';
 import {Select} from '@/ui/select';
 import {SessionList} from '@/features/sessions/session-list';
@@ -65,8 +65,7 @@ export function ChatPage() {
   const versions = useVersions();
   const hasVersion = versions.data ? versions.data.length > 0 : undefined;
   const options = targetOptions(versions.data ?? []);
-  if (hasVersion) options.splice(1, 0, {value: 'latest', label: 'Latest', detail: 'newest version'});
-  const selectedVersion = target === 'latest' ? versions.data?.[0] : versions.data?.find(version => versionTarget(version.number) === target);
+  if (hasVersion) options.splice(1, 0, {value: 'latest', label: 'Latest', detail: versions.data?.[0]?.name});
   const unavailable = !options.some(option => option.value === target);
   if (unavailable) options.push({value: target, label: targetLabel(target)});
   const {setTarget, setDraft, send, stop, confirm, dismissError, forget} = useChat();
@@ -107,39 +106,35 @@ export function ChatPage() {
   };
 
   return (
-    <div className="flex h-full min-h-0">
-      <SessionList activeId={sessionId} newChatActive={sessionId === null} className="hidden w-60 shrink-0 border-r border-border bg-surface lg:flex" />
+    <div className="flex h-full min-h-0 gap-2.5 p-2.5 md:gap-3.5 md:p-3.5">
+      <SessionList activeId={sessionId} newChatActive={sessionId === null} className="hidden w-56 shrink-0 lg:flex" />
 
-      <div className="flex min-w-0 flex-1 flex-col bg-surface">
-        <header className="flex h-11 shrink-0 items-center gap-2 border-b border-border px-3">
-          <Button variant="ghost" size="icon-sm" aria-label="Conversations" className="lg:hidden" onClick={() => setListOpen(true)}>
+      <div className="flex min-w-0 flex-1 flex-col rounded-xl bg-surface">
+        <header className="flex h-14 shrink-0 items-center gap-1.5 px-3.5 md:px-4.5">
+          <Button variant="outline" size="icon" aria-label="Conversations" className="lg:hidden" onClick={() => setListOpen(true)}>
             <History aria-hidden />
           </Button>
-          <h1 className="truncate text-sm font-medium">{title}</h1>
+          <h1 className="truncate text-base font-semibold tracking-tight">{title}</h1>
           <InfoTip label="chat answers" side="bottom">
-            <p>Draft can use enabled tools. Latest follows the newest version. Choose a numbered version to keep asking about the same snapshot.</p>
+            <p>Draft can use enabled tools. Latest follows the newest version. Choose a numbered version to keep asking about the same snapshot. A change affects future replies only.</p>
           </InfoTip>
           <div className="ml-auto shrink-0">
-            <Select aria-label="Answer from" options={options} value={target} onValueChange={value => setTarget(key, value)} disabled={conversation.pending || conversation.status !== 'ready'} className="h-8 w-36 text-xs" />
+            <Select aria-label="Answer from" options={options} value={target} onValueChange={value => setTarget(key, value)} disabled={conversation.pending || conversation.status !== 'ready'} className="w-36 rounded-full px-3.5" />
           </div>
           {inspected && <Tooltip label="Retrieval inspector">
-            <Button variant="ghost" size="icon-sm" aria-label="Retrieval inspector" aria-pressed={inspectorOpen} className={inspectorOpen ? 'bg-primary/8 text-primary' : undefined} onClick={() => setInspectorOpen(!inspectorOpen)}>
+            <Button variant="outline" size="icon" aria-label="Retrieval inspector" aria-pressed={inspectorOpen} className={inspectorOpen ? 'bg-primary/8 text-primary' : undefined} onClick={() => setInspectorOpen(!inspectorOpen)}>
               <PanelRight aria-hidden />
             </Button>
           </Tooltip>}
         </header>
-        <p className="shrink-0 border-b border-border bg-surface-alt px-4 py-1.5 text-xs text-muted wrap-anywhere">
-          <span className="font-medium text-fg">{selectedVersion ? versionLabel(selectedVersion) : targetLabel(target)}</span>
-          {target === 'latest' && ' · Follows future publishes'} · Changing the selection affects future replies only.
-        </p>
         <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto">
-          <div className="mx-auto flex min-h-full w-full max-w-[720px] flex-col gap-5 px-4 py-5">
+          <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col gap-5 px-4 py-5">
             <ConversationBody conversation={conversation} hasVersion={hasVersion} onRetry={() => forget(key)} onOpenCitation={setOpenCitation} onInspect={inspect} onConfirm={(message, answer) => confirm(key, message.id, answer)} inspectedId={inspected?.id} />
           </div>
         </div>
 
-        <div className="shrink-0 px-4 pb-3 pt-2">
-          <div className="mx-auto max-w-[720px] space-y-2">
+        <div className="shrink-0 px-3.5 pt-2 pb-3.5">
+          <div className="mx-auto max-w-3xl space-y-2">
             {versions.error && (
               <Alert tone="danger" action={<Button variant="outline" size="xs" onClick={versions.reload}>Try again</Button>}>Could not load versions.</Alert>
             )}
@@ -176,7 +171,7 @@ export function ChatPage() {
       </Sheet>
 
       <Sheet open={listOpen} onOpenChange={setListOpen}>
-        <SheetContent title="Conversations" description="Saved conversations, most recent first." bodyClassName="p-0">
+        <SheetContent title="Conversations" description="Saved conversations, most recent first." bodyClassName="px-2.5 pt-0 pb-2.5">
           <SessionList activeId={sessionId} newChatActive={sessionId === null} onNavigate={() => setListOpen(false)} className="h-full" />
         </SheetContent>
       </Sheet>

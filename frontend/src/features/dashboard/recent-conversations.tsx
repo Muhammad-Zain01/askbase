@@ -1,17 +1,22 @@
 import {MessagesSquare, ThumbsDown, ThumbsUp} from 'lucide-react';
 import {Link} from 'react-router';
+import {ChannelIcon} from '@/features/channels/channel-icon';
 import {ConversationStatus} from '@/features/history/conversation-status';
 import {channelLabel} from '@/features/history/exchange-labels';
 import {visitorConversationPath} from '@/features/history/visitor-conversation-path';
 import {useOrgId} from '@/features/organizations/organization-context';
 import {listVisitorConversations} from '@/lib/api';
-import {formatRelative, pluralize} from '@/lib/format';
+import {cn} from '@/lib/cn';
+import {formatRelative} from '@/lib/format';
 import {useResource} from '@/lib/use-resource';
 import {Alert} from '@/ui/alert';
+import {Badge} from '@/ui/badge';
 import {Button} from '@/ui/button';
-import {Card, CardHeader} from '@/ui/card';
+import {buttonVariants} from '@/ui/button-variants';
 import {EmptyState} from '@/ui/empty-state';
 import {Skeleton} from '@/ui/skeleton';
+import {Tile, TileHeader} from '@/ui/tile';
+import {tileRow} from './tile-row';
 
 const SHOWN = 5;
 
@@ -20,42 +25,44 @@ export function RecentConversations() {
   const orgId = useOrgId();
   const {data, error, reload} = useResource(`recent-conversations:${orgId}`, (signal) => listVisitorConversations(orgId, SHOWN, 0, {}, signal));
   return (
-    <Card role="region" aria-label="Recent conversations" className="min-w-0">
-      <CardHeader title="Recent conversations" info="The latest visitor conversations, named after their first question."
-        actions={data && data.total > 0 && <Link className="text-link text-xs" to="/visitors">View all</Link>} />
+    <Tile aria-label="Recent conversations" className="@2xl:col-span-full">
+      <TileHeader title="Recent conversations"
+        actions={data && data.total > 0 && <Link className={cn(buttonVariants({variant: 'outline', size: 'sm'}))} to="/visitors">View all</Link>} />
       {error ? (
-        <div className="p-(--pad)">
-          <Alert tone="danger" title="Could not load conversations"
-            action={<Button variant="outline" size="sm" onClick={reload}>Reload conversations</Button>}>{error}</Alert>
-        </div>
+        <Alert tone="danger" title="Could not load conversations"
+          action={<Button variant="outline" size="sm" onClick={reload}>Reload conversations</Button>}>{error}</Alert>
       ) : !data ? (
-        <div role="status" aria-label="Loading conversations" className="space-y-3 p-(--pad)">
+        <div role="status" aria-label="Loading conversations" className="space-y-3">
           {Array.from({length: SHOWN}, (_, index) => <Skeleton key={index} className="h-10" />)}
         </div>
       ) : data.items.length === 0 ? (
         <EmptyState icon={<MessagesSquare aria-hidden />} title="No conversations yet"
           description="Conversations appear here after visitors chat with your assistant." />
       ) : (
-        <ul aria-label="Recent conversations" className="divide-y divide-border">
+        <ul aria-label="Recent conversations" className="-mx-2 space-y-1">
           {data.items.map((item) => (
-            <li key={item.id} className="last:[&>a]:rounded-b-lg">
-              <Link to={visitorConversationPath(item.id)} className="focus-ring flex items-center gap-4 px-(--pad) py-3 hover:bg-fg/3">
-                <span className="min-w-0 flex-1 space-y-0.5">
-                  <span title={item.title} className="block truncate text-sm font-medium">{item.title}</span>
-                  <span className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs tabular-nums text-muted">
-                    <span className="break-words">{channelLabel(item)} · {pluralize(item.exchangeCount, 'message')}</span>
-                    {item.helpfulCount > 0 && <span className="inline-flex items-center gap-1"><ThumbsUp className="size-3" aria-hidden />{item.helpfulCount} helpful</span>}
-                    {item.unhelpfulCount > 0 && <span className="inline-flex items-center gap-1 text-danger"><ThumbsDown className="size-3" aria-hidden />{item.unhelpfulCount} not helpful</span>}
+            <li key={item.id}>
+              <Link to={visitorConversationPath(item.id)} className={cn(tileRow, 'group focus-ring hover:bg-background')}>
+                <ChannelIcon kind={item.channelKind} />
+                <span className="min-w-0 flex-1">
+                  <span title={item.title} className="block truncate leading-5 font-medium">{item.title}</span>
+                  <span className="block truncate text-2xs text-muted tabular-nums">
+                    {channelLabel(item)}{item.status !== 'live' && ` · ${formatRelative(item.lastActivityAt)}`}
                   </span>
                 </span>
-                {item.status === 'live'
-                  ? <ConversationStatus status="live" />
-                  : <span className="shrink-0 text-xs tabular-nums text-muted">{formatRelative(item.lastActivityAt)}</span>}
+                {item.unhelpfulCount > 0 ? <Vote label="Not helpful" /> : item.helpfulCount > 0 && <Vote label="Helpful" />}
+                {item.status === 'live' && <ConversationStatus status="live" />}
               </Link>
             </li>
           ))}
         </ul>
       )}
-    </Card>
+    </Tile>
   );
+}
+
+/** One not helpful vote matters more than any number of helpful ones, so a conversation shows a single mark. */
+function Vote({label}: {label: 'Helpful' | 'Not helpful'}) {
+  const Icon = label === 'Helpful' ? ThumbsUp : ThumbsDown;
+  return <Badge tone={label === 'Helpful' ? 'primary' : 'danger'} role="img" aria-label={label} title={label} className="shrink-0 px-2"><Icon className="size-3.5" aria-hidden /></Badge>;
 }

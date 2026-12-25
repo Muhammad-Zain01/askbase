@@ -355,6 +355,17 @@ class DeliveryCase(AssistantCase):
 
 
 class DeliveryTests(DeliveryCase):
+    def test_conversations_marks_a_reply_that_failed_and_one_that_may_not_have_arrived(self):
+        self.fake.outcome = ServiceError(502, "Slack rejected the reply.")
+        failed = self.deliver()
+        self.fake.outcome = None
+        fine = self.deliver(inbound("E2", thread="T2"))
+        shown = lambda item: tuple(self.client.get(f"{self.base}/visitors/{item}").json()[key] for key in ("delivery_failed", "delivery_reason"))
+        self.assertEqual((shown(failed), shown(fine)), ((True, "Slack rejected the reply."), (False, None)))
+        self.query("update channel_deliveries set status = 'sending' where id = %s", fine)
+        restart_worker(self.deliveries, self.org_id)
+        self.assertEqual(shown(fine), (True, UNKNOWN_OUTCOME))
+
     def test_an_allow_listed_message_is_answered_once_from_the_channels_version(self):
         self.query("update channels set version_pin = 1 where org_id = %s and kind = 'slack'", self.org_id)
         self.upload("second.md", b"Refunds take 5 days.")

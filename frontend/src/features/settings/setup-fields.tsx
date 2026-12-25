@@ -7,7 +7,7 @@ import {needsEvaluationKey, type ProviderId, type SetupOptions} from '@/lib/api/
 import {DEFAULT_MODEL_VALUE, modelChoiceOptions} from './chat-models';
 import {CHUNK_SIZE_MAX, CHUNK_SIZE_MIN, type SettingsFormErrors, type SettingsFormValues} from './settings-form';
 
-/** `rows` lays the fields out as settings rows (inside a card) instead of a stacked form. */
+/** `rows` lays the fields out as settings rows (inside a tile) instead of a stacked form. */
 interface RoleFields {
   credentials: AppSettings['credentials'];
   orgId?: string;

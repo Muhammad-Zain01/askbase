@@ -16,7 +16,7 @@ import {REVIEW_STATUS} from './status';
 import {useDatasetDetail} from './use-evaluation-data';
 
 const heading = 'mb-1.5 text-xs font-medium text-muted';
-const WIDE = 'w-[min(36rem,100%)]';
+const WIDE = 'w-xl';
 
 const bodyOf = (item: EvalQuestion, review_status: CaseInput['review_status']): CaseInput => ({
   question: item.question,
@@ -98,7 +98,7 @@ function DrawerBody({item, onSave, onDelete}: {item: EvalQuestion; onSave: (item
           }}
         />
       ) : (
-        <div className="divide-y divide-border [&>section]:py-4 [&>section:first-child]:pt-0">
+        <div className="space-y-6">
           <section>
             <div className="mb-3 flex flex-wrap items-center gap-1.5">
               <Badge tone={tone} dot>
@@ -116,7 +116,7 @@ function DrawerBody({item, onSave, onDelete}: {item: EvalQuestion; onSave: (item
           {item.kind === 'answer' ? (
             <section>
               <h3 className={heading}>Supporting quotes</h3>
-              {detail.loading ? <Skeleton className="h-20" /> : null}
+              {detail.loading ? <Skeleton className="h-20 rounded-xl" /> : null}
               {!detail.loading && item.evidence.length ? <EvidenceList evidence={item.evidence} passages={passages} onView={(passage, quote) => setViewing({passage, quote})} /> : null}
               {!detail.loading && !item.evidence.length ? <p className="text-sm text-muted">No supporting quotes yet.</p> : null}
               {detail.error ? <p className="mt-2 text-xs text-danger">Could not load the document text to check the quotes: {detail.error}</p> : null}

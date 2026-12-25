@@ -4,6 +4,7 @@ import {ChannelIcon} from '@/features/channels/channel-icon';
 import {useIsAdmin} from '@/features/organizations/organization-context';
 import type {Exchange} from '@/lib/api';
 import {formatDateTime} from '@/lib/format';
+import {Tile} from '@/ui/tile';
 import {conversationFacts} from './conversation-facts';
 import {CHANNEL_LABEL, channelLabel} from './exchange-labels';
 
@@ -36,7 +37,8 @@ export function ConversationSummary({exchanges}: {exchanges: Exchange[]}) {
   if (unanswered) facts.push({label: 'Unanswered', value: unanswered});
   if (helpful || unhelpful) facts.push({label: 'Feedback', value: [helpful && `${helpful} helpful`, unhelpful && `${unhelpful} not helpful`].filter(Boolean).join(', ')});
   return (
-    <dl aria-label="Conversation details" className="flex flex-wrap gap-x-10 gap-y-4 text-sm tabular-nums">
+    <Tile>
+      <dl aria-label="Conversation details" className="flex flex-wrap gap-x-10 gap-y-4 text-sm tabular-nums">
       {facts.map(({label, value}) => (
         <div key={label} className="min-w-0">
           <dt className="text-2xs text-muted">{label}</dt>
@@ -44,5 +46,6 @@ export function ConversationSummary({exchanges}: {exchanges: Exchange[]}) {
         </div>
       ))}
     </dl>
+    </Tile>
   );
 }

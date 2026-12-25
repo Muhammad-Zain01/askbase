@@ -1,15 +1,16 @@
 import {Ellipsis, Repeat, Settings2, Trash2} from 'lucide-react';
 import {Link, useNavigate} from 'react-router';
 import type {Channel} from '@/lib/api';
+import {cn} from '@/lib/cn';
 import {formatDateTime} from '@/lib/format';
 import {Badge} from '@/ui/badge';
 import {Button} from '@/ui/button';
 import {Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger} from '@/ui/menu';
-import {Switch} from '@/ui/switch';
-import {Table, TableBody, TableCell, TableHead, TableHeaderCell, TableRow} from '@/ui/table';
+import {coversRow, Table, TableBody, TableCell, TableHead, TableHeaderCell, TableRow} from '@/ui/table';
 import {Tooltip} from '@/ui/tooltip';
 import {channelPath} from './channel-path';
 import {ChannelIcon} from './channel-icon';
+import {ChannelSwitch} from './channel-switch';
 import {CHANNEL_TYPES, channelStatus, channelVersion} from './status';
 
 /**
@@ -32,7 +33,6 @@ export function ChannelsTable({channels, search, pending, onToggle, onChangeVers
       <TableHead>
         <tr>
           <TableHeaderCell scope="col">Name</TableHeaderCell>
-          <TableHeaderCell scope="col" className="hidden @2xl:table-cell">Kind</TableHeaderCell>
           <TableHeaderCell scope="col">Status</TableHeaderCell>
           <TableHeaderCell scope="col">Version</TableHeaderCell>
           <TableHeaderCell scope="col" className="hidden @4xl:table-cell">Last activity</TableHeaderCell>
@@ -47,44 +47,43 @@ export function ChannelsTable({channels, search, pending, onToggle, onChangeVers
           const status = channelStatus(channel);
           const badge = <Badge dot tone={status.tone}>{status.label}</Badge>;
           return (
-            <TableRow key={channel.id} className="[&>td]:py-1">
-              <TableCell className="max-w-0 @2xl:w-[30%]">
-                <div className="flex min-w-0 items-center gap-2.5">
-                  <ChannelIcon kind={channel.kind} size="sm" />
+            <TableRow key={channel.id} opens className="relative">
+              <TableCell className="w-full max-w-0">
+                <div className="flex min-w-0 items-center gap-3">
+                  <ChannelIcon kind={channel.kind} />
                   <div className="min-w-0">
-                    <Link to={channelPath(channel.id)} state={{search}} className="focus-ring block truncate rounded-sm font-medium hover:underline" title={name}>
+                    <Link to={channelPath(channel.id)} state={{search}} className={cn(coversRow, 'block truncate font-medium')} title={name}>
                       {name}
                     </Link>
-                    <span className="block text-xs text-muted @2xl:hidden">{label}</span>
+                    <span className="block text-2xs text-muted">{label}</span>
                   </div>
                 </div>
               </TableCell>
-              <TableCell className="hidden whitespace-nowrap text-muted @2xl:table-cell">{label}</TableCell>
               <TableCell className="whitespace-nowrap">
                 {channel.error && channel.status === 'attention' ? (
                   <Tooltip label={channel.error}>
-                    <span tabIndex={0} className="focus-ring inline-flex rounded-sm">{badge}</span>
+                    <span tabIndex={0} className="focus-ring relative inline-flex rounded-full">{badge}</span>
                   </Tooltip>
                 ) : badge}
               </TableCell>
-              <TableCell className="whitespace-nowrap text-xs text-muted tabular-nums">{channelVersion(channel)}</TableCell>
+              <TableCell className="whitespace-nowrap text-xs text-muted tabular-nums">
+                {channel.version === null ? channelVersion(channel) : (
+                  <>
+                    <span className="@max-2xl:hidden">{channelVersion(channel)}</span>
+                    <span className="@2xl:hidden">Version {channel.version}</span>
+                  </>
+                )}
+              </TableCell>
               <TableCell className="hidden whitespace-nowrap text-xs text-muted tabular-nums @4xl:table-cell">
                 {channel.lastActivityAt ? formatDateTime(channel.lastActivityAt) : '–'}
               </TableCell>
               <TableCell>
-                <Switch
-                  checked={channel.enabled}
-                  disabled={pending !== null || (!channel.enabled && channel.version === null)}
-                  aria-label={`${name} on`}
-                  aria-busy={pending === channel.id}
-                  title={!channel.enabled && channel.version === null ? 'Publish a version first' : channel.enabled ? 'Turn off' : 'Turn on'}
-                  onClick={() => onToggle(channel)}
-                />
+                <ChannelSwitch channel={channel} pending={pending} onToggle={onToggle} />
               </TableCell>
               <TableCell>
                 <Menu>
                   <MenuTrigger asChild>
-                    <Button variant="ghost" size="icon-sm" aria-label={`Actions for ${name}`}><Ellipsis aria-hidden /></Button>
+                    <Button variant="ghost" size="icon-sm" className="relative" aria-label={`Actions for ${name}`}><Ellipsis aria-hidden /></Button>
                   </MenuTrigger>
                   <MenuContent align="end">
                     <MenuItem onSelect={() => void navigate(channelPath(channel.id), {state: {search}})}>

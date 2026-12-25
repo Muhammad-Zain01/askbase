@@ -51,5 +51,8 @@ export function chatTheme(color: Color) {
     '--primary-text': contrast(fill, CHAT_FOREGROUNDS.light) >= READABLE ? CHAT_FOREGROUNDS.light : CHAT_FOREGROUNDS.dark,
     '--primary-ink': ink,
     '--accent': ink,
+    // An owner's color stays flat: a gradient could make the text on it hard to read.
+    '--lit': fill,
+    '--shade': fill,
   } as CSSProperties;
 }

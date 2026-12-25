@@ -4,6 +4,8 @@ module.exports = async function knowledge({page, origin, width, journey, passwor
   const api = origin + '/api/v1';
   const library = origin + '/knowledge';
   const site = 'https://example.com/';
+  // The list leaves out the scheme and the last slash.
+  const siteName = 'example.com';
   const dialog = page.getByRole('dialog');
   const search = page.getByRole('searchbox', {name: 'Search sources'});
   const link = name => page.getByRole('link', {name, exact: true}).press('Enter');
@@ -124,13 +126,13 @@ module.exports = async function knowledge({page, origin, width, journey, passwor
       await visible(page, 'Some pages failed');
       assert.equal(page.url(), library);
       await visible(page, 'mixed.md');
-      await press(page, site);
-      await page.getByText(/2 indexed/).waitFor();
+      await press(page, siteName);
+      await page.getByText(/^2 of 3$/).waitFor();
       await visible(page, 'Failed');
       await press(page, 'Retry failed pages');
     }
     await page.waitForURL(path);
-    await page.getByText(/3 indexed/).first().waitFor();
+    await page.getByText(/^3 of 3$/).waitFor();
     await checkLayout(page);
     assert.equal(bodies.length, 0);
     return path;
@@ -209,8 +211,8 @@ module.exports = async function knowledge({page, origin, width, journey, passwor
     await chooseWeb(page, 'Websites 1');
     await visible(page, 'No matching sources');
     await search.fill('example');
-    await visible(page, site);
-    await press(page, site);
+    await visible(page, siteName);
+    await press(page, siteName);
     await page.waitForURL(path);
     assert.equal(bodies.length, 0);
     assert.deepEqual(protectedReads, []);
@@ -238,7 +240,7 @@ module.exports = async function knowledge({page, origin, width, journey, passwor
     await change('B', 'A');
     assert.equal(await search.inputValue(), '');
     await page.getByRole('radio', {name: 'All 1', checked: true}).waitFor();
-    await press(page, site);
+    await press(page, siteName);
     await press(page, 'Support Home');
     await visible(dialog, 'Line 39');
     // The modal traps focus. Dismiss it before using the switcher on the detail page.
@@ -265,7 +267,7 @@ module.exports = async function knowledge({page, origin, width, journey, passwor
       await other.close();
     }
     await change('B', 'A');
-    await press(page, site);
+    await press(page, siteName);
     await press(page, 'Support Home');
     await visible(dialog, 'Line 39');
     assert.equal(bodies.length, 2);
@@ -287,7 +289,7 @@ module.exports = async function knowledge({page, origin, width, journey, passwor
     await shortcut('Indexing settings').waitFor();
     await page.keyboard.press('Escape');
     assert.deepEqual(protectedReads, []);
-    await press(page, site);
+    await press(page, siteName);
     await page.waitForURL(path);
     await press(page, 'Support Home');
     await visible(dialog, 'Line 39');
@@ -332,7 +334,7 @@ module.exports = async function knowledge({page, origin, width, journey, passwor
     await dialog.waitFor({state: 'hidden'});
     await page.goBack();
     await page.waitForURL(library);
-    await visible(page, site);
+    await visible(page, siteName);
   }
 
   if (journey === 'E2-A') await files();

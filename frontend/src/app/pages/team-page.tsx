@@ -18,7 +18,7 @@ export function TeamPage() {
       <PageHeader title="Team" info="People with access to this organization."
         actions={role !== 'member' ? <AddMemberDrawer onAdded={members.reload} /> : null} />
       {members.error ? <Alert tone="danger" title="Could not load the team" action={<Button variant="outline" size="sm" onClick={members.reload}>Try again</Button>}>{members.error}</Alert> : null}
-      {members.data ? <MembersTable members={members.data} me={user.id} myRole={role} onChanged={members.reload} /> : members.error ? null : <Skeleton role="status" aria-label="Loading team" className="h-40 rounded-lg" />}
+      {members.data ? <MembersTable members={members.data} me={user.id} myRole={role} onChanged={members.reload} /> : members.error ? null : <Skeleton role="status" aria-label="Loading team" className="h-40 rounded-xl" />}
     </ScrollPage>
   );
 }

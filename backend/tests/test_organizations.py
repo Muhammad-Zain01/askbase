@@ -1,11 +1,7 @@
 from support import chat_result, chat_frames
-from dataclasses import replace
 from unittest.mock import patch
 
-from fastapi.testclient import TestClient
-
 from app.core.providers import PROVIDERS
-from app.application import create_app
 from support import AppTestCase
 from test_sources import ROOT, fixture_fetch
 from tests.version_names import named

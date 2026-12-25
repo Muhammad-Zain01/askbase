@@ -1,6 +1,6 @@
 import {expect, it} from 'vitest';
-import type {Channel} from '@/lib/api';
-import {channelVersion, channelStatus, sortChannels, suggestedName} from './status';
+import {CHANNEL_KINDS, type Channel} from '@/lib/api';
+import {CHANNEL_GROUPS, channelVersion, channelStatus, sortChannels, suggestedName} from './status';
 
 const web = (overrides: Partial<Channel>) => ({id: 'c1', name: 'Web chat', instructions: '', kind: 'web', enabled: true, status: 'connected', updatedAt: 't', versionPin: null, version: 8, title: '', error: null, ...overrides}) as Channel;
 
@@ -28,4 +28,8 @@ it('lists channels by kind and then by name, however many there are of a kind', 
   const channel = (id: string, kind: string, name: string) => ({...web({}), id, kind, name}) as Channel;
   const sorted = sortChannels([channel('3', 'slack', 'Support'), channel('2', 'web', 'Web chat'), channel('1', 'web', 'Docs'), channel('4', 'api', 'API')]);
   expect(sorted.map((item) => item.id)).toEqual(['1', '2', '4', '3']);
+});
+
+it('offers every kind once when a channel is added', () => {
+  expect(CHANNEL_GROUPS.flatMap(({kinds}) => kinds).sort()).toEqual([...CHANNEL_KINDS].sort());
 });

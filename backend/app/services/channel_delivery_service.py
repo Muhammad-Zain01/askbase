@@ -6,7 +6,7 @@ from app.channels.adapter import ChannelAdapter, ReplyRefused, TypingAdapter
 from app.core.errors import ServiceError, safe_error_message
 from app.repositories.base import utc_now
 from app.repositories.checkpoint_repository import CheckpointRepository
-from app.repositories.channel_repository import DeliveryRepository
+from app.repositories.channel_repository import DeliveryBusy, DeliveryRepository
 from app.schemas.assistant import VisitorQuestion
 from app.schemas.rag import Person
 from app.services.background_jobs import BackgroundJobs
@@ -16,8 +16,6 @@ from app.services.visitor_service import VisitorService
 logger = logging.getLogger(__name__)
 
 NOT_CONFIGURED = "This channel is not available."
-# Telegram shows typing for up to five seconds, so it is shown again before that ends.
-TYPING_SECONDS = 4
 
 
 class ChannelDeliveryService(BackgroundJobs):
@@ -26,12 +24,15 @@ class ChannelDeliveryService(BackgroundJobs):
     tried once more, and a reply whose outcome is unknown is failed rather than sent again."""
 
     def __init__(self, repository: DeliveryRepository, publish, channels: ChannelService, visitors: VisitorService,
-                 adapters: dict[str, ChannelAdapter], checkpoints: CheckpointRepository):
+                 adapters: dict[str, ChannelAdapter], checkpoints: CheckpointRepository,
+                 share: int):
         super().__init__(repository, publish, "channels")
         self.channels = channels
         self.visitors = visitors
         self.adapters = adapters
         self.checkpoints = checkpoints
+        # How many answers one organization may have running, so others and ingestion always have room.
+        self.share = share
         # Whatever is still being answered or sent from before this moment was left by a worker that died.
         self.started_at = utc_now()
 
@@ -40,15 +41,19 @@ class ChannelDeliveryService(BackgroundJobs):
         self.dispatch_queued(org_id)
 
     def execute(self, org_id, job_id):
-        """Claims the delivery only while its channel exists and is on. One whose channel was switched off is failed
-        quietly; one whose channel was removed is already gone with it."""
-        delivery = self.repository.claim(org_id, job_id)
-        if delivery is None:
-            self.repository.fail_unavailable(org_id, job_id, NOT_CONFIGURED)
-        else:
+        """Answers this message, and first any older one still waiting in its conversation, so they are answered in order.
+        Raises `DeliveryBusy` when it must wait. A message whose channel was switched off is failed quietly; one whose
+        channel was removed is already gone with it."""
+        self.repository.expire(org_id)
+        while (delivery := self.repository.claim(org_id, job_id, self.share)) is not None:
             self.process(delivery)
             # Settled either way, so nobody continues this answer. A crash skips this and `purge` cleans up.
-            self.checkpoints.delete(org_id, job_id)
+            self.checkpoints.delete(org_id, delivery["id"])
+            if delivery["id"] == job_id:
+                return
+            if self.stop_event.is_set():
+                raise DeliveryBusy
+        self.repository.fail_unavailable(org_id, job_id, NOT_CONFIGURED)
 
     @contextmanager
     def typing(self, adapter: ChannelAdapter, delivery: dict):
@@ -63,10 +68,10 @@ class ChannelDeliveryService(BackgroundJobs):
             while not finished.is_set():
                 try:
                     adapter.typing(self.channels.credentials(delivery["org_id"], delivery["channel_id"]),
-                                   delivery["thread_key"])
+                                   delivery["thread_key"], delivery["reply"])
                 except Exception as error:
                     logger.info("Typing could not be shown (%s)", type(error).__name__)
-                finished.wait(TYPING_SECONDS)
+                finished.wait(adapter.typing_seconds)
 
         thread = Thread(target=show, name="channel-typing", daemon=True)
         thread.start()
@@ -79,10 +84,14 @@ class ChannelDeliveryService(BackgroundJobs):
     def process(self, delivery: dict) -> None:
         org_id, delivery_id, channel_id = delivery["org_id"], delivery["id"], delivery["channel_id"]
         try:
-            adapter = self.adapters.get(self.channels.kind_of(org_id, channel_id))
+            channel = self.channels.channel(org_id, channel_id)
+            adapter = self.adapters.get(channel["kind"])
             if adapter is None:
                 self.repository.fail(org_id, delivery_id, NOT_CONFIGURED)
                 return
+            if delivery["attempts"] == 1:
+                # Once per message: a restart that answers it again is not a second one.
+                self.channels.count_answer(channel, delivery["sender"])
             previous = self.repository.previous_exchange(org_id, channel_id, delivery["thread_key"], delivery_id)
             reply = delivery["reply"]
             with self.typing(adapter, delivery):
@@ -90,7 +99,7 @@ class ChannelDeliveryService(BackgroundJobs):
                     org_id, channel_id, VisitorQuestion(question=delivery["question"], previous_exchange_id=previous),
                     sender=delivery["sender"],
                     # Only email says who wrote it. A row queued before names were kept has an address alone.
-                    person=Person(email=reply["to"], name=reply.get("name")) if reply else None,
+                    person=Person(email=reply["to"], name=reply.get("name")) if reply and channel["kind"] == "gmail" else None,
                     delivery_id=delivery_id,
                 )
             if not self.repository.sending(org_id, delivery_id, answer.id):
@@ -101,14 +110,14 @@ class ChannelDeliveryService(BackgroundJobs):
                 self.repository.fail(org_id, delivery_id, NOT_CONFIGURED)
                 return
             try:
-                adapter.send(credentials, delivery["thread_key"], answer.answer, delivery["reply"])
+                message_ids = adapter.send(credentials, delivery["thread_key"], answer.answer, delivery["reply"])
             except ReplyRefused:
                 raise
             except ServiceError as error:
                 self.channels.record(org_id, channel_id, error.detail)
                 raise
             self.channels.record(org_id, channel_id, None)
-            self.repository.sent(org_id, delivery_id)
+            self.repository.sent(org_id, delivery_id, message_ids or ())
         except Exception as error:
             logger.warning("A channel delivery failed (%s)", type(error).__name__)
             self.repository.fail(org_id, delivery_id, safe_error_message(error))

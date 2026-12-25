@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest';
-import {validWebsiteUrl} from './website-url';
+import {shortUrl, validWebsiteUrl} from './website-url';
 
 describe('validWebsiteUrl', () => {
   it.each([
@@ -30,4 +30,10 @@ describe('validWebsiteUrl', () => {
   ])('rejects %s', (value) => {
     expect(validWebsiteUrl(value)).toBe(false);
   });
+});
+
+it.each([
+  ['https://example.com/', 'example.com'], ['http://example.com/docs/a?b=/', 'example.com/docs/a?b=/'], ['https://example.com/docs', 'example.com/docs'],
+])('shortens %s to %s', (url, short) => {
+  expect(shortUrl(url)).toBe(short);
 });

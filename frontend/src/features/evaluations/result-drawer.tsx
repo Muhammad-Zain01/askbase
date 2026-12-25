@@ -7,7 +7,7 @@ export function ResultDrawer({result, onClose}: {result: EvalResult | null; onCl
   return (
     <Sheet open={result !== null} onOpenChange={(open) => (open ? undefined : onClose())}>
       {result ? (
-        <SheetContent title="Question result" description={<span className="font-mono">{result.case_id}</span>} className="w-[min(40rem,calc(100%-1rem))]" bodyClassName="p-0">
+        <SheetContent title="Question result" description={<span className="font-mono">{result.case_id}</span>} className="w-160">
           <ResultDetails result={result} />
         </SheetContent>
       ) : null}

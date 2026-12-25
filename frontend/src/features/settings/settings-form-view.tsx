@@ -6,7 +6,7 @@ import type {SetupOptions} from '@/lib/api/setup';
 import {formatDateTime} from '@/lib/format';
 import {Alert} from '@/ui/alert';
 import {Button} from '@/ui/button';
-import {Card, CardFooter, CardHeader} from '@/ui/card';
+import {Tile, TileFooter, TileHeader} from '@/ui/tile';
 import {toast} from '@/ui/toast';
 import {IndexingFields, ProviderFields} from './setup-fields';
 import {affectsIndex, formFromSettings, settingsChanges, validateSettings, type SettingsFormValues} from './settings-form';
@@ -66,9 +66,9 @@ export function SettingsFormView({section, active, saved, options, onSave, savin
 
   return (
     <form onSubmit={(event) => void submit(event)} noValidate>
-      <Card>
-        <CardHeader title={section === 'provider' ? 'Model provider' : 'Indexing'}
-          info={section === 'provider' ? 'Change the answer provider without rebuilding Draft. Evaluation defaults stay separate.' : undefined}
+      <Tile>
+        <TileHeader title={section === 'provider' ? 'Model provider' : 'Indexing'}
+          info={section === 'provider' ? 'Change the answer provider without rebuilding Draft. Evaluation configuration stays separate.' : undefined}
           description={section === 'indexing' && <>Changing the embedding provider, model or passage sizes rebuilds Draft. Live stays available. Follow progress in <Link to="/jobs" className="text-link">Jobs</Link>.</>} />
         <fieldset disabled={saving} className="min-w-0">
           {section === 'provider' ? (
@@ -78,7 +78,7 @@ export function SettingsFormView({section, active, saved, options, onSave, savin
             <IndexingFields rows options={options} credentials={saved.credentials} orgId={orgId} active={active} values={values} onChange={change} errors={visibleErrors} />
           )}
         </fieldset>
-        {section === 'indexing' && previous && <div className="border-t border-border p-(--pad)">
+        {section === 'indexing' && previous && <div className="mt-4">
           <Alert title="Draft is unavailable until indexing succeeds">
             Check <Link to="/jobs" className="text-link">Jobs</Link> to retry a failed rebuild or load the previous settings and save again.
             <Button className="mt-2" variant="outline" size="sm" type="button" onClick={() => change({
@@ -88,17 +88,17 @@ export function SettingsFormView({section, active, saved, options, onSave, savin
             })}>Load previous index settings</Button>
           </Alert>
         </div>}
-        {saveError ? <div className="border-t border-border p-(--pad)"><Alert tone="danger" title="Settings were not saved">{saveError}</Alert></div> : null}
-        <CardFooter>
-          <p className="mr-auto text-xs text-muted">{dirty ? 'You have unsaved changes.' : `Last saved ${formatDateTime(saved.updatedAt)}.`}</p>
+        {saveError ? <div className="mt-4"><Alert tone="danger" title="Settings were not saved">{saveError}</Alert></div> : null}
+        <TileFooter>
+          <p className="mr-auto max-sm:basis-full text-xs text-muted">{dirty ? 'You have unsaved changes.' : `Last saved ${formatDateTime(saved.updatedAt)}.`}</p>
           <Button variant="ghost" disabled={!dirty || saving} onClick={() => {
             setEdits({});
             setSubmitted(false);
             setSaveError('');
           }}>Discard changes</Button>
           <Button type="submit" variant={dirty ? 'primary' : 'outline'} loading={saving} disabled={!dirty || disabled}>Save settings</Button>
-        </CardFooter>
-      </Card>
+        </TileFooter>
+      </Tile>
     </form>
   );
 }

@@ -2,7 +2,6 @@
 nothing here retries, and a redirect is passed back to the caller, which may follow it for a GET and nothing else."""
 
 import asyncio
-import json
 import logging
 from collections.abc import Callable
 from contextlib import asynccontextmanager

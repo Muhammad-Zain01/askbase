@@ -32,11 +32,9 @@ export function EvidenceList({evidence, passages, onView}: {evidence: Evidence[]
       {evidence.map((item, index) => {
         const check = checkEvidence(item, passages);
         return (
-          <li key={index} className="rounded-md border border-border bg-surface">
-            <div className="p-2.5">
-              <Quote text={item.text} />
-            </div>
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-border bg-surface-alt px-2.5 py-1.5 text-xs">
+          <li key={index} className="rounded-xl bg-background px-4 py-3">
+            <Quote text={item.text} />
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-2.5 text-xs">
               {check.state === 'verified' ? (
                 <>
                   <span className="inline-flex items-center gap-1 text-success">

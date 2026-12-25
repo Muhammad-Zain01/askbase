@@ -5,6 +5,12 @@ module.exports = async function dashboard({page, origin, width, journey, passwor
   const api = origin + '/api/v1';
   const empty = 'No exchanges in available history';
   const metric = (label, value) => visible(page.getByRole('group', {name: label, exact: true}), value);
+  async function live(count) {
+    if (!count) return visible(page, 'No channels are on.');
+    const list = page.getByRole('list', {name: 'Live channels'}).getByRole('listitem');
+    await list.first().waitFor();
+    assert.equal(await list.count(), count);
+  }
   page.on('request', request => {
     const url = new URL(request.url());
     if (url.pathname.endsWith('/dashboard') && url.pathname.startsWith('/api/')) requests.push(url.searchParams.get('days'));
@@ -18,11 +24,9 @@ module.exports = async function dashboard({page, origin, width, journey, passwor
   }
 
   async function account() {
-    if (width === 360) await press(page, 'Open navigation');
-    const trigger = page.getByRole('button', {name: 'Account menu'});
+    const trigger = page.locator('header').getByRole('button', {name: 'Account menu'});
     const box = await trigger.boundingBox();
-    assert.ok(box.y > page.viewportSize().height - 100);
-    assert.equal(await page.locator('header').getByRole('button', {name: 'Account menu'}).count(), 0);
+    assert.ok(box.y + box.height < 80 && box.x > page.viewportSize().width / 2, 'The account menu sits at the end of the top bar');
     await press(page, 'Account menu');
   }
 
@@ -63,7 +67,6 @@ module.exports = async function dashboard({page, origin, width, journey, passwor
     await account();
     await page.getByRole('menuitem', {name: 'My account'}).press('Enter');
     await page.waitForURL(origin + '/account');
-    await page.getByRole('dialog').waitFor({state: 'hidden'});
     await logout();
     await page.goto(origin);
     await login();
@@ -115,14 +118,14 @@ module.exports = async function dashboard({page, origin, width, journey, passwor
     await visible(page, 'Could not load dashboard');
     await press(page, 'Try again');
     await visible(page, empty);
-    await metric('Feedback', 'Unrated');
+    await metric('Feedback', 'No ratings yet');
     const rows = await values(7);
     assert.match(rows[0], /Unavailable/);
     assert.match(rows.at(-1), /Partial day, 0 exchanges, Answered 0/);
     await switchOrganization();
-    await metric('Active conversations', '1000');
+    await metric('Conversations', '1,000');
     await period(30);
-    await metric('Active conversations', '1000');
+    await metric('Conversations', '1,000');
     const long = await values(30);
     assert.equal(long.filter(row => row.includes('Unavailable')).length, 28);
     assert.match(long.at(-1), /Answered 1000/);
@@ -130,14 +133,14 @@ module.exports = async function dashboard({page, origin, width, journey, passwor
     return;
   }
 
-  await metric('Active conversations', '2');
+  await metric('Conversations', '2');
   await visible(page, '3 completed exchanges');
   await metric('Unanswered questions', '1');
-  await metric('Feedback', '1 up · 1 down');
+  await metric('Feedback', '1 helpful · 1 not helpful');
   const [org] = await (await page.request.get(api + '/orgs')).json();
   if (journey === 'E1-B') {
-    await metric('Channels on', '1');
-    await visible(page, 'Version 1 · Follows latest');
+    await live(1);
+    await visible(page.getByRole('list', {name: 'Live channels'}), 'Version 1');
     const recent = page.getByRole('list', {name: 'Recent conversations'});
     await recent.getByRole('listitem').first().waitFor();
     assert.equal(await recent.getByText('foreign-marker').count(), 0);
@@ -153,17 +156,17 @@ module.exports = async function dashboard({page, origin, width, journey, passwor
     if (width === 360) await zero.tap();
     else {
       await zero.hover();
-      await visible(chart, '0 exchanges');
+      await visible(chart, 'Thu, Dec 10');
       await zero.click();
     }
     assert.match(await selected.getAttribute('aria-label'), /Full day, 0 exchanges/);
     await selected.press('End');
-    await visible(chart, '2 exchanges');
+    await visible(chart, 'So far');
     const rows = await values(7);
     assert.match(rows.at(-2), /Dec 15, 2026 UTC, Full day, 1 exchange, Answered 1, Conversational 0, Unanswered 0/);
     assert.match(rows.at(-1), /Dec 16, 2026 UTC, Partial day, 2 exchanges, Answered 0, Conversational 1, Unanswered 1/);
     await period(30);
-    await metric('Active conversations', '3');
+    await metric('Conversations', '3');
     await visible(page, '4 completed exchanges');
     await selected.press('Home');
     assert.match(await selected.getAttribute('aria-label'), /Unavailable, Outside retained history/);
@@ -173,7 +176,7 @@ module.exports = async function dashboard({page, origin, width, journey, passwor
     await checkLayout(page);
     assert.equal((await values(30)).filter(row => row.includes('Unavailable')).length, 15);
     await period(7);
-    await metric('Active conversations', '2');
+    await metric('Conversations', '2');
     const visitor = await page.context().browser().newContext();
     try {
       const channels = await (await page.request.get(api + '/orgs/' + org.id + '/channels')).json();
@@ -184,7 +187,7 @@ module.exports = async function dashboard({page, origin, width, journey, passwor
       await visitor.close();
     }
     await page.reload();
-    await metric('Feedback', '2 up · 0 down');
+    await metric('Feedback', '2 helpful · 0 not helpful');
     assert.deepEqual(requests, ['7', '30', '7', '7']);
     return;
   }
@@ -200,10 +203,10 @@ module.exports = async function dashboard({page, origin, width, journey, passwor
   await page.getByRole('status', {name: 'Loading dashboard'}).waitFor();
   assert.equal(await page.getByText('3 completed exchanges').count(), 0);
   await switchOrganization();
-  await metric('Channels on', '0');
-  await metric('Active conversations', '0');
+  await live(0);
+  await metric('Conversations', '0');
   await finish();
-  await metric('Channels on', '0');
+  await live(0);
   assert.deepEqual(requests, ['7', '30', '7']);
   const outsider = await page.context().browser().newContext();
   try {

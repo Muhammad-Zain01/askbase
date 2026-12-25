@@ -11,7 +11,7 @@ describe('routeFor', () => {
     expect(routeFor('/knowledge/sources/source-1')?.path).toBe('/knowledge');
   });
 
-  it('distinguishes evaluation defaults from organization settings', () => {
+  it('distinguishes evaluation configuration from organization settings', () => {
     expect(routeFor('/settings')?.group).toBe('Organization');
     expect(routeFor('/evaluations/settings')?.group).toBe('Evaluations');
   });
@@ -21,7 +21,7 @@ describe('sidebar groups', () => {
   it('separates everyday work from evaluation and organization management', () => {
     expect(GROUPS).toEqual(['Workspace', 'Evaluations', 'Organization']);
     expect(pagesFor('Workspace', true).map(r => r.label)).toEqual(['Dashboard', 'Knowledge', 'Chat', 'Versions', 'Channels', 'Tools', 'Conversations', 'Jobs']);
-    expect(pagesFor('Evaluations', true).map(r => r.label)).toEqual(['Questions', 'Reports', 'Defaults']);
+    expect(pagesFor('Evaluations', true).map(r => r.label)).toEqual(['Questions', 'Reports', 'Configuration']);
     expect(pagesFor('Organization', true).map(r => r.label)).toEqual(['Team', 'Settings']);
   });
 

@@ -1,5 +1,5 @@
 import * as MenuPrimitive from '@radix-ui/react-dropdown-menu';
-import type {ComponentProps, ReactNode} from 'react';
+import type {ComponentProps} from 'react';
 import {cn} from '@/lib/cn';
 
 /** A drop-down list of commands: <Menu><MenuTrigger asChild><Button/></MenuTrigger><MenuContent>...</MenuContent></Menu>. */
@@ -29,6 +29,3 @@ export function MenuLabel({className, ...props}: ComponentProps<typeof MenuPrimi
 }
 
 export const MenuSeparator = () => <MenuPrimitive.Separator className="-mx-1.5 my-1.5 h-px bg-border" />;
-
-/** Muted text at the right of an item: a shortcut, a count, a role. */
-export const MenuHint = ({children}: {children: ReactNode}) => <span className="ml-auto pl-4 text-2xs text-muted">{children}</span>;

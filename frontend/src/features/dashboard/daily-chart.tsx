@@ -1,126 +1,135 @@
-import {CircleDashed, Clock3} from 'lucide-react';
-import {useId, useLayoutEffect, useRef, useState} from 'react';
+import {useId, useState, type PointerEvent} from 'react';
 import {cn} from '@/lib/cn';
+import {axisStep} from './chart-math';
+import {shortAmount} from './usage-days';
 
 export interface ChartDay {
   day: string;
   coverage: 'full' | 'partial' | 'unavailable';
+  /** What the day holds, for screen readers. */
   summary: string;
+  /** What the card beside the bar says on top of the values. */
+  note?: string;
   warning?: string;
   series: {label: string; color: string; value: string | null}[];
 }
 
-const shortDate = new Intl.DateTimeFormat('en', {timeZone: 'UTC', day: 'numeric', month: 'short'});
-const longDate = new Intl.DateTimeFormat('en', {timeZone: 'UTC', dateStyle: 'medium'});
+const format = (options: Intl.DateTimeFormatOptions) => {
+  const formatter = new Intl.DateTimeFormat('en', {timeZone: 'UTC', ...options});
+  return (day: string) => formatter.format(new Date(day));
+};
+const longDate = format({dateStyle: 'medium'});
+const cardDate = format({weekday: 'short', day: 'numeric', month: 'short'});
+const weekday = format({weekday: 'short'});
+const dayOfMonth = format({day: 'numeric'});
 const labels = {full: 'Full day', partial: 'Partial day', unavailable: 'Unavailable'};
 
-// Only pixel heights use floats. Keep exact ledger strings in every visible and accessible value.
-function height(row: ChartDay, grouped: boolean) {
-  if (grouped) return Math.max(...row.series.map(part => part.value === null ? 0 : Number(part.value)));
-  return row.series.reduce((sum, part) => part.value === null ? sum : sum + Number(part.value), 0);
-}
+// Only pixel heights use floats. The card and the accessible name keep the exact ledger strings.
+const total = (row: ChartDay) => row.series.reduce((sum, part) => sum + Number(part.value ?? 0), 0);
+const missing = (row: ChartDay) => row.series.every(part => part.value === null);
 
 function dayLabel(row: ChartDay) {
   const values = row.series.filter(s => s.value !== null).map(s => s.label + ' ' + s.value);
-  return [longDate.format(new Date(row.day)) + ' UTC', labels[row.coverage], row.summary, ...values, row.warning].filter(Boolean).join(', ');
+  return [longDate(row.day) + ' UTC', labels[row.coverage], row.summary, ...values, row.warning].filter(Boolean).join(', ');
 }
 
-/** One tab stop per timeline. Preview on hover, select on tap or with the arrow keys. */
-export function DailyChart({label, rows, grouped = false}: {label: string; rows: ChartDay[]; grouped?: boolean}) {
-  const [selected, setSelected] = useState(rows.length - 1);
-  const [hover, setHover] = useState<number>();
-  const active = hover ?? selected;
-  const current = rows[active]!;
-  const scroll = useRef<HTMLDivElement>(null);
+/**
+ * One soft bar per day, with today strong. Pointing at, tapping or focusing a day moves the highlight there and opens a
+ * card with its values. `money` writes the label over the bar as an amount. One tab stop per timeline: the arrow keys, Home and End move between days.
+ */
+export function DailyChart({label, rows, axis = false, money = false, className}: {label: string; rows: ChartDay[]; axis?: boolean; money?: boolean; className?: string}) {
+  const [active, setActive] = useState<number | null>(null);
   const hint = useId();
-  const peak = Math.max(...rows.map(row => height(row, grouped)));
+  const last = rows.length - 1;
+  const shown = active ?? last;
   const month = rows.length > 7;
+  const peak = Math.max(...rows.map(total));
+  const step = axisStep(peak);
+  const top = axis ? step * 3 : peak;
 
-  useLayoutEffect(() => {
-    const el = scroll.current;
-    if (el) el.scrollLeft = el.scrollWidth;
-  }, [rows.length]);
+  const follow = (event: PointerEvent<HTMLDivElement>) => {
+    const box = event.currentTarget.getBoundingClientRect();
+    setActive(Math.min(last, Math.max(0, Math.floor((event.clientX - box.left) / box.width * rows.length))));
+  };
 
   return (
-    <div role="group" aria-label={label} className="@container space-y-3 text-xs tabular-nums">
+    <div role="group" aria-label={label} className={cn('relative flex min-h-59 flex-1 text-2xs tabular-nums', axis && 'pl-8', className)}>
       <p className="sr-only" id={hint}>Days are in UTC. Use left and right arrows, Home or End to inspect days.</p>
-      <div className="flex gap-1">
-        {peak > 0 && (
-          <div aria-hidden className="flex max-w-16 shrink-0 flex-col justify-between pt-5 pb-6 text-right text-2xs text-muted">
-            <span>{peak.toString().length > 7 ? '≈' + Number(peak.toPrecision(2)) : peak}</span>
-            <span>0</span>
+      <div className="relative flex min-w-0 flex-1 touch-pan-y" onPointerDown={follow} onPointerMove={follow}
+        onPointerLeave={event => { if (event.pointerType === 'mouse') setActive(null); }}
+        onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setActive(null); }}>
+        {axis && (
+          <div aria-hidden className="pointer-events-none absolute inset-x-0 top-7.5 bottom-6.5 text-muted">
+            {[0, 1, 2, 3].map(line => (
+              <span key={line} className="absolute inset-x-0 border-t border-border" style={{bottom: line / 3 * 100 + '%'}}>
+                <span className="absolute -top-2 right-full pr-2">{(step * line).toLocaleString('en-US', {notation: 'compact'})}</span>
+              </span>
+            ))}
           </div>
         )}
-        <div ref={scroll} className="min-w-0 flex-1 overflow-x-auto p-1" onScroll={() => setHover(undefined)} onPointerLeave={() => setHover(undefined)}>
-          <div className="relative flex" style={{minWidth: rows.length * 24}}>
-            <div aria-hidden className="pointer-events-none absolute inset-x-0 top-6 bottom-7 flex flex-col justify-between">
-              {[0, 1, 2, 3, 4].map(i => <span key={i} className="border-b border-border" />)}
-            </div>
-            {rows.map((row, index) => {
-              const value = height(row, grouped);
-              const missing = row.series.every(s => s.value === null);
-              const date = new Date(row.day);
-              return (
-                <button key={row.day} type="button" aria-label={dayLabel(row)} aria-describedby={hint}
-                  aria-pressed={index === selected} tabIndex={index === selected ? 0 : -1}
-                  className={cn('focus-ring relative min-w-0 flex-1 rounded-sm text-muted', index === active && 'bg-primary/8 text-primary')}
-                  onPointerMove={e => { if (e.pointerType === 'mouse') setHover(index); }}
-                  onClick={() => setSelected(index)}
-                  onFocus={() => { setHover(undefined); setSelected(index); }}
-                  onKeyDown={e => {
-                    const next = e.key === 'Home' ? 0 : e.key === 'End' ? rows.length - 1 :
-                      e.key === 'ArrowLeft' ? index - 1 : e.key === 'ArrowRight' ? index + 1 : null;
-                    if (next === null) return;
-                    e.preventDefault();
-                    setHover(undefined);
-                    e.currentTarget.parentElement?.querySelectorAll('button')[next]?.focus();
-                  }}>
-                  <span aria-hidden className="flex h-6 items-center justify-center gap-0.5 text-2xs font-medium">
-                    {!grouped && !month && value > 0 && value < 1000 && <span>{value}</span>}
-                    {row.coverage === 'partial' && <Clock3 className="size-3.5" />}
-                    {row.warning && <CircleDashed className="size-3.5 text-warning" />}
-                  </span>
-                  <span aria-hidden className={cn('relative mx-auto flex w-3/4 max-w-10 flex-col-reverse items-center', grouped ? 'h-20' : 'h-32')}>
-                    {missing ? <span className="mb-1 text-muted">—</span> : value === 0 ? '0' : (
-                      <span className={cn('flex w-full overflow-hidden', grouped ? 'items-end justify-center gap-px' : 'flex-col-reverse rounded-t-sm')} style={{height: value / peak * 100 + '%'}}>
-                        {row.series.map(part => part.value !== null && (
-                          <span key={part.label} className={cn(part.color, grouped && 'w-1/2 rounded-t-sm')} style={{height: Number(part.value) / value * 100 + '%'}} />
-                        ))}
-                      </span>
-                    )}
-                  </span>
-                  <span aria-hidden className="flex h-7 items-center justify-center text-2xs leading-none font-medium">
-                    {!month && <span className="hidden @md:inline">{shortDate.format(date)}</span>}
-                    <span className={month ? '' : '@md:hidden'}>
-                      {month && (index === 0 || date.getUTCDate() === 1) && (
-                        <span className="block">{shortDate.format(date).split(' ')[0]}</span>
-                      )}
-                      {date.getUTCDate()}
-                    </span>
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
+        {rows.map((row, index) => {
+          const value = total(row);
+          const on = index === shown;
+          return (
+            <button key={row.day} type="button" aria-label={dayLabel(row)} aria-describedby={hint} aria-pressed={on} tabIndex={on ? 0 : -1}
+              className={cn('group relative flex min-w-0 flex-1 flex-col items-center justify-end pt-7.5 pb-6.5 outline-none', on && 'z-10')}
+              onClick={() => setActive(index)} onFocus={() => setActive(index)}
+              onKeyDown={event => {
+                if (event.key === 'Escape') setActive(null);
+                const next = event.key === 'Home' ? 0 : event.key === 'End' ? last :
+                  event.key === 'ArrowLeft' ? index - 1 : event.key === 'ArrowRight' ? index + 1 : null;
+                if (next === null) return;
+                event.preventDefault();
+                event.currentTarget.parentElement?.querySelectorAll('button')[next]?.focus();
+              }}>
+              {missing(row) ? <span aria-hidden className="pb-1 text-muted">–</span> : (
+                <span aria-hidden style={{height: peak > 0 ? value / top * 100 + '%' : 0}}
+                  className={cn('relative min-h-1 transition-colors group-focus-visible:outline-2 group-focus-visible:outline-offset-2 group-focus-visible:outline-primary/55',
+                    month ? 'w-[min(1.125rem,78%)] rounded-sm' : 'w-[min(2.875rem,74%)] rounded-md',
+                    value === 0 ? 'bg-border' : row.coverage === 'partial' ? on ? 'hatch-strong' : 'hatch' : on ? 'bg-primary' : 'bar-soft')}>
+                  {on && <span className="absolute bottom-full left-1/2 mb-1.5 -translate-x-1/2 rounded-sm bg-primary px-2 leading-5 font-semibold whitespace-nowrap text-primary-text">{money ? shortAmount(String(value)) : value.toLocaleString('en-US')}</span>}
+                </span>
+              )}
+              <span aria-hidden className={cn('absolute bottom-0 whitespace-nowrap', on ? 'font-semibold text-fg' : 'text-muted')}>
+                {!month ? weekday(row.day) : (last - index) % 5 === 0 && dayOfMonth(row.day)}
+              </span>
+            </button>
+          );
+        })}
+        {active !== null && <DayCard row={rows[active]!} center={(active + 0.5) / rows.length} today={active === last} />}
       </div>
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-md bg-surface-alt px-3 py-2.5">
-        <div className="flex min-w-0 flex-wrap gap-x-3 gap-y-0.5">
-          <span className="font-medium">{shortDate.format(new Date(current.day))}</span>
-          <span className="text-muted">{current.summary}</span>
-          {current.warning && <span className="text-warning">{current.warning}</span>}
-          {current.coverage === 'partial' && <span className="text-muted">{labels.partial}</span>}
+    </div>
+  );
+}
+
+/** Beside the bar, on the side with more room, and never outside the chart. The bar's accessible name says the same. */
+function DayCard({row, center, today}: {row: ChartDay; center: number; today: boolean}) {
+  const offset = (share: number) => `min(${share * 100}% + 2rem, 100% - 11.5rem)`;
+  const value = total(row);
+  return (
+    <div aria-hidden className="pointer-events-none absolute top-5 z-20 w-46 rounded-lg bg-surface px-3.5 py-3 text-xs shadow-pop"
+      style={center < 0.5 ? {left: offset(center)} : {right: offset(1 - center)}}>
+      <p className="flex items-baseline justify-between gap-2 font-semibold">
+        {cardDate(row.day)}
+        {row.coverage === 'partial' && <span className="text-2xs font-normal text-muted">{today ? 'So far' : labels.partial}</span>}
+      </p>
+      {row.series.length > 1 && value > 0 && (
+        <div className="mt-2 mb-2.5 flex h-2.5 gap-0.5">
+          {row.series.map(part => Number(part.value) > 0 && <span key={part.label} className={cn('min-w-1 rounded-xs', part.color)} style={{flex: Number(part.value) / value}} />)}
         </div>
-        <div className="flex flex-wrap gap-x-4 gap-y-1">
-          {current.series.map(({label, color, value}) => (
-            <div key={label} className="flex min-w-0 items-center gap-1.5">
-              <span className={cn('size-2 shrink-0 rounded-sm', color)} />
-              <span className="text-muted">{label}</span>
-              <span className="break-all font-medium">{value ?? '—'}</span>
-            </div>
+      )}
+      {!missing(row) && (
+        <ul className="mt-1 space-y-0.5 text-muted">
+          {row.series.map(part => part.value !== null && (
+            <li key={part.label} className="flex items-center gap-2">
+              <span className={cn('size-2 shrink-0 rounded-xs', part.color)} />{part.label}
+              <span className="ml-auto min-w-0 break-all font-medium text-fg">{part.value}</span>
+            </li>
           ))}
-        </div>
-      </div>
+        </ul>
+      )}
+      {row.note && <p className="mt-1 text-2xs text-muted">{row.note}</p>}
+      {row.warning && <p className="mt-1 text-2xs text-warning">{row.warning}</p>}
     </div>
   );
 }

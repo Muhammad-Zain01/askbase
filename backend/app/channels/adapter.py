@@ -32,11 +32,30 @@ class Inbound:
 
 
 @dataclass(frozen=True, slots=True)
+class Outcome:
+    """What a provider says later about a reply it had accepted."""
+
+    # The provider's id for the sent message, as `send` returned it.
+    message_id: str
+    delivered: bool
+    # Application-owned text for one that failed.
+    reason: str = ""
+    # The whole account is affected, so the channel needs attention.
+    account: bool = False
+
+
+@dataclass(frozen=True, slots=True)
 class Webhook:
-    """What a verified provider request asks for: an echo of its handshake, a message, or nothing."""
+    """What a verified provider request holds: a handshake to echo, any number of messages, news of earlier replies, or
+    nothing."""
 
     challenge: str | None = None
-    message: Inbound | None = None
+    messages: tuple[Inbound, ...] = ()
+    outcomes: tuple[Outcome, ...] = ()
+    # Someone wrote to this very account, whether or not the message is one AskBase answers.
+    received: bool = False
+    # What to answer the provider with, as XML. None answers with JSON.
+    acknowledgement: str | None = None
 
 
 class ReplyRefused(ServiceError):
@@ -47,29 +66,62 @@ class ReplyRefused(ServiceError):
 class ChannelAdapter(Protocol):
     """What every push channel does: check its credentials, and send a reply."""
 
-    def test(self, credentials: dict) -> dict[str, str]:
+    def test(self, credentials: dict) -> dict:
         """Asks the provider who the credentials belong to. Raises `ServiceError` with application-owned text."""
 
-    def send(self, credentials: dict, thread_key: str, text: str, reply: dict | None = None) -> None:
-        """Posts the reply. `reply` is what `Inbound.reply` carried, for a channel that needs it. Raises `ServiceError`
-        with application-owned text when the provider refuses it."""
+    def send(self, credentials: dict, thread_key: str, text: str, reply: dict | None = None) -> tuple[str, ...] | None:
+        """Posts the reply. `reply` is what `Inbound.reply` carried, for a channel that needs it. Returns the provider's
+        ids of the sent messages when it reports on them later. Raises `ServiceError` with application-owned text when the
+        provider refuses it."""
 
 
 @runtime_checkable
 class WebhookAdapter(ChannelAdapter, Protocol):
     """A channel whose provider calls AskBase, at the channel's own URL."""
 
-    def receive(self, credentials: dict, headers: Mapping[str, str], body: bytes) -> Webhook:
-        """Verifies the request against the raw body, then parses it. Raises `ServiceError` 401 when the signature
-        fails, before anything is read from the body, and 400 when a verified body is malformed."""
+    def receive(self, credentials: dict, headers: Mapping[str, str], body: bytes, url: str | None = None) -> Webhook:
+        """Verifies the request against the raw body, then parses it. `url` is the channel's public address, for a provider
+        that signs it. Raises `ServiceError` 401 when the signature fails, before anything is read from the body, and 400
+        when a verified body is malformed."""
+
+
+@runtime_checkable
+class HandshakeAdapter(WebhookAdapter, Protocol):
+    """A provider that checks the address with a GET before it uses it."""
+
+    def handshake(self, credentials: dict, params: Mapping[str, str]) -> str:
+        """The text to answer with. Raises `ServiceError` when the request does not hold the channel's own token."""
+
+
+@runtime_checkable
+class LinkedAdapter(WebhookAdapter, Protocol):
+    """A provider that can be told where to send an account's messages. Its `test` also returns `registered`, and that
+    address as `address`."""
+
+    def link(self, credentials: dict, url: str, *, replace: bool = False) -> None:
+        """Points the account at `url`. Raises 409 when it points at another service, unless `replace`."""
+
+    def unlink(self, credentials: dict, url: str) -> None:
+        """Lets go of the account, only while it still points at `url`."""
+
+
+@runtime_checkable
+class RegisteredAdapter(ChannelAdapter, Protocol):
+    """A provider where an account must be registered with a PIN before it can send."""
+
+    def register(self, credentials: dict, pin: str) -> None:
+        """Registers it. The provider counts the tries, so this is asked once."""
 
 
 @runtime_checkable
 class TypingAdapter(ChannelAdapter, Protocol):
     """A channel that can show the person that a reply is being written."""
 
-    def typing(self, credentials: dict, thread_key: str) -> None:
-        """Shows it for a few seconds, or until the reply arrives."""
+    # How long to wait before showing it again.
+    typing_seconds: float
+
+    def typing(self, credentials: dict, thread_key: str, reply: dict | None = None) -> None:
+        """Shows it for a few seconds, or until the reply arrives. `reply` is what `Inbound.reply` carried."""
 
 
 @runtime_checkable

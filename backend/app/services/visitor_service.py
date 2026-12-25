@@ -12,7 +12,7 @@ from app.schemas.assistant import PublicAssistant, VisitorAnswer, VisitorPresenc
 from app.schemas.rag import ChatRequest, Citation, Person
 from app.services.channel_service import ChannelService
 from app.services.agent_service import AgentService
-from app.tools.prompts import CALL_OPENING
+from app.tools.prompts import CALL_OPENING, CONTACT_LINE
 
 UNAVAILABLE = "This assistant is not available."
 
@@ -29,10 +29,12 @@ USAGE_CHANNELS = {"web": "hosted", "api": "response_api"}
 
 
 def opening_line(channel: dict) -> str:
-    """The channel's instructions, with what a phone call opened with. It comes from our own settings: what a request
-    says was said earlier is never trusted."""
+    """The channel's instructions, with what a phone call opened with and how to reach a person from WhatsApp. Both come
+    from our own settings: what a request says was said earlier is never trusted."""
     greeting = channel["config"].get("greeting") if channel["kind"] == "vapi" else ""
-    return "\n\n".join(filter(None, [channel["instructions"], greeting and CALL_OPENING.format(greeting=greeting)]))
+    contact = channel["config"].get("contact") if channel["kind"] == "whatsapp" else ""
+    return "\n\n".join(filter(None, [channel["instructions"], greeting and CALL_OPENING.format(greeting=greeting),
+                                     contact and CONTACT_LINE.format(contact=contact)]))
 
 
 def source_of(citation: Citation, step: int | None) -> dict:

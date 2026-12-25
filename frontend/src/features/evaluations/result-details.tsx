@@ -23,10 +23,10 @@ const VERDICT_COMPARISON = {
   passage_relevance: 'Passage usefulness',
 } as const;
 
-/** One labelled block of the drawer, divided from the next by a rule. */
+/** One labelled block of the drawer, with space before the next. */
 function Section({title, aside, children}: {title: string; aside?: ReactNode; children: ReactNode}) {
   return (
-    <section className="space-y-2 border-b border-border px-(--pad) py-3 last:border-0">
+    <section className="space-y-2">
       <div className="flex items-center justify-between gap-2">
         <h3 className="text-xs font-medium text-muted">{title}</h3>
         {aside}
@@ -41,13 +41,13 @@ function Scores({result}: {result: EvalResult}) {
   if (!entries.length) return null;
   return (
     <Section title="Scores">
-      <ul className="divide-y divide-border rounded-md border border-border">
+      <ul className="divide-y divide-border rounded-xl bg-background px-4 py-1">
         {entries.map(([name, metric]) => {
           const state = metricState(metric);
           const info = metricInfo(name);
           const label = metricLabel(name, metric.cutoff);
           return (
-            <li key={name} className="px-3 py-2">
+            <li key={name} className="py-3">
               <p className="flex flex-wrap items-center gap-2">
                 <span className="font-medium">{label}</span>
                 <InfoTip label={label}>
@@ -75,7 +75,7 @@ function Scores({result}: {result: EvalResult}) {
               {metric.verdicts?.length ? (
                 <details className="mt-1.5">
                   <summary className="focus-ring w-fit cursor-pointer rounded-sm text-xs font-medium text-link">Judge verdicts ({metric.verdicts.length})</summary>
-                  <ul className="mt-2 divide-y divide-border rounded-md border border-border bg-background">
+                  <ul className="mt-2 divide-y divide-border rounded-lg bg-surface">
                     {metric.verdicts.map((verdict, index) => (
                       <li key={index} className="space-y-1 px-3 py-2">
                         <div className="flex flex-wrap items-center gap-2">
@@ -106,7 +106,7 @@ export function ResultDetails({result}: {result: EvalResult}) {
   const {case: item, execution} = result.data;
   const outcome = resultOutcome(result);
   return (
-    <div className="text-sm">
+    <div className="space-y-6 text-sm">
       <Section title="Question" aside={
         <span className="flex items-center gap-1.5">
           {outcome === 'error' ? <Badge dot tone="danger">Error</Badge> : outcome === 'weak' ? <Badge dot tone="warning">Needs attention</Badge> : <Badge dot tone="success">OK</Badge>}
@@ -116,14 +116,12 @@ export function ResultDetails({result}: {result: EvalResult}) {
         <p className="text-base font-semibold leading-snug">{item.question}</p>
       </Section>
       {result.data.error ? (
-        <div className="border-b border-border px-(--pad) py-3">
-          <Alert tone="danger" title="This question could not be completed">
-            {result.data.error}
-          </Alert>
-        </div>
+        <Alert tone="danger" title="This question could not be completed">
+          {result.data.error}
+        </Alert>
       ) : null}
       <Section title={item.kind === 'answer' ? 'Reference answer' : 'Expected behavior'}>
-        <p className="whitespace-pre-wrap rounded-md border border-border bg-background px-3 py-2 leading-relaxed">{item.reference_answer}</p>
+        <p className="whitespace-pre-wrap rounded-xl bg-background px-4 py-3 leading-relaxed">{item.reference_answer}</p>
       </Section>
       {execution ? (
         <Section
@@ -136,7 +134,7 @@ export function ResultDetails({result}: {result: EvalResult}) {
             </span>
           }
         >
-          <div className="rounded-md border border-border px-3 py-2">
+          <div className="rounded-xl bg-background px-4 py-3">
             <AnswerText content={execution.answer} />
           </div>
         </Section>

@@ -15,13 +15,12 @@ export interface OperationOption {
   group: string;
   /** What the operation does to the service: an HTTP method. */
   method: string;
-  detail: string;
   badge?: string;
 }
 
 export interface ToolOptions {
   /** `group` is the app that serves the tool now. A version freezes the tool, not the app. */
-  web: {id: WebTool; name: string; detail: string; group: string}[];
+  web: {id: WebTool; name: string; group: string}[];
   operations: OperationOption[];
 }
 
@@ -32,6 +31,21 @@ export interface ToolSelection {
   webCallLimit: number | null;
   /** Operation keys include the method displayed when selected. */
   operations: string[];
+}
+
+/** Every tool that can be chosen, in the order it is shown, with the selection that adding or removing it gives. */
+export function choices(options: ToolOptions, tools: ToolSelection) {
+  const change = <K extends 'web' | 'operations'>(field: K, item: ToolSelection[K][number]) => (on: boolean): ToolSelection => {
+    const rest = (tools[field] as string[]).filter((value) => value !== item);
+    return {...tools, [field]: on ? [...rest, item] : rest};
+  };
+  // A Custom API is known by its name. The operation's own name helps only when it has several.
+  const single = (id: string) => options.operations.filter(({connectorId}) => connectorId === id).length === 1;
+  return [
+    {key: 'knowledge', label: 'Knowledge', group: 'Built-in', badge: undefined, on: tools.knowledge, toggle: (knowledge: boolean): ToolSelection => ({...tools, knowledge})},
+    ...options.web.map(({id, name, group}) => ({key: id as string, label: name, group, badge: undefined, on: tools.web.includes(id), toggle: change('web', id)})),
+    ...options.operations.map(({key, label, group, badge, connectorId, connectorName}) => ({key, label: group === 'Custom' && single(connectorId) ? connectorName : label, group, badge, on: tools.operations.includes(key), toggle: change('operations', key)})),
+  ];
 }
 
 const appName = (kind: Connector['kind']) => APPS.find(({id}) => id === kind)?.name;
@@ -63,14 +77,14 @@ export function toolOptions(catalog: ToolCatalog | undefined, source?: Version):
     for (const tool of connector.tools) {
       // A tool for the workspace Draft chat alone is never part of a version.
       if (tool.enabled && !tool.changed && tool.audience !== 'draft') add(connector.kind, {
-        connectorId: connector.id, connectorName: connector.name, method: tool.method, name: tool.name, label: tool.label, detail: tool.description,
+        connectorId: connector.id, connectorName: connector.name, method: tool.method, name: tool.name, label: tool.label,
         badge: tool.audience === 'optional' ? 'Visitors too' : 'Members only',
       });
     }
   }
-  for (const item of frozen?.operations ?? []) if (!operations.has(operationKey(item.connectorId, item.name))) add(item.kind, {...item, detail: 'Frozen with the source version.'});
-  const web = capabilities.filter(({id}) => active.has(id)).map(({id, name, detail}) => ({
-    id, name, detail, group: catalog?.integrations.find((item) => item.id === catalog[id])?.name ?? 'Web tools',
+  for (const item of frozen?.operations ?? []) if (!operations.has(operationKey(item.connectorId, item.name))) add(item.kind, item);
+  const web = capabilities.filter(({id}) => active.has(id)).map(({id, name}) => ({
+    id, name, group: catalog?.integrations.find((item) => item.id === catalog[id])?.name ?? 'Web tools',
   }));
   return {web, operations: [...operations.values()]};
 }

@@ -143,7 +143,7 @@ class EvaluationRepository(OrgRepository):
         with self.read() as session:
             item = session.get(EvaluationSettings, org_id)
             if item is None:
-                raise ServiceError(409, "Evaluation defaults are unavailable.")
+                raise ServiceError(409, "The evaluation configuration is unavailable.")
             return item.values
 
     def save_settings(self, org_id, values):

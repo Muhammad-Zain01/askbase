@@ -1,35 +1,35 @@
 import type {ReactNode} from 'react';
 import {BrandLockup} from '@/app/shell/brand';
-import {Card, CardContent} from '@/ui/card';
+import {Tile} from '@/ui/tile';
 
-/** First-run and organization setup: a slim top bar over a centred page for the wizard. */
-export function SetupLayout({children}: {children: ReactNode}) {
+/** Pages outside the workspace: the desk with one grey panel, like the workspace itself, and the brand above the content. */
+function Panel({width, children}: {width: string; children: ReactNode}) {
   return (
-    <main className="flex h-full flex-col overflow-y-auto bg-background">
-      <header className="flex h-12 shrink-0 items-center border-b border-border px-4 sm:px-6">
-        <BrandLockup />
-      </header>
-      <div className="mx-auto flex w-full max-w-[760px] flex-1 flex-col justify-center px-4 py-8">{children}</div>
-    </main>
+    <div className="h-full bg-desk p-2 md:p-3">
+      <main className="flex h-full flex-col items-center overflow-y-auto rounded-2xl bg-background px-3 py-8 md:px-6">
+        <div className={`my-auto w-full space-y-6 ${width}`}>
+          <div className="flex justify-center"><BrandLockup /></div>
+          {children}
+        </div>
+      </main>
+    </div>
   );
 }
 
-/** Sign-in: a narrow column on the canvas with the brand above a bordered card. */
+/** First-run and organization setup, around the wizard. */
+export const SetupLayout = ({children}: {children: ReactNode}) => <Panel width="max-w-3xl">{children}</Panel>;
+
+/** Sign-in and notices: one narrow tile. */
 export function AuthLayout({title, description, children}: {title: string; description?: string; children: ReactNode}) {
   return (
-    <main className="flex h-full flex-col items-center overflow-y-auto bg-background px-4 py-10">
-      <div className="my-auto w-full max-w-[400px] space-y-6">
-        <div className="flex justify-center"><BrandLockup /></div>
-        <Card className="rounded-xl shadow-pop">
-          <CardContent className="space-y-5 p-7">
-            <div>
-              <h1 className="text-lg font-semibold tracking-tight">{title}</h1>
-              {description ? <p className="mt-1 text-sm text-muted">{description}</p> : null}
-            </div>
-            {children}
-          </CardContent>
-        </Card>
-      </div>
-    </main>
+    <Panel width="max-w-100">
+      <Tile className="gap-5 [--pad:20px] md:[--pad:28px]">
+        <div>
+          <h1 className="text-xl font-semibold tracking-tight">{title}</h1>
+          {description ? <p className="mt-1 text-sm text-muted">{description}</p> : null}
+        </div>
+        {children}
+      </Tile>
+    </Panel>
   );
 }

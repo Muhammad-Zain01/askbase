@@ -1,6 +1,6 @@
 import {describe, expect, it} from 'vitest';
 import type {EvalSettings} from '@/lib/api/evaluations';
-import {evalSettingsFromForm, formFromEvalSettings, isEvalSettingsDirty, validateEvalSettings} from './eval-settings-form';
+import {evalSettingsFromForm, formFromEvalSettings, isEvalSettingsDirty, sectionWithError, validateEvalSettings} from './eval-settings-form';
 
 const saved: EvalSettings = {generator_provider: 'openrouter', judge_provider: 'openrouter', generator_model: 'openai/gpt-6-luna', judge_model: 'openai/gpt-6-luna', question_count: 25, metrics: ['context_precision', 'faithfulness'], timeout: 60, retries: 2, concurrency: 2};
 
@@ -19,6 +19,15 @@ describe('validateEvalSettings', () => {
   it('needs provider/model identifiers and at least one metric', () => {
     const form = {...formFromEvalSettings(saved), judge_model: 'gpt-6', generator_model: 'a/b c', metrics: []};
     expect(validateEvalSettings(form)).toMatchObject({judge_model: expect.any(String), generator_model: expect.any(String), metrics: 'Choose at least one metric.'});
+  });
+});
+
+describe('sectionWithError', () => {
+  it('opens the first tab with a mistake', () => {
+    const form = formFromEvalSettings(saved);
+    expect(sectionWithError(validateEvalSettings({...form, retries: '9'}))).toBe('limits');
+    expect(sectionWithError(validateEvalSettings({...form, retries: '9', metrics: []}))).toBe('scores');
+    expect(sectionWithError(validateEvalSettings({...form, metrics: [], judge_model: ''}))).toBe('models');
   });
 });
 

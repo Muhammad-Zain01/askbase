@@ -163,8 +163,9 @@ def test_connector_review_upgrade_keeps_assignments_and_tenant_keys():
                     insert into draft_connectors (org_id, id, kind, name, url, revision, definitions, enabled)
                     values (%s, 'same', 'mcp', 'Orders', 'https://example.org', %s, '{"lookup":{}}', '["lookup"]')
                 """, (org, org * 32))
-            for target in ("head", "pg_0002", "head"):
-                if target == "head":
+            # Past pg_0024 the original names are gone, so only pg_0023 can go back this far.
+            for target in ("pg_0023", "pg_0002", "head"):
+                if target != "pg_0002":
                     command.upgrade(config, target)
                 else:
                     command.downgrade(config, target)
@@ -172,8 +173,9 @@ def test_connector_review_upgrade_keeps_assignments_and_tenant_keys():
                     saved = db.exec_driver_sql(
                         "select * from draft_connectors where org_id=%s and id='same'", (org,)
                     ).mappings().one()
-                    assert saved["revision"] == org * 32 and saved["enabled"] == [saved.get("legacy", {"lookup": "lookup"})["lookup"]]
-                    if target == "head":
+                    names = {key: item.get("source", key) for key, item in saved["definitions"].items()}
+                    assert saved["revision"] == org * 32 and [names[key] for key in saved["enabled"]] == ["lookup"]
+                    if target != "pg_0002":
                         assert saved["changed"] == []
 
 
@@ -210,7 +212,7 @@ def test_version_pins_upgrade_follows_latest_and_renames_the_live_target():
             for org, kind, channel_id in db.exec_driver_sql("SELECT org_id, kind, id FROM channels").all():
                 ids[org, kind] = channel_id
         service = ChannelService(ChannelRepository(engine), ApiKeyRepository(engine), VersionRepository(engine), None, None, None,
-                                 None, None, {}, "")
+                                 None, None, None, {}, "")
         with engine.connect() as db:
             assert db.exec_driver_sql("SELECT count(*) FROM channels WHERE version_pin IS NULL").scalar() == 6
             traces = dict(db.exec_driver_sql("SELECT id, retrieval FROM messages WHERE retrieval IS NOT NULL").all())
@@ -240,6 +242,7 @@ def test_supabase_upgrade_and_rollback_preserve_existing_connectors():
                 assert db.exec_driver_sql("""
                     select revision, definitions, encrypted_token from draft_connectors where org_id='one' and id='old'
                 """).one() == ("rev", {}, "cipher")
+        migrate_to(engine, "pg_0023", downgrade=True)
         with engine.begin() as db:
             db.exec_driver_sql("""
                 insert into draft_connectors (org_id,id,kind,name,url,revision,definitions,enabled,gateway)
@@ -248,7 +251,7 @@ def test_supabase_upgrade_and_rollback_preserve_existing_connectors():
         with pytest.raises(RuntimeError, match="definitions remain"):
             migrate_to(engine, "pg_0006", downgrade=True)
         with engine.connect() as db:
-            assert db.exec_driver_sql("select version_num from alembic_version").scalar() == "pg_0021"
+            assert db.exec_driver_sql("select version_num from alembic_version").scalar() == "pg_0023"
 
 
 def test_remote_upgrade_separates_identity_without_rewriting_pins():
@@ -264,7 +267,7 @@ def test_remote_upgrade_separates_identity_without_rewriting_pins():
                 values ('v','v',1,1,'{}','{"operations":[{"connector_id":"same","name":"find","definition":{"digest":"a"}}]}',1,'t','a')
             """)
             before = db.exec_driver_sql("select tools::text from versions where org_id='a'").scalar()
-        migrate(engine)
+        migrate_to(engine, "pg_0023")
         with engine.connect() as db:
             assert before == db.exec_driver_sql("select tools::text from versions where org_id='a'").scalar()
             ids = set()
@@ -405,3 +408,57 @@ def test_vapi_upgrade_keeps_conversations_and_the_downgrade_refuses_while_calls_
         with engine.connect() as db:
             assert db.exec_driver_sql("select id from visitor_exchanges").scalars().all() == ["old"]
         migrate(engine)
+
+
+LEFTOVERS = {
+    "action": """insert into supabase_actions (org_id,id,branch,message,proof,status,context,expires)
+                 values ('a','x','b','m','p','open','{}',1)""",
+    "preview": "insert into connector_previews (org_id,id,actor,encrypted,expires) values ('a','x','u','cipher',1)",
+    "gateway": "update draft_connectors set gateway='{\"project\":\"p\"}'",
+    "page": "update draft_connectors set metadata_page='{\"tables\":[]}'",
+    "connection": "update draft_connectors set kind='supabase'",
+}
+
+
+def unused_state(db):
+    columns = {column["name"] for column in inspect(db).get_columns("draft_connectors")}
+    return ({"supabase_actions", "connector_previews"} & set(inspect(db).get_table_names())
+            | {"inventory", "legacy", "scope", "generation", "suspended", "gateway", "metadata_page"} & columns)
+
+
+def with_connector(engine):
+    migrate_to(engine, "pg_0023")
+    with engine.begin() as db:
+        db.exec_driver_sql("""
+            insert into organizations (id,name,created_at,updated_at) values ('a','A','t','t');
+            insert into draft_connectors (org_id,id,kind,name,url,revision,definitions,enabled,instructions,encrypted_headers,gateway)
+            values ('a','c','api','Orders','https://example.invalid','rev','{"request":{"digest":"d"}}','["request"]',
+                    '{"request":"Ask first"}','cipher','null')
+        """)
+
+
+def test_unused_connector_state_is_dropped_and_connections_stay():
+    saved = "select id, kind, revision, definitions, enabled, instructions, encrypted_headers from draft_connectors"
+    with isolated_schema(initialize=False) as engine:
+        with_connector(engine)
+        with engine.connect() as db:
+            before, full = db.exec_driver_sql(saved).all(), unused_state(db)
+            assert len(full) == 9
+        for revision in ("pg_0024", "pg_0023", "pg_0024"):
+            migrate_to(engine, revision, downgrade=revision == "pg_0023")
+            with engine.connect() as db:
+                assert db.exec_driver_sql(saved).all() == before
+                assert unused_state(db) == (full if revision == "pg_0023" else set())
+
+
+@pytest.mark.parametrize("leftover", LEFTOVERS)
+def test_old_supabase_data_stops_the_update_and_is_kept(leftover):
+    with isolated_schema(initialize=False) as engine:
+        with_connector(engine)
+        with engine.begin() as db:
+            db.exec_driver_sql(LEFTOVERS[leftover])
+        with pytest.raises(RuntimeError, match="Nothing was changed"):
+            migrate(engine)
+        with engine.connect() as db:
+            assert db.exec_driver_sql("select version_num from alembic_version").scalar() == "pg_0023"
+            assert len(unused_state(db)) == 9

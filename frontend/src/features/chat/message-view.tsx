@@ -91,7 +91,7 @@ export function MessagesSkeleton() {
   return (
     <div className="space-y-6" role="status" aria-label="Loading messages">
       <div className="flex justify-end">
-        <Skeleton className="h-9 w-2/5 rounded-lg" />
+        <Skeleton className="h-9 w-2/5 rounded-xl" />
       </div>
       <div className="space-y-2">
         <Skeleton className="h-5 w-24" />
@@ -100,7 +100,7 @@ export function MessagesSkeleton() {
         <Skeleton className="h-3 w-1/2" />
       </div>
       <div className="flex justify-end">
-        <Skeleton className="h-9 w-1/3 rounded-lg" />
+        <Skeleton className="h-9 w-1/3 rounded-xl" />
       </div>
     </div>
   );

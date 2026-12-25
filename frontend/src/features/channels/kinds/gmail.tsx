@@ -15,7 +15,7 @@ const SENDERS_HINT = 'Separate email addresses or domains like @example.com with
 const ADDRESSES_HINT = 'Only mail sent to these addresses is answered, and each reply comes from the address the person wrote to. Leave this blank to answer all mail in this inbox.';
 const ADDRESSES_INFO = 'Add each address in Gmail first, under Settings → Accounts → Send mail as, and verify it. Gmail replaces an address it has not verified with the account’s own.';
 
-export function GmailSections({channel, onChanged, onReload}: {channel: GmailChannel; onChanged: (channel: Channel) => void; onReload: () => void}) {
+export function GmailConnection({channel, onChanged, onReload}: {channel: GmailChannel; onChanged: (channel: Channel) => void; onReload: () => void}) {
   const orgId = useOrgId();
   return (
     <>
@@ -24,9 +24,6 @@ export function GmailSections({channel, onChanged, onReload}: {channel: GmailCha
           Signed in as <span className="font-mono break-all">{channel.address}</span>.
         </p>
       </ChannelPanel>
-      <AnswerAddresses channel={channel} onChanged={onChanged} />
-      <SenderName channel={channel} onChanged={onChanged} />
-      <AllowedSenders channel={channel} onChanged={onChanged} />
       <ChannelCredentials channel={channel} onChanged={onChanged} />
       <ConnectionTestSection
         provider="Gmail"
@@ -35,6 +32,16 @@ export function GmailSections({channel, onChanged, onReload}: {channel: GmailCha
         run={async () => `Signed in as ${(await testGmail(orgId, channel.id)).address}.`}
         onTested={onReload}
       />
+    </>
+  );
+}
+
+export function GmailSettings({channel, onChanged}: {channel: GmailChannel; onChanged: (channel: Channel) => void}) {
+  return (
+    <>
+      <AllowedSenders channel={channel} onChanged={onChanged} />
+      <AnswerAddresses channel={channel} onChanged={onChanged} />
+      <SenderName channel={channel} onChanged={onChanged} />
     </>
   );
 }
@@ -49,6 +56,7 @@ function AllowedSenders({channel, onChanged}: {channel: GmailChannel; onChanged:
   return (
     <ChannelSection
       title="Allowed senders"
+      single
       dirty={dirty}
       canSave={!parsed.error}
       save={save}
@@ -72,6 +80,7 @@ function AnswerAddresses({channel, onChanged}: {channel: GmailChannel; onChanged
   return (
     <ChannelSection
       title="Addresses to answer"
+      single
       dirty={dirty}
       canSave={!parsed.error}
       save={save}
@@ -93,6 +102,7 @@ function SenderName({channel, onChanged}: {channel: GmailChannel; onChanged: (ch
   return (
     <ChannelSection
       title="Sender name"
+      single
       dirty={name !== channel.senderName}
       save={save}
       onSave={() => void save.run(async () => { onChanged(await updateChannel(orgId, channel.id, {senderName: name})); setText(null); })}

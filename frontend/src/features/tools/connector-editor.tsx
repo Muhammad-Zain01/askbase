@@ -6,7 +6,7 @@ import {errorMessage} from '@/lib/api';
 import {METHODS, updateConnector, type Connector, type ParameterType} from '@/lib/api/tools';
 import {Alert} from '@/ui/alert';
 import {Button} from '@/ui/button';
-import {Card, CardHeader} from '@/ui/card';
+import {Tile, TileHeader} from '@/ui/tile';
 import {Field, Input} from '@/ui/input';
 import {Select} from '@/ui/select';
 import {toast} from '@/ui/toast';
@@ -107,9 +107,9 @@ export function ConnectorEditor({item, reload, section}: {item: Connector; reloa
   return (
     <form ref={connection.form} noValidate hidden={section === 'test'} onChange={() => setError('')} onSubmit={(event) => { event.preventDefault(); submit(event.currentTarget); }}>
       <fieldset disabled={busy} className="min-w-0 space-y-4">
-        <Card data-section="details" hidden={section !== 'details'}>
-          <CardHeader title="Details" />
-          <div className="space-y-4 p-(--pad)">
+        <Tile data-section="details" hidden={section !== 'details'}>
+          <TileHeader title="Details" />
+          <div className="space-y-4">
             <Field label="Connection name">
               <Input name="name" defaultValue={item.name} required maxLength={48} pattern="[a-zA-Z0-9][a-zA-Z0-9 ._\(\)\-]*" />
             </Field>
@@ -117,10 +117,10 @@ export function ConnectorEditor({item, reload, section}: {item: Connector; reloa
               {(props) => <Input {...props} name="description" defaultValue={initial.description} required minLength={3} maxLength={400} />}
             </Field>
           </div>
-        </Card>
-        <Card data-section="request" hidden={section !== 'request'}>
-          <CardHeader title="Request" />
-          <div className="space-y-4 p-(--pad)">
+        </Tile>
+        <Tile data-section="request" hidden={section !== 'request'}>
+          <TileHeader title="Request" />
+          <div className="space-y-4">
             <div className="grid gap-3 sm:grid-cols-[8rem_minmax(0,1fr)]">
               <Field label="Method" info="GET reads data. POST, PUT, PATCH and DELETE change it.">{(props) => <Select {...props} value={method}
                 options={METHODS.map((value) => ({value, label: value}))} onValueChange={(value) => {
@@ -135,25 +135,25 @@ export function ConnectorEditor({item, reload, section}: {item: Connector; reloa
             </div>
             <HeaderRows ids={headers} saved={initial.savedHeaders} onChange={setHeaders} />
           </div>
-        </Card>
-        <Card data-section="parameters" hidden={section !== 'parameters'}>
-          <CardHeader title="Parameters" info="One for each value the service needs." />
-          <div className="p-(--pad)">
+        </Tile>
+        <Tile data-section="parameters" hidden={section !== 'parameters'}>
+          <TileHeader title="Parameters" info="One for each value the service needs." />
+          <div>
             <ParameterRows method={method} url={url} rows={rows} names={names} samples={false} onRows={setRows} onNames={setNames} />
           </div>
-        </Card>
-        <Card data-section="response" hidden={section !== 'response'}>
-          <CardHeader title="Response" info="What the assistant may read from the reply." />
-          <div className="p-(--pad)">
+        </Tile>
+        <Tile data-section="response" hidden={section !== 'response'}>
+          <TileHeader title="Response" info="What the assistant may read from the reply." />
+          <div>
             <ResponseFields key={fields.key} initial={fields.initial} onEdit={() => setError('')} />
           </div>
-        </Card>
-        <Card data-section="json" hidden={!inJson}>
-          <CardHeader title="JSON" />
-          <div className="p-(--pad)">
+        </Tile>
+        <Tile data-section="json" hidden={!inJson}>
+          <TileHeader title="JSON" />
+          <div>
             <ConnectionJsonField value={connection.text} error={connection.problem} onChange={connection.edit} />
           </div>
-        </Card>
+        </Tile>
         {error && <Alert tone="danger">{error}</Alert>}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <p className="text-xs text-muted">Changing the request or response switches the tool off. Versions keep it only after you publish again.</p>

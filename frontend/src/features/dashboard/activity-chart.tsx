@@ -1,56 +1,60 @@
 import type {Dashboard} from '@/lib/api/dashboard';
-import {Card, CardContent, CardHeader} from '@/ui/card';
+import {Tile, TileHeader} from '@/ui/tile';
 import {activityDay, series} from './activity-days';
+import {shares} from './chart-math';
 import {DailyChart} from './daily-chart';
+
+/** A slice of the half ring, from and to as shares of it. The round corners are drawn by a thick outline. */
+function slice(from: number, to: number) {
+  const round = 5;
+  const outer = 112 - round;
+  const inner = 76 + round;
+  const at = (radius: number, share: number, pad: number) => {
+    const angle = share * Math.PI + pad * (round + 1) / radius;
+    return `${120 - radius * Math.cos(angle)} ${120 - radius * Math.sin(angle)}`;
+  };
+  return `M${at(outer, from, 1)}A${outer} ${outer} 0 0 1 ${at(outer, to, -1)}L${at(inner, to, -1)}A${inner} ${inner} 0 0 0 ${at(inner, from, 1)}Z`;
+}
 
 export function ReplySummary({data}: {data: Dashboard}) {
   const totals = series.map(item => ({
     ...item, count: data.daily.reduce((n, day) => day.coverage === 'unavailable' ? n : n + day[item.key], 0),
   }));
+  const slices = shares(totals.map(item => item.count));
   return (
-    <Card role="group" aria-label="Reply status" className="@container flex min-w-0 flex-col">
-      <CardHeader title="Reply status"
+    <Tile role="group" aria-label="Reply status">
+      <TileHeader title="Reply status"
         info="Counts completed exchanges in the available history. Answered means a reply was given, regardless of accuracy. Conversational includes greetings." />
-      <CardContent className="flex flex-1 flex-col items-center justify-evenly gap-5 @md:flex-row">
-        <div className="relative grid size-36 shrink-0 place-items-center">
-          <svg aria-hidden viewBox="0 0 100 100" className="absolute inset-0 size-full -rotate-90 fill-none" strokeWidth="10">
-            <circle cx="50" cy="50" r="44" className="stroke-border" />
-            {data.completed > 0 && totals.map(({key, count, stroke}, index) => {
-              const start = totals.slice(0, index).reduce((sum, item) => sum + item.count, 0);
-              return count > 0 && (
-                <circle key={key} cx="50" cy="50" r="44" pathLength={data.completed} className={stroke}
-                  strokeDasharray={`${count} ${data.completed - count}`} strokeDashoffset={-start} />
-              );
-            })}
+      <div className="grid min-h-37.5 flex-1 place-items-center">
+        <div className="relative w-full max-w-70">
+          <svg aria-hidden viewBox="0 0 240 128" className="block w-full fill-current stroke-current" strokeWidth="10" strokeLinejoin="round">
+            {data.completed === 0 ? <path className="text-border" d={slice(0, 1)} />
+              : totals.map(({key, count, text}, index) => count > 0 && <path key={key} className={text} d={slice(slices[index]!.from, slices[index]!.to)} />)}
           </svg>
-          <div className="text-center">
-            <div className="text-xl font-semibold tabular-nums">{data.completed}</div>
+          <div className="absolute inset-x-0 bottom-0 text-center">
+            <div className="text-2xl font-semibold tracking-tight tabular-nums">{data.completed.toLocaleString('en-US')}</div>
             <div className="text-xs text-muted">{data.completed === 1 ? 'Exchange' : 'Exchanges'}</div>
           </div>
         </div>
-        <dl className="w-full space-y-2 text-sm @md:max-w-72">
-          {totals.map(item => (
-            <div key={item.key} className="flex items-center justify-between">
-              <dt className="flex items-center gap-2 text-muted">
-                <span className={`size-2 rounded-sm ${item.color}`} />{item.label}
-              </dt>
-              <dd className="font-medium tabular-nums">{item.count}</dd>
-            </div>
-          ))}
-        </dl>
-      </CardContent>
-    </Card>
+      </div>
+      <dl className="mt-3.5 space-y-2 text-sm leading-5">
+        {totals.map(item => (
+          <div key={item.key} className="flex items-center justify-between">
+            <dt className="flex items-center gap-2 text-muted"><span className={`size-2 rounded-xs ${item.color}`} />{item.label}</dt>
+            <dd className="font-medium tabular-nums">{item.count.toLocaleString('en-US')}</dd>
+          </div>
+        ))}
+      </dl>
+    </Tile>
   );
 }
 
 export function ActivityChart({data}: {data: Dashboard}) {
   return (
-    <Card className="flex min-w-0 flex-col">
-      <CardHeader title="Daily exchanges"
-        info="Each bar counts completed exchanges. Select a date for the breakdown. Days are in UTC. A clock marks a partial day and a dash a day outside available history." />
-      <CardContent className="flex flex-1 flex-col justify-center">
-        <DailyChart label="Exchanges by day" rows={data.daily.map(activityDay)} />
-      </CardContent>
-    </Card>
+    <Tile className="@2xl:col-span-2">
+      <TileHeader title="Daily exchanges"
+        info="Each bar counts completed exchanges. Point at, tap or focus a day for the breakdown. Days are in UTC. A striped bar is a partial day and a dash is a day outside the available history." />
+      <DailyChart key={data.days} axis label="Exchanges by day" rows={data.daily.map(activityDay)} />
+    </Tile>
   );
 }

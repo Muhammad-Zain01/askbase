@@ -5,61 +5,68 @@ import {GmailIcon} from '@/ui/icons/gmail';
 import {SlackIcon} from '@/ui/icons/slack';
 import {TelegramIcon} from '@/ui/icons/telegram';
 import {VapiIcon} from '@/ui/icons/vapi';
+import {WhatsAppIcon} from '@/ui/icons/whatsapp';
 
 type Icon = ComponentType<SVGProps<SVGSVGElement>>;
 
 /** What each kind of channel is called, what it is, and what removing one does. A channel itself has a name of its own. */
-export const CHANNEL_TYPES: Record<ChannelKind, {label: string; detail: string; about: string; removal: string; icon: Icon}> = {
+export const CHANNEL_TYPES: Record<ChannelKind, {label: string; about: string; removal: string; icon: Icon}> = {
   web: {
     label: 'Web chat',
-    detail: 'Standalone chat page',
-    about: 'Share a link to a standalone page where visitors can chat.',
+    about: 'A page with its own link',
     removal: 'Its hosted link stops working. Other channels keep their settings.',
     icon: Globe,
   },
   widget: {
     label: 'Widget',
-    detail: 'Embedded website chat',
-    about: 'Add a chat button to your website with a short embed code.',
+    about: 'A button on your site',
     removal: 'This widget stops answering on all websites. Its embed code and allowed websites will stop working.',
     icon: MessageSquare,
   },
   api: {
     label: 'API',
-    detail: 'Response API and OpenAI-compatible endpoint',
-    about: 'Ask the assistant from your own server with an API key.',
+    about: 'Answers in your own code',
     removal: 'Every key of this API channel is revoked and its requests are refused at once.',
     icon: TerminalSquare,
   },
   vapi: {
     label: 'Vapi',
-    detail: 'Phone calls answered through Vapi',
-    about: 'Answer phone calls. Vapi handles the voice and AskBase writes the answers.',
+    about: 'Phone calls',
     removal: 'Its keys are revoked, so calls through Vapi end with an error. Turn the channel off instead if callers should hear your paused message.',
     icon: VapiIcon,
   },
   slack: {
     label: 'Slack',
-    detail: 'Direct messages and mentions from allowed people',
-    about: 'Answer direct messages and mentions in your Slack workspace.',
+    about: 'Messages and mentions',
     removal: 'Its bot token and signing secret are deleted, and Slack messages to it are no longer answered.',
     icon: SlackIcon,
   },
   gmail: {
     label: 'Gmail',
-    detail: 'Email replies, to everyone or only allowed senders',
-    about: 'Answer email sent to a Gmail account from the senders you allow, in the same thread.',
+    about: 'Replies to email',
     removal: 'Its app password is deleted, and email sent to its Gmail account is no longer answered.',
     icon: GmailIcon,
   },
   telegram: {
     label: 'Telegram',
-    detail: 'Private chats with your bot, for everyone or only allowed people',
-    about: 'Answer private messages to a Telegram bot. No public address is needed.',
+    about: 'Messages to your bot',
     removal: 'Its bot token is deleted, and messages to the bot are no longer answered.',
     icon: TelegramIcon,
   },
+  whatsapp: {
+    label: 'WhatsApp',
+    about: 'Messages to your number',
+    removal: 'Its keys are deleted, and messages to the number are no longer answered. The number stays in your own account.',
+    icon: WhatsAppIcon,
+  },
 };
+
+/** How the kinds are grouped when one is added. */
+export const CHANNEL_GROUPS: readonly {label: string; kinds: readonly ChannelKind[]}[] = [
+  {label: 'Website', kinds: ['web', 'widget']},
+  {label: 'Messages', kinds: ['whatsapp', 'telegram', 'slack', 'gmail']},
+  {label: 'Phone and code', kinds: ['vapi', 'api']},
+];
 
 export type Tone = 'success' | 'warning' | 'neutral';
 

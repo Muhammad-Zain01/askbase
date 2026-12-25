@@ -9,6 +9,7 @@ import {buttonVariants} from '@/ui/button-variants';
 import {Sheet, SheetContent} from '@/ui/sheet';
 import {Skeleton} from '@/ui/skeleton';
 import {Tooltip} from '@/ui/tooltip';
+import {shortUrl} from './website-url';
 
 const WebsitePageContent = lazy(() => import('./website-page-content'));
 
@@ -35,8 +36,8 @@ export function WebsitePagePreview({sourceId, page, trigger, onClose}: PreviewPr
     <Sheet open onOpenChange={(open) => { if (!open) onClose(); }}>
       <SheetContent
         title={page.title || 'Page content'}
-        description={<span className="block truncate font-mono" title={url}>{url}</span>}
-        className={expanded ? 'w-full border-l-0' : 'w-[min(42rem,100%)]'}
+        description={<span className="block truncate" title={url}>{shortUrl(url)}</span>}
+        className={expanded ? 'w-full' : 'w-168'}
         onCloseAutoFocus={(event) => {
           event.preventDefault();
           trigger.focus({preventScroll: true});

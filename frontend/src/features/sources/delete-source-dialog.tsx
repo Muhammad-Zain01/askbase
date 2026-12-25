@@ -38,7 +38,7 @@ export function DeleteSourceDialog({
       onClose={onClose}
       onConfirm={() => void confirm()}
     >
-      <p className="break-all rounded-md border border-border bg-surface-alt px-2.5 py-1.5 font-mono text-xs">{label}</p>
+      <p className="break-all rounded-lg bg-background px-3 py-2 text-sm">{label}</p>
     </ConfirmSheet>
   );
 }

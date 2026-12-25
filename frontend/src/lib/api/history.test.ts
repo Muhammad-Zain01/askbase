@@ -21,7 +21,9 @@ describe('visitor history', () => {
     expect(page.versions).toEqual([2, 1]);
     expect(page.items[0]!.steps).toEqual([{name: 'retrieve_knowledge', input: {}, status: 'complete', count: 6}]);
     expect(page.items[0]!.sources[0]!.step).toBe(0);
-    expect(page.items[0]).toMatchObject({id: 'x1', channelKind: 'slack', channelId: 's1', channelName: 'Support', version: 2, feedback: 'down', promotedCaseId: null, createdAt: 't', unanswered: false});
+    expect(page.items[0]).toMatchObject({id: 'x1', channelKind: 'slack', channelId: 's1', channelName: 'Support', version: 2, feedback: 'down', promotedCaseId: null,
+  deliveryFailed: false,
+  deliveryReason: null, createdAt: 't', unanswered: false});
   });
 
   it('sends only the filters that are set', async () => {

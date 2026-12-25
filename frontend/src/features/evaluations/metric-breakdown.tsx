@@ -1,6 +1,8 @@
+import {Gauge} from 'lucide-react';
 import type {EvalRun, MetricAggregate} from '@/lib/api/evaluations';
 import {Badge} from '@/ui/badge';
-import {Card} from '@/ui/card';
+import {Tile, TileTable} from '@/ui/tile';
+import {EmptyState} from '@/ui/empty-state';
 import {InfoTip} from '@/ui/info-tip';
 import {Table, TableBody, TableCell, TableHead, TableHeaderCell, TableRow} from '@/ui/table';
 import {delta, trend} from './comparison';
@@ -26,11 +28,11 @@ function coverage(aggregate: MetricAggregate) {
 export function MetricBreakdown({run, baseline, behavior}: {run: EvalRun; baseline: EvalRun | undefined; behavior: {passed: number; total: number}}) {
   const metrics = run.summary.metrics ?? {};
   const groups = GROUPS.map((group) => ({...group, shown: group.metrics.filter((name) => name in metrics)})).filter((group) => group.shown.length);
-  if (!groups.length && !behavior.total) return <p className="text-sm text-muted">No scores yet.</p>;
+  if (!groups.length && !behavior.total) return <Tile><EmptyState icon={<Gauge aria-hidden />} title="No scores yet" /></Tile>;
   const columns = baseline ? 5 : 4;
   return (
-    <Card>
-      <Table>
+    <Tile>
+      <TileTable><Table>
         <TableHead>
           <tr>
             <TableHeaderCell>Metric</TableHeaderCell>
@@ -42,8 +44,8 @@ export function MetricBreakdown({run, baseline, behavior}: {run: EvalRun; baseli
         </TableHead>
         {groups.map((group) => (
           <TableBody key={group.title} aria-label={group.title}>
-            <tr className="border-b border-border bg-fg/[0.02]">
-              <th colSpan={columns} scope="colgroup" className="h-7 px-(--pad) text-left text-2xs font-semibold uppercase tracking-wide text-muted">
+            <tr>
+              <th colSpan={columns} scope="colgroup" className="px-[calc(var(--pad)-8px)] pt-5 pb-1 text-left text-xs font-medium text-muted">
                 {group.title}
               </th>
             </tr>
@@ -92,8 +94,8 @@ export function MetricBreakdown({run, baseline, behavior}: {run: EvalRun; baseli
         ))}
         {behavior.total > 0 ? (
           <TableBody aria-label="Behavior">
-            <tr className="border-b border-border bg-fg/[0.02]">
-              <th colSpan={columns} scope="colgroup" className="h-7 px-(--pad) text-left text-2xs font-semibold uppercase tracking-wide text-muted">
+            <tr>
+              <th colSpan={columns} scope="colgroup" className="px-[calc(var(--pad)-8px)] pt-5 pb-1 text-left text-xs font-medium text-muted">
                 Behavior
               </th>
             </tr>
@@ -113,7 +115,7 @@ export function MetricBreakdown({run, baseline, behavior}: {run: EvalRun; baseli
             </TableRow>
           </TableBody>
         ) : null}
-      </Table>
-    </Card>
+      </Table></TileTable>
+    </Tile>
   );
 }

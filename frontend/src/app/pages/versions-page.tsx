@@ -11,7 +11,7 @@ import {useVersions} from '@/features/versions/use-versions';
 import {Alert} from '@/ui/alert';
 import {Button} from '@/ui/button';
 import {buttonVariants} from '@/ui/button-variants';
-import {Card} from '@/ui/card';
+import {Tile} from '@/ui/tile';
 import {EmptyState} from '@/ui/empty-state';
 import {Skeleton} from '@/ui/skeleton';
 import {PageHeader} from '../shell/page-header';
@@ -51,13 +51,13 @@ export function VersionsPage() {
           {versions.error}
         </Alert>
       ) : null}
-      {versions.loading ? <Skeleton className="h-36" role="status" aria-label="Loading versions" /> : null}
+      {versions.loading ? <Skeleton className="h-29 rounded-xl" role="status" aria-label="Loading versions" /> : null}
       {!versions.loading && !versions.error && list.length === 0 ? (
-        <Card>
+        <Tile>
           <EmptyState icon={<Rocket aria-hidden />} title="Nothing published yet" description="Add and index some sources, then publish the draft to create the first version.">
             <Link to="/knowledge" className={buttonVariants({variant: 'outline', size: 'sm'})}>Go to Knowledge</Link>
           </EmptyState>
-        </Card>
+        </Tile>
       ) : null}
       {latest ? <LatestSummary version={latest} /> : null}
       {list.length > 0 ? (

@@ -369,6 +369,18 @@ def worker_with_adapter(config, provider, folder, begun, hold, block_ingestion):
         run_worker(config)
 
 
+def worker_that_stalls(config, provider, folder):
+    """A worker whose answers begin and never end, so it can be killed in the middle of several."""
+    from app.services.visitor_service import VisitorService
+
+    def begin(*args, **options):
+        (Path(folder) / f"begun-{options['delivery_id']}").touch()
+        Event().wait(60)
+
+    with patch.object(VisitorService, "answer", begin):
+        worker_with_adapter(config, provider, folder, None, False, False)
+
+
 @skipUnless(BROKER and BROKER != REDIS_URL, "Set a separate TEST_WORKER_REDIS_URL for the worker process")
 class DeliveryWorkerTests(DeliveryCase):
     def start(self, config, provider, begun, *, hold=False, block_ingestion=False):
@@ -420,6 +432,29 @@ class DeliveryWorkerTests(DeliveryCase):
         sleep(1)
         self.assertEqual((len(self.attempts()), self.count("visitor_exchanges")), (1, 1))
         self.assertEqual(len(self.model_calls()), 1)
+
+    def test_a_worker_killed_with_four_answers_running_answers_each_once_after_a_restart(self):
+        from dataclasses import replace
+        from multiprocessing import get_context
+
+        config, folder = replace(self.config, worker_concurrency=8), Path(self.storage.name)
+        for number in range(5):
+            self.receive(inbound(f"E{number}", thread=f"T{number}"))
+        first = get_context("spawn").Process(target=worker_that_stalls, args=(config, self.provider_url, folder))
+        first.start()
+        self.addCleanup(lambda: (first.kill(), first.join(10)))
+        begun = lambda: len(list(folder.glob("begun-*")))
+        self.wait_for(lambda: begun() == 4, "four answers did not begin")
+        sleep(1)
+        self.assertEqual(begun(), 4, "the fifth waits for its share")
+        first.kill()
+        first.join(10)
+        unused = get_context("spawn").Event()
+        self.start(config, self.provider_url, unused)
+        finished = lambda: self.query("select status, count(*) from channel_deliveries group by status")
+        self.wait_for(lambda: finished() == [("sent", 5)], "not every message was answered")
+        self.assertEqual((self.count("visitor_exchanges"), len(self.model_calls())), (5, 5))
+        self.assertEqual(self.query("select attempts, count(*) from channel_deliveries group by attempts order by attempts"), [(1, 1), (2, 4)])
 
     def test_a_reply_cut_off_by_a_crash_is_failed_on_restart_and_never_sent_again(self):
         from multiprocessing import get_context

@@ -1,10 +1,10 @@
 import {useCallback, useEffect, useMemo, useState, type ReactNode} from 'react';
 import {createOrganization, listOrganizations, renameOrganization, type Organization} from '@/lib/api';
 import type {OrganizationSetup} from '@/lib/api/setup';
+import {AuthLayout} from '@/features/auth/auth-layout';
 import {useResource} from '@/lib/use-resource';
 import {Alert} from '@/ui/alert';
 import {Button} from '@/ui/button';
-import {Card, CardContent, CardHeader} from '@/ui/card';
 import {chooseOrganization, STORAGE_KEY} from './current-organization';
 import {OrganizationContext} from './organization-context';
 
@@ -51,19 +51,14 @@ export function OrganizationProvider({children}: {children: ReactNode}) {
   if (value) return <OrganizationContext.Provider value={value}><div key={value.current?.id} className="h-full">{children}</div></OrganizationContext.Provider>;
 
   return (
-    <main className="grid h-full place-items-center bg-background p-4">
-      <Card className="w-full max-w-sm">
-        <CardHeader title="Opening workspace" />
-        <CardContent>
-          {resource.loading ? <p role="status" className="text-muted">Loading organizations…</p> : null}
-          {resource.error ? (
-            <div className="space-y-2">
-              <Alert tone="danger">{resource.error}</Alert>
-              <Button variant="outline" onClick={reload}>Try again</Button>
-            </div>
-          ) : null}
-        </CardContent>
-      </Card>
-    </main>
+    <AuthLayout title={resource.error ? 'Could not open the workspace' : 'Opening workspace'}>
+      {resource.loading ? <p role="status" className="text-sm text-muted">Loading organizations…</p> : null}
+      {resource.error ? (
+        <>
+          <Alert tone="danger">{resource.error}</Alert>
+          <Button variant="outline" className="w-full" onClick={reload}>Try again</Button>
+        </>
+      ) : null}
+    </AuthLayout>
   );
 }

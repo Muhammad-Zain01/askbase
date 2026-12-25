@@ -1,31 +1,29 @@
 import {useState} from 'react';
 import {useOrgId} from '@/features/organizations/organization-context';
 import {KeysCard} from '@/features/keys/keys-card';
-import {MAX_DAILY_LIMIT, MAX_GREETING, MAX_SPOKEN, updateChannel, type Channel, type VapiChannel} from '@/lib/api';
+import {MAX_GREETING, MAX_SPOKEN, updateChannel, type Channel, type VapiChannel} from '@/lib/api';
 import {Alert} from '@/ui/alert';
-import {Field, Input} from '@/ui/input';
+import {Field} from '@/ui/input';
 import {Textarea} from '@/ui/textarea';
-import {ChannelPanel, ChannelSection} from '../channel-section';
+import {ChannelPanel, ChannelSection, FieldPair} from '../channel-section';
 import {CopyField} from '../copy-field';
 import {Instructions, OutsideLink, Term} from '../setup-steps';
 import {useSectionSave} from '../use-section-save';
-import {MESSAGE_KEYS, messageError, parseLimit, sameMessages, type VapiMessages} from '../vapi-messages';
+import {MESSAGE_KEYS, messageError, sameMessages, type VapiMessages} from '../vapi-messages';
+import {DailyLimit} from './daily-limit';
 
 type Props = {channel: VapiChannel; onChanged: (channel: Channel) => void};
 
 const MODEL = 'askbase';
 
 /** Phone calls through Vapi. Keys arrive with the channel list. `onReload` asks the page to load it again. */
-export function VapiSections({channel, onChanged, onReload}: Props & {onReload: () => void}) {
+export function VapiConnection({channel, onReload}: {channel: VapiChannel; onReload: () => void}) {
   return (
     <>
-      <ChannelPanel title="Connection" description="Vapi listens and speaks. AskBase writes each answer.">
+      <ChannelPanel title="Address for Vapi" description="Vapi listens and speaks. AskBase writes each answer. Calls can look things up, but cannot use tools that change data.">
         {channel.endpointUrl ? <VapiAddress url={channel.endpointUrl} /> : <NoAddress />}
-        <p className="text-sm text-muted">Calls can look things up. They cannot use tools that change data.</p>
       </ChannelPanel>
       <KeysCard channelId={channel.id} keys={channel.keys} onChanged={onReload} />
-      <Messages channel={channel} onChanged={onChanged} />
-      <DailyLimit channel={channel} onChanged={onChanged} />
       <ChannelPanel title="Set up in Vapi">
         <VapiSteps greeting={channel.greeting} />
       </ChannelPanel>
@@ -33,12 +31,25 @@ export function VapiSections({channel, onChanged, onReload}: Props & {onReload: 
   );
 }
 
-function VapiAddress({url}: {url: string}) {
+export function VapiSettings({channel, onChanged}: Props) {
   return (
     <>
+      <Messages channel={channel} onChanged={onChanged} />
+      <DailyLimit
+        channel={channel}
+        description="Stops a leaked key or an automated caller from using your model without end. Callers over the limit hear the message for a failed answer."
+        onChanged={onChanged}
+      />
+    </>
+  );
+}
+
+function VapiAddress({url}: {url: string}) {
+  return (
+    <FieldPair>
       <CopyField label="Custom LLM URL" value={url} />
       <CopyField label="Model" value={MODEL} />
-    </>
+    </FieldPair>
   );
 }
 
@@ -110,37 +121,16 @@ function Messages({channel, onChanged}: Props) {
       onSave={() => void save.run(async () => { onChanged(await updateChannel(orgId, channel.id, shown)); setDraft({}); })}
       onDiscard={() => { setDraft({}); save.reset(); }}
     >
-      {MESSAGE_KEYS.map((key, index) => (
-        <Field key={key} label={MESSAGE_FIELDS[key].label} info={MESSAGE_FIELDS[key].info} optional={MESSAGE_FIELDS[key].optional} error={errors[index] || undefined}>
-          {(props) => (
-            <Textarea {...props} rows={2} maxLength={key === 'greeting' ? MAX_GREETING : MAX_SPOKEN} value={shown[key]}
-              onChange={(event) => { setDraft({...draft, [key]: event.target.value}); save.edited(); }} />
-          )}
-        </Field>
-      ))}
-    </ChannelSection>
-  );
-}
-
-function DailyLimit({channel, onChanged}: Props) {
-  const orgId = useOrgId();
-  const [draft, setDraft] = useState<string | null>(null);
-  const save = useSectionSave();
-  const shown = draft ?? (channel.dailyLimit === null ? '' : String(channel.dailyLimit));
-  const parsed = parseLimit(shown);
-  return (
-    <ChannelSection
-      title="Daily limit"
-      description="Stops a leaked key or an automated caller from using your model without end. Callers over the limit hear the message for a failed answer."
-      dirty={!!parsed.error || parsed.limit !== channel.dailyLimit}
-      canSave={!parsed.error}
-      save={save}
-      onSave={() => void save.run(async () => { onChanged(await updateChannel(orgId, channel.id, {dailyLimit: parsed.limit})); setDraft(null); })}
-      onDiscard={() => { setDraft(null); save.reset(); }}
-    >
-      <Field label="Answers in 24 hours" optional hint={`Up to ${MAX_DAILY_LIMIT.toLocaleString('en-US')}. Leave it blank for no limit.`} error={parsed.error || undefined}>
-        {(props) => <Input {...props} inputMode="numeric" autoComplete="off" value={shown} onChange={(event) => { setDraft(event.target.value); save.edited(); }} />}
-      </Field>
+      <FieldPair>
+        {MESSAGE_KEYS.map((key, index) => (
+          <Field key={key} label={MESSAGE_FIELDS[key].label} info={MESSAGE_FIELDS[key].info} optional={MESSAGE_FIELDS[key].optional} error={errors[index] || undefined}>
+            {(props) => (
+              <Textarea {...props} rows={2} maxLength={key === 'greeting' ? MAX_GREETING : MAX_SPOKEN} value={shown[key]}
+                onChange={(event) => { setDraft({...draft, [key]: event.target.value}); save.edited(); }} />
+            )}
+          </Field>
+        ))}
+      </FieldPair>
     </ChannelSection>
   );
 }

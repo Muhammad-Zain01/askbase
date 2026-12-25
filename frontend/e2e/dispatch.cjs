@@ -132,7 +132,7 @@ exports.scopes = async function scopes({page, org, origin, upload, visible, pres
   const job = await page.request.post(org + '/evaluations/runs', {data: {document_id, scope: 'document'}});
   assert.equal(job.status(), 202);
   await page.goto(origin + '/jobs');
-  await page.getByText('Completed', {exact: true}).nth(1).waitFor();
+  await page.getByRole('table', {name: 'Background jobs'}).getByText('Completed', {exact: true}).nth(1).waitFor();
   await page.reload();
-  await page.getByText('Completed', {exact: true}).nth(1).waitFor();
+  await page.getByRole('table', {name: 'Background jobs'}).getByText('Completed', {exact: true}).nth(1).waitFor();
 };

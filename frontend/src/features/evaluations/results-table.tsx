@@ -1,8 +1,9 @@
-import {ChevronRight} from 'lucide-react';
+import type {ReactNode} from 'react';
+import {cn} from '@/lib/cn';
 import type {EvalResult} from '@/lib/api/evaluations';
 import {Badge} from '@/ui/badge';
-import {Card} from '@/ui/card';
-import {Table, TableBody, TableCell, TableHead, TableHeaderCell, TableRow} from '@/ui/table';
+import {Tile, TileTable, TileToolbar} from '@/ui/tile';
+import {coversRow, Table, TableBody, TableCell, TableHead, TableHeaderCell, TableRow} from '@/ui/table';
 import {delta, trend} from './comparison';
 import {metricState} from './metrics';
 import {resultOutcome} from './report';
@@ -20,19 +21,19 @@ function Outcome({result}: {result: EvalResult}) {
   return outcome === 'error' ? <Badge dot tone="danger">Error</Badge> : outcome === 'weak' ? <Badge dot tone="warning">Needs attention</Badge> : <Badge dot tone="success">OK</Badge>;
 }
 
-/** Every question with its overall score. Click a row for each metric, the answer, and the passages retrieved. */
-export function ResultsTable({results, baseline, selectedId, onOpen}: {results: EvalResult[]; baseline: EvalResult[] | undefined; selectedId: string; onOpen: (result: EvalResult) => void}) {
+/** Every question with its overall score. Open a row for each metric, the answer, and the passages retrieved. */
+export function ResultsTable({results, baseline, selectedId, onOpen, filter}: {/** The filter above the table. */ filter: ReactNode; results: EvalResult[]; baseline: EvalResult[] | undefined; selectedId: string; onOpen: (result: EvalResult) => void}) {
   const before = new Map((baseline ?? []).map((result) => [result.case_id, summarizeResult(result).overall]));
   return (
-    <Card>
-      <Table stack>
+    <Tile>
+      <TileToolbar>{filter}</TileToolbar>
+      <TileTable><Table stack>
         <TableHead>
           <tr>
             <TableHeaderCell>Question</TableHeaderCell>
             <TableHeaderCell className="w-36">Overall</TableHeaderCell>
             {baseline ? <TableHeaderCell>vs compared</TableHeaderCell> : null}
             <TableHeaderCell className="w-px">Result</TableHeaderCell>
-            <TableHeaderCell className="w-8" aria-label="Open" />
           </tr>
         </TableHead>
         <TableBody>
@@ -40,9 +41,9 @@ export function ResultsTable({results, baseline, selectedId, onOpen}: {results: 
             const overall = summarizeResult(result).overall;
             const behavior = result.data.case.kind !== 'answer';
             return (
-              <TableRow key={result.id} selected={result.case_id === selectedId} onClick={() => onOpen(result)} className="group">
+              <TableRow key={result.id} selected={result.case_id === selectedId} opens className="relative">
                 <TableCell className="w-full max-w-0">
-                  <button type="button" onClick={(event) => { event.stopPropagation(); onOpen(result); }} className="focus-ring block w-full truncate rounded-sm text-left font-medium">
+                  <button type="button" onClick={() => onOpen(result)} className={cn(coversRow, 'block w-full truncate text-left font-medium')}>
                     {result.data.case.question}
                   </button>
                 </TableCell>
@@ -55,14 +56,11 @@ export function ResultsTable({results, baseline, selectedId, onOpen}: {results: 
                 <TableCell className="whitespace-nowrap">
                   <Outcome result={result} />
                 </TableCell>
-                <TableCell>
-                  <ChevronRight className="size-3.5 text-muted/60 transition-colors group-hover:text-fg" aria-hidden />
-                </TableCell>
               </TableRow>
             );
           })}
         </TableBody>
-      </Table>
-    </Card>
+      </Table></TileTable>
+    </Tile>
   );
 }

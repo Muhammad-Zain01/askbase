@@ -5,7 +5,7 @@ import {listKeys, type KeyEntry} from '@/lib/api';
 import {useResource} from '@/lib/use-resource';
 import {Alert} from '@/ui/alert';
 import {Button} from '@/ui/button';
-import {Card, CardHeader} from '@/ui/card';
+import {Tile, TileHeader, TileTable} from '@/ui/tile';
 import {EmptyState} from '@/ui/empty-state';
 import {Segmented} from '@/ui/segmented';
 import {Skeleton} from '@/ui/skeleton';
@@ -35,7 +35,7 @@ export function KeysPanel({keys, error, onRetry, onCreate, onRevoke}: {
   if (!keys) {
     return error
       ? <Alert tone="danger" title="Could not load API keys" action={<Button variant="outline" size="sm" onClick={onRetry}>Try again</Button>}>{error}</Alert>
-      : <Skeleton role="status" aria-label="Loading API keys" className="h-56 rounded-lg" />;
+      : <Skeleton role="status" aria-label="Loading API keys" className="h-56 rounded-xl" />;
   }
   const active = keys.filter((key) => !key.revokedAt);
   const revoked = keys.filter((key) => key.revokedAt);
@@ -43,8 +43,8 @@ export function KeysPanel({keys, error, onRetry, onCreate, onRevoke}: {
   return (
     <div className="space-y-3">
       {error ? <Alert tone="danger" action={<Button variant="outline" size="sm" onClick={onRetry}>Try again</Button>}>{error}</Alert> : null}
-      <Card>
-        <CardHeader
+      <Tile>
+        <TileHeader
           title="API keys"
           info="A key lets an app or server ask one channel. It opens nothing else in AskBase. To replace one, create a new key, switch your app to it, then revoke the old one."
           actions={
@@ -55,10 +55,10 @@ export function KeysPanel({keys, error, onRetry, onCreate, onRevoke}: {
             </>
           }
         />
-        {shown === 'revoked' ? <KeysTable keys={revoked} /> : active.length > 0 ? <KeysTable keys={active} onRevoke={onRevoke} /> : (
+        {shown === 'revoked' ? <TileTable><KeysTable keys={revoked} /></TileTable> : active.length > 0 ? <TileTable><KeysTable keys={active} onRevoke={onRevoke} /></TileTable> : (
           <EmptyState icon={<KeyRound aria-hidden />} title="No API keys" description="Create a key to connect an app or server to one of your channels." />
         )}
-      </Card>
+      </Tile>
     </div>
   );
 }

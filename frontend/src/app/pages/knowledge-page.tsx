@@ -12,8 +12,8 @@ import {SourcesCard} from '@/features/sources/sources-card';
 import {addWebsites} from '@/lib/api/sources';
 import {Button} from '@/ui/button';
 import {buttonVariants} from '@/ui/button-variants';
-import {Card, CardHeader} from '@/ui/card';
 import {Menu, MenuContent, MenuItem, MenuTrigger} from '@/ui/menu';
+import {Tile, TileHeader} from '@/ui/tile';
 import {toast} from '@/ui/toast';
 import {PageHeader} from '../shell/page-header';
 import {ScrollPage} from '../shell/scroll-page';
@@ -71,8 +71,8 @@ export function KnowledgePage() {
       />
       <SourcesCard onAdd={() => setAdding(true)} />
       {items.length ? (
-        <Card className="@container overflow-hidden">
-          <CardHeader
+        <Tile className="@container">
+          <TileHeader
             title="Uploads"
             info="Files added in this visit."
             actions={
@@ -86,7 +86,7 @@ export function KnowledgePage() {
           <div aria-live="polite">
             <UploadList items={items} onRetry={retry} onRemove={remove} />
           </div>
-        </Card>
+        </Tile>
       ) : null}
       <AddSourceDrawer
         open={adding}

@@ -12,18 +12,18 @@ export function RetrievalPassages({retrieval, citations}: {retrieval: RetrievalT
   return (
     <div className="space-y-3">
       <p className="text-xs text-muted">Retrieval finds passages related to the question. Higher similarity means a closer search match. Check the text to verify the reply.</p>
-      <dl className="flex divide-x divide-border rounded-md border border-border text-xs">
-        <div className="flex-1 px-2.5 py-1.5">
+      <dl className="grid grid-cols-2 gap-2 text-xs *:rounded-lg *:bg-background *:px-3 *:py-2">
+        <div>
           <dt className="text-muted">Search time</dt>
           <dd className="font-medium tabular-nums">{latency.toLocaleString()} ms</dd>
         </div>
-        <div className="flex-1 px-2.5 py-1.5">
+        <div>
           <dt className="text-muted">Retrieved</dt>
           <dd className="font-medium">{pluralize(passages.length, 'passage')}</dd>
         </div>
       </dl>
       {passages.length ? (
-        <ol className="space-y-2" aria-label="Retrieved passages">
+        <ol className="divide-y divide-border" aria-label="Retrieved passages">
           {passages.map((passage) => (
             <PassageCard
               key={`${passage.search}-${passage.id}`}
@@ -53,12 +53,12 @@ export function RetrievalPassages({retrieval, citations}: {retrieval: RetrievalT
 /** The docked inspector column: shows the retrieval of the chosen answer. */
 export function RetrievalInspector({retrieval, citations, onClose}: {retrieval: RetrievalTrace | null; citations: Citation[]; onClose: () => void}) {
   return (
-    <aside aria-label="Retrieval inspector" className="flex min-h-0 w-80 shrink-0 flex-col border-l border-border bg-surface">
-      <div className="flex h-11 shrink-0 items-center gap-2 border-b border-border px-3">
-        <h2 className="flex-1 text-sm font-medium">Retrieval inspector</h2>
+    <aside aria-label="Retrieval inspector" className="flex min-h-0 w-80 shrink-0 flex-col rounded-xl bg-surface">
+      <div className="flex h-14 shrink-0 items-center gap-2 px-4">
+        <h2 className="flex-1 text-base font-semibold tracking-tight">Retrieval inspector</h2>
         <Button variant="ghost" size="icon-sm" aria-label="Close inspector" onClick={onClose}><X aria-hidden /></Button>
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto p-3">
+      <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
         {retrieval ? <RetrievalPassages retrieval={retrieval} citations={citations} /> : <p className="text-xs text-muted">Ask a question, or choose Inspect retrieval on an answer, to see the passages it was built from.</p>}
       </div>
     </aside>

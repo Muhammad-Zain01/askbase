@@ -4,7 +4,7 @@ import {formatDateTime} from '@/lib/format';
 import {useResource} from '@/lib/use-resource';
 import {Alert} from '@/ui/alert';
 import {Button} from '@/ui/button';
-import {Card, CardFooter, CardHeader} from '@/ui/card';
+import {Tile, TileFooter, TileHeader, TileTable} from '@/ui/tile';
 import {Badge} from '@/ui/badge';
 import {Skeleton} from '@/ui/skeleton';
 import {Table, TableBody, TableCell, TableHead, TableHeaderCell, TableRow} from '@/ui/table';
@@ -53,16 +53,16 @@ function PasswordForm() {
 
   return (
     <form className="divide-y divide-border" onSubmit={(event) => {event.preventDefault(); void submit();}}>
-      {error ? <div className="p-(--pad)"><Alert tone="danger">{error}</Alert></div> : null}
+      {error ? <div className="mb-3"><Alert tone="danger">{error}</Alert></div> : null}
       <SettingsRow label="Current password">
         {(props) => <Input {...props} required type="password" autoComplete="current-password" maxLength={PASSWORD_MAX} value={current} onChange={(event) => setCurrent(event.target.value)} />}
       </SettingsRow>
       <SettingsRow label="New password" hint={`At least ${PASSWORD_MIN} characters.`}>
         {(props) => <Input {...props} required type="password" autoComplete="new-password" maxLength={PASSWORD_MAX} value={next} onChange={(event) => setNext(event.target.value)} />}
       </SettingsRow>
-      <CardFooter className="justify-end">
+      <TileFooter className="border-0">
         <Button type="submit" loading={busy} disabled={!current || next.length < PASSWORD_MIN}>Change password</Button>
-      </CardFooter>
+      </TileFooter>
     </form>
   );
 }
@@ -70,13 +70,13 @@ function PasswordForm() {
 function RecentSignIns() {
   const activity = useResource('sign-ins', listSignIns);
   return (
-    <Card>
-      <CardHeader title="Recent sign-ins" info="The latest attempts to sign in to your account." />
-      {activity.error ? <div className="p-(--pad)"><Alert tone="danger">{activity.error}</Alert></div> : null}
-      {!activity.data && !activity.error ? <Skeleton role="status" aria-label="Loading sign-ins" className="m-(--pad) h-20" /> : null}
-      {activity.data?.length === 0 ? <p className="p-(--pad) text-sm text-muted">Nothing yet.</p> : null}
+    <Tile>
+      <TileHeader title="Recent sign-ins" info="The latest attempts to sign in to your account." />
+      {activity.error ? <div className="mb-3"><Alert tone="danger">{activity.error}</Alert></div> : null}
+      {!activity.data && !activity.error ? <Skeleton role="status" aria-label="Loading sign-ins" className="h-20" /> : null}
+      {activity.data?.length === 0 ? <p className="text-sm text-muted">Nothing yet.</p> : null}
       {activity.data?.length ? (
-        <Table stack>
+        <TileTable><Table stack>
           <TableHead>
             <tr>
               <TableHeaderCell>Outcome</TableHeaderCell>
@@ -93,26 +93,26 @@ function RecentSignIns() {
               </TableRow>
             ))}
           </TableBody>
-        </Table>
+        </Table></TileTable>
       ) : null}
-    </Card>
+    </Tile>
   );
 }
 
 function Profile() {
   const {user} = useAuth();
   return (
-    <Card>
-      <CardHeader title="Profile" />
+    <Tile>
+      <TileHeader title="Profile" />
       <dl className="divide-y divide-border">
         {[['Name', user.name], ['Email', user.email]].map(([label, value]) => (
-          <div key={label} className="grid gap-x-8 gap-y-1 px-(--pad) py-3 md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
+          <div key={label} className="grid gap-x-8 gap-y-1 py-4 first:pt-1 last:pb-0 md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
             <dt className="text-sm font-medium">{label}</dt>
             <dd className="min-w-0 break-words text-sm">{value}</dd>
           </div>
         ))}
       </dl>
-    </Card>
+    </Tile>
   );
 }
 
@@ -127,7 +127,7 @@ export function AccountPage() {
             {section === 'profile' && <Profile />}
             {/* Keep a half-typed password and any error when switching tabs. */}
             <div hidden={section !== 'password'}>
-              <Card><CardHeader title="Change password" description="Other browsers are signed out when you change it." /><PasswordForm /></Card>
+              <Tile><TileHeader title="Change password" description="Other browsers are signed out when you change it." /><PasswordForm /></Tile>
             </div>
             {section === 'sign-ins' && <RecentSignIns />}
           </>

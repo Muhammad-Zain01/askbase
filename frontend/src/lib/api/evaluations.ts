@@ -69,10 +69,8 @@ const DatasetSchema = z.object({
   source: SourceSchema,
   config: ConfigSchema.partial({generator_provider: true, judge_provider: true}),
 });
-export type EvalDataset = z.infer<typeof DatasetSchema>;
-/** A dataset's own page: the list leaves the (large) saved passages out. */
+/** With the document text its questions were made from. */
 const DatasetDetailSchema = DatasetSchema.extend({source: SourceSchema.extend({passages: z.array(PassageSchema).default([])})});
-export type EvalDatasetDetail = z.infer<typeof DatasetDetailSchema>;
 
 const AggregateSchema = z.object({mean: z.number().nullable(), scored: z.number(), errors: z.number(), not_applicable: z.number()});
 export type MetricAggregate = z.infer<typeof AggregateSchema>;
@@ -116,7 +114,6 @@ const CorpusEntrySchema = z.object({
   chunk_size: z.number(),
   chunk_overlap: z.number(),
 });
-export type CorpusEntry = z.infer<typeof CorpusEntrySchema>;
 
 const RunSchema = z.object({
   id: z.string(),
@@ -138,7 +135,6 @@ const RunSchema = z.object({
   }),
 });
 export type EvalRun = z.infer<typeof RunSchema>;
-export type RunStatus = EvalRun['status'];
 
 export const JobSchema = z.object({
   id: z.string(),
@@ -247,9 +243,7 @@ const base = (orgId: string) => `${orgBase(orgId)}/evaluations`;
 const documentQuery = (id: string) => (id ? `?document_id=${encodeURIComponent(id)}` : '');
 const path = (id: string) => encodeURIComponent(id);
 
-export const listDatasets = (orgId: string, documentId = '', signal?: AbortSignal) => request(`${base(orgId)}/datasets${documentQuery(documentId)}`, {}, z.array(DatasetSchema), signal);
 export const getDataset = (orgId: string, id: string, signal?: AbortSignal) => request(`${base(orgId)}/datasets/${path(id)}`, {}, DatasetDetailSchema, signal);
-export const listCases = (orgId: string, datasetId: string, signal?: AbortSignal) => request(`${base(orgId)}/datasets/${path(datasetId)}/cases`, {}, z.array(CaseSchema), signal);
 export function listQuestions(orgId: string, filters: QuestionFilters, signal?: AbortSignal) {
   const query = new URLSearchParams({limit: String(filters.limit)});
   if (filters.documentId) query.set('document_id', filters.documentId);
@@ -292,6 +286,5 @@ export const saveCase = (orgId: string, item: EvalCase) => {
   const {id, dataset_id: _datasetId, ...body} = item;
   return request(`${base(orgId)}/cases/${path(id)}`, json('PATCH', body), CaseSchema);
 };
-export const addCase = (orgId: string, datasetId: string, body: CaseInput) => request(`${base(orgId)}/datasets/${path(datasetId)}/cases`, json('POST', body), CaseSchema);
 export const getJob = (orgId: string, id: string, signal?: AbortSignal) =>
   request(`${base(orgId)}/jobs/${path(id)}`, {}, JobSchema, signal);

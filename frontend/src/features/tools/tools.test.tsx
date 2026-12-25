@@ -4,7 +4,7 @@ import {renderToStaticMarkup} from 'react-dom/server';
 import {MemoryRouter} from 'react-router';
 import {expect, it, vi} from 'vitest';
 import type {Integration, ToolCatalog} from '@/lib/api/tools';
-import {assign, newsUnavailable, usualTools} from './web-tools';
+import {assign, newsUnavailable, toolCount, usualTools} from './web-tools';
 import {ToolChoices} from './tool-drawer';
 import {ToolGroups} from './tool-groups';
 import {twentyConnector} from './own-app-fixture';
@@ -40,6 +40,7 @@ const tools = (data: ToolCatalog, item: Integration) =>
   wrap(<WebAppTools catalog={data} item={item} busy={false} onAssign={() => {}} onLimits={() => {}} />);
 /** The switch with this accessible name. */
 const control = (html: string, name: string) => html.match(new RegExp(`<button[^>]*aria-label="${name} in draft chat"[^>]*>`))?.[0] ?? '';
+const cards = (html: string) => [...html.matchAll(/<li class="relative[^>]*>.*?<\/li>/gs)].map(([card]) => card);
 const titles = (html: string) => [...html.matchAll(/<section aria-label="([^"]+)"/g)].map((match) => match[1]);
 
 it('offers the external apps together, then a Custom API', () => {
@@ -53,19 +54,23 @@ it('offers the external apps together, then a Custom API', () => {
 it('shows only the built-in tool while nothing is connected', () => {
   const off = {connected: false, verified: false};
   const html = groups({...catalog, integrations: [{...firecrawl, ...off}, {...context, ...off}]});
-  expect(titles(html)).toEqual(['Built-in']);
-  expect(html.match(/role="switch"/g)).toHaveLength(1);
+  expect(cards(html)).toHaveLength(1);
+  expect(control(html, 'Knowledge retrieval')).toContain('aria-checked="true"');
+  expect(html).toContain('href="/tools/knowledge-retrieval"');
 });
 
-it('lists each connected app as one row that opens its page', () => {
+it('shows each connected app as one card that opens its page', () => {
   const html = groups({...catalog, search_web: firecrawl.id, scraper: firecrawl.id, search_news: context.id});
-  expect(titles(html)).toEqual(['Built-in', 'External tools']);
+  expect(cards(html)).toHaveLength(3);
   // Knowledge only. An app's own switches are on its page.
   expect(html.match(/role="switch"/g)).toHaveLength(1);
   expect(html).toContain('href="/tools/apps/firecrawl"');
   expect(html).toContain('href="/tools/apps/contextdev"');
-  expect(html).toContain('2 of 6 on');
-  expect(html).toContain('1 of 7 on');
+  expect(html).toContain('2 on');
+  expect(html).toContain('1 on');
+  expect(groups(catalog)).toContain('>Off<');
+  // Connected is the normal state, so only trouble gets a badge.
+  expect(html).not.toContain('Connected');
   expect(html).not.toContain('General search');
 });
 
@@ -79,8 +84,8 @@ it('gives every tool of an app its own switch', () => {
 
 it('says which app a tool would be taken from before it is switched on', () => {
   const data = {...catalog, search_web: context.id};
-  expect(tools(data, firecrawl)).toContain('On in Context.dev. Turning it on here replaces that.');
-  expect(tools(data, context)).not.toContain('replaces that');
+  expect(tools(data, firecrawl)).toContain('Turning it on takes it from Context.dev');
+  expect(tools(data, context)).not.toContain('takes it from');
 });
 
 it('keeps the tools of an untested app off', () => {
@@ -98,7 +103,7 @@ it('locks every switch while a change is being saved', () => {
 it('applies the news restriction to the app that has it', () => {
   const origins = ['one', 'two', 'three', 'four'].map((name) => 'https://' + name + '.org');
   const restricted = {...context, origins, restrict_websites: true};
-  const message = 'Context.dev news supports up to three allowed websites';
+  const message = 'Works with up to three allowed websites';
   expect(tools(catalog, restricted)).toContain(message);
   expect(control(tools(catalog, restricted), 'Context.dev News search')).toContain('disabled');
   expect(tools(catalog, firecrawl)).not.toContain(message);
@@ -120,8 +125,7 @@ it('shows limits for the tools that are on, and the credit cap for Firecrawl onl
   const on = (id: string) => ({...catalog, research_web: id, crawl_site: id});
   const html = tools(on(firecrawl.id), firecrawl);
   expect(html).toContain('Firecrawl credits');
-  expect(html).toContain('Crawl pages');
-  expect(html).toContain('Link depth');
+  for (const text of ['aria-label="Crawl pages"', 'aria-label="Link depth"']) expect(html).toContain(text);
   expect(html).not.toContain('Mapped links');
   expect(tools(on(context.id), context)).not.toContain('Firecrawl credits');
 });
@@ -136,7 +140,7 @@ it('shows independent draft switches for built-in, Python and remote tools with 
     connectors: [connector, {...connector, id: 'two', name: 'Sales', tools: [{...connector.tools[0]!, model_name: 'sales_lookup', enabled: true, changed: false}]}],
   };
   const html = groups({...data, integrations: [firecrawl]});
-  expect(titles(html)).toEqual(['Built-in', 'External tools', 'Python', 'Custom']);
+  expect(cards(html)).toHaveLength(5);
   // Knowledge, one Python tool and two Custom APIs.
   expect(html.match(/role="switch"/g)).toHaveLength(4);
   expect(html.match(/aria-checked="true"/g)).toHaveLength(2);
@@ -147,11 +151,11 @@ it('shows independent draft switches for built-in, Python and remote tools with 
   expect(html).toContain('Definition changed');
 });
 
-it('shows an app with its own tools as one row, apart from Custom APIs', () => {
+it('shows an app with its own tools as one card', () => {
   const html = groups({...catalog, search_web: firecrawl.id, connectors: [twentyConnector]});
-  expect(titles(html)).toEqual(['Built-in', 'External tools']);
+  expect(cards(html)).toHaveLength(4);
   expect(html).toContain('href="/tools/apps/twenty"');
-  expect(html).toContain('2 of 4 on');
+  expect(cards(html)[3]).toContain('2 on');
   expect(html).not.toContain('New tools');
   expect(html).not.toContain('Definition changed');
   const later = {...twentyConnector, new_tools: 2, tools: twentyConnector.tools.map((tool) => ({...tool, changed: true}))};
@@ -165,22 +169,32 @@ it('finds a tool by any words of its name or description', () => {
 });
 
 it('searches the tools of an app', () => {
-  const found = (query: string) => wrap(<WebAppTools catalog={catalog} item={context} query={query} busy={false} onAssign={() => {}} onLimits={() => {}} />);
-  expect(found('headlines').match(/role="switch"/g)).toHaveLength(1);
-  expect(control(found('headlines'), 'Context.dev News search')).not.toBe('');
-  expect(found('invoice')).toContain('No matching tools');
-  const own = wrap(<OwnAppTools item={twentyConnector} query="task" busy={false} onToggle={() => {}} />);
-  expect(titles(own)).toEqual(['Twenty Tasks']);
-  expect(own.match(/role="switch"/g)).toHaveLength(2);
+  const own = (query: string) => wrap(<OwnAppTools item={twentyConnector} query={query} busy={false} onToggle={() => {}} />);
+  expect(titles(own('task'))).toEqual(['Twenty Tasks']);
+  expect(own('task').match(/role="switch"/g)).toHaveLength(2);
+  expect(own('invoice')).toContain('No matching tools');
+});
+
+it('groups the tools of an app and marks the ones visitors get', () => {
+  expect(titles(tools(catalog, context))).toEqual(['Search', 'Websites']);
+  const own = wrap(<OwnAppTools item={twentyConnector} busy={false} onToggle={() => {}} />);
+  expect(titles(own)).toEqual(['Twenty People', 'Twenty Tasks']);
+  expect(own.match(/Visitors too/g)).toHaveLength(1);
+  // The names say enough where there are several.
+  expect(own).not.toContain('in the CRM');
 });
 
 it('searches the Tools page, and finds an app by a tool on its page', () => {
   const found = (query: string) => wrap(<ToolGroups reload={() => {}} catalog={{...catalog, connectors: [twentyConnector]}} query={query} busy={false} onToggle={() => {}} />);
-  expect(titles(found('indexed'))).toEqual(['Built-in']);
-  expect(titles(found('lookup'))).toEqual(['External tools']);
+  expect(found('documents').match(/<a /g)).toHaveLength(1);
   expect(found('lookup').match(/<a /g)).toHaveLength(1);
   expect(found('lookup')).toContain('/tools/apps/contextdev');
   expect(found('create a person')).toContain('/tools/apps/twenty');
-  expect(titles(found('invoice'))).toEqual([]);
+  expect(cards(found('invoice'))).toEqual([]);
   expect(found('invoice')).toContain('No matching tools');
+});
+
+it('counts what the Tools page shows', () => {
+  expect(toolCount(catalog)).toBe(3);
+  expect(toolCount({...catalog, connectors: [twentyConnector, {...twentyConnector, id: 'one', kind: 'api'}]})).toBe(8);
 });

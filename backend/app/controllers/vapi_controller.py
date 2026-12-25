@@ -20,7 +20,7 @@ from app.core.rate_limit import RateLimiter
 from app.schemas.assistant import VisitorQuestion
 from app.schemas.channels import VapiConfig
 from app.schemas.vapi import VapiRequest
-from app.services.channel_service import ChannelService
+from app.services.channel_service import DAILY_LIMIT, ChannelService
 from app.services.key_service import KeyAccess
 from app.services.visitor_service import NotServing, VisitorService
 
@@ -160,7 +160,7 @@ class VapiController:
                 self.daily_limit.hit("channel-day", access.channel_id, config.daily_limit)
             except ServiceError as error:
                 if error.status_code == 429:
-                    self.note(access, f"This channel reached its limit of {config.daily_limit:,} answers in 24 hours.", turn.problem)
+                    self.note(access, DAILY_LIMIT.format(config.daily_limit), turn.problem)
                 raise
 
     def settle(self, turn: CallTurn) -> str:

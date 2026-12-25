@@ -651,10 +651,10 @@ class InterruptedCreateTests(TwentyCase):
         self.upload()
         self.make("One", {"knowledge": True, "operations": [
             {"connector_id": self.item["id"], "name": "create_person"}]})
-        self.slack = FakeAdapter()
+        self.mail = FakeAdapter()
         deliveries = self.services.channel_deliveries
-        self.enterContext(patch.dict(deliveries.adapters, {"slack": self.slack}))
-        channel = add_channel(self.database, self.services.settings.providers, self.org_id)
+        self.enterContext(patch.dict(deliveries.adapters, {"gmail": self.mail}))
+        channel = add_channel(self.database, self.services.settings.providers, self.org_id, kind="gmail")
         self.provider.scripts[self.question] = [
             call(self.names["create_person"], firstName="Cy", lastName="Lee", email="cy@example.com"),
             final("You are added. [1]", [1])]
@@ -682,7 +682,7 @@ class InterruptedCreateTests(TwentyCase):
         restart_worker(self.services.channel_deliveries, self.org_id)
         self.answer()
         assert self.creates() == 1
-        assert [text for _, _, text in self.slack.sent] == [CHANGE_UNCONFIRMED]
+        assert [text for _, _, text in self.mail.sent] == [CHANGE_UNCONFIRMED]
 
     def test_a_created_person_is_confirmed_after_a_crash(self):
         with patch.object(type(self.services.visitors.history), "finish", side_effect=Died()), pytest.raises(Died):
@@ -690,7 +690,7 @@ class InterruptedCreateTests(TwentyCase):
         restart_worker(self.services.channel_deliveries, self.org_id)
         self.answer()
         assert self.creates() == 1
-        assert [text for _, _, text in self.slack.sent] == ["You are added. [1]"]
+        assert [text for _, _, text in self.mail.sent] == ["You are added. [1]"]
 
 
 class DeleteTests(TwentyCase):

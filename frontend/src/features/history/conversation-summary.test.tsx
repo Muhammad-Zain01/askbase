@@ -11,7 +11,9 @@ vi.mock('@/features/organizations/organization-context', () => ({useIsAdmin: () 
 const turn = (change: Partial<Exchange> = {}): Exchange => ({
   id: 'one', conversationId: 'one', channelKind: 'vapi', channelId: 'channel-1', channelName: 'Support line', keyName: 'Phone',
   version: 2, question: 'Hello', answer: 'Hi', status: 'answered', unanswered: false, sources: [], steps: [], feedback: null,
-  promotedCaseId: null, createdAt: '2026-12-23T17:11:00Z', ...change,
+  promotedCaseId: null,
+  deliveryFailed: false,
+  deliveryReason: null, createdAt: '2026-12-23T17:11:00Z', ...change,
 });
 const show = (...exchanges: Exchange[]) => renderToStaticMarkup(<MemoryRouter><ConversationSummary exchanges={exchanges} /></MemoryRouter>);
 const labels = (html: string) => [...html.matchAll(/<dt[^>]*>([^<]+)/g)].map((match) => match[1]);

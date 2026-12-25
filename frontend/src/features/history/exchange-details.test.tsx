@@ -18,6 +18,8 @@ const exchange: Exchange = {
   steps: [],
   feedback: 'down',
   promotedCaseId: null,
+  deliveryFailed: false,
+  deliveryReason: null,
   createdAt: '2026-12-11T09:35:00Z',
 };
 
@@ -42,6 +44,15 @@ describe('visitor transcript exchange', () => {
     expect(messages[1]).toContain('Use as a test');
     expect(messages[1]).not.toContain('aria-haspopup="menu"');
     expect(html).not.toContain('Reference answer');
+  });
+
+  it('says when a reply may not have arrived, and why only to those who may know', () => {
+    const show = (changes: Partial<Exchange>) => renderToStaticMarkup(<ExchangeDetails exchange={{...exchange, ...changes}} onPromoted={() => {}} />);
+    expect(show({})).not.toContain('Delivery problem');
+    const admin = show({deliveryFailed: true, deliveryReason: 'WhatsApp could not deliver this reply to the person.'});
+    expect(admin).toContain('Delivery problem');
+    expect(admin).toContain('could not deliver');
+    expect(show({deliveryFailed: true})).toContain('An owner or admin can see why.');
   });
 
   it('leaves out the version and key when the page already shows them', () => {

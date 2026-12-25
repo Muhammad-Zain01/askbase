@@ -21,12 +21,12 @@ import {pluralize} from '@/lib/format';
 import {useResource} from '@/lib/use-resource';
 import {Alert} from '@/ui/alert';
 import {Button} from '@/ui/button';
-import {Card, CardFooter, CardHeader} from '@/ui/card';
 import {EmptyState} from '@/ui/empty-state';
-import {Input} from '@/ui/input';
+import {SearchInput} from '@/ui/search-input';
 import {Segmented} from '@/ui/segmented';
 import {Select} from '@/ui/select';
 import {Skeleton} from '@/ui/skeleton';
+import {Tile, TileFooter, TileTable, TileToolbar} from '@/ui/tile';
 import {toast} from '@/ui/toast';
 import {PageHeader} from '../shell/page-header';
 import {ScrollPage} from '../shell/scroll-page';
@@ -203,44 +203,43 @@ export function EvaluationQuestionsPage() {
         </Alert>
       ) : null}
 
-      <Card>
-        <CardHeader className="gap-y-2 py-2">
-          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-            <Input className="h-8 w-full sm:w-56" leading={<Search aria-hidden />} value={search} onChange={(event) => onSearch(event.target.value)} placeholder="Search questions" aria-label="Search questions" type="search" />
-            <Select
-              className="h-8 w-auto min-w-40 max-w-56 text-xs"
-              aria-label="Document"
-              value={filters.documentId || ALL}
-              onValueChange={(id) => change({document: id === ALL ? undefined : id, rows: undefined})}
-              options={[{value: ALL, label: 'All documents'}, ...(data?.documents ?? []).map((d) => ({value: d.document_id, label: d.document_name ?? 'Deleted document', detail: String(d.total)}))]}
-            />
-          </div>
+      <Tile>
+        <TileToolbar>
+          <SearchInput label="Search questions" value={search} onChange={onSearch} />
+          <Select
+            pill
+            aria-label="Document"
+            className="max-w-56"
+            value={filters.documentId || ALL}
+            onValueChange={(id) => change({document: id === ALL ? undefined : id, rows: undefined})}
+            options={[{value: ALL, label: 'All documents'}, ...(data?.documents ?? []).map((d) => ({value: d.document_id, label: d.document_name ?? 'Deleted document', detail: String(d.total)}))]}
+          />
           <Segmented<StatusChoice>
-            size="sm"
             aria-label="Status"
+            className="max-sm:w-full lg:ml-auto"
             value={statusChoice}
             onValueChange={(status) => change({status: status === ALL ? undefined : status, rows: undefined})}
             options={[
-              {value: ALL, label: <>All <span className="tabular-nums text-muted">{everything}</span></>},
-              {value: 'pending', label: <>To review <span className="tabular-nums text-muted">{counts.pending}</span></>},
-              {value: 'approved', label: <>Approved <span className="tabular-nums text-muted">{counts.approved}</span></>},
-              {value: 'rejected', label: <>Rejected <span className="tabular-nums text-muted">{counts.rejected}</span></>},
+              {value: ALL, label: 'All', count: everything},
+              {value: 'pending', label: 'To review', count: counts.pending},
+              {value: 'approved', label: 'Approved', count: counts.approved},
+              {value: 'rejected', label: 'Rejected', count: counts.rejected},
             ]}
           />
-        </CardHeader>
+        </TileToolbar>
 
         {list.loading ? (
-          <div className="space-y-px p-2" role="status" aria-label="Loading questions">
+          <div className="mt-2 space-y-2.5" role="status" aria-label="Loading questions">
             {Array.from({length: 5}, (_, index) => (
-              <Skeleton key={index} className="h-9" />
+              <Skeleton key={index} className="h-12 rounded-lg" />
             ))}
           </div>
         ) : null}
 
         {data && items.length > 0 ? (
           <>
-            <QuestionsTable items={items} selectedId={questionId} stale={list.stale} onOpen={(item) => change({question: item.id}, false)} />
-            <CardFooter className="justify-between text-xs text-muted">
+            <TileTable><QuestionsTable items={items} selectedId={questionId} stale={list.stale} onOpen={(item) => change({question: item.id}, false)} /></TileTable>
+            <TileFooter className="mt-8 justify-between text-xs text-muted">
               <span aria-live="polite" className="tabular-nums">
                 Showing {items.length} of {pluralize(data.total, 'question')}
               </span>
@@ -249,7 +248,7 @@ export function EvaluationQuestionsPage() {
                   Show more
                 </Button>
               ) : null}
-            </CardFooter>
+            </TileFooter>
           </>
         ) : null}
 
@@ -267,7 +266,7 @@ export function EvaluationQuestionsPage() {
             <EmptyState icon={<ListChecks aria-hidden />} title="No questions yet" description="Generate questions from a document or write your own. Approve the questions you want to test before running an evaluation." />
           )
         ) : null}
-      </Card>
+      </Tile>
 
       <QuestionDrawer item={open} onSave={saveQuestion} onDelete={deleteQuestion} onClose={closeDrawer} />
       <NewQuestionDrawer
@@ -303,10 +302,9 @@ export function EvaluationQuestionsPage() {
     <ScrollPage>
       {header}
       {locked ? (
-        <div role="status" className="flex items-center justify-center gap-2 rounded-lg border border-border bg-surface px-4 py-16 text-sm text-muted">
-          <LoaderCircle className="size-4 text-muted motion-safe:animate-spin" aria-hidden />
-          {generating ? 'Generating questions…' : 'Checking question generation…'}
-        </div>
+        <Tile role="status">
+          <EmptyState icon={<LoaderCircle className="motion-safe:animate-spin" aria-hidden />} title={generating ? 'Generating questions…' : 'Checking question generation…'} />
+        </Tile>
       ) : (
         content
       )}

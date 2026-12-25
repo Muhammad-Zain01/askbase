@@ -20,13 +20,13 @@ interface Props {
 }
 
 /** Edit the model's usage guidance independently of permissions and reviewed inputs. */
-export function ModelInstructions(props: Props) {
+export function ModelInstructions({short = false, ...props}: Props & {/** In a list of tools that is about their instructions. */ short?: boolean}) {
   const [open, setOpen] = useState(false);
   return (
     <>
       <Button size="xs" variant="outline" disabled={props.disabled} onClick={() => setOpen(true)}
-        aria-label={'Model instructions for ' + props.label}>
-        Model instructions
+        aria-label={(short ? 'Edit model instructions for ' : 'Model instructions for ') + props.label}>
+        {short ? 'Edit' : 'Model instructions'}
       </Button>
       {open && <Editor {...props} close={() => setOpen(false)} />}
     </>

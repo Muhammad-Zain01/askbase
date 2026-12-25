@@ -66,7 +66,7 @@ export function SessionItem({session, active, answering, onOpen, onRename, onDel
   if (editing) {
     return (
       <li>
-        <form onSubmit={(event) => void save(event)} className="recessed flex h-8 items-center gap-1.5 rounded-md px-2 focus-within:border-accent">
+        <form onSubmit={(event) => void save(event)} className="recessed flex h-9 items-center gap-1.5 rounded-lg px-2.5 focus-within:border-accent">
           <label htmlFor={`title-${session.id}`} className="sr-only">
             Conversation title
           </label>
@@ -95,8 +95,8 @@ export function SessionItem({session, active, answering, onOpen, onRename, onDel
         onClick={onOpen}
         aria-current={active ? 'page' : undefined}
         className={cn(
-          'focus-ring flex h-9 items-center gap-2 rounded-md px-2.5 text-sm transition-colors group-focus-within:pr-14 group-hover:pr-14',
-          active ? 'bg-primary/8 font-medium text-primary' : 'text-fg/75 hover:bg-fg/5 hover:text-fg',
+          'focus-ring flex h-9 items-center gap-2 rounded-lg px-2.5 text-sm transition-colors group-focus-within:pr-14 group-hover:pr-14',
+          active ? 'bg-surface font-medium text-primary' : 'text-fg/75 hover:bg-fg/5 hover:text-fg',
         )}
       >
         <span className="min-w-0 flex-1 truncate" title={session.title}>

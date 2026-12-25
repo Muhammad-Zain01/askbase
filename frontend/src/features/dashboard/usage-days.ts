@@ -8,6 +8,16 @@ export function decimal(value: string | null) {
   return value?.replace(/(\.\d*?[1-9])0+$|\.0+$/, '$1') ?? null;
 }
 
+const cents = new Intl.NumberFormat('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+const small = new Intl.NumberFormat('en-US', {maximumSignificantDigits: 3});
+
+/** An amount cut for a card or a row. The exact value stays in the card's detail, the panel's total and each day. */
+export function shortAmount(value: string) {
+  const amount = Number(value);
+  if (amount === 0) return '0';
+  return amount >= 0.1 ? cents.format(amount) : amount < 0.0001 ? '<0.0001' : small.format(amount);
+}
+
 export function missingPrices(row: UsageBucket) {
   return row.incomplete + row.unpriced + row.withdrawn;
 }
@@ -19,9 +29,18 @@ export function costWarning(row: UsageBucket) {
 }
 
 export const bases = ['reported', 'estimated'] as const;
+export type Basis = typeof bases[number];
 
-/** Reported and estimated amounts stay apart. One that the period never used is left out. */
-export const usedBases = (total: UsageBucket) => bases.filter(basis => total.amounts.some(item => item[basis] !== null));
+export interface Amount {currency: string; basis: Basis; value: string}
+
+/** Every amount of a row on its own. Reported and estimated money and different currencies are never added together. */
+export const amountsOf = (row: UsageBucket): Amount[] => row.amounts.flatMap(item => bases.flatMap(basis => {
+  const value = decimal(item[basis]);
+  return value === null ? [] : [{currency: item.currency, basis, value}];
+}));
+
+/** 'USD', or 'USD est.' for money worked out from the configured rates. */
+export const unitOf = ({currency, basis}: Pick<Amount, 'currency' | 'basis'>) => basis === 'estimated' ? `${currency} est.` : currency;
 
 export function costCoverage(row: UsageBucket, period: TrackingWindow) {
   const start = Date.parse(row.label);
@@ -31,11 +50,13 @@ export function costCoverage(row: UsageBucket, period: TrackingWindow) {
   return start < since || end > Date.parse(period.computed_at) ? 'partial' : 'full';
 }
 
+const untracked = 'Before tracking began';
+
 export function costDay(row: UsageBucket, period: TrackingWindow, currency: string): ChartDay {
   const coverage = costCoverage(row, period);
   const amount = row.amounts.find(item => item.currency === currency);
   const details = [];
-  if (coverage === 'unavailable') details.push('Before tracking began');
+  if (coverage === 'unavailable') details.push(untracked);
   else {
     details.push(pluralize(row.attempts, 'attempt'));
     if (row.free) details.push(row.free + ' free');
@@ -44,7 +65,7 @@ export function costDay(row: UsageBucket, period: TrackingWindow, currency: stri
   // A recording gap is known for the window only. Don't attribute it to a particular date.
   const warnings = [costWarning(row), period.gap && coverage !== 'unavailable' && 'Possible recording gap'].filter(Boolean);
   return {
-    day: row.label, coverage, summary: details.join(' · '), warning: warnings.join(' · '),
+    day: row.label, coverage, summary: details.join(' · '), note: details.join(' · '), warning: warnings.join(' · '),
     series: [
       {label: 'Reported', color: 'bg-primary', value: decimal(amount?.reported ?? null)},
       {label: 'Estimated', color: 'bg-muted', value: decimal(amount?.estimated ?? null)},
@@ -57,8 +78,8 @@ export function attemptDay(row: UsageBucket, period: TrackingWindow): ChartDay {
   const coverage = costCoverage(row, period);
   const tracked = coverage !== 'unavailable';
   return {
-    day: row.label, coverage,
-    summary: tracked ? pluralize(row.attempts, 'attempt') : 'Before tracking began',
+    day: row.label, coverage, note: tracked ? undefined : untracked,
+    summary: tracked ? pluralize(row.attempts, 'attempt') : untracked,
     series: [
       {label: 'Local', color: 'bg-muted', value: tracked ? String(row.local) : null},
       {label: 'Other', color: 'bg-primary', value: tracked ? String(row.attempts - row.local) : null},

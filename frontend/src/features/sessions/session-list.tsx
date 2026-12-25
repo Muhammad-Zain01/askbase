@@ -37,15 +37,15 @@ export function SessionList({activeId, newChatActive, onNavigate, className}: {a
 
   return (
     <div className={cn('flex min-h-0 flex-col', className)}>
-      <div className="shrink-0 space-y-3 p-2 pb-1">
-        <Button variant="outline" size="sm" className="w-full" onClick={startNewChat} aria-current={newChatActive ? 'page' : undefined}>
+      <div className="shrink-0 space-y-3.5 pt-1 pb-1">
+        <Button variant="outline" className="w-full bg-surface" onClick={startNewChat} aria-current={newChatActive ? 'page' : undefined}>
           <SquarePen aria-hidden />
           New chat
         </Button>
-        <p className="px-1 text-2xs text-muted">Conversations</p>
+        <p className="px-2.5 text-2xs text-muted">Conversations</p>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
+      <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-width:none]">
         {error ? (
           <Alert
             tone="danger"
@@ -64,12 +64,12 @@ export function SessionList({activeId, newChatActive, onNavigate, className}: {a
           error ? null : (
             <div className="space-y-1" role="status" aria-label="Loading conversations">
               {Array.from({length: 5}, (_, index) => (
-                <Skeleton key={index} className="h-8" />
+                <Skeleton key={index} className="h-9 rounded-lg" />
               ))}
             </div>
           )
         ) : sessions.length === 0 ? (
-          <p className="px-1 py-2 text-xs text-muted">No conversations yet.</p>
+          <p className="px-2.5 py-2 text-xs text-muted">No conversations yet.</p>
         ) : (
           <ul className="space-y-px" aria-label="Saved conversations">
             {sessions.map((session) => (

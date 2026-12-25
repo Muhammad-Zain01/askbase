@@ -23,6 +23,7 @@ export function ExchangeDetails({exchange, showOrigin = true, onPromoted}: {exch
           <>
             <span><time dateTime={exchange.createdAt}>{formatDateTime(exchange.createdAt)}</time>{showOrigin ? ` · Version ${exchange.version}${exchange.keyName ? ` · Key “${exchange.keyName}”` : ''}` : null}</span>
             <Badge tone={status.tone}>{status.label}</Badge>
+            {exchange.deliveryFailed && <Badge dot tone="warning">Delivery problem</Badge>}
             {exchange.feedback ? (
               <Badge tone={exchange.feedback === 'up' ? 'neutral' : 'danger'}>
                 {exchange.feedback === 'up' ? <ThumbsUp className="size-3" aria-hidden /> : <ThumbsDown className="size-3" aria-hidden />}
@@ -36,6 +37,7 @@ export function ExchangeDetails({exchange, showOrigin = true, onPromoted}: {exch
         <ExchangeSteps exchange={exchange} />
         {exchange.status === 'pending' ? <PendingStatus>Waiting for the assistant’s answer…</PendingStatus> : <AnswerText content={withoutMarkers(exchange.answer)} />}
         <ExchangeSources exchange={exchange} indexes={unplacedSources(exchange)} />
+        {exchange.deliveryFailed && <p className="text-xs text-muted">{exchange.deliveryReason ?? 'This reply may not have reached the person. An owner or admin can see why.'}</p>}
       </AssistantMessage>
     </>
   );

@@ -35,14 +35,14 @@ function AllowedWebsites({channel, onChanged}: Props) {
   return (
     <ChannelSection
       title="Allowed websites"
-      description={`Websites that may embed the widget. Add up to ${MAX_ORIGINS} without page paths. For local testing, include the port, e.g. http://localhost:3000.`}
+      single
       dirty={dirty}
       canSave={!checked.error}
       save={save}
       onSave={() => void save.run(async () => { onChanged(await updateChannel(orgId, channel.id, {allowedOrigins: checked.origins})); setFields(null); })}
       onDiscard={() => { setFields(null); save.reset(); }}
     >
-      <Field label="Allowed websites" optional hint="Leave empty to allow embedding only on this AskBase site. Changes apply on the next page load." error={checked.error}>
+      <Field label="Allowed websites" optional info={`Websites that may embed the widget. Add up to ${MAX_ORIGINS} without page paths. For local testing, include the port, e.g. http://localhost:3000.`} hint="Leave empty to allow embedding only on this AskBase site. Changes apply on the next page load." error={checked.error}>
         {(props) => (
           <WebsiteInputs id={props.id} describedBy={props['aria-describedby']} fields={shown} onChange={(next) => { setFields(next); save.edited(); }} normalize={normalizeOrigin} limit={MAX_ORIGINS} />
         )}

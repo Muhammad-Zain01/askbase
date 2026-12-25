@@ -9,7 +9,7 @@ export function ApiSections({channel, onKeysChanged}: {channel: ApiChannel; onKe
   return (
     <>
       <ChannelPanel title="Endpoint" description="Ask the assistant questions from your server with the response API or an OpenAI-compatible client.">
-        <CopyField label="Endpoint" value={responsesUrl()} hint="Send this channel's key as Authorization: Bearer <key>. A key answers only through its own channel." />
+        <CopyField label="URL" value={responsesUrl()} hint="Send this channel's key as Authorization: Bearer <key>. A key answers only through its own channel." />
       </ChannelPanel>
       <KeysCard channelId={channel.id} keys={channel.keys} onChanged={onKeysChanged} />
     </>

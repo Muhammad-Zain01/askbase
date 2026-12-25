@@ -12,6 +12,9 @@ module.exports = async function assistant({
     if (request.url().startsWith(api + '/orgs/') && request.url().endsWith('/tools') && request.method() === 'GET') reads.push(request.url());
   });
 
+  // A narrow table shortens the version it serves.
+  const served = how => width === 360 ? 'Version 1' : how + ' · Version 1';
+
   async function login(name, destination) {
     assert.equal((await page.request.post(api + '/auth/logout')).status(), 204);
     await page.goto(origin + destination);
@@ -94,11 +97,12 @@ module.exports = async function assistant({
       const before = {...loads};
       await page.getByRole('link', {name, exact: true}).click();
       await page.getByRole('heading', {level: 1, name}).waitFor();
-      const panel = await page.getByRole('main').boundingBox();
-      const column = await page.getByRole('region', {name: 'Status', exact: true}).boundingBox();
-      const left = column.x - panel.x;
-      const right = panel.x + panel.width - column.x - column.width;
-      const gutter = page.viewportSize().width < 640 ? 16 : 32;
+      const [left, right] = await page.getByRole('region', {name: 'Overview', exact: true}).evaluate(el => {
+        const panel = el.closest('.overflow-y-auto');
+        const start = el.getBoundingClientRect().left - panel.getBoundingClientRect().left;
+        return [start, panel.clientWidth - start - el.offsetWidth];
+      });
+      const gutter = page.viewportSize().width < 768 ? 14 : 20;
       assert.ok(Math.abs(left - gutter) <= 1 && Math.abs(right - gutter) <= 1, 'Channel settings should fill the panel');
       assert.deepEqual(loads, {channels: before.channels + 1, assistant: before.assistant});
       await page.goBack();
@@ -121,7 +125,7 @@ module.exports = async function assistant({
     await page.getByRole('dialog').last().getByLabel('Version name').fill('Version 1');
     await press(page.getByRole('dialog').last(), 'Publish version');
     assert.equal((await (await published).json()).settings.top_k, 5);
-    await visible(page, 'Follows latest · Version 1');
+    await visible(page, served('Follows latest'));
     await instructions.fill(pending);
     await limit.fill('3');
     await visible(page, 'Unsaved changes');
@@ -154,7 +158,7 @@ module.exports = async function assistant({
     });
     assert.equal(second.status(), 201);
     await page.goto(origin + '/channels#answers');
-    await visible(page, 'Follows latest · Version 1');
+    await visible(page, served('Follows latest'));
     await instructions.fill('Temporary edit in workspace A');
     await page.keyboard.press('Escape');
     await page.getByRole('dialog').waitFor({state: 'detached'});
@@ -168,7 +172,7 @@ module.exports = async function assistant({
     await page.getByRole('option', {name: 'Version 1'}).click();
     await press(change, 'Change version');
     await change.waitFor({state: 'detached'});
-    await visible(page, 'Pinned · Version 1');
+    await visible(page, served('Pinned'));
     const pins = Object.fromEntries((await (await page.request.get(org + '/channels')).json()).map(item => [item.kind, item.version_pin]));
     assert.equal(pins.web, 1);
     assert.ok(Object.entries(pins).every(([kind, pin]) => kind === 'web' || pin === null));
@@ -199,6 +203,7 @@ module.exports = async function assistant({
   else if (journey === 'E3-G') await require('./published-tools.cjs')({page, org, origin, api, width, press, visible, checkLayout, upload});
   else if (journey === 'E3-E') await require('./slack.cjs')({page, org, origin, press, visible, checkLayout, upload, failures});
   else if (journey === 'E3-F') await require('./gmail.cjs')({page, org, origin, press, visible, checkLayout, upload, failures});
+  else if (journey === 'E3-N') await require('./whatsapp.cjs')({page, org, origin, press, visible, checkLayout, upload, failures});
   else if (journey === 'E3-I') await require('./telegram.cjs')({page, org, origin, press, visible, checkLayout, upload, failures});
   else if (journey === 'E3-J') await require('./monid.cjs')({page, org, origin, press, visible, checkLayout, failures});
   else if (journey === 'E3-K') await require('./langfuse.cjs')({page, org, origin, press, visible, checkLayout, failures});

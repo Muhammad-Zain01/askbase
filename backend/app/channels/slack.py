@@ -89,7 +89,7 @@ class SlackAdapter:
         self.api_url = api_url
         self.clock = clock
 
-    def receive(self, credentials: dict, headers: Mapping[str, str], body: bytes) -> Webhook:
+    def receive(self, credentials: dict, headers: Mapping[str, str], body: bytes, url: str | None = None) -> Webhook:
         if not verified(credentials.get("signing_secret", ""), headers.get("x-slack-request-timestamp", ""),
                         headers.get("x-slack-signature", ""), body, self.clock()):
             raise ServiceError(401, UNVERIFIED)
@@ -104,7 +104,8 @@ class SlackAdapter:
             if not isinstance(challenge, str):
                 raise ServiceError(400, MALFORMED)
             return Webhook(challenge=challenge)
-        return Webhook(message=parse(payload) if payload.get("type") == "event_callback" else None)
+        message = parse(payload) if payload.get("type") == "event_callback" else None
+        return Webhook(messages=(message,) if message else ())
 
     def test(self, credentials: dict) -> dict[str, str]:
         data = self.call("auth.test", credentials, {})

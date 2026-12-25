@@ -1,6 +1,6 @@
 import {useState} from 'react';
 import {Link, useNavigate, useSearchParams} from 'react-router';
-import {RotateCw, Trash2} from 'lucide-react';
+import {CircleCheck, RotateCw, Trash2} from 'lucide-react';
 import {useDocuments} from '@/features/documents/documents-context';
 import {CompareSection} from '@/features/evaluations/compare-section';
 import {DeleteEvaluationDialog} from '@/features/evaluations/delete-evaluation-dialog';
@@ -23,8 +23,9 @@ import {formatDateTime, pluralize} from '@/lib/format';
 import {Alert} from '@/ui/alert';
 import {Badge} from '@/ui/badge';
 import {Button} from '@/ui/button';
-import {Card, CardContent} from '@/ui/card';
+import {Tile, TileHeader, TileToolbar} from '@/ui/tile';
 import {buttonVariants} from '@/ui/button-variants';
+import {EmptyState} from '@/ui/empty-state';
 import {Segmented} from '@/ui/segmented';
 import {Skeleton} from '@/ui/skeleton';
 import {TabPanel, Tabs} from '@/ui/tabs';
@@ -104,6 +105,17 @@ export function EvaluationReportPage({runId}: {runId: string}) {
   const comparedScores = compared ? summarizeRun(compared.summary.metrics) : undefined;
   const status = data ? RUN_STATUS[data.status] : undefined;
   const errors = data?.summary.errors ?? 0;
+  const resultFilter = (
+    <Segmented<ResultFilter>
+      aria-label="Show results"
+      value={filter}
+      onValueChange={setFilter}
+      options={[
+        {value: 'all', label: 'All', count: all.length},
+        {value: 'attention', label: 'Needs attention', count: attention},
+      ]}
+    />
+  );
 
   return (
     <ScrollPage>
@@ -141,9 +153,9 @@ export function EvaluationReportPage({runId}: {runId: string}) {
 
       {error ? <Alert tone="danger">{error}</Alert> : null}
       {run.loading || !data || !scores ? (
-        <div className="space-y-3" role="status" aria-label="Loading report">
-          <Skeleton className="h-20" />
-          <Skeleton className="h-56" />
+        <div className="space-y-3.5 md:space-y-5" role="status" aria-label="Loading report">
+          <Skeleton className="h-32 rounded-xl" />
+          <Skeleton className="h-56 rounded-xl" />
         </div>
       ) : (
         <>
@@ -155,16 +167,19 @@ export function EvaluationReportPage({runId}: {runId: string}) {
             </Alert>
           ) : null}
 
-          <RunConditionsStrip run={data} />
-
           <ScoreSummary scores={scores} baseline={comparedScores} judgeModel={data.config.judge_model} active={isRunActive(data)} />
 
+          <RunConditionsStrip run={data} />
+
           {!isRunActive(data) ? (
-            <Alert title="What this means">
-              {diagnose(scores).map((sentence) => (
-                <p key={sentence}>{sentence}</p>
-              ))}
-            </Alert>
+            <Tile>
+              <TileHeader title="What this means" />
+              <div className="max-w-3xl space-y-1 text-sm text-muted">
+                {diagnose(scores).map((sentence) => (
+                  <p key={sentence}>{sentence}</p>
+                ))}
+              </div>
+            </Tile>
           ) : null}
 
           <Tabs
@@ -183,30 +198,15 @@ export function EvaluationReportPage({runId}: {runId: string}) {
           <TabPanel id="report" value={tab}>
             {tab === 'questions' ? (
               <>
-                {all.length > 0 ? (
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <Segmented<ResultFilter>
-                      size="sm"
-                      aria-label="Show results"
-                      value={filter}
-                      onValueChange={setFilter}
-                      options={[
-                        {value: 'all', label: `All (${all.length})`},
-                        {value: 'attention', label: `Needs attention (${attention})`},
-                      ]}
-                    />
-                    <span className="text-xs tabular-nums text-muted">{pluralize(visible.length, 'question')} shown</span>
-                  </div>
-                ) : null}
                 {results.error ? <Alert tone="danger">Could not load the results: {results.error}</Alert> : null}
-                {results.loading ? <Skeleton className="h-24" /> : null}
+                {results.loading ? <Skeleton className="h-24 rounded-xl" /> : null}
                 {!results.loading && !all.length && !results.error ? (
                   <p className="text-sm text-muted" role="status">
                     {isRunActive(data) ? 'Results appear here as each question is finished.' : 'This report has no saved question results.'}
                   </p>
                 ) : null}
-                {all.length > 0 && !visible.length ? <p className="py-4 text-center text-sm text-muted">Every question did well. Nothing needs attention.</p> : null}
-                {visible.length ? <ResultsTable results={visible} baseline={compared ? baselineResults.data : undefined} selectedId={questionId} onOpen={(result) => setParams(withParams(params, {question: result.case_id}))} /> : null}
+                {all.length > 0 && !visible.length ? <Tile><TileToolbar>{resultFilter}</TileToolbar><EmptyState icon={<CircleCheck aria-hidden />} title="Nothing needs attention" description="Every question did well." /></Tile> : null}
+                {visible.length ? <ResultsTable filter={resultFilter} results={visible} baseline={compared ? baselineResults.data : undefined} selectedId={questionId} onOpen={(result) => setParams(withParams(params, {question: result.case_id}))} /> : null}
               </>
             ) : null}
             {tab === 'metrics' ? <MetricBreakdown run={data} baseline={compared} behavior={behavior} /> : null}
@@ -222,14 +222,12 @@ export function EvaluationReportPage({runId}: {runId: string}) {
             {tab === 'details' ? (
               <>
                 <RunConditions run={data} results={all} documentName={documentName} />
-                <Card>
+                <Tile>
                   <details>
-                    <summary className="focus-ring cursor-pointer rounded-sm px-(--pad) py-2.5 text-xs text-muted">Saved settings (raw)</summary>
-                    <CardContent className="border-t border-border">
-                      <pre className="overflow-x-auto font-mono text-xs">{JSON.stringify(data.config, null, 2)}</pre>
-                    </CardContent>
+                    <summary className="focus-ring cursor-pointer rounded-sm text-sm font-medium">Saved settings (raw)</summary>
+                    <pre className="mt-3 overflow-x-auto rounded-xl bg-background p-4 font-mono text-xs">{JSON.stringify(data.config, null, 2)}</pre>
                   </details>
-                </Card>
+                </Tile>
               </>
             ) : null}
           </TabPanel>

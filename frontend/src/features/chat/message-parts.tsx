@@ -6,12 +6,12 @@ import {cn} from '@/lib/cn';
 
 /** The shared message language: the operator chat, the visitor chat and the saved transcript all draw messages with these. */
 
-/** What a person asked: right-aligned in a quiet bordered box. */
+/** What a person asked: right-aligned in a quiet bubble. */
 export function UserMessage({content, label = 'Your question', meta}: {content: string; label?: string; meta?: ReactNode}) {
   return (
     <article aria-label={label} className="animate-rise flex flex-col items-end gap-1">
       {meta}
-      <p className="max-w-[min(80%,42rem)] whitespace-pre-wrap wrap-anywhere rounded-lg border border-border bg-fg/[0.04] px-3 py-2 text-sm">{content}</p>
+      <p className="max-w-[min(80%,42rem)] whitespace-pre-wrap wrap-anywhere rounded-xl bg-fg/5 px-3.5 py-2.5 text-sm">{content}</p>
     </article>
   );
 }
@@ -21,7 +21,7 @@ export function AssistantHeader({name = APP_NAME, meta}: {name?: string; meta?: 
   return (
     <div className="mb-1.5 flex min-w-0 items-center gap-2 text-xs">
       <BrandMark size={20} />
-      <span className="truncate font-medium">{name}</span>
+      <span className="max-w-1/2 shrink-0 truncate font-medium">{name}</span>
       {meta ? <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-muted">{meta}</span> : null}
     </div>
   );
@@ -41,7 +41,7 @@ export function AssistantMessage({label = 'Answer', name, meta, children, action
 /** A compact source: title and where it is. Spreads button props so it can be a sheet trigger. */
 export function SourceChip({title, detail, className, ...props}: {title: string; detail: string} & ButtonHTMLAttributes<HTMLButtonElement>) {
   return (
-    <button type="button" className={cn('focus-ring inline-flex h-7 max-w-full items-center gap-1.5 rounded-md border border-border bg-surface px-2 text-xs transition-colors hover:border-primary/40 hover:bg-primary/5', className)} {...props}>
+    <button type="button" className={cn('focus-ring inline-flex h-7 max-w-full items-center gap-1.5 rounded-full bg-fg/5 px-3 text-xs transition-colors hover:bg-primary/12', className)} {...props}>
       <span className="truncate font-medium">{title}</span>
       <span className="min-w-0 max-w-40 shrink truncate text-muted">{detail}</span>
     </button>

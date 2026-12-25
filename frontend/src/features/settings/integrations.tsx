@@ -8,49 +8,49 @@ import {useResource} from '@/lib/use-resource';
 import {Alert} from '@/ui/alert';
 import {Badge} from '@/ui/badge';
 import {Button} from '@/ui/button';
-import {Card, CardHeader} from '@/ui/card';
+import {Tile, TileHeader, TileList, TileRow} from '@/ui/tile';
 
 /** The external applications the organization can connect. Their tools, and Custom APIs, are managed in Tools. */
 export function Integrations() {
   const org = useOrgId();
   const {data, loading, error, reload} = useResource(org, (signal) => getTools(org, signal));
   return (
-    <Card>
-      <CardHeader
+    <Tile>
+      <TileHeader
         title="Integrations"
         info="Connect an application once with its key, then choose its tools in Tools."
         actions={<Link className="text-link text-xs" to="/tools">Open Tools</Link>}
       />
-      {loading && !data ? <p className="p-(--pad) text-xs" role="status">Loading integrations…</p> : null}
+      {loading && !data ? <p className="text-xs" role="status">Loading integrations…</p> : null}
       {error ? (
-        <Alert tone="danger" className="m-(--pad)" action={<Button variant="outline" size="sm" onClick={reload}>Try again</Button>}>{error}</Alert>
+        <Alert tone="danger" action={<Button variant="outline" size="sm" onClick={reload}>Try again</Button>}>{error}</Alert>
       ) : null}
       {data && byCategory().map(([category, apps]) => (
-        <section key={category} aria-label={category} className="border-t border-border first-of-type:border-t-0">
-          <h3 className="px-(--pad) pt-4 pb-1 text-xs font-medium text-muted">{category}</h3>
-          <ul className="divide-y divide-border">
+        <section key={category} aria-label={category} className="mt-4 first-of-type:mt-1">
+          <h3 className="text-xs font-medium text-muted">{category}</h3>
+          <TileList className="mb-0">
             {apps.map((app) => {
               const status = appStatus(data, app);
               const action = status ? 'Manage' : 'Connect';
               return (
-                <li key={app.id} className="flex items-center gap-3.5 px-(--pad) py-3.5">
+                <TileRow key={app.id}>
                   <AppLogo app={app} />
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-medium">
                       {app.name}
                       {status && <Badge dot tone={status.tone}>{status.label}</Badge>}
                     </div>
-                    <p className="mt-0.5 text-xs text-muted">{app.description}</p>
+                    <p className="text-xs text-muted">{app.description}</p>
                   </div>
                   <ConnectDrawer app={app} catalog={data} reload={reload}>
                     <Button variant="outline" size="sm" aria-label={`${action} ${app.name}`}>{action}</Button>
                   </ConnectDrawer>
-                </li>
+                </TileRow>
               );
             })}
-          </ul>
+          </TileList>
         </section>
       ))}
-    </Card>
+    </Tile>
   );
 }

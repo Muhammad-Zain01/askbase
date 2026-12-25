@@ -37,7 +37,7 @@ See the [engineering checklist](PROCESS.md) for code review, testing and verific
    conversations and Qdrant data. Organizations are fully isolated from one another.
 2. **One assistant per organization.** The assistant is settings only: instructions, chat
    model, top-k, source visibility and history retention. It is offered through channels
-   (Web chat, Widget, API, Vapi, Slack, Gmail and Telegram, as many of each as the organization adds), each with its own
+   (Web chat, Widget, API, Vapi, Slack, Gmail, Telegram and WhatsApp, as many of each as the organization adds), each with its own
    name, on/off switch, version and instructions. It does not own knowledge.
 3. **Draft and versions.** Ingestion and experiments happen on the draft. Publishing creates
    an immutable, named version over a new knowledge snapshot. Saving a version as a new version
@@ -73,19 +73,20 @@ See the [engineering checklist](PROCESS.md) for code review, testing and verific
 | Snapshot | An immutable copy of the draft's points and vectors, made by a Publish and numbered by the version it was published as. Versions saved from that version share it. |
 | Channel pin | A channel's `version_pin`: the version it serves, or empty to follow the latest version. PostgreSQL is the only source of truth for what is served. |
 | Assistant | The organization's single answering configuration. |
-| Channel | One way visitors reach the assistant: a row with an id, a kind (Web chat, Widget, API, Vapi, Slack, Gmail, Telegram), a name that is unique in the organization, its own switch, version pin, instructions and settings. An organization can have several of a kind. |
+| Channel | One way visitors reach the assistant: a row with an id, a kind (Web chat, Widget, API, Vapi, Slack, Gmail, Telegram, WhatsApp), a name that is unique in the organization, its own switch, version pin, instructions and settings. An organization can have several of a kind. |
 | Evaluation target | The draft or a specific version that an evaluation run tests. |
 
 ## Workspace interface
 
 - Modal tasks such as setup, editing and evaluation wizards open in a right-side drawer. A question before something is
   removed, disconnected or turned off opens in a small modal in the middle of the screen, also over an open drawer.
-  The header and action buttons stay in view while the body scrolls. Standard drawers fill narrow screens.
+  The header and action buttons stay in view while the body scrolls. A drawer is a rounded
+  panel with a small gap on every side, also on narrow screens.
   Setup pickers use the same icon tiles, labels and descriptions. Mobile navigation opens from the left.
 
 - The sidebar groups workspace tools, evaluations and organization management. It can be
-  collapsed to a narrow strip of icons with tooltips and opens as a drawer on small screens. The header shows the current location.
-  My account and Sign out open from the bottom of the sidebar or navigation drawer.
+  collapsed to a narrow strip of icons with tooltips and opens as a drawer on small screens. A top bar holds the switch for the sidebar
+  and the account menu, with My account and Sign out. The current page has a bold name in the sidebar.
   Every page except Chat fills the main panel with the same gutters, so its edges stay in place between pages.
 - Dashboard is home for every workspace member. The logo, root, successful setup and
   default sign-in lead to `/dashboard`. Preserve authorized deep links including queries
@@ -97,17 +98,20 @@ See the [engineering checklist](PROCESS.md) for code review, testing and verific
   over the window, each outcome by creation day and the latest votes on included exchanges.
   Only `no_answer` is unanswered. Report each enabled channel’s name, kind, id, version and pin status in
   `serving`. Read pins and latest together in one PostgreSQL query. Set `published` when that list has entries. Omit content, keys and identities.
-- Dashboard opens with four separate cards: active conversations, unanswered questions out of all questions (greetings
-  excluded), the share of rated replies marked helpful, and the channels that are on. Unanswered and not helpful counts link to those messages
-  (`/visitors?view=messages&show=unanswered` or `show=down`). Below are daily exchanges with reply status, the five latest
-  conversations with live channels, and usage for owners and admins. Recent conversations come from the existing
-  Conversations list and do not follow the selected period.
-- Show daily values directly on the interactive charts by pointer, touch or keyboard. Keep tables and disclosure rows off the dashboard. The Usage details drawer groups already-loaded attempts by operation, channel, provider, model or UTC date.
+- Each day in `daily` carries its outcomes, its distinct conversations and its votes, all null when the day is unavailable. A conversation
+  that spans two days counts on both, so the daily conversations never add up to the total and are never summed.
+- Dashboard opens with cards for conversations, unanswered questions out of all questions (greetings excluded) and the share of rated
+  replies marked helpful, each with a line of its daily values, from the first day with a value to today, that is dashed for a day that is not over. Owners and admins get a fourth card for spend. Unanswered
+  and not helpful counts link to those messages (`/visitors?view=messages&show=unanswered` or `show=down`), and conversations link to the list. Below are daily exchanges with
+  reply status, the five latest conversations, the channels that are on with their version, and the five busiest operations for owners and admins.
+  Recent conversations come from the existing Conversations list and do not follow the selected period.
+- Show daily values directly on the interactive charts by pointer, touch or keyboard. Keep tables and disclosure rows off the dashboard.
   Distinguish unavailable history, measured zeros and partial days. Show cost coverage separately
   from the completeness of the day. Keep provider amounts, estimates and currencies distinct.
-  When no monetary amounts are available, chart recorded attempts by operation or UTC day. Otherwise list the busiest operations beside the daily spend.
-  Keep the usage card short: spend, attempts and one warning, for missing prices or else uncertain outcomes. The selected day and Usage details show both. Show Reported or Estimated only when the
-  period used it. Free and local counts stay in Usage details, and the meaning of chart marks sits behind the information button.
+- The spend card shows one shortened amount, how many other amounts there are, and one warning: missing prices, or else uncertain outcomes, or else a recording gap. Its exact amounts and
+  attempts show on hover or focus. It opens the Spend panel, which lists every exact amount and warning, charts the daily costs in one currency at a time and groups already-loaded
+  attempts by channel, model, provider or operation. Show Reported or Estimated on a day only when the period used it, and mark estimates `est.`
+  When no monetary amounts are available, the card and the panel count recorded attempts and say that spend is unavailable.
   Distinguish free usage from missing prices. Derive the reply ring solely from retained daily outcomes.
 - Show supported formats and limits before file selection. Accept text PDFs (100 pages maximum),
   Word (`.docx`), Markdown and plain text up to 2 MiB each. Read paragraphs and table text from
@@ -117,6 +121,8 @@ See the [engineering checklist](PROCESS.md) for code review, testing and verific
   button that opens on hover, keyboard focus or tap. Keep actions, current state, validation
   and warnings visible. Keep navigation outside tooltips.
 - Knowledge (`/knowledge`) searches filenames and website URLs locally within the current organization.
+  Each source is one row with its type under its name. A website's page starts with its indexed pages, passages, status
+  and date, followed by the table of its pages.
   Type filters count standalone uploads and websites, excluding scraped pages as separate
   uploads. Switching organizations clears the search and filters and returns from
   `/knowledge/sources/:sourceId` to the new organization's list. Setup and sign-in
@@ -125,7 +131,7 @@ See the [engineering checklist](PROCESS.md) for code review, testing and verific
   shortcuts to Tools and indexing settings. All members can add sources independently of the Draft retrieval switch.
   Changing the switch preserves indexed data and never starts a rebuild.
 - Selecting a website page opens its saved content in a drawer. Readers can expand it
-  to fill the screen and return to the drawer. On narrow screens it opens at full width.
+  to fill the screen and return to the drawer. On narrow screens it already takes the whole width.
 - The login page lives at `/login`. Protected URLs redirect there when sign-in is required.
   Signing in returns the visitor to the requested workspace address, including filters.
   First run uses `/setup` and signed-in organization creation uses `/organizations/new`.
@@ -192,10 +198,10 @@ See the [engineering checklist](PROCESS.md) for code review, testing and verific
   version with `PATCH /{number}` and confirm deletion of a version that is not in use via `DELETE /{number}` when
   another version remains. The Versions table's row menu offers Rename, Save as new version and Delete. One drawer
   serves Publish and Save as new version, with the embedding model and chunking shown read-only when saving, and a
-  Tools section: knowledge is checked by default, each active web capability and each reviewed Custom API
-  operation starts unchecked and shows its method. Saving restores reads and requires a fresh choice for each write. The Versions
+  Tools section: it lists the chosen tools only, knowledge at first. **Add tool** opens a drawer with the other active web
+  capabilities and reviewed operations under each app's logo, each Custom API with its method, and adds several at once. Saving restores reads and requires a fresh choice for each write. The Versions
   table lists each version's tools. A version's name opens `/versions/{number}`, which shows its frozen settings, the
-  channels on it and its tools as checkboxes. A different choice never edits the version: it opens the same drawer and
+  channels on it and its own tools, with the same way to remove one and **Add tool** for the rest. A different choice never edits the version: it opens the same drawer and
   becomes a new version, whose page opens next. The drawer names each write of the source that still needs its
   fresh choice and can move the channels pinned to the source to the new version. If a channel cannot move, the new
   version stays saved and the channel keeps its pin. Members see the page without controls or channels.
@@ -209,8 +215,8 @@ See the [engineering checklist](PROCESS.md) for code review, testing and verific
 
 ## Assistant and delivery
 
-The Channels page replaces the Assistant page. It is a table of the channels the organization has added (Web chat, Widget, API, Vapi, Slack, Gmail, Telegram),
-however many there are of a kind: name, kind, status, the version it serves ("Follows latest · Version 8" or "Pinned · Version 7"),
+The Channels page replaces the Assistant page. It is a table of the channels the organization has added (Web chat, Widget, API, Vapi, Slack, Gmail, Telegram, WhatsApp),
+however many there are of a kind: name with its kind below, status, the version it serves ("Follows latest · Version 8" or "Pinned · Version 7", only the version on narrow screens),
 the date of its most recent retained completed exchange (Last activity), an on/off switch and a row menu (Configure, Change version, Remove). A search box and kind and
 status filters narrow the loaded list without another request; they are kept in the address (`?q=`, `?kind=`, `?status=`), so
 returning from a channel shows the same view. On narrow screens each row stacks. Loading the page sends one channels request and one
@@ -218,17 +224,19 @@ assistant request. A channel serves only while it is on and a version exists, an
 Turning one channel off leaves the others answering.
 
 A channel's name opens its own page, `/channels/{channel_id}`. The heading and settings fill the main panel like every other page.
-It has a section each for status (the switch), version, name
-and instructions, grouped into tabs below the status, including the sections of its kind: Web chat (appearance and hosted link), Widget (appearance, focus on first open, embed code and allowed websites), API (endpoint,
-keys), Vapi (address, keys, messages, daily limit, setup steps), Slack (event URL, credentials, allowed people, connection test), Gmail (account, app password, allowed senders,
-connection test) and Telegram (bot link, allowed people, token, connection test). Owners and admins can rotate secrets with `PUT /channels/{channel_id}/credentials`.
+Cards at the top show the status with its switch, the version with **Change**, the last activity and the setting that matters most for the
+kind: who gets answers, the allowed websites, the keys or the daily limit. A menu holds **Rename** and **Remove channel**. The first tab says how to connect: Share for Web chat
+(hosted link), Install for Widget (embed code and allowed websites), API access (endpoint, keys), and Connection for Vapi (address, keys, setup steps), Slack (event URL, credentials, connection test),
+Gmail (account, app password, connection test), Telegram (bot link, token, connection test) and WhatsApp (number, setup checklist, credentials, connection test).
+Web chat and Widget have an Appearance tab. The last tab has the channel's instructions and what else can be set: messages and daily limit for Vapi, allowed people for Slack and Telegram,
+allowed senders, addresses and sender name for Gmail, and contact, allowed people and daily limit for WhatsApp. Owners and admins can rotate secrets with `PUT /channels/{channel_id}/credentials`.
 For Slack, supply `bot_token` and `signing_secret` for the same app. Check the token with `auth.test`. The next signed
 event verifies the signing secret. For Gmail, supply `app_password` for the existing address. Test both logins
-and keep the mailbox cursor. For Telegram, supply `bot_token` for the same bot; a token of another bot is refused. Store replacements encrypted only after validation and never return them. Each section
+and keep the mailbox cursor. For Telegram, supply `bot_token` for the same bot; a token of another bot is refused. For WhatsApp, supply `access_token` and `app_secret` (Meta) or `auth_token` (Twilio) for the same number; it is linked again. Store replacements encrypted only after validation and never return them. Each section
 that has something to save has its own Save button and keeps its own unsaved edits and errors, so saving one never resets
 another. An id that is not in the organization's channels, including another organization's, shows "Channel not found".
 **Add channel** opens a right-side drawer with a fixed header and actions. Choose a kind, then enter a name (Web chat, Widget, API, Vapi)
-or a name and credentials (Slack, Gmail, Telegram) in the same drawer. Going back or closing clears the form. Channel
+or a name and credentials (Slack, Gmail, Telegram, WhatsApp) in the same drawer. Going back or closing clears the form. Channel
 settings and answer settings save independently, and neither resets the other's pending edits.
 The Answer settings drawer holds the instructions, answer model, passages per search, source
 visibility and visitor history retention, and shows the saved Draft turn. Answer changes apply
@@ -268,7 +276,7 @@ One LangChain `create_agent` loop on LangGraph serves every channel and evaluati
   required true or false has no form, and an unknown name keeps the reply without one. Submitting sends an ordinary
   message with one `Label: value` line per filled field, under the same limits, history and tool checks as a typed one.
   The visitor can type instead, and the form goes away with the next message. A message that fails keeps the entered
-  values. Slack, Gmail, Telegram, the API and workspace chat ask in text only.
+  values. Slack, Gmail, Telegram, WhatsApp, the API and workspace chat ask in text only.
 - Upgrading creates a Widget for every original combined channel, even when only the installation could frame it.
   Copy its switch, instructions, version pin and origins. Keep the original hosted ID and existing history.
   An old embed address resolves only to its migrated widget, independent of whether the original page still exists.
@@ -280,7 +288,7 @@ One LangChain `create_agent` loop on LangGraph serves every channel and evaluati
   Users can add and remove fields, including the last saved address. The backend serves
   the widget with a framing policy that allows its own origin and the saved websites.
   Its launcher uses accessible open and close icons.
-- The assistant's `show_sources` setting controls public citations, inline source markers and the source list under Slack, email and Telegram replies. Internal chat and visitor history retain their sources.
+- The assistant's `show_sources` setting controls public citations, inline source markers and the source list under Slack, email, Telegram and WhatsApp replies. Internal chat and visitor history retain their sources.
 - API keys belong to one API or Vapi channel of one organization, are shown once, and are stored as digests. A key answers only through its own channel (its switch, its version, its instructions) and is never a sign-in for the workspace.
 - Settings → API keys lists every key of the organization for owners and admins: name, channel, creator and last use (recorded at most every five minutes). Creating a key here asks for its channel; the channel's own page shows the same keys.
 - Revoking a key stops it at once and keeps its record with who revoked it and when. History names the key that asked. Removing a channel deletes its keys and their records.
@@ -419,7 +427,7 @@ uses the configured web rate with a separate organization bucket.
 
 Browser chats stream tool lifecycle events while the answer is prepared. Only the validated final answer is displayed. Stop cancels pending work. The key-based response API still returns a single JSON object.
 
-Admins and owners manage web service keys under Settings → Integrations. Connect and test are separate from enabling a tool. Firecrawl and Context.dev each offer six web tools, and Context.dev also looks up companies. An app shows only the tools it offers, and assigning it another is refused. A connection test can try any of them. Page reading verifies a connection for activation. Other tests check for usable results within saved limits. A failed test leaves existing assignments intact. Changing the test input clears feedback. Tools lists Built-in, External tools (every connected app), Python when registered, and Custom. A connected app is one row with its status and how many of its tools are on, and opens its page, where each tool has its own switch. The other tools are switched in the list. A search box filters the list and finds an app by the tools on its page; an app's page with more than one tool has its own. An app that is not connected is not listed there. The Add tool drawer lists every app under External tools with its status, then Custom API. A connected app opens its page. An app that is not connected is connected in the same drawer, and Custom API opens its form there. Back discards the form and returns focus to the choice. Each tool has its own page, opened from an app's row or from the row menu's Configure: `/tools/knowledge-retrieval`, `/tools/apps/:app` and `/tools/custom-api/:id`. The former `/tools/web-search` address redirects. An unknown address, or another organization's connection, is not found. An app's page has its tools with their request limits, a manual test and the model instructions, and opens the same connection drawer. Settings → Integrations lists external apps only, grouped by category, each with its logo, a one-line description and a status once connected. Connect and Manage open a drawer there for the key, allowed websites, the test and disconnecting. Custom APIs are listed in Tools only. Each web capability is served by one app at a time. Turning it on in another app moves only that capability, and the switch says which app it replaces. The other capabilities keep the app they have, so two admins can change different ones at once. Each app keeps its own request limits and remembers the tools it served last. Only verified connections can be activated. Turning off page reading asks first, because single-page imports use it too. The server builds the prompt and callable tools from the saved settings on every message, including follow-ups. Turning tools off keeps the connection. Draft chat can use every web tool that is on. No switch pauses them together. Admins can set workspace and visitor visibility independently in Activity settings. Public activity is hidden by default. If enabled it contains generic labels and status only. Workspace activity defaults on. Removing a key immediately removes its selection.
+Admins and owners manage web service keys under Settings → Integrations. Connect and test are separate from enabling a tool. Firecrawl and Context.dev each offer six web tools, and Context.dev also looks up companies. An app shows only the tools it offers, and assigning it another is refused. A connection test can try any of them. Page reading verifies a connection for activation. Other tests check for usable results within saved limits. A failed test leaves existing assignments intact. Changing the test input clears feedback. Tools shows one card for knowledge retrieval, each connected app, each Python tool and each Custom API operation. An app's card shows how many of its tools are on, or a badge when it needs attention, and opens its page, where each tool has its own switch. The other tools are switched on their card. With ten or more, a search box filters the cards and finds an app by the tools on its page; an app's page has its own from ten tools. An app that is not connected is not listed there. The Add tool drawer lists every app under External tools with its status, then Custom API. A connected app opens its page. An app that is not connected is connected in the same drawer, and Custom API opens its form there. Back discards the form and returns focus to the choice. Each tool has its own page, opened from its card: `/tools/knowledge-retrieval`, `/tools/apps/:app` and `/tools/custom-api/:id`. The former `/tools/web-search` address redirects. An unknown address, or another organization's connection, is not found. An app's page has its tools with their request limits, a manual test and the model instructions, and opens the same connection drawer. Settings → Integrations lists external apps only, grouped by category, each with its logo, a one-line description and a status once connected. Connect and Manage open a drawer there for the key, allowed websites, the test and disconnecting. Custom APIs are listed in Tools only. Each web capability is served by one app at a time. Turning it on in another app moves only that capability, and the switch says which app it replaces. The other capabilities keep the app they have, so two admins can change different ones at once. Each app keeps its own request limits and remembers the tools it served last. Only verified connections can be activated. Turning off page reading asks first, because single-page imports use it too. The server builds the prompt and callable tools from the saved settings on every message, including follow-ups. Turning tools off keeps the connection. Draft chat can use every web tool that is on. No switch pauses them together. Admins can set workspace and visitor visibility independently in Activity settings. Public activity is hidden by default. If enabled it contains generic labels and status only. Workspace activity defaults on. Removing a key immediately removes its selection.
 
 Draft chat offers optional web search, news search, page reads, site maps, crawls and research through Firecrawl or Context.dev. The agent can start with any enabled tool without a preliminary knowledge search. Topic searches use terms from the current message. Site tools require a user-supplied HTTPS URL. Page reads can also open results supplied to the model in this turn or the most recent web results in saved draft history for that conversation. Company lookup sends one website domain that the user wrote in the current message, never one taken from an email address, a result or history. It returns the company's description, industry, size, city and links, and leaves out its email address, phone number and street. With Allowed websites on, the domain must be listed. Without a domain the assistant asks for it. Only the page reader can also serve single-page ingestion. A version can freeze web capabilities and reviewed Custom API operations when it is published or saved; its published answers then use those tools, and no others. Evaluations never call web or Custom API tools, whatever the version froze.
 
@@ -454,7 +462,7 @@ else to describe. An organization connects it once, from Settings → Integratio
   can ask for one delete. The OpenAI-compatible routes have no card, so they never get these tools.
 - **New tools.** When a release adds tools to an app, its page says so. **Test connection** lists them, switched off. Saved
   tools, their switches and versions stay as they were.
-- **Who can use them.** Signed-in members only, in Draft chat and on a version. Visitors, API keys, Slack, Gmail and Telegram
+- **Who can use them.** Signed-in members only, in Draft chat and on a version. Visitors, API keys, Slack, Gmail, Telegram and WhatsApp
   never get them, even from a version that includes them. The one exception is **Create a person**: a channel's visitors get
   it when the version that channel serves includes it. To keep it off a channel, serve a version without it. Web chat
   and Widget can show its form. A refused request never says whether a person already exists.
@@ -491,9 +499,9 @@ through one API key.
 
 ## Channels
 
-Status: the Channels page, the Web chat, Widget, API, Vapi, Slack, Gmail and Telegram channels, their per-channel switches and
-the delivery pipeline are built (see Assistant and delivery, Delivery pipeline, Slack, Gmail, Telegram and Vapi below).
-Slack, Gmail and Telegram are the only push channels; every other channel in the priority list is direction only. The
+Status: the Channels page, the Web chat, Widget, API, Vapi, Slack, Gmail, Telegram and WhatsApp channels, their per-channel switches and
+the delivery pipeline are built (see Assistant and delivery, Delivery pipeline, Slack, Gmail, Telegram, WhatsApp and Vapi below).
+Slack, Gmail, Telegram and WhatsApp are the only push channels; every other channel in the priority list is direction only. The
 hard rules in `AGENTS.md` apply to all of them. A channel is a delivery door for the one
 assistant. It is not a second agent.
 
@@ -504,8 +512,9 @@ adds a channel layer on top of the existing visitor pipeline.
 The page lists the channels an organization has added, as many of a kind as it needs, each with
 its own name (unique in the organization, up to 80 characters). New organizations start with Web
 chat and API, both off. **Add channel** adds one of any kind: Web chat, Widget, API and Vapi are added with a name
-(`POST /channels` with `{kind, name}`, off with default settings); Slack, Gmail and Telegram are added by
-connecting them with a name and their credentials (`POST /channels/slack`, `POST /channels/gmail`, `POST /channels/telegram`).
+(`POST /channels` with `{kind, name}`, off with default settings); Slack, Gmail, Telegram and WhatsApp are added by
+connecting them with a name and their credentials (`POST /channels/slack`, `POST /channels/gmail`, `POST /channels/telegram`,
+`POST /channels/whatsapp`).
 A channel is changed, tested and removed by its id (`PATCH`, `POST …/test`, `DELETE
 /channels/{channel_id}`). **Remove channel** deletes the row with its settings and credentials after
 a confirmation, and removing an API or Vapi channel also revokes its keys. A removed channel stops
@@ -525,7 +534,7 @@ Needs attention.
   questions. There is no channel-specific evaluation.
 - **One assistant, many connections.** An organization can connect several channels to its
   single assistant, including several of one kind (two Slack workspaces, two mailboxes). A Gmail
-  address or a Telegram bot can be connected to one channel of an organization only.
+  address, a Telegram bot or a WhatsApp number can be connected to one channel of an organization only.
 - **Asynchronous by default.** Webhooks acknowledge quickly. The worker generates and sends
   the reply with at-most-once delivery per inbound message.
 - **Conversation identity per channel.** An email thread, Slack thread, chat ID or phone
@@ -556,9 +565,11 @@ without an adapter cannot deliver.
   channel). Otherwise it inserts one `channel_deliveries` row. The provider's event id is unique per
   organization and channel, so a retry or a concurrent copy inserts nothing, and the same event id
   on two channels is two deliveries.
-- The worker consumes the `channels` queue under its own per-organization lock, never the shared
-  `background` lock. It claims the row with a conditional update that also requires its channel to
-  exist and be on, answers through
+- The worker consumes the `channels` queue without the shared `background` lock, so an ingestion never delays a reply.
+  Several people are answered at once, up to half of `WORKER_CONCURRENCY` per organization. `DeliveryRepository.claim`
+  decides under the organization's row lock: it takes the oldest queued message of the conversation, only while that
+  conversation has no answer running, the organization is under its share and the channel exists and is on. Otherwise the task is
+  tried again in two seconds. So one conversation is always answered in order. The worker answers through
   `VisitorService.answer` (so the exchange records its channel and sender), moves the row to
   `sending`, calls the adapter and marks it `sent`. A message in a known thread continues from
   that thread's latest exchange. The channel is checked again before the reply is sent.
@@ -697,6 +708,38 @@ goes through `tools/outbound.py`, and errors name only the cause.
 - **Test connection** reports the bot's username. A rejected token, another program reading the same bot, or an unreachable
   server records `state.last_error` and the row shows Needs attention until a later check or test succeeds.
 
+### WhatsApp
+
+A WhatsApp channel answers private messages to one business number, through Meta's Cloud API or through Twilio
+(`config.provider`). `channels/whatsapp.py` picks one of the two adapters by the stored credentials, and nothing else knows
+there are two. Both push to `POST /api/v1/channels/{channel_id}/webhook`, so `ASKBASE_PUBLIC_URL` must be a public HTTPS address.
+
+- **Connecting** (`POST /channels/whatsapp`, admins only). Meta needs the phone number ID, the WhatsApp Business account ID, a
+  permanent access token and the app secret. Twilio needs the account SID, the auth token and the number. The keys are checked,
+  the channel is saved off, and then the provider is told the channel's address. If that fails, the channel stays and says what
+  is left to do. A number that sends its messages elsewhere is taken over only after a person confirms it
+  (`PUT /channels/{channel_id}/webhook`). Twilio's sandbox is not listed as a sender, so its address is pasted by hand.
+- **Contact.** Connecting requires a way to reach a person: an email, a phone number or an HTTPS page, never the connected
+  number. The prompt gives it when someone asks for a person or cannot be helped. WhatsApp's rules ask for this.
+- **PIN.** `POST /channels/{channel_id}/registration` registers a Meta number with a 6-digit PIN that is passed on once and
+  kept nowhere.
+- **Webhook.** Meta's `X-Hub-Signature-256` covers the raw body and Twilio's `X-Twilio-Signature` covers the channel's public
+  address and the form fields. Both are checked before anything is stored or queued. A bad signature is a 401. A body over
+  3 MiB is a 413. `GET` on the same address answers Meta's handshake with the channel's own verify token, and every refusal is the same empty 403.
+- **Setup state.** `webhook_state` is `waiting`, `verified`, `refused` (signed with another secret), `receiving` or `moved` (the installation has a
+  new address). A refused signature is noted only before the first good message.
+- **Messages.** Text, and marks for what cannot be opened: `[voice message]`, `[image] caption`, `[video] caption`,
+  `[document] caption`. The model asks the person to type. Groups, stickers, reactions, files without a caption and messages from
+  Meta older than an hour are ignored. A person is Meta's user id, or the number when there is none, so a new number keeps the
+  conversation. Numbers are compared without the extra digit that Brazil and Mexico sometimes add. A profile name is never read.
+- **Replies** are split at 4,000 characters (Meta) or 1,500 (Twilio) and sent in order. A part that fails ends the reply, and nothing is sent twice.
+  Meta marks the message as read and shows typing.
+- **Not delivered.** Providers accept a reply first and report a failure later. The ids of sent parts are kept in
+  `channel_deliveries.message_ids`, and a later failure shows **Delivery problem** in Conversations. Only owners and admins read the reason.
+  A problem of the whole account, such as a missing payment method, marks the channel Needs attention until a reply is delivered.
+- **Limits.** 1,000 answers in 24 hours per channel by default (editable, blank for none) and 100 for one person.
+- **Not built.** AskBase never writes first, so there are no message templates. Voice messages are not transcribed, and a team cannot take over a chat inside AskBase.
+
 ### Vapi
 
 Vapi runs a phone call: it listens, speaks and keeps the line. AskBase is its Custom LLM and answers one turn at a time at
@@ -727,7 +770,7 @@ Priority reflects business value against build and approval effort.
 | 1 | Telegram (built) | Messaging | Simplest bot API, no business approval. Private chats only; groups come later. |
 | 1 | Slack (built) | Team chat | Internal helpdesk, IT, HR and sales enablement. Common first business use. |
 | 2 | Email (Gmail built) | Business | Highest business value: support and sales inboxes. Gmail replies automatically to allowed, authenticated senders, with loop protection. Other mail hosts and draft-and-approve come later. |
-| 3 | WhatsApp | Business | Where many customers are, but needs Meta business verification, message templates and the 24-hour reply window. Use the Meta Cloud API or a provider such as Twilio. |
+| 3 | WhatsApp (built) | Business | Where many customers are. Answers private messages through Meta or Twilio. Writing first would need message templates and is not built. |
 | 3 | Microsoft Teams | Team chat | Required by many enterprises. Heavier app registration. |
 | 4 | Discord | Community | Cheap once the adapter exists. Good for communities and developer support. |
 | 4 | SMS | Messaging | Provider-dependent and costly per message. Plain text only. |
@@ -944,7 +987,7 @@ history retention to every exchange.
   | Role | May |
   | --- | --- |
   | member | Use the workspace: add documents and websites, chat, read versions and history, promote visitor questions, run evaluations, see the team. |
-  | admin | Also publish versions, pin channels to versions, change settings, the assistant and evaluation defaults, manage API keys, rename the organization, and add, change and remove members and admins. |
+  | admin | Also publish versions, pin channels to versions, change settings, the assistant and the evaluation configuration, manage API keys, rename the organization, and add, change and remove members and admins. |
   | owner | Also change or remove owners. |
 
   The creator is the founding owner and cannot leave, be removed, or change roles. Other members can leave.

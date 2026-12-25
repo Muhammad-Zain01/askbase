@@ -7,7 +7,7 @@ const theme = (color: Parameters<typeof chatTheme>[0]) => chatTheme(color) as Re
 describe('the visitor accent', () => {
   it('leaves every preset as it is, with white text', () => {
     for (const [name, hex] of Object.entries(CHAT_COLORS)) {
-      expect(theme(name as keyof typeof CHAT_COLORS)).toEqual({'--primary': hex, '--primary-text': '#ffffff', '--primary-ink': hex, '--accent': hex});
+      expect(theme(name as keyof typeof CHAT_COLORS)).toEqual({'--primary': hex, '--primary-text': '#ffffff', '--primary-ink': hex, '--accent': hex, '--lit': hex, '--shade': hex});
     }
   });
 

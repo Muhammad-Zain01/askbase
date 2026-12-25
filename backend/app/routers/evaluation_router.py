@@ -93,17 +93,6 @@ def results(org_id: OrgId, run_id: str, controller: EvaluationControllerDep, lim
     return controller.results(org_id, run_id, limit, offset)
 
 
-@router.get("/jobs")
-def jobs(org_id: OrgId, controller: EvaluationControllerDep, limit: Limit = 100, offset: Offset = 0):
-    return controller.jobs(org_id, limit, offset)
-
-
-@router.get("/jobs/overview")
-def job_overview(org_id: OrgId, controller: EvaluationControllerDep, history_limit: Limit = 100):
-    """All queued and running jobs, plus recent finished jobs."""
-    return controller.job_overview(org_id, history_limit)
-
-
 @router.get("/jobs/{job_id}")
 def job(org_id: OrgId, job_id: str, controller: EvaluationControllerDep):
     return controller.job(org_id, job_id)

@@ -7,7 +7,7 @@ const summary = {
   up: 0, down: 0, published: false, serving: [],
   daily: Array.from({length: 7}, (_, i) => ({
     day: '2026-12-' + (10 + i), coverage: i === 6 ? 'partial' : 'full',
-    answered: Number(i === 6), conversation: 0, no_answer: 0,
+    answered: Number(i === 6), conversation: 0, no_answer: 0, conversations: Number(i === 6), up: 0, down: 0,
   })),
 };
 
@@ -33,6 +33,7 @@ it.each([
   {version: 1, pinned: false},
   {computed_at: 'bad'}, {active_conversations: 2}, {completed: 2}, {private_text: 'marker'},
   {daily: summary.daily.map(row => ({...row, coverage: 'unavailable'}))},
+  {daily: summary.daily.map(row => ({...row, conversations: 2}))}, {daily: summary.daily.map(row => ({...row, conversations: 0}))}, {daily: summary.daily.map(row => ({...row, up: 1}))},
 ])('rejects incomplete or inconsistent summaries %#', async (overrides) => {
   vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json({...summary, ...overrides}));
   await expect(getDashboard('a', 7)).rejects.toThrow(/does not understand/);

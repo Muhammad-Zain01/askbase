@@ -3,9 +3,9 @@ import {cn} from '@/lib/cn';
 import {InfoTip} from '@/ui/info-tip';
 
 /**
- * One line of a settings card: the name and a short description on the left (about a third), the control on the right.
+ * One line of a settings tile: the name and a short description on the left (about a third), the control on the right.
  * It takes the same props as <Field>, so the control gets its id and the linked help or error text. Stack rows inside a
- * card with `divide-y divide-border`.
+ * tile with `divide-y divide-border`.
  */
 export function SettingsRow({label, hint, info, error, optional, className, children}: {
   label: string;
@@ -21,9 +21,9 @@ export function SettingsRow({label, hint, info, error, optional, className, chil
   const errorId = `${id}-error`;
   const describedBy = [hint ? hintId : null, error ? errorId : null].filter(Boolean).join(' ') || undefined;
   return (
-    <div className={cn('grid gap-x-8 gap-y-2 px-(--pad) py-3 md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]', className)}>
+    <div className={cn('grid gap-x-8 gap-y-2 py-4 first:pt-1 last:pb-0 md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]', className)}>
       <div className="min-w-0">
-        <div className="flex items-center gap-1 text-sm font-medium">
+        <div className={cn('flex items-center gap-1 text-sm font-medium', !hint && 'md:min-h-9')}>
           <label htmlFor={id}>{label}</label>
           {optional ? <span className="text-xs font-normal text-muted">Optional</span> : null}
           {info ? <InfoTip label={label}>{info}</InfoTip> : null}

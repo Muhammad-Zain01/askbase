@@ -10,7 +10,7 @@ export interface TabItem<T extends string> {
 
 const tabId = (id: string, value: string) => `${id}-tab-${value}`;
 
-/** Underlined tabs that show one part of a page at a time. Arrow keys move between them. */
+/** Pills on the grey panel that show one part of a page at a time. Arrow keys move between them. */
 export function Tabs<T extends string>({id, value, onValueChange, items, className, 'aria-label': ariaLabel}: {id: string; className?: string; value: T; onValueChange: (value: T) => void; items: TabItem<T>[]; 'aria-label': string}) {
   const index = items.findIndex((item) => item.value === value);
   const list = useRef<HTMLDivElement>(null);
@@ -35,7 +35,7 @@ export function Tabs<T extends string>({id, value, onValueChange, items, classNa
       ref={list}
       role="tablist"
       aria-label={ariaLabel}
-      className={cn('flex gap-5 overflow-x-auto overflow-y-hidden shadow-[inset_0_-1px_0_var(--border)]', className)}
+      className={cn('flex gap-1 overflow-x-auto [scrollbar-width:none]', className)}
       onKeyDown={(event) => {
         const move = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
         if (!move) return;
@@ -56,10 +56,10 @@ export function Tabs<T extends string>({id, value, onValueChange, items, classNa
             aria-selected={active}
             tabIndex={active ? 0 : -1}
             onClick={() => onValueChange(item.value)}
-            className={cn('focus-ring flex h-10 shrink-0 items-center gap-2 border-b-2 px-0.5 text-sm font-medium transition-colors', active ? 'border-primary text-primary' : 'border-transparent text-muted hover:text-fg')}
+            className={cn('flex h-9 shrink-0 items-center gap-2 rounded-full px-3.5 text-sm font-medium outline-none transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary/55', active ? 'bg-surface text-primary' : 'text-muted hover:text-fg')}
           >
             {item.label}
-            {item.count !== undefined ? <span className="rounded-full bg-fg/7 px-1.5 text-2xs leading-5 tabular-nums text-muted">{item.count}</span> : null}
+            {item.count !== undefined ? <span className="rounded-full bg-primary/8 px-1.5 text-2xs leading-5 tabular-nums text-muted">{item.count}</span> : null}
           </button>
         );
       })}
@@ -69,7 +69,7 @@ export function Tabs<T extends string>({id, value, onValueChange, items, classNa
 
 export function TabPanel({id, value, children}: {id: string; value: string; children: ReactNode}) {
   return (
-    <div role="tabpanel" aria-labelledby={tabId(id, value)} className="space-y-6">
+    <div role="tabpanel" aria-labelledby={tabId(id, value)} className="space-y-3.5 md:space-y-5">
       {children}
     </div>
   );

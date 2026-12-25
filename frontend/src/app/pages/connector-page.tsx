@@ -42,7 +42,7 @@ export function ConnectorPage({kind}: {kind: Connector['kind']}) {
                 </>
               )}
             </SettingsTabs>
-            <p className="text-xs text-muted">Switch operations on for Draft chat here or in <Link to="/tools" className="text-link">Tools</Link>. A version uses an operation only if you choose it when you publish or save it.</p>
+            <p className="px-1 text-xs text-muted">Switch operations on for Draft chat here or in <Link to="/tools" className="text-link">Tools</Link>. A version uses an operation only if you choose it when you publish or save it.</p>
           </>
         );
       }}

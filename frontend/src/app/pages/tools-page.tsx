@@ -4,13 +4,14 @@ import {Link} from 'react-router';
 import {useOrgId} from '@/features/organizations/organization-context';
 import {ToolDrawer} from '@/features/tools/tool-drawer';
 import {ToolGroups} from '@/features/tools/tool-groups';
-import {ToolSearch} from '@/features/tools/tool-search';
 import {useToolAction} from '@/features/tools/use-tool-action';
+import {toolCount} from '@/features/tools/web-tools';
 import {getTools, updateTools, switchTool} from '@/lib/api/tools';
 import {useResource} from '@/lib/use-resource';
 import {Checkbox} from '@/ui/checkbox';
 import {Alert} from '@/ui/alert';
 import {Button} from '@/ui/button';
+import {SearchInput} from '@/ui/search-input';
 import {Sheet, SheetClose, SheetContent, SheetTrigger} from '@/ui/sheet';
 import {Skeleton} from '@/ui/skeleton';
 import {toast} from '@/ui/toast';
@@ -37,7 +38,7 @@ export function ToolsPage() {
     <ScrollPage>
       <PageHeader
         title="Tools"
-        info="Choose what draft chat can use. Open an app to switch its tools. A version uses the tools chosen when it was published; evaluations read the knowledge only."
+        info="Choose what draft chat can use. Open an app to switch its own tools. A version uses the tools chosen when it was published; evaluations read the knowledge only."
         actions={
           data && (
             <>
@@ -112,11 +113,11 @@ export function ToolsPage() {
           {error} {data && 'Last known settings are shown. Refresh before making changes.'}
         </Alert>
       )}
-      {loading && <Skeleton role="status" aria-label="Loading tools" className="h-28 rounded-lg" />}
+      {loading && <Skeleton role="status" aria-label="Loading tools" className="h-28 rounded-xl" />}
       {!activity && failure && <Alert tone="danger" title="Changes were not saved">{failure}</Alert>}
       {data && (
         <>
-          <div className="sm:w-72"><ToolSearch value={query} onChange={setQuery} /></div>
+          {toolCount(data) > 9 && <SearchInput label="Search tools" className="sm:w-64" value={query} onChange={setQuery} />}
           <ToolGroups reload={reload} catalog={data} query={query} busy={blocked}
             onToggle={(name, enabled, item) => void run(() => switchTool(org, name, enabled, item))} />
         </>

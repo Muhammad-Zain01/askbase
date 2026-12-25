@@ -61,9 +61,6 @@ class EvaluationService(BackgroundJobs):
     def results(self, org_id, run_id, limit, offset):
         return self.repository.results(org_id, run_id, limit, offset)
 
-    def jobs(self, org_id, limit, offset):
-        return self.repository.list(Job, org_id, limit=limit, offset=offset)
-
     def job_overview(self, org_id, history_limit):
         return self.repository.job_overview(org_id, history_limit)
 

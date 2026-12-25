@@ -118,7 +118,7 @@ export function AppearanceSection({channel, onChanged}: {channel: BrowserChannel
       </Field>
       <HeaderLinks hidden={header === 'hidden'} links={links} onChange={next => edit({links: next})} />
       {widget && (
-        <div className="space-y-4 border-t border-border pt-4">
+        <div className="space-y-4 rounded-xl bg-background p-4">
           <div className="grid items-end gap-4 sm:grid-cols-2">
             <Field label="Button position">
               {props => <Select {...props} value={side} onValueChange={value => edit({side: value as Draft['side']})}

@@ -1,5 +1,5 @@
 import {afterEach, describe, expect, it, vi} from 'vitest';
-import {getDataset, getIndexInfo, generateDataset, listCases, ResultSchema, saveCase, startRun} from './evaluations';
+import {getDataset, getIndexInfo, generateDataset, ResultSchema, saveCase, startRun} from './evaluations';
 
 const ORG = 'org-1';
 const BASE = '/api/v1/orgs/org-1';
@@ -60,8 +60,8 @@ describe('evaluation API contracts', () => {
   });
 
   it('rejects an unknown case type instead of showing it as a document question', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify([{id: 'c', dataset_id: 'ds', question: 'Q', reference_answer: 'A', evidence: [], kind: 'trivia', review_status: 'approved'}]))));
-    await expect(listCases(ORG, 'ds')).rejects.toThrow(/does not understand/);
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({id: 'c', dataset_id: 'ds', question: 'Q', reference_answer: 'A', evidence: [], kind: 'trivia', review_status: 'approved'}))));
+    await expect(saveCase(ORG, {id: 'c', dataset_id: 'ds', question: 'Q', reference_answer: 'A', evidence: [], kind: 'answer', review_status: 'approved'})).rejects.toThrow(/does not understand/);
   });
 
   it('sends a case back for editing without its ids', async () => {

@@ -28,24 +28,24 @@ function render(number: string) {
 
 beforeEach(() => Object.assign(state, {admin: true, versions: [version(2, {name: 'Leads', tools}), version(1)], channels: [], refreshing: false, requested: []}));
 
-it('shows what the version froze, the channels on it and its tools ticked', () => {
+it('shows what the version froze, the channels on it and only its own tools', () => {
   state.channels = [channel({name: 'Shop', version: 2}), channel({name: 'Billing', version: 1})];
   const html = render('2');
   expect(html).toContain('Leads</h1>');
   expect(html).toContain('Latest');
   expect(html).toContain('Shop</a>');
   expect(html).not.toContain('Billing');
-  expect(html).toContain('Create Lead: request');
-  expect(html.match(/role="checkbox" aria-checked="true"/g)).toHaveLength(2);
+  expect([...html.matchAll(/aria-label="Remove ([^"]+)"/g)].map((match) => match[1])).toEqual(['Knowledge', 'Create Lead']);
+  expect(html).toContain('Add tool');
   // Nothing to save until a tool changes.
-  expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Save as new version/);
+  expect(html).not.toContain('Save as new version');
 });
 
 it('lets members read a version without its controls or any admin request', () => {
   state.admin = false;
   const html = render('2');
   expect(html).toContain('Create Lead: POST request');
-  for (const hidden of ['role="checkbox"', 'Save as new version', 'Rename', 'Used by']) expect(html).not.toContain(hidden);
+  for (const hidden of ['Add tool', 'Remove ', 'Save as new version', 'Rename', 'Used by']) expect(html).not.toContain(hidden);
   expect(state.requested).toEqual([null]);
 });
 

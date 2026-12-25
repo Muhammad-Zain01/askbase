@@ -1,5 +1,5 @@
 import {useState} from 'react';
-import {ListTodo, LoaderCircle, RotateCw, SearchX} from 'lucide-react';
+import {ChartNoAxesColumn, FileText, Globe, ListTodo, LoaderCircle, RefreshCw, RotateCw, SearchX, Sparkles, type LucideIcon} from 'lucide-react';
 import {Link} from 'react-router';
 import {isJobActive} from '@/features/evaluations/jobs';
 import {filterJobs, type JobKindFilter, type JobStatusFilter} from '@/features/jobs/job-filter';
@@ -11,12 +11,14 @@ import {Alert} from '@/ui/alert';
 import {Badge, type BadgeTone} from '@/ui/badge';
 import {Button} from '@/ui/button';
 import {buttonVariants} from '@/ui/button-variants';
-import {Card, CardHeader} from '@/ui/card';
 import {EmptyState} from '@/ui/empty-state';
 import {Progress} from '@/ui/progress';
 import {Select} from '@/ui/select';
+import {RoundIcon} from '@/ui/round-icon';
+import {Segmented} from '@/ui/segmented';
 import {Skeleton} from '@/ui/skeleton';
 import {Table, TableBody, TableCell, TableHead, TableHeaderCell, TableRow} from '@/ui/table';
+import {Tile, TileTable, TileToolbar} from '@/ui/tile';
 import {toast} from '@/ui/toast';
 import {Tooltip} from '@/ui/tooltip';
 import {PageHeader} from '../shell/page-header';
@@ -37,6 +39,15 @@ const LABEL: Record<BackgroundJob['kind'], string> = {
   ingest_website: 'Website ingestion',
   discover_website: 'Website discovery',
   reindex_draft: 'Index documents again',
+};
+
+const ICON: Record<BackgroundJob['kind'], LucideIcon> = {
+  generate: Sparkles,
+  evaluate: ChartNoAxesColumn,
+  ingest_file: FileText,
+  ingest_website: Globe,
+  discover_website: Globe,
+  reindex_draft: RefreshCw,
 };
 
 const STAGE = {fetching: 'Fetching pages', extracting: 'Extracting and chunking', embedding: 'Generating embeddings', indexing: 'Indexing passages'};
@@ -92,14 +103,14 @@ function jobLink(job: BackgroundJob) {
   return `/evaluations/questions${query}`;
 }
 
-const STATUS_OPTIONS = [
+const STATUS_OPTIONS: {value: JobStatusFilter; label: string}[] = [
   {value: 'all', label: 'All'},
   {value: 'active', label: 'Active'},
   {value: 'failed', label: 'Failed'},
   {value: 'completed', label: 'Completed'},
 ];
 const KIND_OPTIONS = [
-  {value: 'all', label: 'All'},
+  {value: 'all', label: 'All types'},
   {value: 'ingestion', label: 'Ingestion'},
   {value: 'evaluation', label: 'Evaluation'},
 ];
@@ -142,26 +153,23 @@ export function JobsPage() {
           {jobs.error}
         </Alert>
       ) : null}
-      {jobs.loading ? <Skeleton className="h-36" role="status" aria-label="Loading jobs" /> : null}
+      {jobs.loading ? <Skeleton className="h-36 rounded-xl" role="status" aria-label="Loading jobs" /> : null}
       {!jobs.loading && !jobs.error && list.length === 0 ? (
-        <Card>
+        <Tile>
           <EmptyState icon={<ListTodo aria-hidden />} title="No jobs yet" description="Add a source, generate questions, or run an evaluation to see its status here.">
             <Link to="/knowledge" className={buttonVariants({variant: 'outline', size: 'sm'})}>Go to Knowledge</Link>
           </EmptyState>
-        </Card>
+        </Tile>
       ) : null}
       {list.length > 0 ? (
-        <Card className="overflow-hidden">
-          <CardHeader
-            actions={<span role="status" className="text-xs tabular-nums text-muted">{shown.length === list.length ? pluralize(list.length, 'job') : `${shown.length} of ${pluralize(list.length, 'job')}`}</span>}
-          >
-            <div className="flex flex-wrap items-center gap-2">
-              <Select aria-label="Filter by status" prefix="Status:" value={status} onValueChange={(value) => setStatus(value as JobStatusFilter)} options={STATUS_OPTIONS} className="h-8 w-40 text-xs" />
-              <Select aria-label="Filter by type" prefix="Type:" value={kind} onValueChange={(value) => setKind(value as JobKindFilter)} options={KIND_OPTIONS} className="h-8 w-40 text-xs" />
-            </div>
-          </CardHeader>
+        <Tile>
+          <TileToolbar>
+            <Segmented<JobStatusFilter> size="sm" aria-label="Filter by status" value={status} onValueChange={setStatus} options={STATUS_OPTIONS} />
+            <Select pill aria-label="Filter by type" className="sm:ml-auto" value={kind} onValueChange={(value) => setKind(value as JobKindFilter)} options={KIND_OPTIONS} />
+            <span role="status" className="sr-only">{shown.length === list.length ? pluralize(list.length, 'job') : `${shown.length} of ${pluralize(list.length, 'job')}`}</span>
+          </TileToolbar>
           {shown.length ? (
-            <Table stack aria-label="Background jobs">
+            <TileTable><Table stack aria-label="Background jobs">
               <TableHead>
                 <TableRow>
                   <TableHeaderCell scope="col" className="w-full">Job</TableHeaderCell>
@@ -177,18 +185,24 @@ export function JobsPage() {
                   const link = jobLink(job);
                   const target = isEvaluationJob(job) ? job.document_name : job.title;
                   const duration = formatDuration(job.created_at, job.finished_at ?? null);
+                  const Icon = ICON[job.kind];
                   const failure = job.status === 'failed' ? (job.error ?? 'The job failed.') : null;
                   return (
                     <TableRow key={job.id}>
                       <TableCell className="min-w-52 max-w-0">
-                        {link ? <Link to={link} className="focus-ring rounded-sm font-medium hover:underline">{LABEL[job.kind]}</Link> :
+                        <div className="flex min-w-0 items-center gap-3">
+                        <RoundIcon><Icon /></RoundIcon>
+                        <div className="min-w-0">
+                        {link ? <Link to={link} className="focus-ring rounded-sm font-medium hover:text-primary">{LABEL[job.kind]}</Link> :
                           <span className="font-medium">{LABEL[job.kind]}</span>}
-                        {target ? <p className="truncate font-mono text-2xs text-muted" title={target}>{target}</p> : null}
+                        {target ? <p className="truncate text-2xs text-muted" title={target}>{target}</p> : null}
                         {failure ? (
                           <Tooltip label={<span className="block max-w-80 whitespace-normal wrap-anywhere">{failure}</span>}>
                             <p tabIndex={0} className="focus-ring truncate rounded-sm text-xs text-danger">{failure}</p>
                           </Tooltip>
                         ) : null}
+                        </div>
+                        </div>
                       </TableCell>
                       <TableCell data-label="Status"><Badge dot tone={STATUS[job.status].tone}>{STATUS[job.status].label}</Badge></TableCell>
                       <TableCell data-label="Progress"><JobProgress job={job} /></TableCell>
@@ -205,16 +219,16 @@ export function JobsPage() {
                   );
                 })}
               </TableBody>
-            </Table>
+            </Table></TileTable>
           ) : (
             <EmptyState icon={<SearchX aria-hidden />} title="No matching jobs" description="Try another status or type.">
               <Button variant="outline" size="sm" onClick={() => { setStatus('all'); setKind('all'); }}>Clear filters</Button>
             </EmptyState>
           )}
-        </Card>
+        </Tile>
       ) : null}
       {list.filter((job) => !isJobActive(job)).length >= JOB_HISTORY_LIMIT ? (
-        <p className="text-xs text-muted">Showing the {JOB_HISTORY_LIMIT} most recent completed or failed jobs.</p>
+        <p className="px-1 text-xs text-muted">Showing the {JOB_HISTORY_LIMIT} most recent completed or failed jobs.</p>
       ) : null}
     </ScrollPage>
   );

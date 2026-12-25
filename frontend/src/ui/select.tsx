@@ -37,6 +37,7 @@ export function Select({
   id,
   disabled,
   prefix,
+  pill = false,
   'aria-label': ariaLabel,
   'aria-describedby': ariaDescribedBy,
   'aria-invalid': ariaInvalid,
@@ -50,6 +51,8 @@ export function Select({
   disabled?: boolean;
   /** Muted text before the value, for toolbars: "Status: Active". */
   prefix?: ReactNode;
+  /** A round filter in a toolbar, as wide as its value. */
+  pill?: boolean;
   'aria-label'?: string;
   'aria-describedby'?: string;
   'aria-invalid'?: boolean;
@@ -61,7 +64,7 @@ export function Select({
         aria-label={ariaLabel}
         aria-describedby={ariaDescribedBy}
         aria-invalid={ariaInvalid}
-        className={cn('bevel-neutral pressable focus-ring inline-flex h-(--control-h) rounded-md text-fg disabled:cursor-not-allowed disabled:opacity-55 aria-invalid:border-danger w-full items-center justify-between gap-2 px-3 text-left text-sm data-[placeholder]:text-muted', className)}
+        className={cn('bevel-neutral pressable focus-ring inline-flex h-(--control-h) rounded-lg text-fg disabled:cursor-not-allowed disabled:opacity-55 aria-invalid:border-danger w-full items-center justify-between gap-2 px-3 text-left text-sm data-[placeholder]:text-muted', pill && 'w-auto min-w-36 rounded-full px-3.5', className)}
       >
         <span className="flex min-w-0 items-center gap-1.5 [&>span]:truncate">
           {prefix ? <span className="text-muted">{prefix}</span> : null}

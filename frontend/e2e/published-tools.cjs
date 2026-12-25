@@ -77,8 +77,17 @@ module.exports = async function publishedTools({page, org, origin, api, width, p
   await page.getByRole('button', {name: 'Turn off Notes request'}).waitFor();
 
   await page.goto(origin + '/versions');
-  const write = dialog.getByRole('checkbox', {name: /Notes: request/});
-  const knowledge = dialog.getByRole('checkbox', {name: /Knowledge/});
+  const chosen = name => dialog.getByRole('button', {name: 'Remove ' + name, exact: true});
+  const [write, knowledge] = [chosen('Notes'), chosen('Knowledge')];
+  const add = async (name, value) => {
+    await press(dialog, 'Add tool');
+    const drawer = page.getByRole('dialog', {name: 'Add tools', exact: true});
+    await checkDrawer(page, drawer);
+    await drawer.getByRole('checkbox', {name}).press('Space');
+    await press(drawer, 'Add tool');
+    await drawer.waitFor({state: 'detached'});
+    await value.waitFor();
+  };
   // An incomplete preview cannot be confirmed. Recover without losing the entered name.
   await page.route(channels, route => route.fulfill({status: 200, contentType: 'text/html', body: '<html>private-marker</html>'}), {times: 1});
   await press(page, 'Publish version');
@@ -89,11 +98,11 @@ module.exports = async function publishedTools({page, org, origin, api, width, p
   await press(dialog, 'Try again');
   await dialog.getByRole('region', {name: 'Publication summary'}).waitFor();
   assert.equal(await dialog.getByLabel('Version name').inputValue(), 'Order notes');
-  await visible(dialog, 'POST');
-  assert.equal(await write.isChecked(), false);
-  assert.equal(await knowledge.isChecked(), true);
-  await knowledge.press('Space');
-  await write.press('Space');
+  await knowledge.waitFor();
+  assert.equal(await write.count(), 0);
+  await knowledge.press('Enter');
+  // The rest is behind Add tool.
+  await add(/^Notes POST/, write);
   const summary = dialog.getByRole('region', {name: 'Publication summary'});
   await summary.getByText(/Selected tools · Notes · POST/).waitFor();
   await summary.getByText(/Saved draft · 1 ready source/).waitFor();
@@ -102,9 +111,9 @@ module.exports = async function publishedTools({page, org, origin, api, width, p
   await press(page, 'Actions for Order notes (#1)');
   await page.getByRole('menuitem', {name: 'Save as new version'}).press('Enter');
   await dialog.getByLabel('Version name').fill('Read only');
-  await visible(dialog, 'POST');
-  assert.equal(await write.isChecked(), false);
-  await knowledge.press('Space');
+  await visible(dialog, 'Confirm tools that can change data');
+  assert.equal(await write.count(), 0);
+  await add('Knowledge', knowledge);
   await checkDrawer(page);
   await press(dialog, 'Save as new version');
   await visible(page, 'Read only');
@@ -204,9 +213,9 @@ module.exports = async function publishedTools({page, org, origin, api, width, p
   assert.equal(await table.locator('tbody tr').count(), 1);
   if (width === 1440) {
     assert.equal(Math.round((await table.locator('thead tr').boundingBox()).height), 36);
-    assert.equal(Math.round((await table.locator('tbody tr').boundingBox()).height), 44);
+    assert.equal(Math.round((await table.locator('tbody tr').boundingBox()).height), 56);
   } else {
-    assert.ok((await table.locator('tbody tr').boundingBox()).height > 44);
+    assert.ok((await table.locator('tbody tr').boundingBox()).height > 56);
   }
   const actions = page.getByRole('button', {name: 'Actions for Operations'});
   await actions.press('Enter');
@@ -242,7 +251,7 @@ module.exports = async function publishedTools({page, org, origin, api, width, p
   await choice('Version', /Order notes/);
   await checkDrawer(page);
   await press(dialog, 'Change version');
-  await visible(page, 'Pinned · Version 1');
+  await visible(page, width === 360 ? 'Version 1' : 'Pinned · Version 1');
   const [pinned, follower] = await list();
   assert.deepEqual([pinned.version, follower.version], [1, 2]);
   const path = channels + '/' + pinned.id;
@@ -268,14 +277,16 @@ module.exports = async function publishedTools({page, org, origin, api, width, p
   assert.ok(ledger.total.attempts > 0);
   assert.deepEqual(ledger.total.amounts, []);
   await visible(page, 'Spend unavailable');
-  const operations = page.getByRole('list', {name: 'Attempts by operation'});
+  const operations = page.getByRole('list', {name: 'Busiest operations'});
   await operations.waitFor();
   const bars = operations.getByRole('listitem');
-  assert.equal(await bars.count(), ledger.operations.length);
-  assert.ok(await bars.first().locator('[aria-hidden] > span').evaluate(el => el.getBoundingClientRect().width > 0));
-  assert.equal(await page.getByRole('group', {name: /Daily spend in/}).count(), 0);
-  await choice('View attempts', 'By day');
-  const chart = page.getByRole('group', {name: 'Attempts by day'});
+  assert.equal(await bars.count(), Math.min(5, ledger.operations.length));
+  assert.ok(await bars.first().locator('[aria-hidden] > div').evaluate(el => el.getBoundingClientRect().width > 0));
+  await page.getByRole('group', {name: 'Spend', exact: true}).getByRole('button', {name: 'Spend'}).press('Enter');
+  const panel = page.getByRole('dialog', {name: 'Spend'});
+  await panel.waitFor();
+  assert.equal(await panel.getByRole('group', {name: /Daily spend in/}).count(), 0);
+  const chart = panel.getByRole('group', {name: 'Attempts by day'});
   const selected = chart.getByRole('button', {pressed: true});
   const today = ledger.daily.at(-1);
   assert.ok((await selected.getAttribute('aria-label')).includes(today.attempts + ' attempt'));

@@ -7,7 +7,7 @@ import {useResource} from '@/lib/use-resource';
 import {Alert} from '@/ui/alert';
 import {Badge} from '@/ui/badge';
 import {Button} from '@/ui/button';
-import {Card, CardFooter, CardHeader} from '@/ui/card';
+import {Tile, TileFooter, TileHeader} from '@/ui/tile';
 import {ConfirmSheet} from '@/ui/confirm-sheet';
 import {Input} from '@/ui/input';
 import {PasswordInput} from '@/ui/password-input';
@@ -30,7 +30,7 @@ export function Observability({active}: {active: boolean}) {
   const [latest, setLatest] = useState<{connection: LangfuseConnection | null; over: typeof data} | null>(null);
   const saved = latest && latest.over === data ? latest.connection : data?.connection;
 
-  if (loading) return active ? <Skeleton role="status" aria-label="Loading observability" className="h-56 rounded-lg" /> : null;
+  if (loading) return active ? <Skeleton role="status" aria-label="Loading observability" className="h-56 rounded-xl" /> : null;
   if (saved === undefined) {
     return (
       <Alert tone="danger" title="Could not load observability" action={<Button variant="outline" size="sm" onClick={reload}>Try again</Button>}>
@@ -117,14 +117,14 @@ export function ObservabilityForm({orgId, saved, onSaved}: {
 
   return (
     <form onSubmit={save} noValidate>
-      <Card>
-        <CardHeader title="Langfuse" info="Follow each answer through its model and tool calls in your own Langfuse project. An answer never waits for Langfuse and never fails because of it."
+      <Tile>
+        <TileHeader title="Langfuse" info="Follow each answer through its model and tool calls in your own Langfuse project. An answer never waits for Langfuse and never fails because of it."
           description={saved ? (
             <>Project {saved.projectName}. {saved.lastSentAt ? `Last trace sent ${formatDateTime(saved.lastSentAt)}.` : 'No trace sent yet.'}</>
           ) : 'Send a trace of every assistant answer to Langfuse.'}
           actions={status && <Badge dot tone={status.tone}>{status.label}</Badge>} />
         {saved?.enabled && saved.lastError ? (
-          <div className="border-b border-border p-(--pad)">
+          <div className="mb-3">
             <Alert tone="warning" title="The latest trace was not accepted">
               {saved.lastError}{saved.lastErrorAt ? ` ${formatDateTime(saved.lastErrorAt)}.` : ''}
             </Alert>
@@ -173,14 +173,14 @@ export function ObservabilityForm({orgId, saved, onSaved}: {
           </SettingsRow>
         </fieldset>
         {problem && !confirming ? (
-          <div className="border-t border-border p-(--pad)"><Alert tone="danger" title={problem.title}>{problem.message}</Alert></div>
+          <div className="mt-4"><Alert tone="danger" title={problem.title}>{problem.message}</Alert></div>
         ) : null}
         {tested ? (
-          <div className="border-t border-border p-(--pad)">
+          <div className="mt-4">
             <Alert tone="success" title="Connection works">These keys belong to the project {tested}.{edited ? ' Save to use them.' : ''}</Alert>
           </div>
         ) : null}
-        <CardFooter className="flex-wrap">
+        <TileFooter>
           <p className="mr-auto text-xs text-muted max-sm:basis-full">
             {edited ? 'You have unsaved changes.' : saved ? `Last saved ${formatDateTime(saved.updatedAt)}.` : 'Not connected.'}
           </p>
@@ -190,8 +190,8 @@ export function ObservabilityForm({orgId, saved, onSaved}: {
           <Button type="submit" variant={edited ? 'primary' : 'outline'} loading={pending === 'save'} disabled={pending !== null || !edited}>
             {pending === 'save' && keysChanged(saved, values) ? 'Testing and saving…' : saved ? 'Save' : 'Connect'}
           </Button>
-        </CardFooter>
-      </Card>
+        </TileFooter>
+      </Tile>
       {confirming ? (
         <ConfirmSheet title="Disconnect Langfuse?" action="Disconnect" busy={pending === 'disconnect'} error={problem?.message}
           description="AskBase stops sending traces and removes the saved keys. Traces already in Langfuse stay there. Delete them in Langfuse if you need to."

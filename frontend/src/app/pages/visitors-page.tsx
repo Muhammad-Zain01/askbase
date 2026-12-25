@@ -11,7 +11,7 @@ import {pluralize} from '@/lib/format';
 import {useResource} from '@/lib/use-resource';
 import {Alert} from '@/ui/alert';
 import {Button} from '@/ui/button';
-import {Card, CardHeader} from '@/ui/card';
+import {Tile, TileFooter, TileTable, TileToolbar} from '@/ui/tile';
 import {buttonVariants} from '@/ui/button-variants';
 import {EmptyState} from '@/ui/empty-state';
 import {Segmented} from '@/ui/segmented';
@@ -66,56 +66,53 @@ function VisitorMessages() {
   };
 
   return (
-    <Card>
-      <CardHeader title="Messages">
-        <div className="ml-auto flex flex-wrap items-center gap-2">
-          <Segmented<View>
-            size="sm"
-            aria-label="Show"
-            value={view}
-            onValueChange={choose(setView)}
-            options={[
-              {value: 'all', label: 'All'},
-              {value: 'unanswered', label: 'Unanswered'},
-              {value: 'down', label: 'Not helpful'},
-            ]}
+    <Tile>
+      <TileToolbar>
+        <Segmented<View>
+          size="sm"
+          aria-label="Show"
+          value={view}
+          onValueChange={choose(setView)}
+          options={[
+            {value: 'all', label: 'All'},
+            {value: 'unanswered', label: 'Unanswered'},
+            {value: 'down', label: 'Not helpful'},
+          ]}
+        />
+        {data && data.versions.length > 0 ? (
+          <Select
+            pill
+            aria-label="Version"
+            className="ml-auto"
+            value={version === null ? ALL_VERSIONS : String(version)}
+            onValueChange={(value) => choose(setVersion)(value === ALL_VERSIONS ? null : Number(value))}
+            options={[{value: ALL_VERSIONS, label: 'All versions'}, ...data.versions.map((number) => ({value: String(number), label: `Version ${number}`}))]}
           />
-          {data && data.versions.length > 0 ? (
-            <Select
-              aria-label="Version"
-              className="h-8 w-36 text-xs"
-              value={version === null ? ALL_VERSIONS : String(version)}
-              onValueChange={(value) => choose(setVersion)(value === ALL_VERSIONS ? null : Number(value))}
-              options={[{value: ALL_VERSIONS, label: 'All versions'}, ...data.versions.map((number) => ({value: String(number), label: `Version ${number}`}))]}
-            />
-          ) : null}
-          {data ? <span className="text-xs tabular-nums text-muted">{pluralize(data.total, 'message')}</span> : null}
-        </div>
-      </CardHeader>
+        ) : null}
+        {data ? <span role="status" className="sr-only">{pluralize(data.total, 'message')}</span> : null}
+      </TileToolbar>
 
       {list.error ? (
-        <div className="p-(--pad)">
-          <Alert tone="danger" title="Could not load visitor questions" action={<Button variant="outline" size="sm" onClick={list.reload}>Try again</Button>}>
-            {list.error}
-          </Alert>
-        </div>
+        <Alert tone="danger" className="mt-3" title="Could not load visitor questions" action={<Button variant="outline" size="sm" onClick={list.reload}>Try again</Button>}>
+          {list.error}
+        </Alert>
       ) : null}
       {list.loading ? (
-        <div className="space-y-1.5 p-(--pad)" role="status" aria-label="Loading visitor questions">
+        <div className="space-y-2.5 pt-3" role="status" aria-label="Loading visitor questions">
           {Array.from({length: 5}, (_, index) => (
-            <Skeleton key={index} className="h-8" />
+            <Skeleton key={index} className="h-12 rounded-lg" />
           ))}
         </div>
       ) : null}
 
       {data && data.items.length > 0 ? (
         <>
-          <ExchangesTable items={data.items} stale={list.stale} />
+          <TileTable><ExchangesTable items={data.items} stale={list.stale} /></TileTable>
           <Pager offset={offset} pageSize={PAGE_SIZE} shown={data.items.length} total={data.total} noun="message" busy={list.stale} onPage={setOffset} />
         </>
       ) : null}
       {data && data.items.length === 0 && offset > 0 ? (
-        <div className="p-(--pad)"><Button variant="outline" size="sm" onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}>Previous page</Button></div>
+        <TileFooter className="justify-start"><Button variant="outline" size="sm" onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}>Previous page</Button></TileFooter>
       ) : data && data.items.length === 0 ? (
         <EmptyState
           icon={<MessagesSquare aria-hidden />}
@@ -129,6 +126,6 @@ function VisitorMessages() {
           )}
         </EmptyState>
       ) : null}
-    </Card>
+    </Tile>
   );
 }

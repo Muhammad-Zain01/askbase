@@ -4,15 +4,15 @@ import {orgBase, request} from './http';
 const count = z.int().nonnegative();
 const day = z.iso.date();
 const daily = z.union([
-  z.strictObject({day, coverage: z.enum(['full', 'partial']), answered: count, conversation: count, no_answer: count}),
-  z.strictObject({day, coverage: z.literal('unavailable'), answered: z.null(), conversation: z.null(), no_answer: z.null()}),
+  z.strictObject({day, coverage: z.enum(['full', 'partial']), answered: count, conversation: count, no_answer: count, conversations: count, up: count, down: count}),
+  z.strictObject({day, coverage: z.literal('unavailable'), answered: z.null(), conversation: z.null(), no_answer: z.null(), conversations: z.null(), up: z.null(), down: z.null()}),
 ]);
 
 // Each enabled channel and the version it serves. A pinned channel always has one.
 const serving = z.strictObject({
   id: z.string(),
   name: z.string(),
-  kind: z.enum(['web', 'widget', 'api', 'vapi', 'slack', 'gmail', 'telegram']),
+  kind: z.enum(['web', 'widget', 'api', 'vapi', 'slack', 'gmail', 'telegram', 'whatsapp']),
   version: z.int().positive().nullable(),
   pinned: z.boolean(),
 }).refine((channel) => !channel.pinned || channel.version !== null);
@@ -38,13 +38,20 @@ const dashboard = z.strictObject({
   if (effective < start || effective > Date.parse(data.computed_at)) return false;
   let completed = 0;
   let unanswered = 0;
+  let up = 0;
+  let down = 0;
   for (const [index, bucket] of data.daily.entries()) {
     if (Date.parse(bucket.day) !== start + index * 86_400_000) return false;
     if (bucket.coverage === 'unavailable') continue;
-    completed += bucket.answered + bucket.conversation + bucket.no_answer;
+    const exchanges = bucket.answered + bucket.conversation + bucket.no_answer;
+    // A conversation counts on each day it was active, so the days are only checked against their own exchanges.
+    if (bucket.conversations > exchanges || (exchanges > 0) !== (bucket.conversations > 0)) return false;
+    completed += exchanges;
+    up += bucket.up;
+    down += bucket.down;
     unanswered += bucket.no_answer;
   }
-  return completed === data.completed && unanswered === data.unanswered;
+  return completed === data.completed && unanswered === data.unanswered && up === data.up && down === data.down;
 });
 
 export type Dashboard = z.infer<typeof dashboard>;

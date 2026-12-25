@@ -3,8 +3,6 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
 
-ROLES = ("owner", "admin", "member")
-
 
 class User(Base):
     """A person who can sign in. Accounts belong to no organization: memberships connect them."""

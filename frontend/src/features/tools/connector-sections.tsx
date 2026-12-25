@@ -7,19 +7,17 @@ import {Alert} from '@/ui/alert';
 import {Badge} from '@/ui/badge';
 import {ModelInstructions} from './model-instructions';
 import {Button} from '@/ui/button';
-import {Card, CardHeader} from '@/ui/card';
+import {Tile, TileHeader} from '@/ui/tile';
 import {ConfirmSheet} from '@/ui/confirm-sheet';
 import {toast} from '@/ui/toast';
 
 /** What the service returned when it was connected: shown once, on the page the connection opens. */
 export function PreviewSection({preview}: {preview: unknown}) {
   return (
-    <Card>
-      <section aria-label="Filtered preview">
-        <CardHeader title="Filtered preview" description="Connection saved. Review the results, then switch its operations on in Tools." />
-        <pre className="m-(--pad) max-h-60 overflow-auto rounded-md bg-surface-alt p-3 font-mono text-xs">{JSON.stringify(preview, null, 2)}</pre>
-      </section>
-    </Card>
+    <Tile aria-label="Filtered preview">
+      <TileHeader title="Filtered preview" description="Connection saved. Review the results, then switch its operations on in Tools." />
+      <pre className="max-h-60 overflow-auto rounded-xl bg-background p-4 font-mono text-xs">{JSON.stringify(preview, null, 2)}</pre>
+    </Tile>
   );
 }
 
@@ -47,45 +45,43 @@ export function OperationsSection({item, reload}: {item: Connector; reload: () =
   }
 
   return (
-    <Card>
-      <section aria-label="Operations">
-        <CardHeader title="Operations"
-          description={item.kind !== 'api' ? 'New and changed tools stay off until you review and enable them.' : item.fields[0] === '*' ? 'The assistant sees the whole reply.' : 'Allowed response fields include ' + item.fields.join(', ') + '.'} />
-        <div className="space-y-4 p-(--pad) text-sm">
-          {!item.tools.length && <p role="status">No configured tools yet.</p>}
-          {item.tools.map((tool) => (
-            <div key={tool.name} className="space-y-2 border-t border-border pt-3 first:border-t-0 first:pt-0">
-              <div className="flex flex-wrap items-center gap-2"><span className="break-all font-mono">{tool.name}</span>
-                {tool.method && <Badge>{tool.method}</Badge>}
-                {tool.changed && <Badge tone="warning">Definition changed</Badge>}
-                <Badge dot tone={tool.enabled ? 'success' : 'neutral'}>{tool.enabled ? 'On' : 'Off'}</Badge>
-              </div>
-              <p className="break-words text-xs">{tool.description}</p>
-              <details><summary className="cursor-pointer text-xs font-medium">Input schema</summary>
-                <pre className="mt-2 overflow-auto rounded-md bg-surface-alt p-3 font-mono text-xs">{JSON.stringify(tool.parameters, null, 2)}</pre>
-              </details>
-              <div className="flex flex-wrap gap-2">
-                <ModelInstructions key={item.id + item.revision} connector={item} name={tool.name} label={tool.name}
-                  saved={tool.instructions} description={tool.description} reload={reload} disabled={!!busy} />
-                {tool.changed ? (
-                  <Button size="sm" variant="outline" loading={busy === tool.name} disabled={!!busy} onClick={() => void run(tool.name, async () => {
-                    await approveChangedTool(org, item, tool.name);
-                    toast.success('Updated tool enabled for Draft chat');
-                  })}>Approve and enable {tool.name}</Button>
-                ) : (
-                  <Button size="sm" variant="outline" loading={busy === tool.name} disabled={!!busy}
-                    aria-label={(tool.enabled ? 'Turn off ' : 'Turn on ') + item.name + ' ' + tool.name}
-                    onClick={() => void run(tool.name, () => switchTool(org, tool.name, !tool.enabled, item))}>
-                    {tool.enabled ? 'Turn off' : 'Turn on'} in Draft chat
-                  </Button>
-                )}
-              </div>
+    <Tile aria-label="Operations">
+      <TileHeader title="Operations"
+        description={item.kind !== 'api' ? 'New and changed tools stay off until you review and enable them.' : item.fields[0] === '*' ? 'The assistant sees the whole reply.' : 'Allowed response fields include ' + item.fields.join(', ') + '.'} />
+      <div className="space-y-4 text-sm">
+        {!item.tools.length && <p role="status">No configured tools yet.</p>}
+        {item.tools.map((tool) => (
+          <div key={tool.name} className="space-y-2 border-t border-border pt-3 first:border-t-0 first:pt-0">
+            <div className="flex flex-wrap items-center gap-2"><span className="break-all font-mono">{tool.name}</span>
+              {tool.method && <Badge>{tool.method}</Badge>}
+              {tool.changed && <Badge tone="warning">Definition changed</Badge>}
+              <Badge dot tone={tool.enabled ? 'success' : 'neutral'}>{tool.enabled ? 'On' : 'Off'}</Badge>
             </div>
-          ))}
-          {error && <Alert tone="danger">{error}</Alert>}
-        </div>
-      </section>
-    </Card>
+            <p className="break-words text-xs">{tool.description}</p>
+            <details><summary className="cursor-pointer text-xs font-medium">Input schema</summary>
+              <pre className="mt-2 overflow-auto rounded-xl bg-background p-4 font-mono text-xs">{JSON.stringify(tool.parameters, null, 2)}</pre>
+            </details>
+            <div className="flex flex-wrap gap-2">
+              <ModelInstructions key={item.id + item.revision} connector={item} name={tool.name} label={tool.name}
+                saved={tool.instructions} description={tool.description} reload={reload} disabled={!!busy} />
+              {tool.changed ? (
+                <Button size="sm" variant="outline" loading={busy === tool.name} disabled={!!busy} onClick={() => void run(tool.name, async () => {
+                  await approveChangedTool(org, item, tool.name);
+                  toast.success('Updated tool enabled for Draft chat');
+                })}>Approve and enable {tool.name}</Button>
+              ) : (
+                <Button size="sm" variant="outline" loading={busy === tool.name} disabled={!!busy}
+                  aria-label={(tool.enabled ? 'Turn off ' : 'Turn on ') + item.name + ' ' + tool.name}
+                  onClick={() => void run(tool.name, () => switchTool(org, tool.name, !tool.enabled, item))}>
+                  {tool.enabled ? 'Turn off' : 'Turn on'} in Draft chat
+                </Button>
+              )}
+            </div>
+          </div>
+        ))}
+        {error && <Alert tone="danger">{error}</Alert>}
+      </div>
+    </Tile>
   );
 }
 
@@ -111,26 +107,24 @@ export function ConnectionSection({item}: {item: Connector}) {
   }
 
   return (
-    <Card>
-      <section aria-label="Connection">
-        <CardHeader title="Connection" info="Disconnecting removes this tool and its saved secrets." />
-        <div className="space-y-3 p-(--pad) text-sm">
-          <p className="break-all font-mono text-xs">{item.url}</p>
-          {item.headers.length > 0 && <p className="text-xs text-muted">Secret headers: {item.headers.join(', ')}. Their values are never shown.</p>}
-          <Button variant="ghost" disabled={busy} onClick={() => setConfirm(true)}>Disconnect</Button>
-          {confirm && (
-            <ConfirmSheet title={`Disconnect ${item.name}?`} description="This removes its tools and saved credentials." action="Disconnect" busy={busy} error={error}
-              onClose={() => { setConfirm(false); setError(''); }}
-              onConfirm={() => void run(async () => {
-                await removeConnector(org, item.id);
-                toast.success('Connection removed');
-                void navigate('/tools', {replace: true});
-              })}>
-              {item.tools.length > 0 && <p className="text-sm wrap-anywhere">Affected tools in Draft and versions include {item.tools.map(t => t.name).join(', ')}.</p>}
-            </ConfirmSheet>
-          )}
-        </div>
-      </section>
-    </Card>
+    <Tile aria-label="Connection">
+      <TileHeader title="Connection" info="Disconnecting removes this tool and its saved secrets." />
+      <div className="space-y-3 text-sm">
+        <p className="break-all font-mono text-xs">{item.url}</p>
+        {item.headers.length > 0 && <p className="text-xs text-muted">Secret headers: {item.headers.join(', ')}. Their values are never shown.</p>}
+        <Button variant="ghost" disabled={busy} onClick={() => setConfirm(true)}>Disconnect</Button>
+        {confirm && (
+          <ConfirmSheet title={`Disconnect ${item.name}?`} description="This removes its tools and saved credentials." action="Disconnect" busy={busy} error={error}
+            onClose={() => { setConfirm(false); setError(''); }}
+            onConfirm={() => void run(async () => {
+              await removeConnector(org, item.id);
+              toast.success('Connection removed');
+              void navigate('/tools', {replace: true});
+            })}>
+            {item.tools.length > 0 && <p className="text-sm wrap-anywhere">Affected tools in Draft and versions include {item.tools.map(t => t.name).join(', ')}.</p>}
+          </ConfirmSheet>
+        )}
+      </div>
+    </Tile>
   );
 }

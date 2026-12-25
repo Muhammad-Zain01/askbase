@@ -5,7 +5,7 @@ import {testConnector, type Connector, type TestArgs, type TestResult} from '@/l
 import {Alert} from '@/ui/alert';
 import {Badge} from '@/ui/badge';
 import {Button} from '@/ui/button';
-import {Card, CardHeader} from '@/ui/card';
+import {Tile, TileHeader} from '@/ui/tile';
 import {ConfirmSheet} from '@/ui/confirm-sheet';
 import {Field, Input} from '@/ui/input';
 import {RecordFields} from '@/ui/record-fields';
@@ -17,7 +17,7 @@ function Block({title, value}: {title: string; value: unknown}) {
   return (
     <div className="space-y-1">
       <p className="text-xs font-medium">{title}</p>
-      <pre className="max-h-80 overflow-auto rounded-md bg-surface-alt p-3 font-mono text-xs">{show(value)}</pre>
+      <pre className="max-h-80 overflow-auto rounded-xl bg-background p-4 font-mono text-xs">{show(value)}</pre>
     </div>
   );
 }
@@ -75,44 +75,42 @@ export function ConnectorTest({item}: {item: Connector}) {
   }
 
   return (
-    <Card>
-      <section aria-label="Test">
-        <CardHeader title={app ? 'Test a tool' : 'Test this tool'}
-          description={app ? `Runs one of the ${item.name} tools and shows what the assistant would get. It works while the tool is off.` : 'Sends the saved request with your values and shows the reply.'} />
-        <form className="space-y-4 p-(--pad) text-sm" onSubmit={(event) => { event.preventDefault(); void send(read(new FormData(event.currentTarget))); }}>
-          {app && <Field label="Tool">{(props) => <Select {...props} disabled={busy} value={tool.name} options={tools.map(({name, label, group}) => ({value: name, label: label ?? name, group: group ?? undefined}))}
-            onValueChange={(value) => { setChosen(value); setResult(undefined); setError(''); }} />}</Field>}
-          {properties.map(([name, {type, description}]) => (
-            <Field key={tool.name + name} label={app ? words(name) : name} hint={app ? description : undefined} optional={isOptional(name)}>
-              {type === 'boolean'
-                ? (props) => <Select {...props} value={flags[name] ?? 'true'} options={[{value: 'true', label: 'true'}, {value: 'false', label: 'false'}]} onValueChange={(value) => setFlags({...flags, [name]: value})} />
-                : <Input name={name} required={!isOptional(name)} maxLength={500} type={type === 'string' ? 'text' : 'number'} step={type === 'integer' ? 1 : 'any'} />}
-            </Field>
-          ))}
-          {write && <Alert tone="warning">{warning}</Alert>}
-          <Button type="submit" variant="outline" loading={busy}>{app ? 'Run test' : 'Send test request'}</Button>
-          {error && !found && <Alert tone="danger">{error}</Alert>}
-        </form>
-        {found && (
-          <ConfirmSheet title={`${tool.label ?? 'Delete'}?`} description={`Only this record is deleted. You can restore it from the deleted records in ${item.name}.`}
-            action="Delete" busy={busy} error={error} onClose={() => { setFound(undefined); setError(''); }} onConfirm={() => void send(found.args, found.record)}>
-            <RecordFields record={found.record} />
-          </ConfirmSheet>
-        )}
-        {result && (
-          <div className="space-y-3 border-t border-border p-(--pad)">
-            {app ? <p className="sr-only" role="status">Test finished</p> : (
-              <p className="flex items-center gap-2 text-sm font-medium" role="status">
-                Status <Badge tone={result.status < 300 ? 'success' : 'danger'}>{result.status}</Badge>
-              </p>
-            )}
-            {result.problem && <Alert tone="danger">{result.problem}</Alert>}
-            {!app && <Block title="Sent" value={result.sent} />}
-            {result.reply !== null && <Block title="Reply from the service" value={result.reply} />}
-            {result.shared !== null && <Block title={deletes ? 'Result' : 'What the assistant gets'} value={result.shared} />}
-          </div>
-        )}
-      </section>
-    </Card>
+    <Tile aria-label="Test">
+      <TileHeader title={app ? 'Test a tool' : 'Test this tool'}
+        description={app ? `Runs one of the ${item.name} tools and shows what the assistant would get. It works while the tool is off.` : 'Sends the saved request with your values and shows the reply.'} />
+      <form className="space-y-4 text-sm" onSubmit={(event) => { event.preventDefault(); void send(read(new FormData(event.currentTarget))); }}>
+        {app && <Field label="Tool">{(props) => <Select {...props} disabled={busy} value={tool.name} options={tools.map(({name, label, group}) => ({value: name, label: label ?? name, group: group ?? undefined}))}
+          onValueChange={(value) => { setChosen(value); setResult(undefined); setError(''); }} />}</Field>}
+        {properties.map(([name, {type, description}]) => (
+          <Field key={tool.name + name} label={app ? words(name) : name} hint={app ? description : undefined} optional={isOptional(name)}>
+            {type === 'boolean'
+              ? (props) => <Select {...props} value={flags[name] ?? 'true'} options={[{value: 'true', label: 'true'}, {value: 'false', label: 'false'}]} onValueChange={(value) => setFlags({...flags, [name]: value})} />
+              : <Input name={name} required={!isOptional(name)} maxLength={500} type={type === 'string' ? 'text' : 'number'} step={type === 'integer' ? 1 : 'any'} />}
+          </Field>
+        ))}
+        {write && <Alert tone="warning">{warning}</Alert>}
+        <Button type="submit" variant="outline" loading={busy}>{app ? 'Run test' : 'Send test request'}</Button>
+        {error && !found && <Alert tone="danger">{error}</Alert>}
+      </form>
+      {found && (
+        <ConfirmSheet title={`${tool.label ?? 'Delete'}?`} description={`Only this record is deleted. You can restore it from the deleted records in ${item.name}.`}
+          action="Delete" busy={busy} error={error} onClose={() => { setFound(undefined); setError(''); }} onConfirm={() => void send(found.args, found.record)}>
+          <RecordFields record={found.record} />
+        </ConfirmSheet>
+      )}
+      {result && (
+        <div className="mt-5 space-y-3">
+          {app ? <p className="sr-only" role="status">Test finished</p> : (
+            <p className="flex items-center gap-2 text-sm font-medium" role="status">
+              Status <Badge tone={result.status < 300 ? 'success' : 'danger'}>{result.status}</Badge>
+            </p>
+          )}
+          {result.problem && <Alert tone="danger">{result.problem}</Alert>}
+          {!app && <Block title="Sent" value={result.sent} />}
+          {result.reply !== null && <Block title="Reply from the service" value={result.reply} />}
+          {result.shared !== null && <Block title={deletes ? 'Result' : 'What the assistant gets'} value={result.shared} />}
+        </div>
+      )}
+    </Tile>
   );
 }

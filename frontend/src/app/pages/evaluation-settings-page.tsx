@@ -13,12 +13,12 @@ export function EvaluationSettingsPage() {
   const settings = useEvalSettings();
   return (
     <ScrollPage>
-      <PageHeader title="Evaluation defaults" info="Choose models, scores and limits for new question sets and reports." />
-      {settings.loading ? <Skeleton className="h-64" role="status" aria-label="Loading evaluation settings" /> : null}
+      <PageHeader title="Configuration" info="Choose models, scores and limits for new question sets and reports." />
+      {settings.loading ? <Skeleton className="h-64 rounded-xl" role="status" aria-label="Loading configuration" /> : null}
       {settings.error && !settings.data ? (
         <Alert
           tone="danger"
-          title="Could not load the evaluation settings"
+          title="Could not load the configuration"
           action={
             <Button size="sm" variant="outline" onClick={settings.reload}>
               Try again
