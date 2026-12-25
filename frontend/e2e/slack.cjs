@@ -88,7 +88,7 @@ module.exports = async function slack({page, org, origin, press, visible, checkL
   await people.getByLabel('Allowed Slack users').fill('');
   await visible(page, 'Unsaved changes');
   await openTab(page, 'Connection');
-  assert.equal(await button(section('Credentials'), 'Save changes').count(), 0);
+  assert.equal(await button(section('Credentials'), 'Save changes').isDisabled(), true);
   await openTab(page, 'Settings');
   await press(people, 'Save changes');
   await visible(people, 'Saved');

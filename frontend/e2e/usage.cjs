@@ -158,7 +158,7 @@ async function workload({page, origin, setup, upload, visible, checkLayout}) {
   };
   async function completed(count) {
     await page.goto(origin + '/jobs');
-    await page.getByText('Completed', {exact: true}).nth(count - 1).waitFor({timeout: 30000});
+    await page.getByRole('table', {name: 'Background jobs'}).getByText('Completed', {exact: true}).nth(count - 1).waitFor({timeout: 30000});
   }
   await post(org + '/sources/websites', {websites: [{url: 'https://example.com/'}]});
   await completed(2);

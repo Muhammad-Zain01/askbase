@@ -77,6 +77,7 @@ module.exports = async function whatsapp({page, org, origin, press, visible, che
   assert.equal((await connected).status(), 201);
 
   // The last step: a wrong PIN, the right one, then Meta's check of the address and a first message appear by themselves.
+  const step = (root, label, state) => root.getByRole('listitem').filter({hasText: new RegExp(`^${label}\\s*${state}\\.`)}).waitFor();
   const progress = dialog.getByRole('list', {name: 'Connection progress'});
   await progress.waitFor();
   const created = await row();
@@ -100,7 +101,8 @@ module.exports = async function whatsapp({page, org, origin, press, visible, che
   assert.equal((await page.request.get(webhook, {params: {...params, 'hub.verify_token': 'wrong'}})).status(), 403);
   const handshake = await page.request.get(webhook, {params});
   assert.deepEqual([handshake.status(), await handshake.text()], [200, '4242']);
-  await visible(progress, 'Meta has the address. Send a message to the number to finish.');
+  await step(progress, 'Address confirmed by Meta', 'Done');
+  await step(progress, 'First message received', 'Waiting');
   const data = JSON.stringify({object: 'whatsapp_business_account', entry: [{id: ACCOUNT_ID, changes: [{field: 'messages', value: {
     messaging_product: 'whatsapp', metadata: {display_phone_number: '15550783881', phone_number_id: NUMBER_ID},
     messages: [{from: '16505551234', id: 'wamid.1', timestamp: String(Math.floor(Date.now() / 1000)), type: 'text', text: {body: 'Hello'}}],
@@ -108,7 +110,7 @@ module.exports = async function whatsapp({page, org, origin, press, visible, che
   const sign = secret => ({'X-Hub-Signature-256': 'sha256=' + createHmac('sha256', secret).update(data).digest('hex'), 'Content-Type': 'application/json'});
   assert.equal((await page.request.post(webhook, {data, headers: sign(OTHER_SECRET)})).status(), 401);
   assert.equal((await page.request.post(webhook, {data, headers: sign(SECRET)})).status(), 200);
-  await visible(progress, 'Messages arrive.');
+  await step(progress, 'First message received', 'Done');
   await press(dialog, 'Done');
 
   // The channel's own page.
@@ -151,11 +153,12 @@ module.exports = async function whatsapp({page, org, origin, press, visible, che
   await credentials.getByLabel('New access token', {exact: true}).fill(TOKEN);
   await credentials.getByLabel('New app secret', {exact: true}).fill(OTHER_SECRET);
   assert.equal(await save('Credentials', 'PUT'), 502);
+  await visible(credentials, 'Changes were not saved');
   assert.deepEqual(failures.splice(0), ['console HTTP 502']);
   await credentials.getByLabel('New app secret', {exact: true}).fill(SECRET);
   assert.equal(await save('Credentials', 'PUT'), 200);
   assert.equal(await credentials.getByLabel('New access token', {exact: true}).inputValue(), '');
-  await visible(section('Messages from Meta'), 'Waiting for Meta. Nothing has arrived yet.');
+  await step(section('Messages from Meta'), 'First message received', 'Waiting');
   await press(section('Messages from Meta'), 'Connect to Meta');
   await checkModal(page, dialog);
   const linked = response('PUT', '/webhook');
@@ -191,6 +194,6 @@ module.exports = async function whatsapp({page, org, origin, press, visible, che
   await press(dialog, 'Done');
   await heading('WhatsApp').waitFor();
   await openTab(page, 'Connection');
-  await visible(section('Messages from Twilio'), 'Waiting for Twilio. Nothing has arrived yet.');
+  await step(section('Messages from Twilio'), 'First message received', 'Waiting');
   assert.doesNotMatch(await page.locator('body').innerText(), secrets);
 };
