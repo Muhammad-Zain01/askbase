@@ -21,13 +21,13 @@ module.exports = async function tools({page, origin, org, journey, press, visibl
     const heading = page.getByRole('heading', {name: title, exact: true}).first();
     await heading.waitFor();
     // Settings keeps its other tabs mounted, so measure a card people can see.
-    const card = page.locator('main .rounded-lg.border').filter({visible: true}).first();
+    const card = page.locator('main section.rounded-xl').filter({visible: true}).first();
     await card.waitFor();
     assert.ok(await card.evaluate(el => {
-      const main = el.closest('main').getBoundingClientRect();
-      const box = el.getBoundingClientRect();
-      const gutter = innerWidth < 640 ? 16 : 32;
-      return Math.abs(box.left - main.left - gutter) < 2 && Math.abs(main.right - box.right - gutter) < 2;
+      const panel = el.closest('.overflow-y-auto');
+      const left = el.getBoundingClientRect().left - panel.getBoundingClientRect().left;
+      const gutter = innerWidth < 768 ? 14 : 20;
+      return Math.abs(left - gutter) < 2 && Math.abs(panel.clientWidth - left - el.offsetWidth - gutter) < 2;
     }));
   }
 
@@ -95,7 +95,7 @@ module.exports = async function tools({page, origin, org, journey, press, visibl
     assert.deepEqual(failures.splice(0), ['console HTTP 422']);
     assert.equal((await catalog()).scraper, 'firecrawl');
     await page.goto(origin + '/tools');
-    await page.getByRole('listitem').filter({hasText: 'Firecrawl'}).getByText('1 of 6 on').waitFor();
+    await page.getByRole('listitem').filter({hasText: 'Firecrawl'}).getByText('1 on', {exact: true}).waitFor();
     await page.getByRole('link', {name: 'Firecrawl', exact: true}).press('Enter');
     await page.waitForURL(origin + '/tools/apps/firecrawl');
     await row('Firecrawl');
@@ -106,7 +106,7 @@ module.exports = async function tools({page, origin, org, journey, press, visibl
     assert.equal((await removed).status(), 204);
     await dialog.waitFor({state: 'hidden'});
     await page.goto(origin + '/tools');
-    await page.getByRole('listitem').filter({hasText: 'Firecrawl'}).getByText('0 of 6 on').waitFor();
+    await page.getByRole('listitem').filter({hasText: 'Firecrawl'}).getByText('Off', {exact: true}).waitFor();
     const after = await catalog();
     const saved = after.integrations.find(item => item.id === 'firecrawl');
     assert.equal(after.scraper, null);
@@ -145,8 +145,7 @@ module.exports = async function tools({page, origin, org, journey, press, visibl
     await operation.press('Enter');
     await page.getByRole('switch', {name: 'Orders lookup in draft chat', checked: true}).waitFor();
     const [saved] = (await catalog()).connectors;
-    await row('Orders lookup');
-    await page.getByRole('menuitem', {name: 'Configure'}).press('Enter');
+    await page.getByRole('link', {name: 'Orders', exact: true}).press('Enter');
     await page.waitForURL(origin + '/tools/custom-api/' + saved.id);
     await page.goto(origin + '/tools/custom-api/not-a-connection');
     await visible(page, 'Tool not found');
@@ -162,7 +161,7 @@ module.exports = async function tools({page, origin, org, journey, press, visibl
     await press(dialog, 'Save changes');
     await dialog.waitFor({state: 'hidden'});
     await page.goto(origin + '/evaluations/settings');
-    await fillsPanel('Evaluation defaults');
+    await fillsPanel('Configuration');
     await page.goto(origin + '/settings#integrations');
     await fillsPanel('Settings');
     await page.getByRole('button', {name: 'Connect Firecrawl'}).waitFor();

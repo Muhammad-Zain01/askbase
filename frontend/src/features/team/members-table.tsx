@@ -2,12 +2,12 @@ import {useState} from 'react';
 import {Ellipsis, UserMinus} from 'lucide-react';
 import {changeRole, errorMessage, type Member, type Role} from '@/lib/api';
 import {useOrgId} from '@/features/organizations/organization-context';
-import {formatRelative, pluralize} from '@/lib/format';
+import {formatRelative} from '@/lib/format';
 import {Alert} from '@/ui/alert';
 import {Avatar} from '@/ui/avatar';
 import {Badge} from '@/ui/badge';
 import {Button} from '@/ui/button';
-import {Card, CardHeader} from '@/ui/card';
+import {Tile, TileHeader, TileTable} from '@/ui/tile';
 import {Menu, MenuContent, MenuItem, MenuTrigger} from '@/ui/menu';
 import {Select} from '@/ui/select';
 import {Table, TableBody, TableCell, TableHead, TableHeaderCell, TableRow} from '@/ui/table';
@@ -35,9 +35,9 @@ export function MembersTable({members, me, myRole, onChanged}: {members: Member[
   return (
     <div className="space-y-3">
       {error ? <Alert tone="danger" action={<Button variant="ghost" size="xs" onClick={() => setError(null)}>Dismiss</Button>}>{error}</Alert> : null}
-      <Card>
-        <CardHeader title="Members" description={pluralize(members.length, 'person', 'people')} />
-        <Table stack>
+      <Tile>
+        <TileHeader title="Members" count={members.length} />
+        <TileTable><Table stack>
           <TableHead>
             <tr>
               <TableHeaderCell>Person</TableHeaderCell>
@@ -54,19 +54,19 @@ export function MembersTable({members, me, myRole, onChanged}: {members: Member[
               return (
                 <TableRow key={member.userId}>
                   <TableCell className="min-w-48">
-                    <div className="flex min-w-0 items-center gap-2.5">
-                      <Avatar name={member.name} size="sm" />
-                      <div className="flex min-w-0 items-center gap-2">
-                        <span className="truncate font-medium">{member.name}</span>
-                        <span className="truncate text-xs text-muted">{member.email}</span>
-                        {mine ? <Badge>You</Badge> : null}
+                    <div className="flex min-w-0 items-center gap-3">
+                      <Avatar name={member.name} size="md" />
+                      <div className="min-w-0">
+                        <span className="flex min-w-0 items-center gap-2"><span className="truncate font-medium">{member.name}</span>{mine ? <Badge>You</Badge> : null}</span>
+                        <span className="block truncate text-2xs text-muted">{member.email}</span>
                       </div>
                     </div>
                   </TableCell>
                   <TableCell className="w-40">
                     {manageable ? (
                       <Select
-                        className="h-8 w-28 text-xs"
+                        pill
+                        className="min-w-30"
                         aria-label={`Role of ${member.name}`}
                         value={member.role}
                         onValueChange={(role) => void run(() => changeRole(orgId, member.userId, role as Role), `${member.name} is now ${ROLE_LABEL[role as Role].toLowerCase()}`)}
@@ -93,8 +93,8 @@ export function MembersTable({members, me, myRole, onChanged}: {members: Member[
               );
             })}
           </TableBody>
-        </Table>
-      </Card>
+        </Table></TileTable>
+      </Tile>
       {removing && <RemoveMember member={removing} mine={removing.userId === me} isAdmin={myRole !== 'member'} onRemoved={onChanged} onClose={() => setRemoving(null)} />}
     </div>
   );

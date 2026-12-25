@@ -111,13 +111,12 @@ exports.configureWidget = async ({page, origin, org, allowed, checkLayout, press
   assert.equal(await focus.getAttribute('aria-checked'), 'false');
   await openTab(page, 'Install');
   assert.equal(await site.inputValue(), allowed);
-  await openTab(page, 'General');
   await press(page, 'Change version');
   const dialog = page.getByRole('dialog');
   await dialog.getByRole('combobox').and(page.locator(':enabled')).press('Enter');
   await page.getByRole('option', {name: /Version 1/}).press('Enter');
   await press(dialog, 'Change version');
-  await page.getByText('Pinned · Version 1').waitFor();
+  await page.getByRole('region', {name: 'Overview'}).getByText('Pinned', {exact: true}).waitFor();
   const toggle = page.getByRole('switch', {name: 'Shop chat on'});
   await toggle.press('Space');
   await page.getByRole('switch', {name: 'Shop chat on', checked: true}).waitFor();

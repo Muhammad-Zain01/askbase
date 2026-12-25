@@ -26,7 +26,7 @@ function NewQuestionBody({documents, defaultDocumentId, onSave, onClose}: {docum
   const texts: Passage[] = passages.data ?? [];
 
   return (
-    <SheetContent title="Add a question" description="Write a question yourself. It joins the questions of the document you choose." className="w-[min(36rem,100%)]">
+    <SheetContent title="Add a question" description="Write a question yourself. It joins the questions of the document you choose." className="w-xl">
       <div className="space-y-4">
         <Field label="Document" info="The question is checked against, and tested on, this document.">
           {(props) => <Select {...props} value={documentId} onValueChange={setDocumentId} placeholder="Choose a document" options={documents.map((d) => ({value: d.id, label: d.filename}))} />}
@@ -34,9 +34,7 @@ function NewQuestionBody({documents, defaultDocumentId, onSave, onClose}: {docum
         {passages.error ? <Alert tone="danger">Could not read this document’s text: {passages.error}</Alert> : null}
         {passages.loading ? <Skeleton className="h-40" /> : null}
         {documentId && !passages.loading && !passages.error ? (
-          <div className="border-t border-border pt-4">
-            <CaseEditor key={documentId} title="New question" initial={BLANK} passages={texts} onCancel={onClose} onSave={(body) => onSave(documentId, body)} />
-          </div>
+          <CaseEditor key={documentId} title="New question" initial={BLANK} passages={texts} onCancel={onClose} onSave={(body) => onSave(documentId, body)} />
         ) : null}
         {error && <Alert tone="danger" title="Could not refresh documents" action={<Button variant="outline" size="sm" onClick={refresh}>Try again</Button>}>{error}</Alert>}
         {!documents.length && !error && (loading

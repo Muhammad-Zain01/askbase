@@ -33,7 +33,7 @@ export const isFiltered = (filters: ChannelFilters) => filters.search.trim() !==
 
 /** What the search looks in: the name, the kind and, the connected account. */
 function haystack(channel: Channel): string {
-  return [channel.name, CHANNEL_TYPES[channel.kind].label, channel.kind === 'gmail' ? channel.address : channel.kind === 'telegram' ? `@${channel.username}` : ''].join(' ').toLowerCase();
+  return [channel.name, CHANNEL_TYPES[channel.kind].label, channel.kind === 'gmail' ? channel.address : channel.kind === 'telegram' ? `@${channel.username}` : channel.kind === 'whatsapp' ? channel.number : ''].join(' ').toLowerCase();
 }
 
 /** The rows that match, in the page's order, and how many there are of each kind and status among those the other filters allow. */

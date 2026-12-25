@@ -53,25 +53,25 @@ module.exports = async function ({page, org, origin, press, visible, checkLayout
   const toggle = page.getByRole('switch', {name: 'Phone line on'});
   await visible(page, /Callers hear your paused message/);
   await toggle.click();
-  await visible(page, 'On. Waiting for the first call.');
+  await visible(page, 'Waiting for the first call');
   await toggle.click();
   await visible(page, /Callers hear your paused message/);
   assert.match(await heard(key), /unavailable right now/);
   // That call reached AskBase, so the page no longer waits for one.
   await toggle.click();
-  await visible(page, 'On. Callers get answers now.');
+  await visible(page, 'Callers get answers');
   const answer = await heard(key);
   assert.match(answer, /30 days/);
   assert.doesNotMatch(answer, /\[\d+\]|\*/);
 
   // Unsaved messages survive another section's save and a change of tab.
-  await page.getByRole('tab', {name: 'Vapi', exact: true}).press('Enter');
+  await page.getByRole('tab', {name: 'Settings', exact: true}).press('Enter');
   await section('Messages').getByLabel('While paused', {exact: true}).fill('We are closed today.');
   await section('Daily limit').getByRole('textbox').fill('200');
   await press(section('Daily limit'), 'Save changes');
   await visible(section('Daily limit'), 'Saved');
-  await page.getByRole('tab', {name: 'General', exact: true}).click();
-  await page.getByRole('tab', {name: 'Vapi', exact: true}).click();
+  await page.getByRole('tab', {name: 'Connection', exact: true}).click();
+  await page.getByRole('tab', {name: 'Settings', exact: true}).click();
   assert.equal(await section('Messages').getByLabel('While paused', {exact: true}).inputValue(), 'We are closed today.');
   await press(section('Messages'), 'Save changes');
   await visible(section('Messages'), 'Saved');
@@ -79,6 +79,7 @@ module.exports = async function ({page, org, origin, press, visible, checkLayout
   await checkLayout(page);
 
   // A second key takes over before the first one is revoked.
+  await page.getByRole('tab', {name: 'Connection', exact: true}).click();
   await press(section('API keys'), 'New key');
   await dialog.getByLabel('Name', {exact: true}).fill('Next');
   await press(dialog, 'Create key');
@@ -105,7 +106,7 @@ module.exports = async function ({page, org, origin, press, visible, checkLayout
   const streamed = await (await call(next, true)).text();
   assert.match(streamed, /We are closed today\.[\s\S]*data: \[DONE\]/);
   await toggle.click();
-  await visible(page, 'On. Callers get answers now.');
+  await visible(page, 'Callers get answers');
 
   // The real list has no address, so the page says what to set.
   await page.unroute(org + '/channels', withAddress);

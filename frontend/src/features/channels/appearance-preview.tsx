@@ -24,7 +24,7 @@ export function AppearancePreview(props: PreviewProps) {
       <SheetTrigger asChild><Button variant="outline" size="sm"><Eye aria-hidden />Preview</Button></SheetTrigger>
       <SheetContent title={props.embedded ? 'Widget preview' : 'Web chat preview'}
         description="Includes unsaved changes. Links and messaging are inactive."
-        className={props.embedded ? undefined : 'w-[min(58rem,100%)]'}
+        className={props.embedded ? undefined : 'w-232'}
         bodyClassName={cn('bg-background flex flex-col', props.embedded && 'p-0')}
         footer={<SheetClose asChild><Button variant="outline">Back to editing</Button></SheetClose>}>
         <PreviewBody {...props} />

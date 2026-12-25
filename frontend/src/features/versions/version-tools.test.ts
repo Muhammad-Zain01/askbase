@@ -2,7 +2,7 @@ import {describe, expect, it} from 'vitest';
 import type {ToolCatalog} from '@/lib/api/tools';
 import {monidConnector, twentyConnector} from '@/features/tools/own-app-fixture';
 import {version} from './version-fixtures';
-import {frozenSelection, operationKey, sameSelection, selectionFromVersion, selectionToSave, toolChoice, toolOptions, toolSummary} from './version-tools';
+import {choices, frozenSelection, operationKey, sameSelection, selectionFromVersion, selectionToSave, toolChoice, toolOptions, toolSummary, type ToolOptions, type ToolSelection} from './version-tools';
 
 const integration = (id: string, verified = true) => ({id, verified}) as ToolCatalog['integrations'][number];
 const connector = (tools: {name: string; enabled: boolean; changed?: boolean}[], method: string | null = 'GET') =>
@@ -116,4 +116,17 @@ it('names an app’s tools, groups them under the app and says who can use them'
 
 it('never offers a tool that only the workspace Draft chat can use', () => {
   expect(toolOptions(catalog({connectors: [monidConnector]})).operations).toEqual([]);
+});
+
+it('adds and removes a tool, and names a Custom API by its connection alone', () => {
+  const operation = {key: 'k', connectorId: 'c', connectorName: 'Notes', name: 'request', label: 'Notes: request', group: 'Custom', method: 'POST', badge: 'POST'};
+  const options: ToolOptions = {web: [{id: 'search_web', name: 'General search', group: 'Firecrawl'}], operations: [operation]};
+  const start: ToolSelection = {knowledge: true, web: [], webCallLimit: null, operations: []};
+  const pick = (selection: ToolSelection, label: string, on: boolean) => choices(options, selection).find((item) => item.label === label)!.toggle(on);
+  expect(choices(options, start).filter(({on}) => !on).map(({label, group}) => [group, label])).toEqual([['Firecrawl', 'General search'], ['Custom', 'Notes']]);
+  const added = pick(pick(start, 'Notes', true), 'General search', true);
+  expect(added).toEqual({...start, web: ['search_web'], operations: ['k']});
+  expect(pick(pick(added, 'Notes', false), 'Knowledge', false)).toEqual({...start, knowledge: false, web: ['search_web']});
+  const two = {...options, operations: [operation, {...operation, key: 'l', name: 'list', label: 'Notes: list'}]};
+  expect(choices(two, start).map(({label}) => label)).toContain('Notes: list');
 });

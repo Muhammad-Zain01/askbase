@@ -9,7 +9,8 @@ import {pluralize} from '@/lib/format';
 import {useResource} from '@/lib/use-resource';
 import {Alert} from '@/ui/alert';
 import {Button} from '@/ui/button';
-import {Card, CardContent, CardFooter, CardHeader} from '@/ui/card';
+import {InfoTip} from '@/ui/info-tip';
+import {TileFooter} from '@/ui/tile';
 import {Skeleton} from '@/ui/skeleton';
 
 function ToolSummary({catalog}: {catalog: ToolCatalog}) {
@@ -37,9 +38,12 @@ export function DraftSummary({saved, channels, disabled, onPublished}: {
 
   return (
     <>
-      <Card>
-        <CardHeader title="Next Draft turn" info="Draft chat uses these saved settings until you save changes below." />
-        <CardContent className="space-y-2 text-sm">
+      <section aria-label="Next Draft turn" className="rounded-xl bg-background p-4">
+        <div className="mb-3 flex items-center gap-1">
+          <h3 className="text-base font-semibold tracking-tight">Next Draft turn</h3>
+          <InfoTip label="Next Draft turn">Draft chat uses these saved settings until you save changes below.</InfoTip>
+        </div>
+        <div className="space-y-2 text-sm">
           <p className="break-words">
             <span className="font-mono">{saved.effectiveChatModel}</span>
             {' · '}{saved.chatModel ? 'Assistant override' : 'Organization default'}
@@ -63,14 +67,14 @@ export function DraftSummary({saved, channels, disabled, onPublished}: {
             <Link className="text-link" to="/knowledge">Knowledge</Link>
             <Link className="text-link" to="/settings#provider">Model settings</Link>
           </div>
-        </CardContent>
-        <CardFooter className="flex-wrap justify-between gap-2">
+        </div>
+        <TileFooter className="justify-between">
           <Link to="/versions" className="text-xs text-link">
             Versions
           </Link>
           <Button variant="outline" size="sm" disabled={disabled} onClick={() => setPublishing(true)}>Publish saved draft</Button>
-        </CardFooter>
-      </Card>
+        </TileFooter>
+      </section>
       {publishing && (
         <VersionDialog tools={tools} assistant={saved} channels={channels} action={{kind: 'publish'}} onClose={() => setPublishing(false)}
           onSuccess={version => { if (version) onPublished(); }} />

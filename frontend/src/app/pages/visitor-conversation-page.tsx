@@ -12,6 +12,7 @@ import {useResource} from '@/lib/use-resource';
 import {Alert} from '@/ui/alert';
 import {Button} from '@/ui/button';
 import {Skeleton} from '@/ui/skeleton';
+import {Tile} from '@/ui/tile';
 import {BackLink} from '../shell/back-link';
 import {PageHeader} from '../shell/page-header';
 import {ScrollPage} from '../shell/scroll-page';
@@ -42,18 +43,16 @@ export function VisitorConversationPage() {
   return (
     <ScrollPage>
       <BackLink to={back}>{selectedId ? 'Messages' : 'Conversations'}</BackLink>
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <PageHeader title="Visitor conversation" />
-        {data ? <ConversationStatus status={data.status} /> : null}
-      </div>
+      <PageHeader title="Visitor conversation" actions={data ? <ConversationStatus status={data.status} /> : null} />
       {exchanges ? <ConversationSummary exchanges={exchanges} /> : null}
-      {conversation.loading ? <Skeleton className="h-40" role="status" aria-label="Loading transcript" /> : null}
+      {conversation.loading ? <Skeleton className="h-40 rounded-xl" role="status" aria-label="Loading transcript" /> : null}
       {conversation.error ? (
         <Alert tone="danger" title="Could not load this conversation"
           action={<Button variant="outline" size="sm" onClick={conversation.reload}>Try again</Button>}>{conversation.error}</Alert>
       ) : null}
       {exchanges ? (
-        <ol role="list" aria-label="Conversation transcript" className="-mx-3 space-y-2">
+        <Tile>
+          <ol role="list" aria-label="Conversation transcript" className="mx-auto w-full max-w-3xl space-y-3">
           {exchanges.map((turn) => {
             const selected = turn.id === selectedId;
             return (
@@ -64,6 +63,7 @@ export function VisitorConversationPage() {
             );
           })}
         </ol>
+        </Tile>
       ) : null}
     </ScrollPage>
   );

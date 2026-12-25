@@ -97,7 +97,7 @@ it('shows the connection preview only when the connection was just made', () => 
 it('gives an app its tools, limits, test and connection on one page', () => {
   resource.mockReturnValue({data: {...catalog, search_web: 'firecrawl'}, error: undefined, loading: false, refreshing: false, reload: vi.fn()});
   const html = render('/tools/apps/firecrawl');
-  expect(html).toContain('Search the web, read pages and crawl websites.');
+  expect(html).toContain('1 of 6 tools on');
   expect(html).toContain('Manage connection');
   expect(html).toContain('Web calls per turn');
   expect(html).toContain('Search results');
@@ -132,8 +132,8 @@ it('says so while loading and when the catalog cannot be read', () => {
 it('offers model instructions for knowledge, every web capability and each connector operation', () => {
   expect(render('/tools/knowledge-retrieval')).toContain('Model instructions for Knowledge retrieval');
   const web = render('/tools/apps/firecrawl');
-  expect(web.match(/Model instructions for /g)).toHaveLength(6);
-  expect(web).toContain('Model instructions for Page reading');
+  expect(web.match(/Edit model instructions for /g)).toHaveLength(6);
+  expect(web).toContain('Edit model instructions for Page reading');
   for (const path of ['/tools/custom-api/api1', '/tools/custom-api/api2']) {
     expect(render(path)).toContain('Model instructions for lookup');
   }
@@ -145,8 +145,9 @@ it('gives an app with its own tools their switches, a test for every tool and gu
   const html = render('/tools/apps/twenty');
   expect(html).toContain('Manage connection');
   expect(html.match(/role="switch"/g)).toHaveLength(4);
-  expect(html).toContain('Visitors get Create a person only, on a channel whose version includes it.');
-  expect(html.match(/Model instructions for /g)).toHaveLength(4);
+  expect(html).toContain('2 of 4 tools on');
+  expect(html).toContain('Visitors too');
+  expect(html.match(/Edit model instructions for /g)).toHaveLength(4);
   expect(html).toContain('Runs one of the Twenty tools');
   // The first tool reads, so there is nothing to warn about yet.
   expect(html).not.toContain('This changes real records');
@@ -160,7 +161,8 @@ it('gives Monid one switch, no test and no visitor choice', () => {
   const html = render('/tools/apps/monid');
   expect(html.match(/role="switch"/g)).toHaveLength(1);
   expect(html.match(/role="tab"/g)).toHaveLength(2);
-  expect(html.match(/Model instructions for /g)).toHaveLength(1);
+  expect(html.match(/Edit model instructions for /g)).toHaveLength(1);
+  expect(html).toContain('1 of 1 tool on');
   expect(html).not.toContain('Only the workspace Draft chat can use this.');
   expect(html).not.toContain('A published version keeps');
 });

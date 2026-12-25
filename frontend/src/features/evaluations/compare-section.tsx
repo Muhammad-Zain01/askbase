@@ -2,7 +2,7 @@ import {targetLabel} from '@/features/versions/target';
 import type {EvalRun} from '@/lib/api/evaluations';
 import {formatDateTime} from '@/lib/format';
 import {Alert} from '@/ui/alert';
-import {Card, CardContent, CardHeader} from '@/ui/card';
+import {Tile, TileHeader, TileTable} from '@/ui/tile';
 import {Field} from '@/ui/input';
 import {Select} from '@/ui/select';
 import {Skeleton} from '@/ui/skeleton';
@@ -50,12 +50,12 @@ export function CompareSection({run, candidates, baselineId, onBaseline, baselin
   const rows = baseline.run ? scoreRows(run, baseline.run) : undefined;
 
   return (
-    <Card aria-label="Compare reports" role="region">
-      <CardHeader
+    <Tile aria-label="Compare reports">
+      <TileHeader
         title="Compare with another report"
         info={<p>See whether a change helped. Differences under {NOISE.toFixed(2)} count as no real change, because judge scores vary slightly between identical runs.</p>}
       />
-      <CardContent className="space-y-3">
+      <div className="space-y-3">
         {others.length === 0 ? (
           <p className="text-sm text-muted">Nothing to compare yet. Change a setting, then run the same questions again.</p>
         ) : compatible.length ? (
@@ -66,7 +66,7 @@ export function CompareSection({run, candidates, baselineId, onBaseline, baselin
           <Alert tone="info">No other report can be compared fairly with this one. The reasons are listed below.</Alert>
         )}
         {blocked.length ? (
-          <details className="rounded-md border border-border px-3 py-2 text-sm">
+          <details className="rounded-xl bg-background p-4 text-sm">
             <summary className="focus-ring cursor-pointer rounded-sm text-xs text-muted">Why can’t I compare with {blocked.length === 1 ? 'the other report' : `the other ${blocked.length} reports`}?</summary>
             <ul className="mt-2 space-y-2 text-xs">
               {blocked.map((other) => (
@@ -84,12 +84,12 @@ export function CompareSection({run, candidates, baselineId, onBaseline, baselin
         ) : null}
         {baselineId && baseline.error ? <Alert tone="danger">Could not load the other report: {baseline.error}</Alert> : null}
         {baselineId && baseline.loading ? <Skeleton className="h-16" /> : null}
-      </CardContent>
+      </div>
 
       {rows ? (
-        <div className="border-t border-border">
-          <h4 className="px-(--pad) pt-3 pb-2 text-xs font-medium text-muted">Scores</h4>
-          <Table>
+        <div className="mt-6 not-last:mb-4">
+          <h3 className="mb-2 text-xs font-medium text-muted">Scores</h3>
+          <TileTable><Table>
             <TableHead>
               <tr>
                 <TableHeaderCell>Score</TableHeaderCell>
@@ -110,15 +110,15 @@ export function CompareSection({run, candidates, baselineId, onBaseline, baselin
                 </TableRow>
               ))}
             </TableBody>
-          </Table>
+          </Table></TileTable>
         </div>
       ) : null}
 
       {baseline.run ? (
-        <div className="border-t border-border">
-          <h4 className="px-(--pad) pt-3 pb-2 text-xs font-medium text-muted">What changed between the two runs</h4>
+        <div className="mt-6 not-last:mb-4">
+          <h3 className="mb-2 text-xs font-medium text-muted">What changed between the two runs</h3>
           {changed.length ? (
-            <Table>
+            <TileTable><Table>
               <TableHead>
                 <tr>
                   <TableHeaderCell>Setting</TableHeaderCell>
@@ -135,12 +135,12 @@ export function CompareSection({run, candidates, baselineId, onBaseline, baselin
                   </TableRow>
                 ))}
               </TableBody>
-            </Table>
+            </Table></TileTable>
           ) : (
-            <p className="px-(--pad) pb-3 text-sm text-muted">Nothing recorded as different. Any score difference is judge noise or something this report does not track.</p>
+            <p className="text-sm text-muted">Nothing recorded as different. Any score difference is judge noise or something this report does not track.</p>
           )}
         </div>
       ) : null}
-    </Card>
+    </Tile>
   );
 }

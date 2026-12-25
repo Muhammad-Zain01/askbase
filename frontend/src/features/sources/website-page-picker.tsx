@@ -74,15 +74,15 @@ export function WebsitePagePicker({input, finding, discoveryError, onFind, onSel
               {selected.length === discovery.urls.length ? 'Clear selection' : 'Select all'}
             </Button>
           </div>
-          <div className="max-h-56 overflow-y-auto rounded-md border border-border bg-surface">
+          <div className="max-h-56 overflow-y-auto rounded-lg bg-surface">
             {discovery.urls.map((url) => (
-              <label key={url} className="flex min-h-8 cursor-pointer items-start gap-2 border-b border-border px-2.5 py-1.5 last:border-b-0 hover:bg-fg/[0.025]">
+              <label key={url} className="flex min-h-9 cursor-pointer items-start gap-2.5 border-b border-border px-3 py-2 last:border-b-0 hover:bg-primary/5">
                 <Checkbox
                   checked={selected.includes(url)}
                   onCheckedChange={(checked) => onSelection(checked === true ? [...selected, url] : selected.filter((item) => item !== url))}
                   className="mt-0.5"
                 />
-                <span className="break-all font-mono text-xs">{url}</span>
+                <span className="text-xs break-all">{url}</span>
               </label>
             ))}
           </div>

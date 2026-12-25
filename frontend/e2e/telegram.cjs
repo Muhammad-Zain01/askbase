@@ -66,7 +66,7 @@ module.exports = async function telegram({page, org, origin, press, visible, che
   await press(dialog, 'Connect Telegram');
   assert.equal((await connected).status(), 201);
   await heading('Telegram').waitFor();
-  await openTab(page, 'Telegram');
+  await openTab(page, 'Connection');
   assert.equal(await section('Bot').getByLabel('Bot link', {exact: true}).inputValue(), 'https://t.me/journey_bot');
   assert.equal(await section('Bot').getByRole('link', {name: 'Open @journey_bot'}).getAttribute('href'), 'https://t.me/journey_bot');
   assert.doesNotMatch(await page.locator('body').innerText(), secrets);
@@ -93,15 +93,17 @@ module.exports = async function telegram({page, org, origin, press, visible, che
   assert.equal(await credentials.getByLabel('New bot token').inputValue(), '');
   await checkLayout(page);
 
-  // Turn it on, then open it to everyone while a name edit waits. Saving one section leaves the other's text alone.
+  // Turn it on, then open it to everyone while an edit of the instructions waits. Saving one section leaves the other's text alone.
   const enabled = response('PATCH');
   await flip();
   assert.equal((await enabled).status(), 200);
   assert.deepEqual([(await row()).status, (await row()).enabled], ['connected', true]);
   const opened = lists;
-  await openTab(page, 'General');
-  await section('Name').getByLabel('Name').fill('Unsaved name');
-  await openTab(page, 'Telegram');
+  const instructions = section('Instructions').getByLabel('Instructions for this channel', {exact: true});
+  await openTab(page, 'Settings');
+  await instructions.fill('Unsaved text');
+  await openTab(page, 'Connection');
+  await openTab(page, 'Settings');
   assert.equal(lists, opened);
   const people = section('Allowed people');
   await people.getByLabel('Allowed Telegram users').fill('');
@@ -115,16 +117,16 @@ module.exports = async function telegram({page, org, origin, press, visible, che
   for (const end = Date.now() + 12000; (await fetch(reads)).status !== 204; await page.waitForTimeout(100)) {
     assert.ok(Date.now() < end, 'The worker reads with the renewed token');
   }
-  await openTab(page, 'General');
-  assert.equal(await section('Name').getByLabel('Name').inputValue(), 'Unsaved name');
-  await press(section('Name'), 'Discard changes');
+  assert.equal(await instructions.inputValue(), 'Unsaved text');
+  await press(section('Instructions'), 'Discard changes');
   const disabled = response('PATCH');
   await flip();
   assert.equal((await disabled).status(), 200);
   assert.equal((await row()).enabled, false);
 
   // Removing deletes the row and its token, after a confirmation, and returns to the table.
-  await press(page, 'Remove channel');
+  await press(page, 'Channel actions');
+  await page.getByRole('menuitem', {name: 'Remove channel'}).press('Enter');
   const removed = response('DELETE');
   await press(dialog, 'Remove channel');
   assert.equal((await removed).status(), 204);
@@ -137,7 +139,7 @@ module.exports = async function telegram({page, org, origin, press, visible, che
   await press(dialog, 'Connect Telegram');
   assert.equal((await again).status(), 201);
   await heading('Telegram').waitFor();
-  await openTab(page, 'Telegram');
+  await openTab(page, 'Connection');
   await flip();
   await page.waitForFunction(() => document.querySelector('[role=switch][aria-label="Telegram on"]')?.getAttribute('aria-checked') === 'true');
   await press(section('Connection test'), 'Test connection');

@@ -37,7 +37,7 @@ export function Composer({value, onChange, onSubmit, onStop, pending, disabled =
   };
 
   return (
-    <form onSubmit={submit} className="@container rounded-lg border border-border bg-surface shadow-xs focus-within:border-accent">
+    <form onSubmit={submit} className="@container rounded-xl border border-border bg-surface shadow-xs focus-within:border-accent">
       <label htmlFor="question" className="sr-only">
         Your question
       </label>

@@ -74,7 +74,7 @@ export function ParameterRows({method, url, rows, names, samples, onRows, onName
       {preview && (
         <div className="space-y-1">
           <p className="text-xs font-medium">What gets sent</p>
-          <pre className="overflow-x-auto rounded-md border border-border bg-canvas p-3 font-mono text-2xs">{preview}</pre>
+          <pre className="overflow-x-auto rounded-xl bg-background p-4 font-mono text-2xs">{preview}</pre>
         </div>
       )}
       <Button type="button" variant="outline" size="sm" disabled={rows.length >= 12} onClick={() => onRows([...rows, {id: nextId(rows.map((row) => row.id)), type: 'string', place: sendsBody(method) ? 'body' : 'query'}])}>

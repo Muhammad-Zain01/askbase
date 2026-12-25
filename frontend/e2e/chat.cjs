@@ -77,7 +77,6 @@ async function inspect({page, origin, org, upload, visible, checkLayout, send, o
   await toggle(page, org, 'test.days', true);
   for (const name of ['Latest', 'Version 1']) {
     await selectTarget(page, name);
-    await page.getByText(/Changing the selection affects future replies only/).filter({hasText: 'Version 1 (#1)'}).waitFor();
     if (name === 'Latest') await visible(page, 'Chat with Latest');
     await ask(page, 'Hello', /Hello! How can I help/);
     await page.waitForURL(origin + '/chat/*');

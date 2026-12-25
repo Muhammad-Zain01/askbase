@@ -1,6 +1,6 @@
 import {cn} from '@/lib/cn';
 
-const TONE = {primary: 'bg-primary', success: 'bg-success', warning: 'bg-warning', danger: 'bg-danger'} as const;
+const TONE = {primary: 'bg-primary', success: 'bg-success', warning: 'bg-warning', danger: 'bg-danger', /** On a coloured tile. */ inverse: 'bg-primary-text'} as const;
 
 /** A flat bar showing how far along something is (0 to 100). */
 export function Progress({value, className, label, tone = 'primary'}: {value: number; className?: string; label?: string; tone?: keyof typeof TONE}) {

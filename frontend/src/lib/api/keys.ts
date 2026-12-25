@@ -24,7 +24,7 @@ const CreatedKeySchema = z.object({...fields, key: z.string()}).transform((row) 
 /** What a key can reach. Only channel keys exist today; `kind` leaves room for others. */
 const AccessSchema = z.object({
   kind: z.literal('channel'), channel_id: z.string(), channel_name: z.string(),
-  channel_kind: z.enum(['web', 'widget', 'api', 'vapi', 'slack', 'gmail', 'telegram']),
+  channel_kind: z.enum(['web', 'widget', 'api', 'vapi', 'slack', 'gmail', 'telegram', 'whatsapp']),
 }).transform((row) => ({kind: row.kind, channelId: row.channel_id, channelName: row.channel_name, channelKind: row.channel_kind}));
 
 const KeyEntrySchema = z.object({...fields, access: AccessSchema, revoked_at: z.string().nullable(), revoked_by: PersonSchema.nullable()})

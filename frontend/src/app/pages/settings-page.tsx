@@ -12,7 +12,7 @@ import {getSetupOptions} from '@/lib/api/setup';
 import {useResource} from '@/lib/use-resource';
 import {Alert} from '@/ui/alert';
 import {Button} from '@/ui/button';
-import {Card, CardHeader} from '@/ui/card';
+import {Tile, TileHeader} from '@/ui/tile';
 import {Skeleton} from '@/ui/skeleton';
 import {SettingsTabs} from '@/features/settings/settings-tabs';
 import {PageHeader} from '../shell/page-header';
@@ -38,10 +38,10 @@ export function SettingsPage() {
           <>
             {/* Keep unfinished edits local to their own form when switching tabs. */}
             <div hidden={section !== 'organization'}>
-              <Card>
-                <CardHeader title="Organization" info="The name your team sees across AskBase." />
+              <Tile>
+                <TileHeader title="Organization" info="The name your team sees across AskBase." />
                 <OrganizationNameForm key={current.name} initialName={current.name} submitLabel="Save" onSubmit={rename} />
-              </Card>
+              </Tile>
             </div>
             <ModelSettings key={current.id} section={section} />
             {section === 'integrations' && <Integrations />}
@@ -82,7 +82,7 @@ function ModelSettings({section}: {section: Section}) {
     ));
   }
   if (section !== 'provider' && section !== 'indexing') return null;
-  if (state.status === 'loading' || options.loading) return <Skeleton role="status" aria-label="Loading settings" className="h-56 rounded-lg" />;
+  if (state.status === 'loading' || options.loading) return <Skeleton role="status" aria-label="Loading settings" className="h-56 rounded-xl" />;
   return (
     <Alert tone="danger" title="Could not load settings" action={
       <Button variant="outline" size="sm" onClick={state.status === 'error' ? retry : options.reload}>Try again</Button>

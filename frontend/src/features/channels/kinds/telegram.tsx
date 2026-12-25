@@ -16,18 +16,17 @@ import {ConnectionTestSection} from './connection-test';
 const PEOPLE_HINT = 'Separate usernames like @ann_lee or numeric user ids with commas. Leave this blank to answer everyone who messages the bot.';
 const PEOPLE_INFO = 'A username can be given up and taken by someone else. A numeric user id never changes hands.';
 
-export function TelegramSections({channel, onChanged, onReload}: {channel: TelegramChannel; onChanged: (channel: Channel) => void; onReload: () => void}) {
+export function TelegramConnection({channel, onChanged, onReload}: {channel: TelegramChannel; onChanged: (channel: Channel) => void; onReload: () => void}) {
   const orgId = useOrgId();
   const link = `https://t.me/${channel.username}`;
   return (
     <>
       <ChannelPanel title="Bot" description="AskBase answers text messages in private chats with this bot. It ignores groups, photos, files and voice messages.">
-        <CopyField label="Bot link" value={link} hint={!channel.enabled ? 'The bot answers once this channel is on.' : channel.allowedUsers.length ? 'Only the allowed people below get an answer.' : 'Anyone with this link can chat with your assistant.'} />
+        <CopyField label="Bot link" value={link} hint={!channel.enabled ? 'The bot answers once this channel is on.' : channel.allowedUsers.length ? 'Only the allowed people get an answer.' : 'Anyone with this link can chat with your assistant.'} />
         <a href={link} target="_blank" rel="noopener" className="text-link inline-flex items-center gap-1 text-sm">
           Open @{channel.username} <ExternalLink aria-hidden className="size-3.5" />
         </a>
       </ChannelPanel>
-      <AllowedPeople channel={channel} onChanged={onChanged} />
       <ChannelCredentials channel={channel} onChanged={onChanged} />
       <ConnectionTestSection
         provider="Telegram"
@@ -40,7 +39,8 @@ export function TelegramSections({channel, onChanged, onReload}: {channel: Teleg
   );
 }
 
-function AllowedPeople({channel, onChanged}: {channel: TelegramChannel; onChanged: (channel: Channel) => void}) {
+/** Who the channel answers. */
+export function TelegramSettings({channel, onChanged}: {channel: TelegramChannel; onChanged: (channel: Channel) => void}) {
   const orgId = useOrgId();
   const [text, setText] = useState<string | null>(null);
   const save = useSectionSave();
@@ -50,6 +50,7 @@ function AllowedPeople({channel, onChanged}: {channel: TelegramChannel; onChange
   return (
     <ChannelSection
       title="Allowed people"
+      single
       dirty={dirty}
       canSave={!parsed.error}
       save={save}

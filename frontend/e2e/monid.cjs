@@ -52,8 +52,8 @@ module.exports = async function monid({page, org, origin, press, visible, checkL
   const toggle = page.getByRole('switch', {name: 'Monid Monid tools in draft chat'});
   await toggle.waitFor();
   assert.equal(await toggle.getAttribute('aria-checked'), 'true');
-  assert.deepEqual(await page.getByRole('tab').allInnerTexts(), ['Tools', 'Model instructions']);
-  await openTab(page, 'Model instructions');
+  assert.deepEqual(await page.getByRole('tab').allInnerTexts(), ['Tools', 'Instructions']);
+  await openTab(page, 'Instructions');
   await openTab(page, 'Tools');
   await checkLayout(page);
 

@@ -10,7 +10,7 @@ export interface App {
   id: string;
   name: string;
   category: string;
-  /** What the assistant can do with it, in one line. */
+  /** What the assistant can do with it, in a few words. */
   description: string;
   logo: string;
   /** Connected with a key of its own, and brings its own tools. The other apps serve the shared web tools. */
@@ -21,10 +21,10 @@ export interface App {
 
 /** The external applications an organization can connect, in the order they are shown. */
 export const APPS: App[] = [
-  {id: 'firecrawl', name: 'Firecrawl', category: 'Website crawling', description: 'Search the web, read pages and crawl websites.', logo: firecrawl},
-  {id: 'contextdev', name: 'Context.dev', category: 'Website crawling', description: 'Search the web and news, read websites and look up companies.', logo: contextdev},
-  {id: 'twenty', name: 'Twenty', category: 'CRM', description: 'Find, add, update and delete people, companies, opportunities, tasks and notes.', logo: twenty, ownTools: true},
-  {id: 'monid', name: 'Monid', category: 'Data & research', description: 'Look up company, social, market and web data from many sources.', logo: monid, ownTools: true, keyOnly: true},
+  {id: 'firecrawl', name: 'Firecrawl', category: 'Website crawling', description: 'Search, read and crawl websites', logo: firecrawl},
+  {id: 'contextdev', name: 'Context.dev', category: 'Website crawling', description: 'Search, read websites and look up companies', logo: contextdev},
+  {id: 'twenty', name: 'Twenty', category: 'CRM', description: 'People, companies, opportunities, tasks and notes', logo: twenty, ownTools: true},
+  {id: 'monid', name: 'Monid', category: 'Data & research', description: 'Company, social and market data', logo: monid, ownTools: true, keyOnly: true},
 ];
 
 /** Apps under their category, both in the order of `APPS`. */

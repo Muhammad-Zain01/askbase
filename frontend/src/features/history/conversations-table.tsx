@@ -1,18 +1,20 @@
 import {useState} from 'react';
-import {ChevronRight, MessagesSquare, ThumbsDown, ThumbsUp} from 'lucide-react';
+import {MessagesSquare, ThumbsDown, ThumbsUp} from 'lucide-react';
 import {Link} from 'react-router';
 import {listVisitorConversations} from '@/lib/api';
+import {cn} from '@/lib/cn';
 import {formatRelative, pluralize} from '@/lib/format';
 import {useResource} from '@/lib/use-resource';
 import {useIsAdmin, useOrgId} from '@/features/organizations/organization-context';
 import {Alert} from '@/ui/alert';
 import {Button} from '@/ui/button';
-import {Card, CardHeader} from '@/ui/card';
+import {Tile, TileTable, TileToolbar} from '@/ui/tile';
 import {EmptyState} from '@/ui/empty-state';
 import {Segmented} from '@/ui/segmented';
 import {Select} from '@/ui/select';
 import {Skeleton} from '@/ui/skeleton';
-import {Table, TableBody, TableCell, TableHead, TableHeaderCell, TableRow} from '@/ui/table';
+import {coversRow, Table, TableBody, TableCell, TableHead, TableHeaderCell, TableRow} from '@/ui/table';
+import {ChannelIcon} from '@/features/channels/channel-icon';
 import {ConversationStatus} from './conversation-status';
 import {useChannels} from '@/features/channels/use-channels';
 import {CHANNEL_LABEL, channelLabel} from './exchange-labels';
@@ -41,75 +43,68 @@ export function ConversationsTable() {
   const rows = data?.items ?? [];
 
   return (
-    <Card>
-      <CardHeader title="Conversations">
-        <div className="ml-auto flex flex-wrap items-center gap-2">
-          <Segmented<Show> size="sm" aria-label="Show" value={show}
-            onValueChange={(value) => {setShow(value); setOffset(0);}}
-            options={[{value: 'all', label: 'All'}, {value: 'down', label: 'Not helpful'}]} />
-          {admin && <Select aria-label="Channel" className="h-8 w-36 text-xs" value={channel ?? ALL_CHANNELS}
-            onValueChange={(value) => {setChannel(value === ALL_CHANNELS ? null : value); setOffset(0);}}
-            options={[{value: ALL_CHANNELS, label: 'All channels'}, ...(channels.data ?? []).map((item) => ({value: item.id, label: item.name, detail: CHANNEL_LABEL[item.kind]}))]} />}
-          {data ? <span className="text-xs tabular-nums text-muted">{pluralize(data.total, 'conversation')}</span> : null}
-        </div>
-      </CardHeader>
+    <Tile>
+      <TileToolbar>
+        <Segmented<Show> size="sm" aria-label="Show" value={show}
+          onValueChange={(value) => {setShow(value); setOffset(0);}}
+          options={[{value: 'all', label: 'All'}, {value: 'down', label: 'Not helpful'}]} />
+        {admin && <Select pill aria-label="Channel" className="ml-auto" value={channel ?? ALL_CHANNELS}
+          onValueChange={(value) => {setChannel(value === ALL_CHANNELS ? null : value); setOffset(0);}}
+          options={[{value: ALL_CHANNELS, label: 'All channels'}, ...(channels.data ?? []).map((item) => ({value: item.id, label: item.name, detail: CHANNEL_LABEL[item.kind]}))]} />}
+        {data ? <span role="status" className="sr-only">{pluralize(data.total, 'conversation')}</span> : null}
+      </TileToolbar>
       {sessions.error ? (
-        <div className="p-(--pad)">
-          <Alert tone="danger" title="Could not load conversations"
-            action={<Button variant="outline" size="sm" onClick={sessions.reload}>Try again</Button>}>{sessions.error}</Alert>
-        </div>
+        <Alert tone="danger" className="mt-3" title="Could not load conversations"
+          action={<Button variant="outline" size="sm" onClick={sessions.reload}>Try again</Button>}>{sessions.error}</Alert>
       ) : null}
       {sessions.loading ? (
-        <div role="status" aria-label="Loading conversations" className="space-y-1.5 p-(--pad)">
-          {Array.from({length: 4}, (_, index) => <Skeleton key={index} className="h-8" />)}
+        <div role="status" aria-label="Loading conversations" className="space-y-2.5 pt-3">
+          {Array.from({length: 4}, (_, index) => <Skeleton key={index} className="h-12 rounded-lg" />)}
         </div>
       ) : null}
       {rows.length > 0 ? (
-        <Table stack>
+        <TileTable><Table stack aria-label="Conversations">
           <TableHead>
             <tr>
-              <TableHeaderCell className="w-28">Last activity</TableHeaderCell>
               <TableHeaderCell>First question</TableHeaderCell>
-              <TableHeaderCell className="hidden sm:table-cell">Channel</TableHeaderCell>
-              <TableHeaderCell className="hidden text-right sm:table-cell">Messages</TableHeaderCell>
               <TableHeaderCell>Status</TableHeaderCell>
               <TableHeaderCell className="hidden sm:table-cell">Feedback</TableHeaderCell>
-              <TableHeaderCell className="w-10" aria-label="Open conversation" />
+              <TableHeaderCell className="hidden text-right sm:table-cell">Messages</TableHeaderCell>
+              <TableHeaderCell className="text-right">Last activity</TableHeaderCell>
             </tr>
           </TableHead>
           <TableBody>
-            {rows.map((item) => {
-              const path = visitorConversationPath(item.id);
-              return (
-                <TableRow key={item.id}>
-                  <TableCell className="whitespace-nowrap tabular-nums text-muted">{formatRelative(item.lastActivityAt)}</TableCell>
-                  <TableCell className="w-full max-w-0">
-                    <Link to={path} title={item.title} className="focus-ring block truncate rounded-sm font-medium hover:underline">{item.title}</Link>
-                  </TableCell>
-                  <TableCell className="hidden whitespace-nowrap text-xs text-muted sm:table-cell">{channelLabel(item)}</TableCell>
-                  <TableCell className="hidden text-right tabular-nums sm:table-cell">{item.exchangeCount}</TableCell>
-                  <TableCell><ConversationStatus status={item.status} /></TableCell>
-                  <TableCell className="hidden whitespace-nowrap text-xs text-muted sm:table-cell">
-                    {item.helpfulCount || item.unhelpfulCount ? (
-                      <div className="flex items-center gap-3 tabular-nums">
-                        {item.helpfulCount ? <span className="inline-flex items-center gap-1" aria-label={`${item.helpfulCount} helpful`}><ThumbsUp className="size-3 text-muted" aria-hidden />{item.helpfulCount}</span> : null}
-                        {item.unhelpfulCount ? <span className="inline-flex items-center gap-1" aria-label={`${item.unhelpfulCount} not helpful`}><ThumbsDown className="size-3 text-danger" aria-hidden />{item.unhelpfulCount}</span> : null}
-                      </div>
-                    ) : '—'}
-                  </TableCell>
-                  <TableCell className="text-right">
-                    <Link to={path} className="focus-ring inline-grid size-8 place-items-center rounded-md text-muted hover:bg-fg/6 hover:text-fg" aria-label={`Open conversation: ${item.title}`}><ChevronRight className="size-4" aria-hidden /></Link>
-                  </TableCell>
-                </TableRow>
-              );
-            })}
+            {rows.map((item) => (
+              <TableRow key={item.id} opens className="relative">
+                <TableCell className="w-full max-w-0">
+                  <div className="flex min-w-0 items-center gap-3">
+                    <ChannelIcon kind={item.channelKind} />
+                    <div className="min-w-0">
+                      <Link to={visitorConversationPath(item.id)} title={item.title} className={cn(coversRow, 'block truncate font-medium')}>{item.title}</Link>
+                      <p className="truncate text-2xs text-muted">{channelLabel(item)}</p>
+                    </div>
+                  </div>
+                </TableCell>
+                <TableCell><ConversationStatus status={item.status} /></TableCell>
+                <TableCell className="hidden whitespace-nowrap text-xs text-muted sm:table-cell">
+                  {item.helpfulCount || item.unhelpfulCount ? (
+                    <div className="flex items-center gap-3 tabular-nums">
+                      {item.helpfulCount ? <span className="inline-flex items-center gap-1" aria-label={`${item.helpfulCount} helpful`}><ThumbsUp className="size-3.5" aria-hidden />{item.helpfulCount}</span> : null}
+                      {item.unhelpfulCount ? <span className="inline-flex items-center gap-1" aria-label={`${item.unhelpfulCount} not helpful`}><ThumbsDown className="size-3.5 text-danger" aria-hidden />{item.unhelpfulCount}</span> : null}
+                    </div>
+                  ) : null}
+                </TableCell>
+                <TableCell className="hidden text-right sm:table-cell">{item.exchangeCount}</TableCell>
+                <TableCell className="text-right text-xs whitespace-nowrap text-muted">{formatRelative(item.lastActivityAt)}</TableCell>
+              </TableRow>
+            ))}
           </TableBody>
-        </Table>
+        </Table></TileTable>
       ) : data && offset === 0 && data.items.length === 0 ? (
         <EmptyState icon={<MessagesSquare aria-hidden />} title={filtered ? 'No conversations match' : 'No conversations yet'}
           description={filtered ? 'Try another filter.' : 'Conversations appear here after visitors chat with your assistant.'} />
       ) : null}
       {data ? <Pager offset={offset} pageSize={PAGE_SIZE} shown={data.items.length} total={data.total} noun="conversation" busy={sessions.stale} onPage={setOffset} /> : null}
-    </Card>
+    </Tile>
   );
 }

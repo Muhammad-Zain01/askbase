@@ -1,40 +1,43 @@
+import {Pin} from 'lucide-react';
 import {Link} from 'react-router';
 import {ChannelIcon} from '@/features/channels/channel-icon';
-import {CHANNEL_TYPES} from '@/features/channels/status';
 import type {Dashboard} from '@/lib/api/dashboard';
-import {Card, CardHeader} from '@/ui/card';
+import {cn} from '@/lib/cn';
+import {buttonVariants} from '@/ui/button-variants';
+import {Tile, TileHeader} from '@/ui/tile';
+import {tileRow} from './tile-row';
 
-/** Each channel that is on and the version its visitors get. */
+/** Each channel that is on and the version its visitors get. A pin marks a channel that stays on its version. */
 export function LiveChannels({serving, admin}: {serving: Dashboard['serving']; admin: boolean}) {
   return (
-    <Card className="min-w-0">
-      <CardHeader title="Live channels" info="Channels that are on now and the version each one answers with."
-        actions={admin && <Link className="text-link text-xs" to="/channels">Manage</Link>} />
+    <Tile className="only:flex-1">
+      <TileHeader title="Live channels" count={serving.length}
+        actions={admin && serving.length > 0 && <Link className={cn(buttonVariants({variant: 'outline', size: 'sm'}), 'px-2.5')} to="/channels">Manage</Link>} />
       {serving.length === 0 ? (
-        <p role="status" className="px-(--pad) py-4 text-sm text-muted">No channels are on.</p>
+        <div role="status" className="space-y-3 text-sm text-muted">
+          <p>No channels are on.</p>
+          {admin && <Link to="/channels" className={cn(buttonVariants({variant: 'outline', size: 'sm'}))}>Turn on a channel</Link>}
+        </div>
       ) : (
-        <ul aria-label="Live channels" className="max-h-96 divide-y divide-border overflow-auto">
-          {serving.map((channel) => {
-            const {label} = CHANNEL_TYPES[channel.kind];
+        <ul aria-label="Live channels" className="-mx-2 max-h-96 space-y-1 overflow-y-auto">
+          {serving.map(channel => {
+            const content = <>
+              <ChannelIcon kind={channel.kind} />
+              <span title={channel.name} className="min-w-0 flex-1 truncate font-medium">{channel.name}</span>
+              <span className="flex shrink-0 items-center gap-1 text-2xs text-muted tabular-nums">
+                {channel.pinned && <Pin className="size-3" role="img" aria-label="Pinned" />}
+                {channel.version === null ? 'No version' : <><span className="sr-only">Version {channel.version}</span><span aria-hidden>v{channel.version}</span></>}
+              </span>
+            </>;
             return (
-              <li key={channel.id} className="flex items-center gap-3 px-(--pad) py-3 text-sm">
-                <ChannelIcon kind={channel.kind} size="md" />
-                <div className="min-w-0 flex-1 space-y-0.5">
-                  <div className="flex flex-wrap items-center justify-between gap-x-2">
-                    <span className="min-w-0 break-words font-medium">
-                      {admin ? <Link to={`/channels/${encodeURIComponent(channel.id)}`} className="focus-ring rounded-sm hover:underline">{channel.name}</Link> : channel.name}
-                    </span>
-                    {channel.name !== label && <span className="text-xs text-muted">{label}</span>}
-                  </div>
-                  <div className="text-xs text-muted tabular-nums">
-                    {channel.version === null ? 'No version' : `Version ${channel.version} · ${channel.pinned ? 'Pinned' : 'Follows latest'}`}
-                  </div>
-                </div>
+              <li key={channel.id}>
+                {admin ? <Link to={`/channels/${encodeURIComponent(channel.id)}`} className={cn(tileRow, 'focus-ring hover:bg-background')}>{content}</Link>
+                  : <div className={tileRow}>{content}</div>}
               </li>
             );
           })}
         </ul>
       )}
-    </Card>
+    </Tile>
   );
 }

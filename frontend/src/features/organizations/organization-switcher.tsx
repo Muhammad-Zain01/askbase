@@ -5,10 +5,10 @@ import {cn} from '@/lib/cn';
 import {Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger} from '@/ui/menu';
 import {useOrganizations} from './organization-context';
 
-/** The organization's initial on a small coloured tile. */
+/** The organization's initial on a small round tile. */
 function OrganizationTile({name, className}: {name: string; className?: string}) {
   return (
-    <span aria-hidden className={cn('bevel grid size-6 shrink-0 place-items-center rounded-md bg-primary text-2xs font-semibold text-primary-text uppercase', className)}>
+    <span aria-hidden className={cn('grid size-6.5 shrink-0 place-items-center rounded-full bg-primary text-2xs font-semibold text-primary-text uppercase', className)}>
       {Array.from(name.trim())[0] ?? '?'}
     </span>
   );
@@ -23,7 +23,7 @@ export function OrganizationSwitcher({collapsed = false, onNavigate}: {collapsed
   return (
     <Menu>
       <MenuTrigger aria-label={`Organization: ${current.name}`}
-        className={cn('bevel-neutral pressable focus-ring flex w-full items-center gap-2.5 rounded-lg text-left text-sm font-semibold', collapsed ? 'h-9 justify-center' : 'h-10 px-2')}>
+        className={cn('pressable focus-ring flex h-10 w-full items-center gap-2.5 rounded-full bg-surface text-left text-sm font-medium hover:bg-primary/5 data-[state=open]:bg-primary/8', collapsed ? 'justify-center' : 'pr-2.5 pl-2')}>
         <OrganizationTile name={current.name} />
         {collapsed ? null : <>
           <span className="min-w-0 flex-1 truncate">{current.name}</span>

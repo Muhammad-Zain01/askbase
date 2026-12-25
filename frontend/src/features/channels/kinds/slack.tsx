@@ -12,7 +12,7 @@ import {SlackEventSteps, SlackKeySteps} from './slack-setup';
 
 const PEOPLE_HINT = 'Separate Slack member IDs with commas. Leave this blank to answer everyone who can message the bot.';
 
-export function SlackSections({channel, onChanged, onReload}: {channel: SlackChannel; onChanged: (channel: Channel) => void; onReload: () => void}) {
+export function SlackConnection({channel, onChanged, onReload}: {channel: SlackChannel; onChanged: (channel: Channel) => void; onReload: () => void}) {
   const orgId = useOrgId();
   return (
     <>
@@ -21,7 +21,6 @@ export function SlackSections({channel, onChanged, onReload}: {channel: SlackCha
           <SlackEventSteps webhookUrl={channel.webhookUrl} />
         </div>
       </ChannelPanel>
-      <AllowedPeople channel={channel} onChanged={onChanged} />
       <ChannelCredentials channel={channel} onChanged={onChanged} />
       <ConnectionTestSection
         provider="Slack"
@@ -37,7 +36,8 @@ export function SlackSections({channel, onChanged, onReload}: {channel: SlackCha
   );
 }
 
-function AllowedPeople({channel, onChanged}: {channel: SlackChannel; onChanged: (channel: Channel) => void}) {
+/** Who the channel answers. */
+export function SlackSettings({channel, onChanged}: {channel: SlackChannel; onChanged: (channel: Channel) => void}) {
   const orgId = useOrgId();
   const [text, setText] = useState<string | null>(null);
   const save = useSectionSave();
@@ -47,6 +47,7 @@ function AllowedPeople({channel, onChanged}: {channel: SlackChannel; onChanged: 
   return (
     <ChannelSection
       title="Allowed people"
+      single
       dirty={dirty}
       canSave={!parsed.error}
       save={save}

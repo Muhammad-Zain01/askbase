@@ -26,7 +26,7 @@ const StepSchema = z.object({
 }));
 
 /** The kind of door a visitor's question came through. Matches `channels` kinds on the backend and outlives the channel. */
-const ChannelSchema = z.enum(['web', 'widget', 'api', 'vapi', 'slack', 'gmail', 'telegram']);
+const ChannelSchema = z.enum(['web', 'widget', 'api', 'vapi', 'slack', 'gmail', 'telegram', 'whatsapp']);
 export type VisitorChannel = z.infer<typeof ChannelSchema>;
 
 const ExchangeSchema = z
@@ -48,6 +48,8 @@ const ExchangeSchema = z
     steps: z.array(StepSchema),
     feedback: z.enum(['up', 'down']).nullable(),
     promoted_case_id: z.string().nullable(),
+    delivery_failed: z.boolean().optional(),
+    delivery_reason: z.string().nullish(),
     created_at: z.string(),
   })
   .transform((row) => ({
@@ -70,6 +72,9 @@ const ExchangeSchema = z
     feedback: row.feedback,
     /** The evaluation question made from this one, while it exists. */
     promotedCaseId: row.promoted_case_id,
+    /** The reply may not have reached the person. `deliveryReason` says why, to owners and admins only. */
+    deliveryFailed: row.delivery_failed ?? false,
+    deliveryReason: row.delivery_reason ?? null,
     createdAt: row.created_at,
   }));
 

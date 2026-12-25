@@ -56,9 +56,9 @@ export function CaseEditor({initial, passages, title, onSave, onCancel}: CaseEdi
     }
   };
 
-  const section = 'space-y-3 py-4 first:pt-0';
+  const section = 'space-y-4 pb-5';
   return (
-    <section className="divide-y divide-border" aria-label={title}>
+    <section aria-label={title}>
       <div className={section}>
         <Field label="Question">{(props) => <Textarea {...props} maxLength={1000} value={draft.question} onChange={(event) => changeQuestion({question: event.target.value})} className="min-h-0" />}</Field>
         <Field label="Question type" info={KIND_HINT[draft.kind]}>
@@ -74,7 +74,7 @@ export function CaseEditor({initial, passages, title, onSave, onCancel}: CaseEdi
       {isAnswer ? (
         <div className={section}>
           <div>
-            <h4 className="text-xs font-medium text-muted">Supporting quotes</h4>
+            <h3 className="text-sm font-medium">Supporting quotes</h3>
             <p className="mt-0.5 text-xs text-muted">
               Passages of the document that contain the answer. Each must appear in the document before this question can be approved.
               {draft.evidence.length ? ' Rate them for retrieval scores, and include other passages that also support the answer.' : ''}
@@ -83,7 +83,7 @@ export function CaseEditor({initial, passages, title, onSave, onCancel}: CaseEdi
           {draft.evidence.map((item, index) => {
             const check = checkEvidence(item, passages);
             return (
-              <div key={index} className="space-y-2 rounded-md border border-border p-2.5">
+              <div key={index} className="space-y-2.5 rounded-xl bg-background p-4">
                 <Textarea
                   aria-label={`Supporting quote ${index + 1}`}
                   rows={3}
@@ -149,7 +149,7 @@ export function CaseEditor({initial, passages, title, onSave, onCancel}: CaseEdi
         </div>
       ) : null}
 
-      <div className="sticky bottom-0 -mx-(--pad) -mb-(--pad) flex flex-wrap justify-end gap-2 border-t border-border bg-surface-alt px-(--pad) py-2.5">
+      <div className="sticky bottom-0 -mx-(--pad) -mb-(--pad) flex flex-wrap justify-end gap-2 border-t border-border bg-surface px-(--pad) py-3.5">
         <Button variant="ghost" onClick={onCancel} disabled={saving !== null}>
           Cancel
         </Button>

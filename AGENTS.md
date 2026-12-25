@@ -31,16 +31,19 @@ draft or any version. Visitor history can be promoted into evaluation questions.
 - Shared UI tokens live in `frontend/src/design/themes.ts` and `frontend/src/index.css`.
   Use `src/ui/` for controls, including `buttonVariants` for links styled as buttons.
   Use `Table stack` for dense tables that need to wrap on narrow screens. Sidebar groups
-  and page access are defined in `src/app/routes.ts`. Keep the account menu below the scrolling links in both sidebar layouts.
-  Follow the design rules below.
+  and page access are defined in `src/app/routes.ts`. The account menu is at the end of the top bar, on every screen size.
+  Follow the [design system](docs/DESIGN-SYSTEM.md).
 - Dashboard is the signed-in home. Keep `HOME_PATH` and route tests aligned. Use one
   `useDashboard` request per organization and period. Aggregate in `DashboardRepository`,
   read the version each enabled channel serves from one keys-free `ChannelService.serving` call, and keep daily chart
   values available by keyboard, touch and mouse with `features/dashboard/daily-chart.tsx`.
   Recent conversations use the Conversations list endpoint, so the dashboard summary carries no visitor content.
-  Keep each stat in its own `Card` (`stat-cards.tsx`), and link counts that need a look to the messages behind them.
-  Use the Usage details drawer for grouped breakdowns and keep the dashboard free of tables. Keep unavailable history distinct from zero and label partial days.
-  When there are attempts without any amounts, use the existing usage response to chart counts and keep missing spend explicit. Never count pending exchanges or sum daily distinct visitors.
+  Keep each stat in its own `Stat` tile (`features/dashboard/stat.tsx`) with a trend line of its daily values, and link counts that need a look to the messages behind them.
+  Conversations, Unanswered questions and Feedback are for every member. Spend is the fourth card, for owners and admins only, and opens the Spend panel (`spend.tsx`) with the
+  exact amounts, warnings, daily costs and the breakdown by channel, model, provider or operation. Keep the dashboard free of tables and of text that repeats a number.
+  Keep unavailable history distinct from zero and label partial days.
+  When there are attempts without any amounts, use the existing usage response to chart counts and keep missing spend explicit. Shorten an amount only where its exact value is one step away.
+  Never count pending exchanges or sum daily distinct conversations.
 - Only owners and admins may request Dashboard usage. Bind a UsageRecorder scope at
   the authorized job, turn or probe. Count each actual SDK send once, including retries.
   Never charge callback aggregates. Preserve pending evidence across interrupted writes.
@@ -52,8 +55,8 @@ draft or any version. Visitor history can be promoted into evaluation questions.
   and redirects guests. The public assistant route remains outside that gate.
 - `ReleaseService` compares the root `VERSION` with GitHub's latest stable release, at most once a day and only when an
   owner or admin has the workspace open. It sends nothing about the installation, fails silently and is switched off with
-  `ASKBASE_UPDATE_CHECK=off`. `ReleaseProvider` (`features/release/`) feeds the notice above the account menu in both sidebar
-  layouts, the version in that menu and the What's new drawer. Dismissing is per browser and per release. Never add a button that updates the server.
+  `ASKBASE_UPDATE_CHECK=off`. `ReleaseProvider` (`features/release/`) feeds the notice at the bottom of both sidebar
+  layouts, the version in the account menu and the What's new drawer. Dismissing is per browser and per release. Never add a button that updates the server.
 - Knowledge uses `/knowledge` and `/knowledge/sources/:sourceId`. Keep the upload queue mounted
   across workspace navigation and scoped to the organization. Keep `file-rules.ts` aligned with
   `document_extension`. Read only the bounded main DOCX part with `word_document.py`. Never extract a ZIP to disk
@@ -73,53 +76,21 @@ draft or any version. Visitor history can be promoted into evaluation questions.
 
 ## Design rules
 
-The interface is modern and minimal: white surfaces on a cool light canvas, ink text, an indigo `primary`
-(`accent` has the same value), hairline borders, soft rounded corners and very soft shadows. Primary leads: it marks
-primary keys, focus, selection, the active sidebar item, active tabs, switches and checkboxes when on, links, progress,
-the current step and icon tiles. Other colour means status only (success, warning, danger). No gradients on surfaces,
-no glow, no illustration or decorative imagery, no emoji, no oversized hero type.
+Follow the [design system](docs/DESIGN-SYSTEM.md) for every screen: layers, colour, type, spacing, buttons, tables, drawers,
+charts, states and words. Change it together with the code. The rules that matter most:
 
-- **Tokens.** Colours, corners and fonts come from `themes.ts` only (through Tailwind names; no hex in components).
-  Corners: `rounded-sm` 6px (small chips, kbd, focus targets on links), `rounded-md` 8px (controls, menu items),
-  `rounded-lg` 12px (cards, panels, menus, popovers, alerts), `rounded-xl` 16px (the main content panel,
-  the auth and setup cards, empty-state tiles). `rounded-full` is for badges, count pills, avatars, switches,
-  progress bars, wizard steps and status dots. Never use arbitrary `rounded-[..]` (the checkbox's 5px is the one
-  exception). Primary is `#4f46e5`; canvas `#f6f7f9`; borders `#e7e8ec`.
-- **Type.** `text-2xs` 12px (labels, badges, kbd), `text-xs` 13px (help, table headers, metadata), `text-sm` 14px
-  (body, tables, controls), `text-base` 15px (card and drawer titles), `text-lg` 17px, `text-xl` 22px (page titles,
-  `font-semibold tracking-tight`), `text-2xl` 28px. Use `tabular-nums` for figures and `font-mono` for ids, keys,
-  paths and code. No arbitrary `text-[..]` sizes.
-- **Depth.** `.bevel` (primary and destructive keys: flat fill, faint top highlight, soft shadow, darker on hover),
-  `.bevel-neutral` (neutral keys, selects, the organization switcher, the raised segment: white, hairline border,
-  soft shadow, primary-tinted hover) and `.recessed` (text fields) in `index.css` are the only depth effects, plus
-  `shadow-xs` on cards and the content panel and `shadow-pop` on popovers and sheets. Use them through
-  `src/ui/`; never copy their shadows into a page.
-- **Colour.** Inline links use the `text-link` utility (primary, soft underline that strengthens on hover). Selected rows use
-  `bg-primary/5`, the active sidebar item and chat session use `bg-primary/8 text-primary`, active tabs and
-  segments use primary text, and tinted tiles (`EmptyState`, stat icons, `FileDrop`) use `bg-primary/8 text-primary`.
-  Never use ink (`text-fg`, `border-fg`, `bg-fg`) for active, selected or current states. Status uses `Badge` tones.
-- **Controls.** 36px high by default (`--control-h`); `sm` 32px for toolbars and table actions; `xs` 28px inside
-  rows. One `primary` button per view; everything else is `outline`, `soft` or `ghost`. Selects are neutral keys,
-  text inputs are flat fields with a primary focus border and a 3px primary ring. Use `ui/menu.tsx` for drop-down
-  commands. Checkboxes are always `ui/checkbox.tsx` (Radix, 16px, primary when checked, `checked="indeterminate"`
-  for a partial select-all); never use a native `<input type="checkbox">` or `accent-*` styling.
-- **Layout.** The sidebar (15rem, or a 3.75rem strip of icons when collapsed; never hidden on desktop) sits on the canvas with the logo at the top; each page renders in the bordered
-  `rounded-xl` panel beside it. Use `ScrollPage` and `PageHeader` for pages. `ScrollPage` alone sets the width and
-  padding: every page fills the panel with 32px gutters (16px on narrow screens) and 24px between blocks. Never cap or centre a page's
-  content. Use `BackLink` above the title of a page opened from a list. Only the Chat column and message text keep a reading width. Keep text left-aligned. Cards have a 20px pad (`--pad`), a header bar with a
-  rule below and an optional tinted footer. Do not nest cards.
-- **Drawers.** Use `ui/sheet.tsx` for modal tasks across the workspace. Open at the right edge with a fixed header,
-  scrolling body and fixed footer for actions. Mobile navigation opens on the left. Use `SheetChoice` for setup
-  options and `FormSheet` for single-step forms. Prevent dismissal while saving.
-- **Confirmations.** Ask before removing, disconnecting or turning something off with `ConfirmSheet`: a small centred modal, never
-  a drawer or a question inside the page. Keep Cancel focused first and show a failure in the modal.
-- **Tables.** Wrap them in a `Card` or `TableFrame`. Headers are 36px and tinted, rows 44px, 14px text, hairline
-  rules, no zebra stripes. Put row actions in the last column as `ghost` `icon-sm` buttons or a menu. Status columns
-  use `Badge` with `dot`.
-- **Help.** Use `info` on page and card headers, settings rows and labeled fields for background explanations.
-  Keep `InfoTip` content noninteractive. Keep actions, validation, current state and warnings visible.
-- **Empty and loading.** `EmptyState` for empty lists, `Skeleton` rows for loading tables, and a short
-  `role="status"` line for anything else.
+- Colours, corners and fonts come from `themes.ts` through Tailwind names. No hex, `text-[..]` or `rounded-[..]` in components.
+  Gradients come only from `glow-card`, `glow-key` and `glow-night` in `index.css`, with at most one `glow-card` on a page.
+- Use the parts in `src/ui/`: `Tile`, `TileHeader`, `TileTable`, `FactTile`, `RoundIcon`, `Table`, `Segmented`, `SheetContent`,
+  `ConfirmSheet`, `EmptyState`. Never build a second table, drawer or button style in a page. Never use a native checkbox or select.
+- One `primary` button per view. Primary marks actions, focus and the current choice. Other colour means status only.
+- Keep text short. Put background explanations in `info`, and keep actions, limits, validation, current state and warnings visible.
+- `ScrollPage` alone sets a page's width and padding. Never cap or centre a page's content. Lay tiles out with container queries.
+- `SheetContent` is a rounded panel with a gap on every side and holds modal tasks. `ConfirmSheet` asks before removing,
+  disconnecting or turning something off. Prevent dismissal while saving.
+- Every page uses the same parts: `ScrollPage`, `PageHeader`, then `Tile` with a `TileHeader` or `TileToolbar`, and `TileTable`, `TileList`
+  or fields inside. Never put a tile in a tile: group with an inset (`rounded-xl bg-background`). Sign-in and setup use `auth-layout.tsx`.
+- A channel section with one field passes `single`, so the field's label is its heading. Never show the same word twice.
 
 ## Commands
 
@@ -219,7 +190,7 @@ transcript is addressed by conversation ID and shows visitor bubbles on the righ
 `GET /visitors/{exchange_id}/steps/{step_index}` is the one way to read either, when a call's drawer opens (`step-response.tsx`); keep them out of every list.
 `ExchangeSteps` shows the calls only, in order, and the drawer lists their results as closed rows; reading follows `workspace_activity`. Never send `steps` to a visitor.
 The model keeps citing `[n]` because `answer_response` checks it. Chats and Conversations remove the markers with `withoutMarkers`; evaluations,
-stored answers, the API, Slack, Gmail and Telegram keep them.
+stored answers, the API, Slack, Gmail, Telegram and WhatsApp keep them.
 Source buttons load passage text from the exchange's recorded version: `VersionService` maps it to its snapshot and `VectorRepository` reads that.
 Hold the version read lock through the passage lookup. Keep web and tool citations separate from indexed passages.
 The visible Use as a test action opens the evaluation question drawer for a completed exchange.
@@ -251,16 +222,16 @@ Settings uses `features/settings/settings-tabs.tsx` for keyboard navigation and 
 Channels (`/channels`, `features/channels/`) lists every channel from one `useChannels` request beside one
 `useAssistant` request. `/channels` is a table (`ChannelsCard`: search, kind and status filters held in the address as
 `?q=&kind=&status=`, filtered on the loaded list, no extra request; `Table stack`; row menu with Configure, Change version
-and Remove; Add channel uses one right-side drawer for the picker and all five setup forms). `/channels/:channelId` is `ChannelPage`: the status,
-then tabs (General, Instructions, Appearance for web and widget, and the kind's own tab) through `SettingsTabs`, with every
-panel kept mounted. Sections are the common ones (version, name, instructions) and the kind's own (`features/channels/kinds/`), each a `ChannelSection`
+and Remove; Add channel uses one right-side drawer for the picker and all five setup forms). `/channels/:channelId` is `ChannelPage`: `ChannelOverview` (status with the switch, version, last activity and the kind's main
+setting), then tabs through `SettingsTabs`: Connection (Share, Install or API access for web, widget and API), Appearance for web and widget, and Settings
+(Instructions when the kind has nothing else), with every panel kept mounted. Rename and Remove are in the Channel actions menu. Each kind exports a `…Connection` and a `…Settings` part (`features/channels/kinds/`); a section is a `ChannelSection`, which shows Save only once something changed,
 or `ChannelPanel` with its own save, error and unsaved edits, so saving one never resets another. Keep the newest saved row when responses arrive out of order.
-Last activity uses the latest retained completed exchange. Slack, Gmail and Telegram rotate write-only secrets through
+Last activity uses the latest retained completed exchange. Slack, Gmail, Telegram and WhatsApp rotate write-only secrets through
 `PUT /channels/{channel_id}/credentials` after testing, preserving the channel and its cursor. It reads the channel from
 the organization's own `useChannels` list, so an unknown or another organization's id is "not found"; table links hand
-over their query string in router state so Back keeps the filters. Slack, Gmail, Telegram and Vapi marks are local SVGs in `src/ui/icons/` in the vendors' own colours, the one place outside `themes.ts` with hex values. Draw a channel's icon with `ChannelIcon`; never tint a vendor's mark.
+over their query string in router state so Back keeps the filters. Slack, Gmail, Telegram, WhatsApp and Vapi marks are local SVGs in `src/ui/icons/` in the vendors' own colours, the one place outside `themes.ts` with hex values. Draw a channel's icon with `ChannelIcon`; never tint a vendor's mark.
 Channels are rows with ids, as many of a kind (Web chat, Widget, API, Vapi,
-Slack, Gmail, Telegram) as the organization adds: a `channels` row holds a name that is unique in the organization, `instructions`,
+Slack, Gmail, Telegram, WhatsApp) as the organization adds: a `channels` row holds a name that is unique in the organization, `instructions`,
 `enabled` and `config`; `assistants` keeps answer settings only. Everything addresses a channel by its id, never by its kind.
 A channel serves only while enabled, and `VisitorService.open(org, channel_id)` is the one gate;
 `ChannelService.resolve_version(org, channel_id)` is the only code that turns a channel into a version number
@@ -285,7 +256,7 @@ A wrong-kind browser id looks like an off channel. History keeps `visitor_exchan
 a queued or running evaluation) are never deleted or pruned. Keep answer settings and channel settings saved
 separately and never reset one on saving the other. Preview saved knowledge, settings, chosen tools, enabled followers, disabled followers
 and pins before creating a version. Reuse VersionDialog to publish the saved draft (name required) and let the
-server freeze the configuration; the Versions table row menu opens drawers for Rename and Save as new version and a modal for Delete. `/versions/:number` is `VersionPage`: it finds the version in the organization's own `useVersions` list, and its tool checkboxes only prefill the Save as new version drawer (`selectionToSave` leaves frozen writes for a fresh choice). Never save tools onto an existing version. Keep the embedding model and chunking read-only when saving. Answer settings has a separate drawer opened by `/channels#answers` (Tools links to it). Each existing channel has its own page.
+server freeze the configuration; the Versions table row menu opens drawers for Rename and Save as new version and a modal for Delete. `/versions/:number` is `VersionPage`: it finds the version in the organization's own `useVersions` list, and removing a tool or `AddTool` there only prefills the Save as new version drawer (`selectionToSave` leaves frozen writes for a fresh choice). Never save tools onto an existing version. Keep the embedding model and chunking read-only when saving. Answer settings has a separate drawer opened by `/channels#answers` (Tools links to it). Each existing channel has its own page.
 Web chat and Widget replies use light Markdown (`CHANNEL_FORMATTING`) and can carry a form (`FORM_CHANNELS` in `tools/prompts.py`). The model's
 reply only names a bound tool in `form`; `ToolRegistry.form` returns that tool's fields, built by `form_fields` in `tools/remote.py` from its
 saved parameters. Send labels, types and required flags only, never a tool name. `features/visitor/chat-form.tsx` submits an ordinary question
@@ -293,9 +264,10 @@ saved parameters. Send labels, types and required flags only, never a tool name.
 form endpoint or send a tool's arguments from the browser, and keep the reply text usable without the form.
 Push channels use one delivery pipeline: `ChannelService.receive` filters, rate limits and inserts a
 `channel_deliveries` row (unique per organization, channel and event id; `channel_id` cascades on removal), and `ChannelDeliveryService` in the worker claims it
-with a conditional update that requires its channel to exist and be on, answers through `VisitorService.answer(org, channel_id, …, sender=)`, rechecks the channel before sending, and sends through the adapter in
+under the organization's row lock, which requires its channel to exist and be on, answers through `VisitorService.answer(org, channel_id, …, sender=)`, rechecks the channel before sending, and sends through the adapter in
 `channel_adapters()` (`app/composition.py`; register each push channel there, never anywhere else). Deliveries run on the
-`channels` queue under their own per-organization lock, never the `background` lock. Replies are at most once: recovery
+`channels` queue without the `background` lock. `DeliveryRepository.claim` is the only code that decides whose turn it is: the oldest queued message of a conversation, one answer at a time in each conversation, and at most half of
+`WORKER_CONCURRENCY` for one organization; `DeliveryBusy` means try again. Replies are at most once: recovery
 fails `sending` rows and never resends them. An `answering` row last touched before this worker started is queued again, at most `MAX_ATTEMPTS` times.
 Only these turns carry `Turn.delivery_id`. With it, `AgentService.answer_saved` saves each finished step through LangGraph's PostgreSQL checkpointer and
 continues after the last one while `conditions` (version, model, prompt, tools) still match; otherwise it starts over. A step that a continued answer needs must be in the
@@ -317,7 +289,7 @@ signing secret are write-only and encrypted with `ProviderRepository.encrypt`. I
 `ChannelService.record` keeps `state.last_error` for the Needs attention status. Browser journey E3-E covers it with a local fake Slack.
 Gmail (`channels/gmail.py`, registered in `channel_adapters()`) uses the standard library only (`imaplib`, `smtplib`, `email`) against
 `imap.gmail.com:993` and `smtp.gmail.com:465`; hosts and ports are constructor arguments that only tests change. Adapters split into
-`WebhookAdapter` (Slack) and `PolledAdapter` (Gmail and Telegram, `fetch(credentials, cursor)`); `ChannelAdapter` keeps `test` and `send(..., reply=)`.
+`WebhookAdapter` (Slack and WhatsApp) and `PolledAdapter` (Gmail and Telegram, `fetch(credentials, cursor)`); `ChannelAdapter` keeps `test` and `send(..., reply=)`.
 A Gmail channel exists only once connected (`POST /channels/gmail` with a name, `POST /channels/{channel_id}/test`; the address is in
 `config`, the app password encrypted with `ProviderRepository.encrypt`). An address is connected to one Gmail channel of an organization,
 checked under the organization's write lock. The worker's `poll_mailboxes` thread calls `ChannelService.check(org, channel_id)` for each enabled
@@ -335,6 +307,13 @@ read and again under the write lock. Never delete a bot's webhook. The worker's 
 one check per channel; the event id `<chat id>:<message id>` stops duplicates, and `check` writes state only when it changes. Only private text chats are answered, none older than an hour.
 `Inbound.handle` is for the allow list only. `ReplyRefused` fails one delivery without marking the channel. `TypingAdapter` shows typing while the model writes and
 must end before the reply. The model answers `/start`. Tests use `backend/tests/telegram_fixture.py` and never reach Telegram. Browser journey E3-I covers it.
+WhatsApp (`channels/whatsapp.py`, registered in `channel_adapters()`) picks `whatsapp_meta.py` or `whatsapp_twilio.py` by `credentials["provider"]`; nothing else may ask which one it is except connecting,
+replacing keys and the page. Base URLs and Meta's clock are constructor arguments that only tests change, and every call goes through `tools/outbound.py`. Adapters may also be `HandshakeAdapter` (Meta checks the address with a GET),
+`LinkedAdapter` (`link`, `unlink`: AskBase sets the address at the provider, and never replaces another service's unless a person confirmed) and `RegisteredAdapter` (the PIN: passed on once, never stored or logged). A webhook returns many
+`messages` and `outcomes`; an `Outcome` is what the provider says later about a sent reply, found by `channel_deliveries.message_ids` within the organization and channel. `state.last_error` is the last call and the next good one clears it;
+`state.delivery_error` is an account problem reported later and only a delivered reply clears it. Raise `ReplyRefused` for one person's problem. When Twilio's webhook is changed, send back every setting it had. The signature covers `ASKBASE_PUBLIC_URL`, never the
+request's Host. `contact` is required, enters the prompt through `CONTACT_LINE` and is checked by `clean_contact`; keep it that strict. Compare numbers with `same_number`. The daily limit counts a message on its first attempt in the worker, 100 per person first.
+A queued Telegram or WhatsApp message expires after an hour, unless an answer had begun. Tests use `whatsapp_fixture.py` and `twilio_fixture.py` and never reach Meta or Twilio. Browser journey E3-N covers it.
 Vapi (`vapi_router.py`, `controllers/vapi_controller.py`) is a phone call's Custom LLM. `schemas/vapi.py` is the only code that knows Vapi's fields: read the caller's words and
 `call.id`, and never log or save the rest. The key is checked before the body is read. After that every outcome is a 200 that says something, because Vapi ends a call on an
 HTTP error: `paused_message`, `trouble_message` or `waiting_message` from `VapiConfig`, never new fixed text. Keep `CALL_SECONDS` under Vapi's 20 second default. `agent_events/speech.py` makes an answer
@@ -343,9 +322,10 @@ Calls have their own `ChatPool` (`VOICE_CONCURRENCY`, half per channel). `ToolPo
 `tools/phone_prompt.md` is the phone prompt, at most 1,000 characters. Tests are `test_vapi.py` and `test_speech.py` and never reach Vapi. Browser journey E3-M covers it.
 
 Settings uses the shared tabs for Organization, Model provider, Indexing, Integrations, API keys and Observability. My account uses them for Profile, Password and Recent sign-ins.
+Evaluations → Configuration (`/evaluations/settings`) uses them for Models, Scores and Limits: one form, saved together, that opens the tab with a mistake.
 Preserve independent drafts and the `/settings#integrations` link from Tools.
 
-Settings → Integrations manages encrypted web service credentials and an optional Allowed websites switch per provider. Keep saved origins when switched off. Use one HTTPS origin per field and enforce enabled lists for tests, draft chat and single-page imports. Widget and integration settings share `WebsiteInputs`. Widget origins are independent and allow HTTP localhost with a port and an empty list. Keep test progress and results in `features/settings/connection-test.tsx`. Show safe errors only and clear page-specific feedback when the URL changes. Tools (`features/tools/tool-groups.tsx`) lists Built-in, External tools (every connected app in one card), Python and Custom. Categories group apps in Settings → Integrations only. A connected app is one row that links to its page and shows how many tools are on; never list or switch its tools there. The other tools have their switch in the list. `PATCH /tools` changes only the capabilities it names, and `limits` must name their `provider`. `useAssign` is the one way the UI moves or turns off a web tool, and it confirms before page reading is turned off. Version tool choices are grouped by the app serving each capability now; a version never stores the app. Each tool has its own page: `/tools/knowledge-retrieval`, `/tools/apps/:app` (`app-page.tsx`; `/tools/web-search` only redirects) and `/tools/custom-api/:id`, found from an app's row or another row menu's Configure (the only place Configure lives). Settings → Integrations (`features/settings/integrations.tsx`) shows external apps only, never Custom APIs: `APPS` in `features/integrations/apps.ts` is the one list of names, categories, one-line descriptions and logos, and `ConnectDrawer` holds the key, test and disconnecting. Logos are the vendors' official files stored in `features/integrations/logos/`; never load one from another site. The pages read the organization's own tool catalog, so an unknown or other organization's id is not found, and unknown `/tools/*` addresses are not found too. Add tool uses `ToolDrawer`. A connected app opens its page; any other is connected in the drawer. Custom API uses `ConnectorForm` in the same drawer and then opens its page with the preview. Reuse `features/settings/connection-editor.tsx` for website restrictions, key entry, testing and disconnecting in both drawers. Require verification before activation. Keep provider preferences separate from active assignments and validate request limits with `schemas/web.py`. Generate the agent prompt and callable tools from the same per-turn settings. Use Activity settings for visibility. Removing a tool preserves its connection. Both require admin access. Keep the server responsible for visibility, never expose credentials or raw provider results, and keep source visibility independent.
+Settings → Integrations manages encrypted web service credentials and an optional Allowed websites switch per provider. Keep saved origins when switched off. Use one HTTPS origin per field and enforce enabled lists for tests, draft chat and single-page imports. Widget and integration settings share `WebsiteInputs`. Widget origins are independent and allow HTTP localhost with a port and an empty list. Keep test progress and results in `features/settings/connection-test.tsx`. Show safe errors only and clear page-specific feedback when the URL changes. Tools (`features/tools/tool-groups.tsx`) is one grid of `ToolCard`: knowledge, connected apps, Python and Custom APIs, without group titles. Categories group apps in Settings → Integrations only. A connected app's card links to its page and shows how many tools are on, with a badge only when something needs attention; never list or switch its tools there. The other cards have their switch. An app's page groups its tools in tiles (`Search` and `Websites`, or the kind of record), and a limit's value says what it counts. `PATCH /tools` changes only the capabilities it names, and `limits` must name their `provider`. `useAssign` is the one way the UI moves or turns off a web tool, and it confirms before page reading is turned off. Version tool choices are grouped by the app serving each capability now; a version never stores the app. Each tool has its own page: `/tools/knowledge-retrieval`, `/tools/apps/:app` (`app-page.tsx`; `/tools/web-search` only redirects) and `/tools/custom-api/:id`, opened from its card. Settings → Integrations (`features/settings/integrations.tsx`) shows external apps only, never Custom APIs: `APPS` in `features/integrations/apps.ts` is the one list of names, categories, one-line descriptions and logos, and `ConnectDrawer` holds the key, test and disconnecting. Logos are the vendors' official files stored in `features/integrations/logos/`; never load one from another site. The pages read the organization's own tool catalog, so an unknown or other organization's id is not found, and unknown `/tools/*` addresses are not found too. Add tool uses `ToolDrawer`. A connected app opens its page; any other is connected in the drawer. Custom API uses `ConnectorForm` in the same drawer and then opens its page with the preview. Reuse `features/settings/connection-editor.tsx` for website restrictions, key entry, testing and disconnecting in both drawers. Require verification before activation. Keep provider preferences separate from active assignments and validate request limits with `schemas/web.py`. Generate the agent prompt and callable tools from the same per-turn settings. Use Activity settings for visibility. Removing a tool preserves its connection. Both require admin access. Keep the server responsible for visibility, never expose credentials or raw provider results, and keep source visibility independent.
 
 Keep editable model instructions separate from reviewed definitions, switches and credentials. Bind guidance only
 to authorized tool descriptions in `ToolRegistry.bind`. Use the stable capability key across web providers and the

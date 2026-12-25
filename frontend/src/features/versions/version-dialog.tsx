@@ -22,7 +22,8 @@ import {toast} from '@/ui/toast';
 import {PublishSummary} from './publish-summary';
 import {versionLabel} from './target';
 import {answerChanges, formFromVersion, validateVersion, type VersionFormValues} from './version-form';
-import {ToolChoices} from './version-tool-choices';
+import {AddTool} from './add-tool-drawer';
+import {ChosenTools} from './version-tool-choices';
 import {selectionToSave, toolChoice, toolOptions, type ToolOptions, type ToolSelection} from './version-tools';
 
 export type VersionAction = {kind: 'publish'} | {kind: 'save'; version: Version; /** Tools already picked on the version's page. */ tools?: ToolSelection} | {kind: 'delete'; version: Version};
@@ -147,7 +148,7 @@ export function VersionDialog({action, onClose, onSuccess, tools, channels, assi
         <ToolFields options={options} loading={catalog.loading} defaultLimit={catalog.data?.web_call_limit} tools={values.tools} onChange={(tools) => change({tools})} />
         {source && unconfirmed.length > 0 && (
           <Alert tone="warning" title="Confirm tools that can change data">
-            {versionLabel(source)} uses {unconfirmed.map((item) => item.group === 'Custom' ? `${item.connectorName}: ${item.method} ${item.name}` : `${item.group}: ${item.label}`).join(', ')}. Select it again above to keep it in the new version.
+            {versionLabel(source)} uses {unconfirmed.map((item) => item.group === 'Custom' ? `${item.connectorName}: ${item.method} ${item.name}` : `${item.group}: ${item.label}`).join(', ')}. Add it again above to keep it in the new version.
           </Alert>
         )}
         {source && pinned.length > 0 && (
@@ -186,7 +187,7 @@ function SaveFields({source, values, errors, change}: {
           {(props) => <Input {...props} type="number" inputMode="numeric" min={TOP_K_MIN} max={TOP_K_MAX} value={values.topK} onChange={(event) => change({topK: event.target.value})} />}
         </Field>
       </div>
-      <div className="rounded-lg border border-border bg-canvas p-3">
+      <div className="rounded-xl bg-background p-4">
         <p className="mb-2 text-xs text-muted">More passages can recover missed details but may slow replies and cost more. To change how documents are split into passages, publish the draft.</p>
         <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_6rem_6rem]">
           <Field label="Embedding model">{(props) => <Input {...props} readOnly className="font-mono text-xs" value={settings.embeddingModel} />}</Field>
@@ -210,9 +211,13 @@ function ToolFields({options, loading, defaultLimit, tools, onChange}: {
   onChange: (tools: ToolSelection) => void;
 }) {
   return (
-    <fieldset className="min-w-0 rounded-lg border border-border p-3">
-      <legend className="px-1 text-xs font-medium text-muted">Tools for published answers</legend>
-      <ToolChoices options={options} tools={tools} defaultLimit={defaultLimit} onChange={onChange} className="space-y-2.5" />
+    <fieldset className="min-w-0 rounded-xl bg-background p-4">
+      <legend className="sr-only">Tools for published answers</legend>
+      <div className="mb-3 flex items-center justify-between gap-3">
+        <p aria-hidden className="text-sm font-semibold">Tools for published answers</p>
+        <AddTool options={options} tools={tools} onChange={onChange} description="The tools that are on in Tools now" />
+      </div>
+      <ChosenTools options={options} tools={tools} defaultLimit={defaultLimit} onChange={onChange} />
       <p className="mt-2.5 text-xs text-muted" role={loading ? 'status' : undefined}>
         {loading ? 'Loading your tools…' : 'The version saves instructions for the selected tools. Unchanged tools keep their source version’s instructions when you save a copy. Web and API services may charge for calls.'}
       </p>

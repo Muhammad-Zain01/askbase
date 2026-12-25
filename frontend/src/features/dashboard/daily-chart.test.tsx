@@ -13,15 +13,18 @@ const empty: UsageBucket = {
 
 it('distinguishes unretained days from full zero days and partial results', () => {
   const days = [
-    activityDay({day: '2026-12-14', coverage: 'unavailable', answered: null, conversation: null, no_answer: null}),
-    activityDay({day: '2026-12-15', coverage: 'full', answered: 0, conversation: 0, no_answer: 0}),
-    activityDay({day: '2026-12-16', coverage: 'partial', answered: 2, conversation: 1, no_answer: 0}),
+    activityDay({day: '2026-12-14', coverage: 'unavailable', answered: null, conversation: null, no_answer: null, conversations: null, up: null, down: null}),
+    activityDay({day: '2026-12-15', coverage: 'full', answered: 0, conversation: 0, no_answer: 0, conversations: 0, up: 0, down: 0}),
+    activityDay({day: '2026-12-16', coverage: 'partial', answered: 2, conversation: 1, no_answer: 0, conversations: 2, up: 1, down: 0}),
   ];
-  const html = renderToStaticMarkup(<DailyChart rows={days} label="Exchanges by day" />);
+  const html = renderToStaticMarkup(<DailyChart axis rows={days} label="Exchanges by day" />);
   expect(html).toContain('Unavailable, Outside retained history"');
   expect(html).toContain('Full day, 0 exchanges, Answered 0');
   expect(html).toContain('Partial day, 3 exchanges, Answered 2, Conversational 1, Unanswered 0');
   expect(html.match(/aria-pressed="true"/g)).toHaveLength(1);
+  // Today is not over, so its bar is striped. The bar of a zero day is a hairline and an unretained day has none.
+  expect(html).toContain('hatch-strong');
+  expect(html).toContain('>–</span>');
   expect(html).not.toContain('NaN');
 });
 

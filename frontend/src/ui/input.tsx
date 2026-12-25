@@ -5,7 +5,7 @@ import {InfoTip} from './info-tip';
 
 /** The flat box every text control shares: border, focus ring, invalid and disabled states. */
 export const controlBox =
-  'recessed rounded-md text-fg transition-[border-color,box-shadow] hover:border-(--edge-strong) focus-within:border-accent focus-within:shadow-[0_0_0_3px_color-mix(in_srgb,var(--accent)_15%,transparent)] has-[[aria-invalid=true]]:border-danger has-[:is(input,textarea):disabled]:cursor-not-allowed has-[:is(input,textarea):disabled]:opacity-55';
+  'recessed rounded-lg text-fg transition-[border-color,box-shadow] hover:border-(--edge-strong) focus-within:border-accent focus-within:shadow-[0_0_0_3px_color-mix(in_srgb,var(--accent)_15%,transparent)] has-[[aria-invalid=true]]:border-danger has-[:is(input,textarea):disabled]:cursor-not-allowed has-[:is(input,textarea):disabled]:opacity-55';
 
 const bare = 'h-full w-full min-w-0 bg-transparent text-sm outline-none placeholder:text-muted/70 disabled:cursor-not-allowed';
 
@@ -45,7 +45,7 @@ export function Field({label, hint, info, error, optional, className, children}:
   const Name = linked ? 'label' : 'span';
   return (
     <Wrapper className={cn('block space-y-2', className)}>
-      <span className="flex items-center gap-1 text-xs font-medium">
+      <span className="field-name flex items-center gap-1 text-xs font-medium">
         <Name {...(linked ? {htmlFor: id} : {})}>{label}</Name>
         {optional ? <Badge id={optionalId} className="ml-1 h-5 px-2 font-normal">Optional</Badge> : null}
         {info && linked ? <InfoTip label={label}>{info}</InfoTip> : null}

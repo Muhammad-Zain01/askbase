@@ -22,8 +22,7 @@ export function CitationSheet({citation, onClose}: {citation: Citation | null; o
           {citation.source_url?.match(/^https?:\/\//i) ? (
             <a href={citation.source_url} target="_blank" rel="noreferrer" className="mb-3 block break-all text-xs text-link">{citation.source_url}</a>
           ) : null}
-          <p className="mb-1 text-2xs font-medium text-muted">Passage text</p>
-          <blockquote className="whitespace-pre-wrap break-words rounded-md border border-border border-l-2 border-l-fg/40 bg-surface-alt px-3 py-2 text-sm leading-relaxed">{citation.text}</blockquote>
+          <blockquote className="whitespace-pre-wrap break-words rounded-xl bg-background p-4 text-sm leading-relaxed">{citation.text}</blockquote>
         </SheetContent>
       ) : null}
     </Sheet>

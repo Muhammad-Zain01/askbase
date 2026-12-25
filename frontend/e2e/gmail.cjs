@@ -64,7 +64,7 @@ module.exports = async function gmail({page, org, origin, press, visible, checkL
   assert.equal((await connected).status(), 201);
   // The new channel's page opens.
   await heading('Gmail').waitFor();
-  await openTab(page, 'Gmail');
+  await openTab(page, 'Connection');
   await visible(page, 'journey.bot@gmail.com');
   await button(section('Connection test'), 'Test connection').waitFor();
   assert.doesNotMatch(await page.locator('body').innerText(), secrets);
@@ -95,11 +95,11 @@ module.exports = async function gmail({page, org, origin, press, visible, checkL
   assert.equal(await toggle.getAttribute('aria-checked'), 'true');
   assert.deepEqual([(await row()).status, (await row()).enabled], ['connected', true]);
   const before = lists;
+  await openTab(page, 'Settings');
   const senders = section('Allowed senders');
   await senders.getByLabel('Allowed senders').fill('');
-  await openTab(page, 'Instructions');
-  assert.equal(await button(section('Instructions'), 'Save changes').isDisabled(), true);
-  await openTab(page, 'Gmail');
+  // Only the section with an edit offers to save it.
+  assert.equal(await button(section('Instructions'), 'Save changes').count(), 0);
   assert.equal(lists, before);
   const emptied = response('PATCH');
   await press(senders, 'Save changes');
@@ -114,7 +114,8 @@ module.exports = async function gmail({page, org, origin, press, visible, checkL
   assert.equal((await row()).enabled, false);
 
   // Removing deletes the row and its credentials, after a confirmation, and returns to the table.
-  await press(page, 'Remove channel');
+  await press(page, 'Channel actions');
+  await page.getByRole('menuitem', {name: 'Remove channel'}).press('Enter');
   const removed = response('DELETE');
   await press(dialog, 'Remove channel');
   assert.equal((await removed).status(), 204);
@@ -128,7 +129,7 @@ module.exports = async function gmail({page, org, origin, press, visible, checkL
   await press(dialog, 'Connect Gmail');
   assert.equal((await again).status(), 201);
   await heading('Gmail').waitFor();
-  await openTab(page, 'Gmail');
+  await openTab(page, 'Connection');
   // The channel says Off until it is on, so turn it on before the test fails.
   await flip();
   await page.waitForFunction(() => document.querySelector('[role=switch][aria-label="Gmail on"]')?.getAttribute('aria-checked') === 'true');

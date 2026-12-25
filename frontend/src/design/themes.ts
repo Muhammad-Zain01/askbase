@@ -3,7 +3,9 @@
 
 export interface Theme {
   colors: {
-    /** The app canvas behind the sidebar and the content panel. */
+    /** Behind the workspace: the sidebar, the top bar and the page float on it. */
+    desk: string;
+    /** The sidebar, the top bar, the Dashboard behind its cards, and the canvas of the sign-in and setup pages. */
     background: string;
     /** Panels, cards, tables, inputs and menus. */
     surface: string;
@@ -20,8 +22,10 @@ export interface Theme {
     success: string;
     warning: string;
     danger: string;
+    /** The dark cards. Their glow is mixed from this and the primary. */
+    night: string;
   };
-  radius: {sm: number; md: number; lg: number; xl: number};
+  radius: {sm: number; md: number; lg: number; xl: number; '2xl': number};
   fonts: {heading: string; body: string; mono: string};
 }
 
@@ -31,6 +35,7 @@ const MONO = "'Geist Mono Variable', 'Geist Mono', ui-monospace, Menlo, Consolas
 /** Light and minimal: white surfaces on a cool canvas, indigo primary, ink text, hairline borders, soft corners. */
 export const THEME: Theme = {
   colors: {
+    desk: '#e8eaef',
     background: '#f6f7f9',
     surface: '#ffffff',
     surfaceAlt: '#f9fafb',
@@ -43,8 +48,9 @@ export const THEME: Theme = {
     success: '#15803d',
     warning: '#a16207',
     danger: '#d92d3f',
+    night: '#0f0d2b',
   },
-  radius: {sm: 6, md: 8, lg: 12, xl: 16},
+  radius: {sm: 6, md: 8, lg: 12, xl: 16, '2xl': 20},
   fonts: {heading: SANS, body: SANS, mono: MONO},
 };
 

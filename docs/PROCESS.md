@@ -194,7 +194,7 @@ Apply the checks for the paths touched by the change.
 - [ ] **Security.** Keep keys, tokens, private content and raw provider responses out of logs,
       public errors and activity events. Use the established credential storage and URL validation paths.
 - [ ] **Frontend.** Under `frontend/src/`, keep API calls in `lib/api/`, feature behavior in
-      `features/` and reusable controls in `ui/`. Follow the [design rules](../AGENTS.md#design-rules).
+      `features/` and reusable controls in `ui/`. Follow the [design system](DESIGN-SYSTEM.md).
       Handle loading, empty, success, error and cancellation states where applicable.
 
 ### Model replies

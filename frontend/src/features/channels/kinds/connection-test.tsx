@@ -11,7 +11,7 @@ import {ChannelPanel} from '../channel-section';
  * lets the page show whether it now needs attention. It saves nothing and changes no other section.
  */
 export function ConnectionTestSection({provider, ask, progress, run, onTested}: {
-  provider: 'Slack' | 'Gmail' | 'Telegram';
+  provider: 'Slack' | 'Gmail' | 'Telegram' | 'WhatsApp';
   /** What the test does, in a sentence. */
   ask: string;
   /** What it is doing while it runs. */
@@ -47,10 +47,9 @@ export function ConnectionTestSection({provider, ask, progress, run, onTested}: 
         </Button>
       }
     >
-      {test.status === 'idle' && <p className="text-sm text-muted">Not tested in this visit.</p>}
-      {test.status === 'testing' && <Alert title={`Testing ${provider}`} action={<Elapsed started={test.started} />}>{progress}</Alert>}
-      {test.status === 'success' && <Alert tone="success" title="Connection verified">{result}</Alert>}
-      {test.status === 'failed' && <Alert tone="danger" title={`${provider} connection test failed`}>{test.message}</Alert>}
+      {test.status === 'testing' ? <Alert title={`Testing ${provider}`} action={<Elapsed started={test.started} />}>{progress}</Alert>
+        : test.status === 'success' ? <Alert tone="success" title="Connection verified">{result}</Alert>
+        : test.status === 'failed' ? <Alert tone="danger" title={`${provider} connection test failed`}>{test.message}</Alert> : null}
     </ChannelPanel>
   );
 }

@@ -167,7 +167,7 @@ function WizardBody({documents, defaultDocumentId, defaults, savedChunking, onGe
         {step === 'review' ? (
           <div className="space-y-4">
             <DescriptionList
-              className="rounded-md border border-border px-3"
+              className="rounded-xl bg-background px-4 py-1"
               items={[
                 {label: 'Document', value: document?.filename ?? '—'},
                 {label: 'Questions', value: draft.count},

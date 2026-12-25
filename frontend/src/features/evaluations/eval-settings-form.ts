@@ -24,6 +24,12 @@ export interface EvalSettingsForm extends Pick<EvalSettings, 'generator_provider
 
 export type EvalSettingsErrors = Partial<Record<keyof EvalSettingsForm, string>>;
 
+export type EvalSettingsSection = 'models' | 'scores' | 'limits';
+
+/** The tab that holds the first field to correct. */
+export const sectionWithError = (errors: EvalSettingsErrors): EvalSettingsSection =>
+  errors.generator_model || errors.judge_model ? 'models' : errors.metrics ? 'scores' : 'limits';
+
 export const formFromEvalSettings = (settings: EvalSettings): EvalSettingsForm => ({
   generator_provider: settings.generator_provider,
   judge_provider: settings.judge_provider,

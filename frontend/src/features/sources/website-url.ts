@@ -16,3 +16,6 @@ export function validWebsiteUrl(value: string): boolean {
     return false;
   }
 }
+
+/** A web address as people say it: without the scheme, and without the slash that ends a bare host or a path. */
+export const shortUrl = (url: string) => url.replace(/^https?:\/\//, '').replace(/^([^?#]*)\/$/, '$1');

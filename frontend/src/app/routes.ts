@@ -26,7 +26,7 @@ export const ROUTES: readonly AppRoute[] = [
   {path: '/visitors', label: 'Conversations', icon: MessageSquareQuote, group: 'Workspace'},
   {path: '/evaluations/questions', label: 'Questions', icon: ListChecks, group: 'Evaluations'},
   {path: '/evaluations/reports', pattern: '/evaluations/reports/:runId?', label: 'Reports', icon: BarChart3, group: 'Evaluations'},
-  {path: '/evaluations/settings', label: 'Defaults', icon: SlidersHorizontal, group: 'Evaluations', admin: true},
+  {path: '/evaluations/settings', label: 'Configuration', icon: SlidersHorizontal, group: 'Evaluations', admin: true},
   {path: '/jobs', label: 'Jobs', icon: ListTodo, group: 'Workspace'},
   {path: '/team', label: 'Team', icon: Users, group: 'Organization'},
   {path: '/settings', label: 'Settings', icon: Settings, group: 'Organization', admin: true},

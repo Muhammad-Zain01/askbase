@@ -8,7 +8,7 @@ export function PassageCard({header, badges, text}: {header: ReactNode; badges?:
   const [expanded, setExpanded] = useState(false);
   const long = text.length > CLAMP_FROM;
   return (
-    <li className="space-y-1.5 rounded-md border border-border px-2.5 py-2">
+    <li className="space-y-2 py-3.5">
       <div className="flex min-w-0 items-center gap-1.5 text-xs">{header}</div>
       {badges ? <div className="flex flex-wrap gap-1">{badges}</div> : null}
       <p className={cn('whitespace-pre-wrap wrap-anywhere text-xs leading-relaxed', long && !expanded && 'line-clamp-4')}>{text}</p>
@@ -23,5 +23,5 @@ export function PassageCard({header, badges, text}: {header: ReactNode; badges?:
 
 /** A small mono badge for a rank or score. */
 export function MonoBadge({children, className}: {children: ReactNode; className?: string}) {
-  return <span className={cn('shrink-0 rounded-sm border border-border bg-fg/[0.04] px-1 font-mono text-2xs tabular-nums text-muted', className)}>{children}</span>;
+  return <span className={cn('shrink-0 rounded-full bg-fg/5 px-2 leading-5 font-mono text-2xs tabular-nums text-muted', className)}>{children}</span>;
 }

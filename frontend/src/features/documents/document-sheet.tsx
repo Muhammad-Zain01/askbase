@@ -58,10 +58,8 @@ export function DocumentSheet({document, onClose}: {document: DocumentRecord | n
           description={`${formatBytes(document.sizeBytes)} · added ${formatDateTime(document.createdAt)}`}
           footer={
             <>
-              <Button variant="ghost" size="sm" onClick={onClose}>
-                Close
-              </Button>
-              <Link className={buttonVariants({variant: 'outline', size: 'sm'})} to={`/evaluations/questions?document=${document.id}`} onClick={onClose}>
+              <Button variant="outline" onClick={onClose}>Close</Button>
+              <Link className={buttonVariants()} to={`/evaluations/questions?document=${document.id}`} onClick={onClose}>
                 Evaluate this document
               </Link>
             </>
@@ -74,19 +72,17 @@ export function DocumentSheet({document, onClose}: {document: DocumentRecord | n
               </Alert>
             ) : null}
 
-            <section>
-              <h3 className="mb-1 text-xs font-medium text-muted">Details</h3>
+            <section aria-label="Details">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="font-semibold tabular-nums">
+                  <span className="text-3xl tracking-tight">{document.chunkCount.toLocaleString('en-US')}</span>{' '}
+                  <span className="text-base font-medium text-muted">{document.chunkCount === 1 ? 'passage' : 'passages'}</span>
+                </p>
+                <Badge tone={DOCUMENT_STATUS[document.status].tone} dot>{DOCUMENT_STATUS[document.status].label}</Badge>
+              </div>
               <DescriptionList
+                className="mt-3"
                 items={[
-                  {
-                    label: 'Status',
-                    value: (
-                      <Badge tone={DOCUMENT_STATUS[document.status].tone} dot>
-                        {DOCUMENT_STATUS[document.status].label}
-                      </Badge>
-                    ),
-                  },
-                  {label: 'Passages', value: <span className="tabular-nums">{document.chunkCount.toLocaleString('en-US')}</span>},
                   {label: 'Last updated', value: formatDateTime(document.updatedAt)},
                   {label: 'Document ID', value: <Mono value={document.id} />},
                   {label: 'Content hash', value: <Mono value={document.contentHash} />},
@@ -95,7 +91,7 @@ export function DocumentSheet({document, onClose}: {document: DocumentRecord | n
             </section>
 
             <section>
-              <h3 className="mb-2 text-xs font-medium text-muted">{pluralize(document.attemptCount, 'attempt')}</h3>
+              <h3 className="mb-1 text-base font-semibold tracking-tight">{pluralize(document.attemptCount, 'attempt')}</h3>
               <Attempts document={document} />
             </section>
           </div>

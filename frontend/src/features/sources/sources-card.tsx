@@ -1,5 +1,5 @@
 import {useState} from 'react';
-import {Library, RefreshCw, Search, SearchX} from 'lucide-react';
+import {Library, RefreshCw, SearchX} from 'lucide-react';
 import {useNavigate} from 'react-router';
 import {DocumentSheet} from '@/features/documents/document-sheet';
 import {useDocuments} from '@/features/documents/documents-context';
@@ -8,11 +8,11 @@ import {deleteWebsite} from '@/lib/api/sources';
 import {pluralize} from '@/lib/format';
 import {Alert} from '@/ui/alert';
 import {Button} from '@/ui/button';
-import {Card, CardHeader} from '@/ui/card';
 import {EmptyState} from '@/ui/empty-state';
-import {Input} from '@/ui/input';
+import {SearchInput} from '@/ui/search-input';
 import {Segmented} from '@/ui/segmented';
 import {Skeleton} from '@/ui/skeleton';
+import {Tile, TileTable, TileToolbar} from '@/ui/tile';
 import {toast} from '@/ui/toast';
 import {Tooltip} from '@/ui/tooltip';
 import {DeleteSourceDialog} from './delete-source-dialog';
@@ -38,73 +38,55 @@ export function SourcesCard({onAdd}: {onAdd: () => void}) {
   const waiting = loading || websites.loading;
 
   return (
-    <Card className="overflow-hidden">
-      <CardHeader
-        actions={
+    <Tile>
+      <TileToolbar>
+        {counts.all ? (
           <>
-            {counts.all ? (
-              <span role="status" className="mr-1 text-xs tabular-nums text-muted">
-                {pluralize(matches.length, 'source')}
-              </span>
-            ) : null}
-            <Tooltip label="Refresh">
-              <Button variant="ghost" size="icon-sm" aria-label="Refresh sources" onClick={refreshAll} disabled={waiting}>
-                <RefreshCw aria-hidden />
-              </Button>
-            </Tooltip>
+            <Segmented<SourceFilter>
+              size="sm"
+              aria-label="Source type"
+              className="max-sm:flex max-sm:w-full max-sm:[&>button]:flex-1"
+              value={filter}
+              onValueChange={setFilter}
+              options={[
+                {value: 'all', label: 'All', count: counts.all},
+                {value: 'document', label: 'Documents', count: counts.document},
+                {value: 'website', label: 'Websites', count: counts.website},
+              ]}
+            />
+            <SearchInput label="Search sources" className="ml-auto" value={search} onChange={setSearch} />
+            <span role="status" className="sr-only">{pluralize(matches.length, 'source')}</span>
           </>
-        }
-      >
-        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-          {counts.all ? (
-            <>
-              <Segmented<SourceFilter>
-                size="sm"
-                aria-label="Source type"
-                value={filter}
-                onValueChange={setFilter}
-                options={[
-                  {value: 'all', label: <>All <span className="tabular-nums text-muted">{counts.all}</span></>},
-                  {value: 'document', label: <>Documents <span className="tabular-nums text-muted">{counts.document}</span></>},
-                  {value: 'website', label: <>Websites <span className="tabular-nums text-muted">{counts.website}</span></>},
-                ]}
-              />
-              <Input
-                leading={<Search aria-hidden />}
-                aria-label="Search sources"
-                placeholder="Search sources"
-                className="h-8 w-full min-w-40 sm:w-56"
-                type="search"
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-              />
-            </>
-          ) : (
-            <h2 className="text-base font-semibold tracking-tight">Sources</h2>
-          )}
-        </div>
-      </CardHeader>
+        ) : (
+          <h2 className="mr-auto text-base font-semibold tracking-tight">Sources</h2>
+        )}
+        <Tooltip label="Refresh">
+          <Button variant="outline" size="icon" className="max-sm:ml-auto" aria-label="Refresh sources" onClick={refreshAll} disabled={waiting}>
+            <RefreshCw aria-hidden />
+          </Button>
+        </Tooltip>
+      </TileToolbar>
       {issue ? (
-        <div className="p-(--pad)">
-          <Alert tone="danger" title="Could not load sources" action={<Button size="sm" variant="outline" onClick={refreshAll}>Try again</Button>}>
-            {issue}
-          </Alert>
-        </div>
+        <Alert tone="danger" className="mt-3" title="Could not load sources" action={<Button size="sm" variant="outline" onClick={refreshAll}>Try again</Button>}>
+          {issue}
+        </Alert>
       ) : null}
       {matches.length ? (
-        <SourcesTable
-          rows={matches}
-          onDelete={setDeleteTarget}
-          onOpen={(row) => {
-            if (row.kind === 'website') void navigate(`/knowledge/sources/${row.value.id}`);
-            else setOpenId(row.value.id);
-          }}
-        />
+        <TileTable>
+          <SourcesTable
+            rows={matches}
+            onDelete={setDeleteTarget}
+            onOpen={(row) => {
+              if (row.kind === 'website') void navigate(`/knowledge/sources/${row.value.id}`);
+              else setOpenId(row.value.id);
+            }}
+          />
+        </TileTable>
       ) : waiting && !issue ? (
-        <div className="space-y-px p-(--pad)" aria-label="Loading sources" role="status">
-          <Skeleton className="h-8" />
-          <Skeleton className="h-8" />
-          <Skeleton className="h-8" />
+        <div className="space-y-2.5 pt-3" aria-label="Loading sources" role="status">
+          <Skeleton className="h-12 rounded-lg" />
+          <Skeleton className="h-12 rounded-lg" />
+          <Skeleton className="h-12 rounded-lg" />
         </div>
       ) : !issue && counts.all ? (
         <EmptyState icon={<SearchX aria-hidden />} title="No matching sources" description="Try another name, URL or source type.">
@@ -133,6 +115,6 @@ export function SourcesCard({onAdd}: {onAdd: () => void}) {
           }}
         />
       ) : null}
-    </Card>
+    </Tile>
   );
 }

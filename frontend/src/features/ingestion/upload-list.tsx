@@ -3,6 +3,7 @@ import {formatBytes} from '@/lib/format';
 import {cn} from '@/lib/cn';
 import {Badge, type BadgeTone} from '@/ui/badge';
 import {Button} from '@/ui/button';
+import {RoundIcon} from '@/ui/round-icon';
 import {Tooltip} from '@/ui/tooltip';
 import type {UploadItem, UploadStatus} from './upload-queue';
 
@@ -15,11 +16,10 @@ const STATUS: Record<UploadStatus, {label: string; tone: BadgeTone}> = {
 };
 
 function StatusIcon({status}: {status: UploadStatus}) {
-  const shared = 'size-3.5 shrink-0';
-  if (status === 'uploading') return <LoaderCircle className={cn(shared, 'animate-spin text-fg')} aria-hidden />;
-  if (status === 'submitted') return <CircleCheck className={cn(shared, 'text-success')} aria-hidden />;
-  if (status === 'failed' || status === 'rejected') return <CircleAlert className={cn(shared, status === 'failed' ? 'text-danger' : 'text-warning')} aria-hidden />;
-  return <FileText className={cn(shared, 'text-muted')} aria-hidden />;
+  if (status === 'uploading') return <LoaderCircle className={'animate-spin'} aria-hidden />;
+  if (status === 'submitted') return <CircleCheck className={'text-success'} aria-hidden />;
+  if (status === 'failed' || status === 'rejected') return <CircleAlert className={status === 'failed' ? 'text-danger' : 'text-warning'} aria-hidden />;
+  return <FileText aria-hidden />;
 }
 
 /** One row per file added this visit, newest first, with its status and what can be done with it. */
@@ -30,12 +30,12 @@ export function UploadList({items, onRetry, onRemove}: {items: UploadItem[]; onR
         const {label, tone} = STATUS[item.status];
         const detail = item.status === 'submitted' ? 'Track progress in Jobs' : item.error;
         return (
-          <li key={item.id} className="animate-rise flex h-10 items-center gap-2.5 px-(--pad)">
-            <StatusIcon status={item.status} />
+          <li key={item.id} className="animate-rise flex min-h-12 items-center gap-3">
+            <RoundIcon><StatusIcon status={item.status} /></RoundIcon>
             <p className="min-w-0 truncate text-sm font-medium" title={item.file.name}>
               {item.file.name}
             </p>
-            <span className="shrink-0 font-mono text-xs tabular-nums text-muted">{formatBytes(item.file.size)}</span>
+            <span className="shrink-0 text-xs tabular-nums text-muted">{formatBytes(item.file.size)}</span>
             {detail ? (
               <p className={cn('hidden min-w-0 flex-1 truncate text-xs @xl:block', item.status === 'failed' ? 'text-danger' : item.status === 'rejected' ? 'text-warning' : 'text-muted')} title={detail}>
                 {detail}

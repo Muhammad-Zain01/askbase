@@ -91,7 +91,7 @@ async function evaluate({page, org, origin, visible}, document_id, id, days) {
   assert.equal(queued.status(), 202);
   const {run_id} = await queued.json();
   await page.goto(origin + '/jobs');
-  await page.getByText('Completed', {exact: true}).nth(days === 30 ? 1 : 3).waitFor({timeout: 30000});
+  await page.getByRole('table', {name: 'Background jobs'}).getByText('Completed', {exact: true}).nth(days === 30 ? 1 : 3).waitFor({timeout: 30000});
   const report = await (await page.request.get(runs + '/' + run_id)).json();
   assert.equal(report.status, 'completed');
   assert.equal(report.config.target, 'draft');
@@ -237,9 +237,10 @@ async function versionsPage({page, origin, org, visible, press, checkLayout}) {
   await page.getByRole('link', {name: 'Policy v1', exact: true}).click();
   await page.waitForURL(origin + '/versions/1');
   const save = page.getByRole('button', {name: 'Save as new version', exact: true});
-  const knowledge = page.getByRole('checkbox', {name: /Knowledge/});
+  const knowledge = page.getByRole('button', {name: 'Remove Knowledge', exact: true});
   await page.getByRole('heading', {name: 'Policy v1', exact: true}).waitFor();
-  assert.ok(await save.isDisabled());
+  await knowledge.waitFor();
+  assert.equal(await save.count(), 0);
   await knowledge.click();
   await checkLayout(page);
   await save.click();
@@ -247,7 +248,8 @@ async function versionsPage({page, origin, org, visible, press, checkLayout}) {
   await press(dialog, 'Save as new version');
   await page.waitForURL(origin + '/versions/3');
   await page.getByRole('heading', {name: 'No knowledge', exact: true}).waitFor();
-  assert.equal(await knowledge.isChecked(), false);
+  await page.getByRole('button', {name: 'Add tool', exact: true}).waitFor();
+  assert.equal(await knowledge.count(), 0);
   const after = await (await page.request.get(org + '/versions')).json();
   assert.deepEqual(after.map(item => item.tools.knowledge), [false, true, true]);
   await page.goto(origin + '/versions/99');

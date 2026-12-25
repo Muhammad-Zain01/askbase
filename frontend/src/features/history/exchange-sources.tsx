@@ -16,7 +16,7 @@ function SourcePassage({exchangeId, sourceIndex}: {exchangeId: string; sourceInd
   if (passage.loading) return <p role="status" className="text-sm text-muted">Loading passage…</p>;
   if (passage.error) return <Alert tone="info" title="Passage unavailable">{passage.error}</Alert>;
   return (
-    <blockquote className="whitespace-pre-wrap rounded-md border border-border border-l-2 border-l-fg/40 bg-surface-alt px-3 py-2 text-sm leading-relaxed wrap-anywhere">
+    <blockquote className="whitespace-pre-wrap rounded-xl bg-background p-4 text-sm leading-relaxed wrap-anywhere">
       {passage.data?.text}
     </blockquote>
   );

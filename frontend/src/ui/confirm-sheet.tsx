@@ -20,7 +20,7 @@ export function ConfirmSheet({title, description, children, action, busy, error,
     <DialogPrimitive.Root open onOpenChange={(open) => { if (!open && !busy) onClose(); }}>
       <DialogPrimitive.Portal>
         <DialogPrimitive.Overlay className={overlayStyle} />
-        <DialogPrimitive.Content className="animate-pop fixed top-1/2 left-1/2 z-50 flex max-h-[calc(100dvh-2rem)] w-[min(28rem,calc(100%-2rem))] -translate-x-1/2 -translate-y-1/2 flex-col rounded-lg border border-border bg-surface text-fg shadow-pop outline-none">
+        <DialogPrimitive.Content className="animate-pop fixed top-1/2 left-1/2 z-50 flex max-h-[calc(100dvh-2rem)] w-[min(28rem,calc(100%-2rem))] -translate-x-1/2 -translate-y-1/2 flex-col rounded-2xl bg-surface text-fg shadow-pop outline-none">
           <div className="min-h-0 space-y-4 overflow-y-auto p-(--pad)">
             <div className="space-y-1.5">
               <DialogPrimitive.Title className="font-heading text-base font-semibold tracking-tight wrap-anywhere">{title}</DialogPrimitive.Title>
@@ -29,7 +29,7 @@ export function ConfirmSheet({title, description, children, action, busy, error,
             {children}
             {error && <Alert tone="danger">{error}</Alert>}
           </div>
-          <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 rounded-b-[inherit] border-t border-border bg-surface-alt px-(--pad) py-3.5">
+          <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 px-(--pad) pb-(--pad)">
             <DialogPrimitive.Close asChild><Button autoFocus variant="outline" disabled={busy}>Cancel</Button></DialogPrimitive.Close>
             <Button variant="destructive" loading={busy} onClick={onConfirm}>{action}</Button>
           </div>

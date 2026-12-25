@@ -1,25 +1,38 @@
 const assert = require('node:assert/strict');
 const channelUrl = require('./channel-url.cjs');
 
-async function breakdown(page, checkLayout) {
-  const trigger = page.getByRole('button', {name: 'Usage details'});
+/** The Spend card holds every exact amount in its detail, whatever its short number shows. */
+const spend = (page, text) => page.getByRole('group', {name: 'Spend', exact: true}).getByText(text).first().waitFor();
+
+async function openSpend(page) {
+  const trigger = page.getByRole('group', {name: 'Spend', exact: true}).getByRole('button', {name: 'Spend'});
   assert.equal(await page.locator('main summary, main table').count(), 0);
   await trigger.press('Enter');
-  const drawer = page.getByRole('dialog', {name: 'Usage details'});
-  await require('./drawer.cjs')(page, drawer);
-  const group = drawer.getByRole('combobox', {name: 'Group by'});
-  for (const label of ['Operation', 'Channel', 'Provider', 'Model', 'Day (UTC)']) {
-    await group.press('Enter');
-    await page.getByRole('option', {name: label, exact: true}).press('Enter');
-    const list = drawer.getByRole('list', {name: label});
+  const panel = page.getByRole('dialog', {name: 'Spend'});
+  await panel.waitFor();
+  await panel.evaluate(async item => Promise.all(item.getAnimations().map(animation => animation.finished)));
+  const box = await panel.boundingBox();
+  const {width, height} = page.viewportSize();
+  assert.ok(box.x > 0 && box.y > 0 && box.x + box.width < width && box.y + box.height < height, 'The panel keeps a gap on every side');
+  assert.ok(await panel.evaluate(item => item.scrollWidth <= item.clientWidth));
+  return {panel, async close() {
+    await page.keyboard.press('Escape');
+    await panel.waitFor({state: 'hidden'});
+    await trigger.and(page.locator(':focus')).waitFor();
+  }};
+}
+
+async function breakdown(page, checkLayout) {
+  const {panel, close} = await openSpend(page);
+  for (const label of ['Model', 'Provider', 'Operation', 'Channel']) {
+    await panel.getByRole('radiogroup', {name: 'Group by'}).getByRole('radio', {name: label}).press('Enter');
+    const list = panel.getByRole('list', {name: label, exact: true});
     await list.getByRole('listitem').first().waitFor();
-    assert.match(await list.innerText(), /attempt/);
-    assert.equal(await drawer.getByRole('table').count(), 0);
+    assert.match(await list.innerText(), /\d/);
+    assert.equal(await panel.getByRole('table').count(), 0);
     await checkLayout(page);
   }
-  await page.keyboard.press('Escape');
-  await drawer.waitFor({state: 'hidden'});
-  await trigger.and(page.locator(':focus')).waitFor();
+  await close();
 }
 
 module.exports = async function usage(context) {
@@ -50,13 +63,16 @@ module.exports = async function usage(context) {
       await role('admin');
       await signIn(page, email);
       await page.goto(origin + '/dashboard');
-      await visible(page, '0.003 USD');
-      await visible(page, '0.0029 EUR');
-      await visible(page.getByRole('region', {name: 'Usage and spend'}), '1 missing price');
-      const selector = page.getByRole('combobox', {name: 'Chart currency'});
+      await spend(page, '0.003 USD');
+      await spend(page, '0.0029 EUR est.');
+      await spend(page, '1 missing price');
+      const {panel, close} = await openSpend(page);
+      await visible(panel, '0.003 USD');
+      await visible(panel, '0.0029 EUR est.');
+      const selector = panel.getByRole('combobox', {name: 'Currency'});
       await selector.press('Enter');
       await page.getByRole('option', {name: 'USD'}).press('Enter');
-      const chart = page.getByRole('group', {name: 'Daily spend in USD'});
+      const chart = panel.getByRole('group', {name: 'Daily spend in USD'});
       const selected = chart.getByRole('button', {pressed: true});
       assert.match(await selected.getAttribute('aria-label'), /Partial day, 4 attempts · 1 free, Reported 0.003, 1 missing price/);
       await selected.press('Home');
@@ -64,6 +80,7 @@ module.exports = async function usage(context) {
       assert.doesNotMatch(await selected.getAttribute('aria-label'), /Reported 0|0 attempts/);
       await selected.press('End');
       await visible(chart, '1 missing price');
+      await close();
       await breakdown(page, checkLayout);
       assert.equal((await page.request.get(b + '/dashboard/usage')).status(), 404);
       const version = Promise.withResolvers();
@@ -78,26 +95,26 @@ module.exports = async function usage(context) {
       assert.equal(await held.promise, 200);
       await role('member');
       await page.reload();
-      await visible(page, 'Active conversations');
+      await page.getByRole('group', {name: 'Conversations', exact: true}).waitFor();
       version.resolve();
       assert.equal((await page.request.get(a + '/dashboard/usage')).status(), 403);
-      assert.equal(await page.getByRole('region', {name: 'Usage and spend'}).count(), 0);
-      assert.doesNotMatch(await page.locator('body').innerText(), /USD|EUR|Usage and spend/);
+      assert.equal(await page.getByRole('group', {name: 'Spend', exact: true}).count(), 0);
+      assert.doesNotMatch(await page.locator('body').innerText(), /USD|EUR|Spend/);
       assert.deepEqual(counts, ['7', '30']);
       return;
     }
 
     await signIn(page, 'owner@example.org');
     await page.goto(origin + '/dashboard');
-    await visible(page, '0.003 USD');
+    await spend(page, '0.003 USD');
     await breakdown(page, checkLayout);
     assert.deepEqual(counts, ['7']);
     await page.route(match, route => route.fulfill({status: 503, json: {detail: 'Usage is unavailable.'}}), {times: 1});
     await page.getByRole('radio', {checked: true}).press('ArrowRight');
     await visible(page, 'Could not load usage');
-    await visible(page, 'Active conversations');
+    await page.getByRole('group', {name: 'Conversations', exact: true}).waitFor();
     await press(page, 'Retry usage');
-    await visible(page, '0.003 USD');
+    await spend(page, '0.003 USD');
     assert.deepEqual(failures.splice(0), ['console HTTP 503']);
     const held = Promise.withResolvers();
     const version = Promise.withResolvers();
@@ -112,13 +129,13 @@ module.exports = async function usage(context) {
     if (width === 360) await press(page, 'Open navigation');
     await press(page, 'Organization: Workspace A');
     await page.getByRole('menuitem', {name: 'Workspace B'}).press('Enter');
-    await visible(page, '3 USD');
+    await spend(page, /^3 USD/);
     version.resolve();
     await breakdown(page, checkLayout);
     assert.doesNotMatch(await page.locator('body').innerText(), /0\.003 USD/);
     assert.deepEqual(counts, ['7', '30', '30', '7', '7']);
     await page.reload();
-    await visible(page, '3 USD');
+    await spend(page, /^3 USD/);
     assert.equal(counts.length, 6);
   } finally {
     await owner.close();
@@ -178,12 +195,12 @@ async function workload({page, origin, setup, upload, visible, checkLayout}) {
     if (url.pathname.endsWith('/dashboard/usage')) requests.push(url.searchParams.get('days'));
   });
   await page.goto(origin + '/dashboard');
-  await visible(page, '0.039 credits');
-  await visible(page, '0.11 USD');
+  await spend(page, '0.039 credits');
+  await spend(page, '0.11 USD');
   await page.getByRole('radio', {checked: true}).press('ArrowRight');
-  await visible(page, '0.039 credits');
+  await spend(page, '0.039 credits');
   await breakdown(page, checkLayout);
   await page.reload();
-  await visible(page, '0.11 USD');
+  await spend(page, '0.11 USD');
   assert.deepEqual(requests, ['7', '30', '7']);
 }

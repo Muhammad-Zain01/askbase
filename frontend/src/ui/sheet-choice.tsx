@@ -1,10 +1,9 @@
-import {ChevronRight} from 'lucide-react';
 import type {ComponentProps, ReactNode} from 'react';
 
-/** A choice that opens the next step in a setup drawer. */
+/** A choice that opens the next step in a setup drawer. Keep `description` to a few words. */
 export function SheetChoice({icon, logo, label, description, autoFocus, onSelect, ...props}: Omit<ComponentProps<'button'>, 'onSelect'> & {
   icon?: ReactNode;
-  /** An app's own mark, which brings its own tile. */
+  /** An app's own mark, which brings its own round tile. */
   logo?: ReactNode;
   label: ReactNode;
   description: string;
@@ -13,13 +12,13 @@ export function SheetChoice({icon, logo, label, description, autoFocus, onSelect
   return (
     <button
       type="button"
-      className="focus-ring group flex w-full items-center gap-3.5 rounded-lg border border-border p-4 text-left transition-colors hover:border-primary/40 hover:bg-primary/5"
+      className="focus-ring flex h-full w-full items-center gap-3 rounded-xl bg-background p-3.5 text-left transition-colors hover:bg-primary/8"
       autoFocus={autoFocus}
       onClick={onSelect}
       {...props}
     >
-      {logo ?? (
-        <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-primary/8 text-primary [&_svg]:size-5" aria-hidden>
+      {logo ? <span className="contents *:bg-surface">{logo}</span> : (
+        <span className="grid size-9 shrink-0 place-items-center rounded-full bg-surface text-primary [&_svg]:size-[18px]" aria-hidden>
           {icon}
         </span>
       )}
@@ -27,7 +26,6 @@ export function SheetChoice({icon, logo, label, description, autoFocus, onSelect
         <span className="flex flex-wrap items-center gap-2 text-sm font-medium">{label}</span>
         <span className="mt-0.5 block text-xs text-muted">{description}</span>
       </span>
-      <ChevronRight className="size-4 shrink-0 text-muted transition-transform group-hover:translate-x-0.5 group-hover:text-primary" aria-hidden />
     </button>
   );
 }

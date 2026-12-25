@@ -14,7 +14,7 @@ export function ChannelImpact({channels, moving = []}: {channels: Channel[]; mov
   const movedOff = moving.filter(channel => !channel.enabled);
   const pinned = channels.filter(channel => channel.versionPin !== null && !moved.has(channel.id));
   return (
-    <div className="space-y-1 border-t border-border pt-2">
+    <div className="space-y-1 pt-2">
       <p className="font-medium text-fg">{live.length ? 'Move immediately' : 'No enabled channels will change'}</p>
       {live.length > 0 && <p>{live.map(channel => channel.name).join(', ')}</p>}
       {off.length > 0 && <p>Follow latest when switched on · {off.map(channel => channel.name).join(', ')}</p>}
@@ -42,7 +42,7 @@ export function PublishSummary({assistant, channels, moving, source, values, opt
     ...options.operations.filter(item => values.tools.operations.includes(item.key)).map(item => item.group === 'Custom' ? `${item.connectorName} · ${item.method} ${item.name}` : `${item.group} · ${item.label}`),
   ];
   return (
-    <section aria-label="Publication summary" className="space-y-2 rounded-lg border border-border bg-surface-alt p-4 text-xs text-muted wrap-anywhere">
+    <section aria-label="Publication summary" className="space-y-2 rounded-xl bg-background p-4 text-xs text-muted wrap-anywhere">
       <h3 className="text-sm font-semibold text-fg">What will change</h3>
       <p>{source ? `Knowledge from ${versionLabel(source)} · ${pluralize(source.passageCount, 'passage')}`
         : loading || error ? 'Saved draft · Source counts unavailable'

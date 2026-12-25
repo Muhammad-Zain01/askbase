@@ -1,14 +1,16 @@
 import {useState} from 'react';
 import {useOrgId} from '@/features/organizations/organization-context';
-import {replaceChannelCredentials, type Channel, type CredentialKey, type GmailChannel, type SlackChannel, type TelegramChannel} from '@/lib/api';
+import {replaceChannelCredentials, type Channel, type CredentialKey, type GmailChannel, type SlackChannel, type TelegramChannel, type WhatsAppChannel} from '@/lib/api';
 import {Field} from '@/ui/input';
 import {PasswordInput} from '@/ui/password-input';
-import {ChannelSection} from '../channel-section';
+import {ChannelSection, FieldPair} from '../channel-section';
 import {useSectionSave} from '../use-section-save';
 
-type ConnectedChannel = SlackChannel | GmailChannel | TelegramChannel;
+type ConnectedChannel = SlackChannel | GmailChannel | TelegramChannel | WhatsAppChannel;
 
-const CREDENTIALS: Record<ConnectedChannel['kind'], {description: string; fields: readonly {key: CredentialKey; label: string}[]}> = {
+type Replacement = {description: string; fields: readonly {key: CredentialKey; label: string}[]};
+
+const CREDENTIALS: Record<ConnectedChannel['kind'], Replacement> = {
   slack: {
     description: 'Replace both values for the same Slack app. AskBase checks the bot token. The next signed event checks the signing secret.',
     fields: [{key: 'bot_token', label: 'New bot token'}, {key: 'signing_secret', label: 'New signing secret'}],
@@ -21,6 +23,15 @@ const CREDENTIALS: Record<ConnectedChannel['kind'], {description: string; fields
     description: 'Paste a new token for the same bot after replacing it in BotFather. AskBase checks it before saving.',
     fields: [{key: 'bot_token', label: 'New bot token'}],
   },
+  whatsapp: {
+    description: 'Paste both values for the same number. AskBase checks them with Meta before saving, then connects the number again.',
+    fields: [{key: 'access_token', label: 'New access token'}, {key: 'app_secret', label: 'New app secret'}],
+  },
+};
+
+const TWILIO: Replacement = {
+  description: 'Paste the new auth token of the same Twilio account. AskBase checks it before saving, then connects the number again.',
+  fields: [{key: 'auth_token', label: 'New auth token'}],
 };
 
 export function ChannelCredentials({channel, onChanged}: {
@@ -30,7 +41,7 @@ export function ChannelCredentials({channel, onChanged}: {
   const org = useOrgId();
   const save = useSectionSave();
   const [values, setValues] = useState<Partial<Record<CredentialKey, string>>>({});
-  const {description, fields} = CREDENTIALS[channel.kind];
+  const {description, fields} = channel.kind === 'whatsapp' && channel.provider === 'twilio' ? TWILIO : CREDENTIALS[channel.kind];
   return (
     <ChannelSection
       title="Credentials"
@@ -45,11 +56,13 @@ export function ChannelCredentials({channel, onChanged}: {
       })}
       onDiscard={() => { setValues({}); save.reset(); }}
     >
-      {fields.map(({key, label}) => (
-        <Field key={key} label={label}>
-          {props => <PasswordInput {...props} autoComplete="off" value={values[key] ?? ''} onChange={event => { setValues({...values, [key]: event.target.value}); save.edited(); }} />}
-        </Field>
-      ))}
+      <FieldPair>
+        {fields.map(({key, label}) => (
+          <Field key={key} label={label}>
+            {props => <PasswordInput {...props} autoComplete="off" value={values[key] ?? ''} onChange={event => { setValues({...values, [key]: event.target.value}); save.edited(); }} />}
+          </Field>
+        ))}
+      </FieldPair>
     </ChannelSection>
   );
 }

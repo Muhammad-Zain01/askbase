@@ -7,7 +7,7 @@ import {useResource} from '@/lib/use-resource';
 import {Alert} from '@/ui/alert';
 import {Button} from '@/ui/button';
 import {buttonVariants} from '@/ui/button-variants';
-import {Card} from '@/ui/card';
+import {Tile} from '@/ui/tile';
 import {EmptyState} from '@/ui/empty-state';
 import {Skeleton} from '@/ui/skeleton';
 import {BackLink} from '@/app/shell/back-link';
@@ -27,7 +27,7 @@ export function ToolPage({children}: {children: (catalog: ToolCatalog, reload: (
       {error && !data ? (
         <Alert tone="danger" title="Could not load this tool" action={<Button variant="outline" size="sm" onClick={reload}>Try again</Button>}>{error}</Alert>
       ) : !data ? (
-        loading ? <Skeleton role="status" aria-label="Loading tool" className="h-56 rounded-lg" /> : null
+        loading ? <Skeleton role="status" aria-label="Loading tool" className="h-56 rounded-xl" /> : null
       ) : (
         children(data, reload)
       )}
@@ -37,10 +37,10 @@ export function ToolPage({children}: {children: (catalog: ToolCatalog, reload: (
 
 export function ToolNotFound() {
   return (
-    <Card>
+    <Tile>
       <EmptyState icon={<Wrench aria-hidden />} title="Tool not found" description="This organization has no tool at this address. It may have been disconnected.">
         <Link to="/tools" className={buttonVariants({variant: 'outline', size: 'sm'})}>Back to tools</Link>
       </EmptyState>
-    </Card>
+    </Tile>
   );
 }

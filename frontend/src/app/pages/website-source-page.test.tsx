@@ -30,6 +30,8 @@ it('shows the pages list without loading or selecting the first page', () => {
   expect(load).toHaveBeenCalledTimes(1);
   expect(html).toContain('aria-haspopup="dialog"');
   expect(html).toContain('Introduction');
+  expect(html).toContain('Pages indexed');
+  expect(html).toContain('example.org/start<');
   expect(html).not.toContain('Excluded page');
   expect(html).not.toContain('data-selected="true"');
   expect(html).toContain('Open original page https://example.org/start');

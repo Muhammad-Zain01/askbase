@@ -47,6 +47,7 @@ from support import ProviderHandler, call, final
 from tests.postgres import test_schema
 from tool_adapters import day_tool
 from usage_fixture import WebsiteConnection, check_usage, generation_workload, seed_usage, structured_reply
+from whatsapp_fixture import check_whatsapp, simulated_whatsapp
 from word_fixture import paragraph, word
 
 
@@ -92,12 +93,13 @@ CASES = {
     "E3-E": Expected(embeddings=1, ingestion=1),
     "E3-F": Expected(embeddings=1, ingestion=1),
     "E3-G": Expected(embeddings=1, ingestion=1, chat=2),
-    "E3-H": Expected(embeddings=4, ingestion=1, chat=6, deliveries=1),
+    "E3-H": Expected(embeddings=5, ingestion=1, chat=8, deliveries=2),
     "E3-I": Expected(embeddings=1, ingestion=1),
     "E3-J": Expected(chat=5, streams=2),
     "E3-K": Expected(chat=4, streams=4),
     "E3-L": Expected(embeddings=2, ingestion=1, chat=2),
     "E3-M": Expected(embeddings=3, ingestion=1, chat=4),
+    "E3-N": Expected(embeddings=1, ingestion=1),
 }
 FRONTEND = Path(__file__).resolve().parents[2] / "frontend"
 
@@ -314,6 +316,9 @@ def run(case: str, width: int) -> None:
                           data_dir=directory, redis_url=broker, qdrant_url=url)
         if os.getenv("ASKBASE_TEST_FRONTEND"):
             config = replace(config, frontend_dir=Path(os.environ["ASKBASE_TEST_FRONTEND"]))
+        if case in ("E3-H", "E3-N"):
+            # The journey sends what Meta would send to this address to the local server instead.
+            config = replace(config, public_url="https://ask.example.com")
         if case == "E3-K":
             tracing = resources.enter_context(langfuse())
             config = replace(config, langfuse_origins=frozenset({tracing.url}))
@@ -348,6 +353,7 @@ def run(case: str, width: int) -> None:
         gmail = resources.enter_context(simulated_gmail(case))
         telegram = resources.enter_context(simulated_telegram(case))
         monid = resources.enter_context(simulated_monid(case))
+        whatsapp = resources.enter_context(simulated_whatsapp(case))
         if case == "E3-H":
             push = resources.enter_context(push_servers())
         with (running_worker(config, provider_url, case), serving(config) as origin,
@@ -410,6 +416,8 @@ def run(case: str, width: int) -> None:
             check_gmail(engine, gmail)
         elif case == "E3-I":
             check_telegram(engine, telegram)
+        elif case == "E3-N":
+            check_whatsapp(engine, whatsapp)
         elif case == "E3-J":
             check_monid(engine, monid, provider.requests)
         elif case == "E3-K":

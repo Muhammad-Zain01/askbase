@@ -12,6 +12,7 @@ import {Alert} from '@/ui/alert';
 import {Button} from '@/ui/button';
 import {FileDrop} from '@/ui/file-drop';
 import {Field, Input} from '@/ui/input';
+import {RoundIcon} from '@/ui/round-icon';
 import {Segmented} from '@/ui/segmented';
 import {Select} from '@/ui/select';
 import {Sheet, SheetContent} from '@/ui/sheet';
@@ -54,24 +55,24 @@ function SourceSteps({steps, current}: {steps: Step[]; current: Step}) {
 
 function ReviewSources({files, drafts}: {files: File[]; drafts: Draft[]}) {
   return (
-    <ul aria-label="Sources to index" className="divide-y divide-border overflow-hidden rounded-lg border border-border">
+    <ul aria-label="Sources to index" className="divide-y divide-border">
       {files.map((file, index) => (
-        <li key={`file-${index}`} className="flex items-center gap-2.5 px-3 py-2 text-sm">
-          <FileText className="size-3.5 shrink-0 text-muted" aria-hidden />
+        <li key={`file-${index}`} className="flex min-h-13 items-center gap-3 text-sm">
+          <RoundIcon><FileText /></RoundIcon>
           <p className="min-w-0 flex-1 truncate font-medium" title={file.name}>{file.name}</p>
-          <span className="shrink-0 font-mono text-xs tabular-nums text-muted">{formatBytes(file.size)}</span>
+          <span className="shrink-0 text-xs tabular-nums text-muted">{formatBytes(file.size)}</span>
         </li>
       ))}
       {drafts.map(({id, input}) => {
         const pages = input.selected_urls ?? [];
         return (
-          <li key={id} className="flex items-start gap-2.5 px-3 py-2 text-sm">
-            <Globe className="mt-0.5 size-3.5 shrink-0 text-muted" aria-hidden />
+          <li key={id} className="flex items-start gap-3 py-2.5 text-sm">
+            <RoundIcon><Globe /></RoundIcon>
             <div className="min-w-0">
-              <p className="break-all font-mono text-xs font-medium">{input.url.trim()}</p>
+              <p className="font-medium break-all">{input.url.trim()}</p>
               <p className="text-xs text-muted">{input.mode === 'selected' ? `${pluralize(pages.length, 'page')} selected` : input.extractor ? `Single page · ${input.extractor}` : 'Single page'}</p>
               {pages.length ? (
-                <ul aria-label="Selected URLs" className="mt-1.5 space-y-0.5 break-all border-l border-border pl-2.5 font-mono text-2xs text-muted">
+                <ul aria-label="Selected URLs" className="mt-1.5 space-y-0.5 break-all border-l border-border pl-2.5 text-2xs text-muted">
                   {pages.map((url) => <li key={url}>{url}</li>)}
                 </ul>
               ) : null}
@@ -208,14 +209,12 @@ function AddSourceForm({
     <SheetContent
       title="Add source"
       description={STEPS[step].description}
-      className="w-[min(32rem,calc(100%-1rem))]"
       footer={
         <>
-          <Button variant="outline" size="sm" onClick={back} disabled={busy}>
+          <Button variant="outline" onClick={back} disabled={busy}>
             {step === 'sources' ? 'Cancel' : 'Back'}
           </Button>
           <Button
-            size="sm"
             type="submit"
             form={FORM_ID}
             loading={busy}
@@ -232,20 +231,14 @@ function AddSourceForm({
         {step === 'sources' ? (
           <div className="space-y-3">
             <Segmented<Kind>
-              size="sm"
+              className="flex [&>button]:flex-1"
               aria-label="Source type"
               value={kind}
               onValueChange={chooseKind}
               options={KINDS.map(({value, icon: Icon, label}) => ({
                 value,
-                label: (
-                  <>
-                    <Icon aria-hidden /> {label}
-                    {(value === 'documents' ? files.length : urls.length) ? (
-                      <span className="tabular-nums text-muted">{value === 'documents' ? files.length : urls.length}</span>
-                    ) : null}
-                  </>
-                ),
+                label: <><Icon aria-hidden /> {label}</>,
+                count: (value === 'documents' ? files.length : urls.length) || undefined,
               }))}
             />
             {kind === 'documents' ? (
@@ -254,17 +247,16 @@ function AddSourceForm({
                   accept={ACCEPT_ATTRIBUTE}
                   hint={FILE_RULES_SUMMARY}
                   disabled={busy}
-                  className="px-4 py-4"
                   onFiles={(picked) => setFiles((current) => [...current, ...picked])}
                 />
                 <p className="text-xs text-muted">PDFs need selectable text and can have up to 100 pages. For Word, use an unencrypted .docx file. Only the main text and tables are imported.</p>
                 {files.length ? (
-                  <ul className="divide-y divide-border rounded-lg border border-border" aria-label="Selected documents">
+                  <ul className="divide-y divide-border" aria-label="Selected documents">
                     {files.map((file, index) => (
-                      <li key={`${index}:${file.name}`} className="flex h-9 items-center gap-2 pl-3 pr-1.5 text-sm">
-                        <FileText className="size-3.5 shrink-0 text-muted" aria-hidden />
-                        <span className="min-w-0 flex-1 truncate">{file.name}</span>
-                        <span className="shrink-0 font-mono text-xs tabular-nums text-muted">{formatBytes(file.size)}</span>
+                      <li key={`${index}:${file.name}`} className="flex min-h-13 items-center gap-3 text-sm">
+                        <RoundIcon><FileText /></RoundIcon>
+                        <span className="min-w-0 flex-1 truncate font-medium">{file.name}</span>
+                        <span className="shrink-0 text-xs tabular-nums text-muted">{formatBytes(file.size)}</span>
                         <Button
                           variant="ghost"
                           size="icon-sm"
@@ -281,12 +273,12 @@ function AddSourceForm({
               </div>
             ) : (
               <div className="space-y-3">
-                <div className="divide-y divide-border rounded-lg border border-border">
+                <div className="space-y-2.5">
                   {drafts.map((draft, index) => {
                     const {id, input, urlChecked} = draft;
                     const urlError = urlChecked && input.url.trim() && !validWebsiteUrl(input.url) ? WEBSITE_URL_ERROR : undefined;
                     return (
-                      <div key={id} className="space-y-2.5 p-3">
+                      <div key={id} className="space-y-3 rounded-xl bg-background p-3.5">
                         <div className="flex items-start gap-1.5">
                           <Field label={`URL ${index + 1}`} error={urlError} className="min-w-0 flex-1">
                             {(props) => (
@@ -363,8 +355,8 @@ function AddSourceForm({
         {step === 'pages' ? (
           <div className="space-y-3">
             {sitesToDiscover.map((draft) => (
-              <section key={draft.id} className="space-y-2.5 rounded-lg border border-border p-3">
-                <h3 className="break-all font-mono text-xs font-medium">{draft.input.url.trim()}</h3>
+              <section key={draft.id} className="space-y-2.5 rounded-xl bg-background p-3.5">
+                <h3 className="text-sm font-medium break-all">{draft.input.url.trim()}</h3>
                 <WebsitePagePicker
                   input={draft.input}
                   finding={draft.finding}

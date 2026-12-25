@@ -12,7 +12,7 @@ export function RetrievedPassages({execution, evidence}: {execution: Execution; 
   const retrieval = evidenceRetrieval(evidence, execution.retrieved_contexts);
 
   return (
-    <section className="space-y-2 px-(--pad) py-3">
+    <section className="space-y-2">
       <h3 className="text-xs font-medium text-muted">Retrieved passages ({execution.retrieved_contexts.length})</h3>
       {retrieval.status === 'found' ? (
         <p className="inline-flex items-center gap-1 text-xs text-success">
@@ -27,12 +27,12 @@ export function RetrievedPassages({execution, evidence}: {execution: Execution; 
         </p>
       ) : null}
       {execution.retrieved_contexts.length === 0 ? <p className="text-xs text-muted">Nothing was retrieved for this question.</p> : null}
-      <ol className="divide-y divide-border rounded-md border border-border">
+      <ol className="space-y-2">
         {execution.retrieved_contexts.map((passage, index) => {
           const matched = quotes.filter((quote) => passage.text.includes(quote.text));
           const grade = matched.reduce<1 | 2 | null>((best, quote) => (quote.relevance !== null && (best === null || quote.relevance > best) ? quote.relevance : best), null);
           return (
-            <li key={passage.id} className="space-y-1.5 px-3 py-2">
+            <li key={passage.id} className="space-y-1.5 rounded-xl bg-background px-4 py-3">
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
                 <span className="font-mono text-2xs">#{index + 1}</span>
                 <span className="font-mono font-medium text-fg">[{passage.id}]</span>

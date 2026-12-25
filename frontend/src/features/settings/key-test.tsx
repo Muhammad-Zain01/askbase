@@ -38,7 +38,7 @@ export function KeyTest({orgId, apiKey, rows, role, provider, slot, saved, activ
     }
   };
   return (
-    <div className={rows ? 'space-y-1 px-(--pad) py-3' : 'space-y-1'}>
+    <div className={rows ? 'space-y-1 py-4' : 'space-y-1'}>
       <Button variant="outline" size="sm" type="button" loading={message === ''}
         disabled={!apiKey.trim() && !saved} onClick={() => void test()}>Test {role} key</Button>
       <p role="status" className="text-xs text-muted">{message || (message === '' ? 'Checking…' : 'Checks authentication without sending content.')}</p>

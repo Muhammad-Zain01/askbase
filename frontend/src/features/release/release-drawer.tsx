@@ -14,7 +14,6 @@ export function ReleaseDrawer({current, update, open, onOpenChange}: {current: s
       <SheetContent
         title={<span className="flex items-center gap-2">What’s new in v{update.version} <Badge tone="primary">New</Badge></span>}
         description={`Released ${formatDate(update.publishedAt)}. You’re on v${current}.`}
-        bodyClassName="p-0"
         footer={
           <>
             <a href={update.url} target="_blank" rel="noreferrer" className="focus-ring text-link mr-auto inline-flex items-center gap-1.5 rounded-sm text-sm">
@@ -24,11 +23,11 @@ export function ReleaseDrawer({current, update, open, onOpenChange}: {current: s
           </>
         }
       >
-        <div className="border-b border-border bg-surface-alt p-(--pad)">
+        <div className="rounded-xl bg-background p-4">
           <CopyField label="Update command" value="./setup.sh update"
             hint="Run it in the AskBase folder on your server. It backs up your data first. The app is briefly offline while it updates." />
         </div>
-        <div className="p-(--pad) text-sm">
+        <div className="mt-5 text-sm">
           {update.notes ? <AnswerText content={update.notes} /> : <p className="text-muted">Read the notes for this release on GitHub.</p>}
         </div>
       </SheetContent>

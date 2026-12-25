@@ -35,18 +35,18 @@ export function DeleteCard({confirmation, onAnswer}: {confirmation: Confirmation
   }
 
   return (
-    <section aria-label={label} className="mt-3 max-w-md rounded-lg border border-border bg-surface">
-      <h3 className="border-b border-border px-3.5 py-2.5 text-sm font-medium">{label} <span className="font-normal text-muted">in {app}</span></h3>
-      <RecordFields record={record} className="px-3.5 py-3" />
-      {error && <Alert tone="danger" className="mx-3.5 mb-3">{error}</Alert>}
+    <section aria-label={label} className="mt-3 max-w-md rounded-xl bg-fg/5 p-4">
+      <h3 className="mb-3 text-sm font-semibold">{label} <span className="font-normal text-muted">in {app}</span></h3>
+      <RecordFields record={record} />
+      {error && <Alert tone="danger" className="mt-3">{error}</Alert>}
       {status === 'waiting' ? (
-        <div className="flex gap-2 px-3.5 pb-3.5">
+        <div className="mt-4 flex gap-2">
           <Button variant="destructive" size="sm" loading={pending === 'delete'} disabled={pending !== null} onClick={() => void answer('delete')}>
             {pending === 'delete' ? 'Deleting…' : 'Delete'}
           </Button>
           <Button variant="outline" size="sm" loading={pending === 'cancel'} disabled={pending !== null} onClick={() => void answer('cancel')}>Cancel</Button>
         </div>
-      ) : !(error && (status === 'failed' || status === 'expired')) && <p role="status" className="px-3.5 pb-3 text-xs text-muted">{outcome(status, app)}</p>}
+      ) : !(error && (status === 'failed' || status === 'expired')) && <p role="status" className="mt-3 text-xs text-muted">{outcome(status, app)}</p>}
     </section>
   );
 }

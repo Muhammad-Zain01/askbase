@@ -1,17 +1,18 @@
 import {ExternalLink, FileText, Globe, MoreHorizontal, Trash2} from 'lucide-react';
-import {cn} from '@/lib/cn';
 import {isWebsiteActive} from '@/lib/api/sources';
 import {formatBytes, formatDateTime, pluralize} from '@/lib/format';
 import {Badge} from '@/ui/badge';
 import {Button} from '@/ui/button';
 import {Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger} from '@/ui/menu';
+import {RoundIcon} from '@/ui/round-icon';
 import {Table, TableBody, TableCell, TableHead, TableHeaderCell, TableRow} from '@/ui/table';
 import {Tooltip} from '@/ui/tooltip';
 import {DOCUMENT_STATUS} from '@/features/documents/document-status';
 import {WEBSITE_MODE, WEBSITE_STATUS} from './source-status';
+import {shortUrl} from './website-url';
 import {sourceName, type SourceRow} from './source-list';
 
-/** One line per source: name, type, status, passages and date. The row opens it; the menu holds the other commands. */
+/** One row per source: name and type, status, passages and date. The row opens it; the menu holds the other commands. */
 export function SourcesTable({
   rows,
   onOpen,
@@ -22,13 +23,12 @@ export function SourcesTable({
   onDelete: (row: SourceRow) => void;
 }) {
   return (
-    <Table aria-label="Sources">
+    <Table stack aria-label="Sources">
       <TableHead>
         <tr>
           <TableHeaderCell>Source</TableHeaderCell>
-          <TableHeaderCell className="hidden @2xl:table-cell">Type</TableHeaderCell>
           <TableHeaderCell>Status</TableHeaderCell>
-          <TableHeaderCell className="hidden text-right @xl:table-cell">Indexed</TableHeaderCell>
+          <TableHeaderCell className="text-right">Indexed</TableHeaderCell>
           <TableHeaderCell className="hidden whitespace-nowrap @3xl:table-cell">Added</TableHeaderCell>
           <TableHeaderCell className="w-10" aria-label="Actions" />
         </tr>
@@ -52,28 +52,30 @@ export function SourcesTable({
           );
           const Icon = website ? Globe : FileText;
           return (
-            <TableRow key={`${row.kind}:${row.value.id}`} onClick={() => onOpen(row)} className="group">
+            <TableRow key={`${row.kind}:${row.value.id}`} onClick={() => onOpen(row)}>
               <TableCell className="w-full max-w-0">
-                <div className="flex min-w-0 items-center gap-2.5">
-                  <Icon className="size-4 shrink-0 text-muted" aria-hidden />
-                  <button
-                    type="button"
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      onOpen(row);
-                    }}
-                    className={cn('focus-ring min-w-0 truncate rounded-sm text-left font-medium group-hover:underline', website && 'font-mono text-xs')}
-                    title={label}
-                  >
-                    {label}
-                  </button>
+                <div className="flex min-w-0 items-center gap-3">
+                  <RoundIcon><Icon /></RoundIcon>
+                  <div className="min-w-0">
+                    <button
+                      type="button"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        onOpen(row);
+                      }}
+                      className="focus-ring block max-w-full truncate rounded-sm text-left font-medium"
+                      title={label}
+                    >
+                      {website ? shortUrl(label) : label}
+                    </button>
+                    <p className="truncate text-2xs text-muted">{type}</p>
+                  </div>
                 </div>
               </TableCell>
-              <TableCell className="hidden whitespace-nowrap text-xs text-muted @2xl:table-cell">{type}</TableCell>
               <TableCell className="whitespace-nowrap">
                 {error ? (
                   <Tooltip label={error}>
-                    <span tabIndex={0} className="focus-ring inline-flex rounded-sm">
+                    <span tabIndex={0} className="focus-ring inline-flex rounded-full">
                       {badge}
                     </span>
                   </Tooltip>
@@ -81,7 +83,7 @@ export function SourcesTable({
                   badge
                 )}
               </TableCell>
-              <TableCell className="hidden whitespace-nowrap text-right tabular-nums @xl:table-cell">{indexed}</TableCell>
+              <TableCell className="whitespace-nowrap text-right tabular-nums">{indexed}</TableCell>
               <TableCell className="hidden whitespace-nowrap text-xs tabular-nums text-muted @3xl:table-cell">
                 {formatDateTime(website ? row.value.created_at : row.value.createdAt)}
               </TableCell>

@@ -18,7 +18,7 @@ import {Alert} from '@/ui/alert';
 import {Badge} from '@/ui/badge';
 import {Button} from '@/ui/button';
 import {buttonVariants} from '@/ui/button-variants';
-import {Card} from '@/ui/card';
+import {Tile} from '@/ui/tile';
 import {EmptyState} from '@/ui/empty-state';
 import {Skeleton} from '@/ui/skeleton';
 import {BackLink} from '../shell/back-link';
@@ -83,13 +83,13 @@ export function VersionPage() {
           {isAdmin && renaming ? <RenameVersionDialog version={version} onClose={() => setRenaming(false)} onSuccess={versions.reload} /> : null}
         </>
       ) : versions.loading || versions.refreshing ? (
-        <Skeleton role="status" aria-label="Loading version" className="h-56 rounded-lg" />
+        <Skeleton role="status" aria-label="Loading version" className="h-56 rounded-xl" />
       ) : versions.error ? null : (
-        <Card>
+        <Tile>
           <EmptyState icon={<Rocket aria-hidden />} title="Version not found" description="This organization has no version with this number. It may have been deleted.">
             <Link to="/versions" className={buttonVariants({variant: 'outline', size: 'sm'})}>Back to versions</Link>
           </EmptyState>
-        </Card>
+        </Tile>
       )}
     </ScrollPage>
   );

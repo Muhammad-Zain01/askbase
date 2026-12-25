@@ -16,7 +16,7 @@ const WITHHELD = {
 };
 
 function Block({children}: {children: string}) {
-  return <pre className="rounded-md bg-surface-alt p-3 font-mono text-xs whitespace-pre-wrap wrap-anywhere">{children}</pre>;
+  return <pre className="rounded-xl bg-background p-4 font-mono text-xs whitespace-pre-wrap wrap-anywhere">{children}</pre>;
 }
 
 function Section({title, badge, children}: {title: string; badge?: ReactNode; children: ReactNode}) {
@@ -31,15 +31,15 @@ function Section({title, badge, children}: {title: string; badge?: ReactNode; ch
 /** The results as rows that open one by one. A single result is already open. */
 function Results({rows}: {rows: {source: string; text: string}[]}) {
   return (
-    <ul className="divide-y divide-border rounded-lg border border-border">
+    <ul className="-mx-2.5 divide-y divide-border">
       {rows.map((row, index) => (
-        <li key={index}>
+        <li key={index} className="py-1">
           <details className="group" open={rows.length === 1}>
-            <summary className="focus-ring flex cursor-pointer list-none items-center gap-2 rounded-lg px-3 py-2.5 text-sm hover:bg-primary/5 [&::-webkit-details-marker]:hidden">
+            <summary className="focus-ring flex cursor-pointer list-none items-center gap-2 rounded-lg px-2.5 py-2.5 text-sm hover:bg-background [&::-webkit-details-marker]:hidden">
               <ChevronRight className="size-4 shrink-0 text-muted transition-transform group-open:rotate-90" aria-hidden />
               <span className="min-w-0 wrap-anywhere">{row.source}</span>
             </summary>
-            <div className="px-3 pb-3"><Block>{pretty(row.text)}</Block></div>
+            <div className="px-2.5 pt-1 pb-2.5"><Block>{pretty(row.text)}</Block></div>
           </details>
         </li>
       ))}

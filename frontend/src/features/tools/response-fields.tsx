@@ -47,7 +47,7 @@ export function ResponseFields({onEdit, initial = []}: {onEdit: () => void; init
             trailing={<Button type="button" size="xs" variant="ghost" disabled={!draft.trim()} onClick={add}>Add</Button>} />
           <div aria-live="polite" className="flex flex-wrap gap-1.5 empty:hidden">
             {tags.map(tag => (
-              <span key={tag} className="inline-flex max-w-full items-center rounded-md bg-primary/8 pl-2 text-xs text-primary">
+              <span key={tag} className="inline-flex max-w-full items-center rounded-full bg-primary/8 pl-3 text-xs text-primary">
                 <span className="break-all font-mono">{tag}</span>
                 <Button type="button" size="icon-sm" variant="ghost" className="size-7 text-primary" aria-label={'Remove field ' + tag}
                   onClick={() => update(tags.filter(item => item !== tag))}><X aria-hidden /></Button>
