@@ -446,9 +446,6 @@ class ChannelService:
         """The stored channel without its secret, for the services that answer through it."""
         return self.channels.get(org_id, channel_id)
 
-    def kind_of(self, org_id: str, channel_id: str) -> str:
-        return self.channel(org_id, channel_id)["kind"]
-
     def is_enabled(self, org_id: str, channel_id: str) -> bool:
         try:
             return self.channels.get(org_id, channel_id)["enabled"]

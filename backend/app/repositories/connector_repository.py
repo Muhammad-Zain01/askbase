@@ -1,8 +1,6 @@
 from uuid import uuid4
 
-from time import time
-
-from sqlalchemy import delete, select
+from sqlalchemy import select
 
 from app.core.errors import ServiceError
 from app.models.tools import DraftConnector, with_instruction

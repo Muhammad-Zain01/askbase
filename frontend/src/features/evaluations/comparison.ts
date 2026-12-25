@@ -1,6 +1,5 @@
 // When two reports can be compared, and what changed between them.
-import type {EvalResult, EvalRun} from '@/lib/api/evaluations';
-import {metricState} from './metrics';
+import type {EvalRun} from '@/lib/api/evaluations';
 import {targetLabel} from '@/features/versions/target';
 import {describeIndex} from './report';
 
@@ -86,32 +85,4 @@ export function trend(current: number | null, baseline: number | null): Trend {
 
 export function delta(current: number | null, baseline: number | null): number | null {
   return current === null || baseline === null ? null : current - baseline;
-}
-
-export interface QuestionComparison {
-  caseId: string;
-  question: string;
-  metrics: Record<string, {current: number | null; baseline: number | null; trend: Trend}>;
-}
-
-const scoreOf = (result: EvalResult | undefined, name: string): number | null => {
-  const metric = result?.data.metrics?.[name];
-  if (!metric) return null;
-  const state = metricState(metric);
-  return state.kind === 'scored' ? state.value : null;
-};
-
-/** Question by question, in the order of the current run. Both runs asked the same questions, so rows match by case id. */
-export function compareQuestions(current: EvalResult[], baseline: EvalResult[], metrics: string[]): QuestionComparison[] {
-  const before = new Map(baseline.map((result) => [result.case_id, result]));
-  return current.map((result) => ({
-    caseId: result.case_id,
-    question: result.data.case.question,
-    metrics: Object.fromEntries(
-      metrics.map((name) => {
-        const [now, then] = [scoreOf(result, name), scoreOf(before.get(result.case_id), name)];
-        return [name, {current: now, baseline: then, trend: trend(now, then)}];
-      }),
-    ),
-  }));
 }

@@ -26,10 +26,6 @@ export function activeCapabilities(catalog: ToolCatalog) {
 /** The tools an app serves now. */
 export const servedTools = (catalog: ToolCatalog, provider: Integration) => provider.tools.filter((id) => catalog[id] === provider.id);
 
-export function connectionStatus(provider: Integration) {
-  return provider.verified ? 'Connected' : provider.connected ? 'Needs test' : 'Not connected';
-}
-
 export function newsUnavailable(provider: Integration) {
   return provider.id === 'contextdev' && provider.restrict_websites && provider.origins.length > 3;
 }

@@ -10,7 +10,7 @@ from openai import APIStatusError
 
 from app.core.providers import PROVIDERS
 from app.core.errors import ServiceError
-from app.models.evaluation import EvaluationCase as Case, EvaluationDataset as Dataset, EvaluationJob as Job, EvaluationResult as Result, EvaluationRun as Run
+from app.models.evaluation import EvaluationDataset as Dataset, EvaluationJob as Job, EvaluationResult as Result, EvaluationRun as Run
 from support import AppTestCase
 from tests.version_names import named
 
@@ -99,7 +99,7 @@ class EvaluationTests(EvaluationHarness):
         self.repo.fail_queued(self.org_id, failed['job_id'], 'Generation failed.')
         self.repo.update(Job, self.org_id, failed['job_id'], finished_at='2030-01-01T00:00:00+00:00')
 
-        response = self.client.get(f'{self.base}/evaluations/jobs/overview?history_limit=1')
+        response = self.client.get(f'{self.base}/jobs?history_limit=1')
         self.assertEqual(response.status_code, 200, response.text)
         jobs = response.json()
         self.assertEqual([job['id'] for job in jobs], [running['job_id'], queued['job_id'], failed['job_id']])

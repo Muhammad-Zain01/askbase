@@ -62,12 +62,6 @@ class EvaluationController:
     def results(self, org_id, run_id, limit, offset):
         return self.service.results(org_id, run_id, limit, offset)
 
-    def jobs(self, org_id, limit, offset):
-        return self.service.jobs(org_id, limit, offset)
-
-    def job_overview(self, org_id, history_limit):
-        return self.service.job_overview(org_id, history_limit)
-
     def job(self, org_id, job_id):
         return self.service.job(org_id, job_id)
 

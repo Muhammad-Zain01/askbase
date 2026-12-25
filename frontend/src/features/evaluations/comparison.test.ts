@@ -1,7 +1,7 @@
 import {describe, expect, it} from 'vitest';
-import type {EvalResult, EvalRun} from '@/lib/api/evaluations';
+import type {EvalRun} from '@/lib/api/evaluations';
 import {evalRun, runConfig} from './test-fixtures';
-import {canCompare, compareQuestions, delta, differences, incompatibilities, sameQuestions, trend} from './comparison';
+import {canCompare, delta, differences, incompatibilities, sameQuestions, trend} from './comparison';
 
 type Config = Parameters<typeof runConfig>[0];
 const run = (changes: Partial<EvalRun> = {}, config: Config = {}): EvalRun => evalRun({config: runConfig(config), ...changes});
@@ -66,19 +66,6 @@ describe('trend and delta', () => {
     expect(trend(null, 0.7)).toBe('unknown');
     expect(delta(0.9, 0.5)).toBeCloseTo(0.4);
     expect(delta(null, 0.5)).toBeNull();
-  });
-});
-
-describe('compareQuestions', () => {
-  const result = (caseId: string, value: number | null, status: 'scored' | 'error' = 'scored'): EvalResult => ({
-    id: caseId, run_id: 'r', case_id: caseId, status: 'completed',
-    data: {case: {id: caseId, dataset_id: 'ds', question: `Question ${caseId}`, reference_answer: 'A', evidence: [], kind: 'answer', review_status: 'approved'}, metrics: {faithfulness: {value, status, reason: null}}},
-  });
-
-  it('matches questions by id and leaves failed or missing scores unknown', () => {
-    const rows = compareQuestions([result('1', 0.9), result('2', null, 'error'), result('3', 0.8)], [result('1', 0.4), result('2', 0.9)], ['faithfulness']);
-    expect(rows.map((row) => row.metrics.faithfulness?.trend)).toEqual(['better', 'unknown', 'unknown']);
-    expect(rows[0]).toMatchObject({question: 'Question 1', metrics: {faithfulness: {current: 0.9, baseline: 0.4}}});
   });
 });
 

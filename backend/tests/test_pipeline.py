@@ -2,23 +2,15 @@ from support import chat_result, chat_frames
 import json
 from io import BytesIO
 from unittest.mock import patch
-from urllib.parse import parse_qs, urlsplit
-from uuid import NAMESPACE_URL, uuid5
 
-import httpx
-from fastapi.testclient import TestClient
 from pypdf import PdfWriter
 from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
-from qdrant_client import QdrantClient, models
 
 from app.core.providers import PROVIDERS
-from app.application import create_app
-from app.core.config import Settings
 from app.db.database import application_engine
 from app.repositories.conversation_repository import ConversationRepository
 from app.repositories.document_repository import DocumentRepository
 from app.repositories.settings_repository import SettingsRepository
-from app.schemas.rag import ChatRequest
 from support import AppTestCase
 from tests.version_names import named
 

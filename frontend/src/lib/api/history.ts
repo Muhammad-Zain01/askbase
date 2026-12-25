@@ -81,8 +81,6 @@ const ExchangeSchema = z
 const PageSchema = z.object({items: z.array(ExchangeSchema), total: z.number().int(), versions: z.array(z.number().int())});
 
 export type Exchange = z.output<typeof ExchangeSchema>;
-export type ExchangePage = z.output<typeof PageSchema>;
-export type ExchangeSource = z.infer<typeof SourceSchema>;
 
 export interface ExchangeFilters {
   status: '' | 'no_answer';
