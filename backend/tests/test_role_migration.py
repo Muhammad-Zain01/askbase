@@ -62,7 +62,7 @@ def test_upgrade_preserves_frozen_selections_and_credential_ownership():
         upgrade(engine)
         with engine.connect() as db:
             query = db.exec_driver_sql
-            assert query("SELECT * FROM alembic_version").scalar() == "pg_0023"
+            assert query("SELECT * FROM alembic_version").scalar() == "pg_0024"
             assert query("SELECT org_id,provider,slot,encrypted_key FROM provider_credentials ORDER BY 1,2").all() == [
                 ("a", "openai", "primary", "cipher1"), ("a", "openrouter", "primary", "cipher2"),
                 ("b", "openrouter", "primary", "cipher3")]
