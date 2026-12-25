@@ -56,7 +56,7 @@ async def get_observability(api: Api) -> ObservabilityService:
 
 
 async def get_vapi_controller(api: Api) -> VapiController:
-    return VapiController(api.visitors, api.channels, api.visitor_limit, api.daily_limit, api.call_pool)
+    return VapiController(api.visitors, api.channels, api.visitor_limit, api.channels.daily_limit, api.call_pool)
 
 
 async def get_keys(api: Api) -> KeyService:

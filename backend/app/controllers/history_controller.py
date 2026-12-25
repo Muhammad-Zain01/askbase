@@ -8,8 +8,8 @@ class HistoryController:
     def list(self, org_id, **filters):
         return self.service.list(org_id, **filters)
 
-    def get(self, org_id, exchange_id):
-        return self.service.get(org_id, exchange_id)
+    def get(self, org_id, exchange_id, *, admin):
+        return self.service.get(org_id, exchange_id, admin=admin)
 
     def step_response(self, org_id, exchange_id, index, *, admin):
         return self.service.step_response(org_id, exchange_id, index, admin=admin)
@@ -20,8 +20,8 @@ class HistoryController:
     def conversations(self, org_id, *, channel_id, feedback, limit, offset):
         return self.service.conversations(org_id, channel_id=channel_id, feedback=feedback, limit=limit, offset=offset)
 
-    def conversation(self, org_id, conversation_id):
-        return self.service.conversation(org_id, conversation_id)
+    def conversation(self, org_id, conversation_id, *, admin):
+        return self.service.conversation(org_id, conversation_id, admin=admin)
 
-    def promote(self, org_id, exchange_id, body):
-        return self.service.promote(org_id, exchange_id, body)
+    def promote(self, org_id, exchange_id, body, *, admin):
+        return self.service.promote(org_id, exchange_id, body, admin=admin)

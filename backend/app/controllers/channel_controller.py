@@ -32,6 +32,18 @@ class ChannelController:
     def connect_telegram(self, org_id, body):
         return self.service.connect_telegram(org_id, body)
 
+    def connect_whatsapp(self, org_id, body):
+        return self.service.connect_whatsapp(org_id, body)
+
+    def relink(self, org_id, channel_id):
+        return self.service.relink(org_id, channel_id)
+
+    def register(self, org_id, channel_id, body):
+        return self.service.register(org_id, channel_id, body.pin)
+
+    def handshake(self, channel_id, params):
+        return self.service.handshake(channel_id, params)
+
     def remove(self, org_id, channel_id):
         self.service.remove(org_id, channel_id)
 

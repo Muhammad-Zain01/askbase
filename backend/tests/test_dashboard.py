@@ -52,6 +52,8 @@ class ActivityTests(AppTestCase):
         self.assertEqual(activity.daily[-2].answered, 1)
         today = activity.daily[-1]
         self.assertEqual((today.answered, today.conversation, today.no_answer), (0, 1, 1))
+        # One conversation spans midnight, so it counts on both days and the days add up to more than the total.
+        self.assertEqual([(day.conversations, day.up, day.down) for day in activity.daily[-3:]], [(0, 0, 0), (1, 1, 0), (2, 0, 1)])
         self.assertEqual(today.coverage, "partial")
         self.assertEqual(activity.daily[0].coverage, "full")
         self.assertEqual(activity.daily[0].answered, 0)
@@ -72,6 +74,7 @@ class ActivityTests(AppTestCase):
             self.assertEqual(result.daily[-15].coverage, "partial")
             self.assertEqual(result.daily[-16].coverage, "unavailable")
             self.assertIsNone(result.daily[-16].answered)
+            self.assertEqual({result.daily[-16].conversations, result.daily[-16].up, result.daily[-16].down}, {None})
             self.assertEqual(result.daily[-14].coverage, "full")
 
 

@@ -13,6 +13,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.composition import Services, shared_services
 from app.core.config import Settings
 from app.core.process_lock import OrgLocks, ProcessLock
+from app.repositories.channel_repository import DeliveryBusy
 from app.workers.celery_queue import (
     CHANNEL_QUEUE, CHANNEL_TASK, EVALUATION_QUEUE, EVALUATION_TASK, INGESTION_QUEUE, INGESTION_TASK,
 )
@@ -45,8 +46,8 @@ def maintain(services: Services, stopped: Event) -> None:
 
 def poll_mailboxes(services: Services, lock_for, stopped: Event, seconds: float = MAILBOX_SECONDS) -> None:
     """Checks every connected, enabled Gmail channel about once a minute. Each check holds the organization's
-    `channels` lock, so it never overlaps another check or a reply for the same organization; a busy organization is
-    simply checked on the next round. AskBase only connects out, so this needs no public address."""
+    `channels` lock, so it never overlaps another check for the same organization; a busy organization is simply
+    checked on the next round. AskBase only connects out, so this needs no public address."""
     while not stopped.is_set():
         try:
             for org_id, channel_id in services.channels.polled("gmail"):
@@ -69,9 +70,8 @@ def poll_mailboxes(services: Services, lock_for, stopped: Event, seconds: float 
 def poll_chats(services: Services, stopped: Event, seconds: float = CHAT_SECONDS,
                retry: float = CHAT_RETRY_SECONDS) -> None:
     """Reads every connected, enabled Telegram channel all the time: Telegram holds each check open until a message
-    arrives or a few seconds pass. A channel has one check at a time, and a failed one waits before the next. A check
-    takes no organization lock, since a reply holds it for as long as the model answers; the unique event id is what
-    keeps a message from being stored twice."""
+    arrives or a few seconds pass. A channel has one check at a time, and a failed one waits before the next. The
+    unique event id is what keeps a message from being stored twice."""
     checking: set[str] = set()
     waiting: dict[str, float] = {}
 
@@ -112,19 +112,18 @@ def run_worker(settings: Settings) -> None:
 def consume_jobs(settings: Settings) -> None:
     with shared_services(settings) as services:
         celery = services.queue
-        # Replies to people wait on their own lock, so a long ingestion for the organization never delays them.
-        locks = {"background": OrgLocks(settings.data_dir / "locks", "background"),
-                 "channels": OrgLocks(settings.data_dir / "locks", "channels")}
-        queues = {INGESTION_TASK: services.ingestion_jobs, EVALUATION_TASK: services.evaluations,
-                  CHANNEL_TASK: services.channel_deliveries}
+        # Mailbox checks have their own lock, so a long ingestion for the organization never delays them.
+        background = OrgLocks(settings.data_dir / "locks", "background")
+        mailbox_locks = OrgLocks(settings.data_dir / "locks", "channels")
+        jobs = {INGESTION_TASK: services.ingestion_jobs, EVALUATION_TASK: services.evaluations}
+        deliveries = services.channel_deliveries
+        queues = {**jobs, CHANNEL_TASK: deliveries}
 
         def register(name, service):
-            work = locks["channels" if name == CHANNEL_TASK else "background"]
-
             @celery.task(name=name, bind=True, acks_late=True, max_retries=None)
             def execute(task, org_id: str, job_id: str):
                 # Defer busy organizations in the broker instead of occupying a thread.
-                lock = work(org_id)
+                lock = background(org_id)
                 if service.stop_event.is_set() or not lock.acquire(blocking=False):
                     raise task.retry(countdown=2)
                 try:
@@ -132,8 +131,18 @@ def consume_jobs(settings: Settings) -> None:
                 finally:
                     lock.release()
 
-        for name, service in queues.items():
+        for name, service in jobs.items():
             register(name, service)
+
+        @celery.task(name=CHANNEL_TASK, bind=True, acks_late=True, max_retries=None)
+        def deliver(task, org_id: str, job_id: str):
+            # Several people are answered at once. The claim in the database decides whose turn it is.
+            if deliveries.stop_event.is_set():
+                raise task.retry(countdown=2)
+            try:
+                deliveries.execute(org_id, job_id)
+            except DeliveryBusy:
+                raise task.retry(countdown=2) from None
 
         def shutdown(**kwargs):
             for service in queues.values():
@@ -155,7 +164,7 @@ def consume_jobs(settings: Settings) -> None:
         stopped = Event()
         maintenance = Thread(target=maintain, args=(services, stopped), name="maintenance")
         maintenance.start()
-        mailboxes = Thread(target=poll_mailboxes, args=(services, locks["channels"], stopped), name="mailbox-checks")
+        mailboxes = Thread(target=poll_mailboxes, args=(services, mailbox_locks, stopped), name="mailbox-checks")
         mailboxes.start()
         chats = Thread(target=poll_chats, args=(services, stopped), name="chat-checks")
         chats.start()

@@ -201,7 +201,7 @@ class AgentService:
         target: Target,
         *,
         events=None,
-        channel: Literal["hosted", "widget", "response_api", "slack", "gmail", "telegram", "vapi"] | None = None,
+        channel: Literal["hosted", "widget", "response_api", "slack", "gmail", "telegram", "vapi", "whatsapp"] | None = None,
         channel_id: str | None = None,
         instructions: str = "",
         previous_urls=(),

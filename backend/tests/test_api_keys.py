@@ -17,7 +17,7 @@ from test_auth import AuthCase
 OPEN = {
     ("GET", "/a/{channel_id}"), ("GET", "/{path:path}"), ("GET", "/api/v1/auth/status"), ("POST", "/api/v1/auth/login"), ("POST", "/api/v1/auth/logout"),
     ("POST", "/api/v1/auth/register"), ("GET", "/api/v1/auth/setup-options"), ("POST", "/api/v1/auth/setup-test"),
-    ("POST", "/api/v1/channels/{channel_id}/webhook"),
+    ("GET", "/api/v1/channels/{channel_id}/webhook"), ("POST", "/api/v1/channels/{channel_id}/webhook"),
     ("GET", "/api/v1/public/{surface}/{channel_id}"), ("GET", "/api/v1/public/widgets/{channel_id}/launcher"),
     ("POST", "/api/v1/public/{surface}/{channel_id}/chat"),
     ("POST", "/api/v1/public/{surface}/{channel_id}/answers/{exchange_id}/presence"),

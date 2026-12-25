@@ -77,6 +77,9 @@ class ExchangeResponse(BaseModel):
     # hidden from the workspace.
     steps: list[ExchangeStep]
     feedback: Literal["up", "down"] | None
+    # The reply was written but may not have reached the person. Only owners and admins also read why.
+    delivery_failed: bool = False
+    delivery_reason: str | None = None
     # The evaluation question this exchange was turned into, while that question exists.
     promoted_case_id: str | None
     created_at: str

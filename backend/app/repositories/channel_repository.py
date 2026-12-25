@@ -6,6 +6,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import aliased
 
+from app.channels.phone import same_number
 from app.core.errors import ServiceError
 from app.core.ids import new_id
 from app.models.auth import Membership, User
@@ -13,10 +14,10 @@ from app.models.channel import ApiKey, Channel, ChannelDelivery
 from app.models.version import Version
 from app.models.visitor import VisitorExchange
 from app.repositories.base import OrgRepository, row, utc_now
-from app.schemas.channels import IDENTITY
+from app.schemas.channels import CHATS, IDENTITY
 
 HIDDEN = ("secret",)
-ACCOUNTS = {"gmail": "Gmail address", "telegram": "Telegram bot"}
+ACCOUNTS = {"gmail": "Gmail address", "telegram": "Telegram bot", "whatsapp": "WhatsApp number"}
 # How far behind a key's last use may be, so a busy key does not write a row for every request.
 USE_INTERVAL = timedelta(minutes=5)
 
@@ -123,7 +124,7 @@ class ChannelRepository(OrgRepository):
                 self.require_free_name(session, org_id, changes["name"])
             for key, value in changes.items():
                 # Section saves are patches. Merge under the same organization lock as the write.
-                if key == "config" and item.kind in ("web", "widget", "telegram", "vapi"):
+                if key == "config" and item.kind in ("web", "widget", "telegram", "vapi", "whatsapp"):
                     value = {**item.config, **value}
                 setattr(item, key, value)
             if "secret" in changes:
@@ -156,8 +157,8 @@ class ChannelRepository(OrgRepository):
         """One outside account belongs to one channel of the organization, so nothing it receives is answered twice."""
         if kind not in IDENTITY:
             return
-        key = IDENTITY[kind][0]
-        if any(taken.get(key) == config[key] for taken in session.scalars(
+        key, same = IDENTITY[kind][0], same_number if kind == "whatsapp" else str
+        if any(same(taken[key]) == same(config[key]) for taken in session.scalars(
                 select(Channel.config).where(Channel.org_id == org_id, Channel.kind == kind))):
             raise ServiceError(409, f"This {ACCOUNTS[kind]} is already connected to another channel.")
 
@@ -235,9 +236,16 @@ class ApiKeyRepository(OrgRepository):
 INTERRUPTED = "The answer was interrupted twice. It was not tried again."
 UNKNOWN_OUTCOME = "The reply may not have been delivered. It was not sent again."
 QUEUE_DOWN = "The reply queue was unavailable."
+TOO_LATE = "This message waited too long and was not answered."
+# How long a chat message may wait for the worker. An answer hours later would only surprise the person.
+MAX_WAIT = timedelta(hours=1)
 ACTIVE = ("answering", "sending")
 # How often a message is answered before a crash is taken to be its own fault.
 MAX_ATTEMPTS = 2
+
+
+class DeliveryBusy(Exception):
+    """Not now: the conversation is being answered, or the organization has its share of answers running."""
 
 
 class DeliveryRepository(OrgRepository):
@@ -273,18 +281,41 @@ class DeliveryRepository(OrgRepository):
             item = session.scalar(statement)
             return row(item) if item is not None else None
 
-    def claim(self, org_id: str, delivery_id: str) -> dict | None:
-        """Takes a queued delivery, but only while its channel still exists and is on: the same statement that claims
-        it checks, so a channel switched off or removed meanwhile is never answered."""
-        on = exists().where(Channel.id == ChannelDelivery.channel_id, Channel.org_id == org_id, Channel.enabled.is_(True))
-        statement = (update(ChannelDelivery)
-                     .where(ChannelDelivery.org_id == org_id, ChannelDelivery.id == delivery_id,
-                            ChannelDelivery.status == "queued", on)
-                     .values(status="answering", attempts=ChannelDelivery.attempts + 1, updated_at=utc_now())
-                     .returning(ChannelDelivery))
+    def claim(self, org_id: str, delivery_id: str, share: int) -> dict | None:
+        """Takes the oldest queued message of this delivery's conversation, which is the delivery itself unless someone
+        wrote several in a row: each answer continues the one before it. None when it is no longer queued, or its channel
+        is off or gone. Raises `DeliveryBusy` while that conversation is being answered, or the organization already has
+        its share of answers running. All of it is decided under the organization's lock, which switching a channel off
+        takes too."""
+        item = ChannelDelivery
+        with self.write(org_id) as session:
+            asked = session.execute(select(item.channel_id, item.thread_key).join(Channel, Channel.id == item.channel_id).where(
+                item.org_id == org_id, item.id == delivery_id, item.status == "queued", Channel.org_id == org_id,
+                Channel.enabled.is_(True))).first()
+            if asked is None:
+                return None
+            conversation = (item.org_id == org_id, item.channel_id == asked.channel_id, item.thread_key == asked.thread_key)
+            running = session.scalar(select(func.count()).select_from(item).where(item.org_id == org_id, item.status.in_(ACTIVE)))
+            if running >= share or session.scalar(select(exists().where(*conversation, item.status.in_(ACTIVE)))):
+                raise DeliveryBusy
+            found = session.scalar(select(item).where(*conversation, item.status == "queued")
+                                   .order_by(item.created_at, item.id).limit(1).with_for_update())
+            if found is None:
+                return None
+            found.status, found.attempts, found.updated_at = "answering", found.attempts + 1, utc_now()
+            session.flush()
+            return row(found)
+
+    def expire(self, org_id: str) -> None:
+        """Fails each chat message that waited too long. One a worker had already started stays: its answer may have changed
+        something, and the person should hear of it."""
+        chat = exists().where(Channel.id == ChannelDelivery.channel_id, Channel.kind.in_(CHATS))
         with self.write() as session:
-            item = session.scalar(statement)
-            return row(item) if item is not None else None
+            session.execute(update(ChannelDelivery).where(
+                ChannelDelivery.org_id == org_id, ChannelDelivery.status == "queued",
+                ChannelDelivery.attempts == 0, chat,
+                ChannelDelivery.created_at < (datetime.now(timezone.utc) - MAX_WAIT).isoformat(),
+            ).values(status="failed", reason=TOO_LATE, question=None, updated_at=utc_now()))
 
     def fail_unavailable(self, org_id: str, delivery_id: str, reason: str) -> None:
         """Fails a queued delivery whose channel was switched off. One whose channel was removed is already gone."""
@@ -299,8 +330,17 @@ class DeliveryRepository(OrgRepository):
         return self.transition(org_id, delivery_id, expected="answering", status="sending",
                                exchange_id=exchange_id, question=None) is not None
 
-    def sent(self, org_id: str, delivery_id: str) -> bool:
-        return self.transition(org_id, delivery_id, expected="sending", status="sent") is not None
+    def sent(self, org_id: str, delivery_id: str, message_ids: Sequence[str] = ()) -> bool:
+        return self.transition(org_id, delivery_id, expected="sending", status="sent",
+                               message_ids=list(message_ids) or None) is not None
+
+    def undelivered(self, org_id: str, channel_id: str, message_id: str, reason: str) -> None:
+        """The provider had accepted this reply and says now that it did not arrive. It is not sent again."""
+        with self.write() as session:
+            session.execute(update(ChannelDelivery).where(
+                ChannelDelivery.org_id == org_id, ChannelDelivery.channel_id == channel_id, ChannelDelivery.status == "sent",
+                ChannelDelivery.message_ids.contains([message_id]),
+            ).values(status="failed", reason=reason, updated_at=utc_now()))
 
     def fail(self, org_id: str, delivery_id: str, reason: str) -> None:
         for expected in ACTIVE:

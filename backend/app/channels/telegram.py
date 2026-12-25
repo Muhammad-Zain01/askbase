@@ -8,6 +8,7 @@ from collections.abc import Callable
 from dataclasses import replace
 
 from app.channels.adapter import Inbound, ReplyRefused
+from app.channels.text import split
 from app.core.errors import ServiceError
 from app.tools.outbound import ResponseBudget, outbound
 
@@ -70,25 +71,10 @@ def target(thread_key: str) -> dict:
     return {"chat_id": int(chat), **({"message_thread_id": int(topic)} if topic else {})}
 
 
-def units(text: str) -> int:
-    return len(text.encode("utf-16-le", "surrogatepass")) // 2
-
-
-def split(text: str) -> list[str]:
-    """The reply in parts Telegram accepts, broken after a paragraph, a line or a word where there is one in the second
-    half of a part. Joined, the parts are the text."""
-    parts = []
-    while units(text) > MAX_REPLY_UNITS:
-        # Decoding drops half of a character that the limit cuts in two.
-        head = text.encode("utf-16-le", "surrogatepass")[:MAX_REPLY_UNITS * 2].decode("utf-16-le", "ignore")
-        cut = next((at + len(mark) for mark in ("\n\n", "\n", " ") if (at := head.rfind(mark)) > len(head) // 2),
-                   len(head))
-        parts.append(text[:cut])
-        text = text[cut:]
-    return [part for part in (*parts, text) if part.strip()]
-
-
 class TelegramAdapter:
+    # Telegram shows typing for up to five seconds, so it is shown again before that ends.
+    typing_seconds = 4
+
     def __init__(self, api_url: str = TELEGRAM_API, clock: Callable[[], float] = time.time):
         # Only tests point this elsewhere.
         self.api_url = api_url
@@ -132,11 +118,11 @@ class TelegramAdapter:
 
     def send(self, credentials: dict, thread_key: str, text: str, reply: dict | None = None) -> None:
         """Sends each part once, in order. A part that fails ends the reply: what was sent is never sent again."""
-        for part in split(text):
+        for part in split(text, MAX_REPLY_UNITS):
             self.call("sendMessage", credentials, {**target(thread_key), "text": part,
                                                    "link_preview_options": {"is_disabled": True}})
 
-    def typing(self, credentials: dict, thread_key: str) -> None:
+    def typing(self, credentials: dict, thread_key: str, reply: dict | None = None) -> None:
         self.call("sendChatAction", credentials, {**target(thread_key), "action": "typing"})
 
     def call(self, method: str, credentials: dict, payload: dict, budget: ResponseBudget | None = None):

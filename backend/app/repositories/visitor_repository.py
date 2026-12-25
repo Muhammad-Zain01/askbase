@@ -21,6 +21,15 @@ def named(session, org_id: str, items: list[dict]) -> list[dict]:
     return [{**item, "channel_name": names.get(item["channel_id"]), "key_name": keys.get(item.get("key_id"))} for item in items]
 
 
+def with_delivery(session, org_id: str, items: list[dict]) -> list[dict]:
+    """Adds why an exchange's reply may not have reached the person, on a channel that sends it. None when it did."""
+    ids = [item["id"] for item in items]
+    problems = {exchange_id: reason for exchange_id, reason in session.execute(
+        select(ChannelDelivery.exchange_id, ChannelDelivery.reason).where(
+            ChannelDelivery.org_id == org_id, ChannelDelivery.exchange_id.in_(ids), ChannelDelivery.status == "failed"))}
+    return [{**item, "delivery_failed": item["id"] in problems, "delivery_reason": problems.get(item["id"])} for item in items]
+
+
 def cutoff(days: int) -> str:
     return (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
 
@@ -126,12 +135,12 @@ class VisitorRepository(OrgRepository):
             items = session.scalars(select(VisitorExchange).where(*conditions)
                                     .order_by(VisitorExchange.created_at.desc(), VisitorExchange.id)
                                     .limit(limit).offset(offset))
-            return named(session, org_id, [row(item) for item in items]), total
+            return with_delivery(session, org_id, named(session, org_id, [row(item) for item in items])), total
 
     def get(self, org_id: str, exchange_id: str) -> dict:
         with self.read() as session:
             found = row(self.require(session, VisitorExchange, org_id, exchange_id, "Visitor question not found."))
-            return named(session, org_id, [found])[0]
+            return with_delivery(session, org_id, named(session, org_id, [found]))[0]
 
     def conversations(self, org_id: str, *, channel_id: str | None = None, unhelpful: bool = False,
                       limit: int, offset: int) -> tuple[list[dict], int]:
@@ -170,7 +179,7 @@ class VisitorRepository(OrgRepository):
             items = session.scalars(select(VisitorExchange).where(
                 VisitorExchange.org_id == org_id, VisitorExchange.conversation_id == conversation_id,
             ).order_by(VisitorExchange.created_at, VisitorExchange.id))
-            return named(session, org_id, [row(item) for item in items])
+            return with_delivery(session, org_id, named(session, org_id, [row(item) for item in items]))
 
     def set_feedback(self, org_id: str, exchange_id: str, value: str) -> None:
         with self.write() as session:

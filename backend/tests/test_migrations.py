@@ -210,7 +210,7 @@ def test_version_pins_upgrade_follows_latest_and_renames_the_live_target():
             for org, kind, channel_id in db.exec_driver_sql("SELECT org_id, kind, id FROM channels").all():
                 ids[org, kind] = channel_id
         service = ChannelService(ChannelRepository(engine), ApiKeyRepository(engine), VersionRepository(engine), None, None, None,
-                                 None, None, {}, "")
+                                 None, None, None, {}, "")
         with engine.connect() as db:
             assert db.exec_driver_sql("SELECT count(*) FROM channels WHERE version_pin IS NULL").scalar() == 6
             traces = dict(db.exec_driver_sql("SELECT id, retrieval FROM messages WHERE retrieval IS NOT NULL").all())
@@ -248,7 +248,7 @@ def test_supabase_upgrade_and_rollback_preserve_existing_connectors():
         with pytest.raises(RuntimeError, match="definitions remain"):
             migrate_to(engine, "pg_0006", downgrade=True)
         with engine.connect() as db:
-            assert db.exec_driver_sql("select version_num from alembic_version").scalar() == "pg_0021"
+            assert db.exec_driver_sql("select version_num from alembic_version").scalar() == "pg_0023"
 
 
 def test_remote_upgrade_separates_identity_without_rewriting_pins():

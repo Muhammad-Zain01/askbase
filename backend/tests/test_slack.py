@@ -5,6 +5,7 @@ import time
 from unittest.mock import patch
 
 from app.channels.slack import TOLERANCE_SECONDS, SlackAdapter, sign
+from app.routers.channel_webhook_router import MAX_WEBHOOK_BYTES
 from slack_fixture import (
     ALLOWED, BOT_TOKEN, BOT_USER, SECOND, SIGNING_SECRET, STRANGER, FakeSlack, callback, direct_message, mention, signed, verification,
 )
@@ -209,7 +210,7 @@ class WebhookTests(SlackCase):
         web_id = self.query("select id from channels where org_id = %s and kind = 'web'", self.org_id)[0][0]
         for channel_id in ("nothing", web_id):
             self.assertEqual(self.post(verification(), channel_id=channel_id).status_code, 404)
-        self.assertEqual(self.post(b"x" * (256 * 1024 + 1)).status_code, 413)
+        self.assertEqual(self.post(b"x" * (MAX_WEBHOOK_BYTES + 1)).status_code, 413)
 
     def test_the_other_organizations_secret_does_not_verify(self):
         other = self.create_org("Globex")

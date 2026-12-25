@@ -33,23 +33,24 @@ class HistoryService:
         self.versions = versions
         self.tools = tools
 
-    def responses(self, org_id: str, items: list[dict]) -> list[ExchangeResponse]:
-        """Tool calls follow the same Activity setting as workspace chat. Sources stay either way."""
+    def responses(self, org_id: str, items: list[dict], admin: bool) -> list[ExchangeResponse]:
+        """Tool calls follow the same Activity setting as workspace chat. Sources stay either way. Why a reply did not
+        arrive can be about the account, so it is for the people who manage channels."""
         visible = self.tools.activity_visible(org_id)
-        hidden = {} if visible else {"steps": []}
+        hidden = {**({} if visible else {"steps": []}), **({} if admin else {"delivery_reason": None})}
         return [ExchangeResponse(**{**item, **hidden}, unanswered=item["status"] == "no_answer") for item in items]
 
-    def list(self, org_id: str, *, status, feedback, version, limit: int, offset: int) -> ExchangePage:
+    def list(self, org_id: str, *, status, feedback, version, limit: int, offset: int, admin: bool = False) -> ExchangePage:
         # Old rows are removed here too, so a short retention applies even while no visitor is asking.
         self.exchanges.purge(org_id, self.assistants.get(org_id)["history_retention_days"])
         items, total = self.exchanges.search(org_id, status=status, feedback=feedback, version=version,
                                            limit=limit, offset=offset)
-        return ExchangePage(items=self.responses(org_id, items), total=total,
+        return ExchangePage(items=self.responses(org_id, items, admin), total=total,
                             versions=self.exchanges.versions(org_id))
 
-    def get(self, org_id: str, exchange_id: str) -> ExchangeResponse:
+    def get(self, org_id: str, exchange_id: str, *, admin: bool = False) -> ExchangeResponse:
         self.exchanges.purge(org_id, self.assistants.get(org_id)["history_retention_days"])
-        return self.responses(org_id, [self.exchanges.get(org_id, exchange_id)])[0]
+        return self.responses(org_id, [self.exchanges.get(org_id, exchange_id)], admin)[0]
 
     def step_response(self, org_id: str, exchange_id: str, index: int, *, admin: bool) -> StepResponse:
         """A service's own reply is unfiltered, so only the people who manage tools may read it."""
@@ -91,7 +92,7 @@ class HistoryService:
             for item in items
         ], total=total)
 
-    def conversation(self, org_id: str, conversation_id: str) -> ConversationResponse:
+    def conversation(self, org_id: str, conversation_id: str, *, admin: bool = False) -> ConversationResponse:
         self.exchanges.purge(org_id, self.assistants.get(org_id)["history_retention_days"])
         items = self.exchanges.conversation(org_id, conversation_id)
         if not items:
@@ -99,9 +100,9 @@ class HistoryService:
         active = self.presence.active(org_id, [conversation_id])
         status = conversation_status(present=conversation_id in active,
                                      pending=any(item["status"] == "pending" for item in items))
-        return ConversationResponse(status=status, exchanges=self.responses(org_id, items))
+        return ConversationResponse(status=status, exchanges=self.responses(org_id, items, admin))
 
-    def promote(self, org_id: str, exchange_id: str, body: PromoteInput) -> ExchangeResponse:
+    def promote(self, org_id: str, exchange_id: str, body: PromoteInput, *, admin: bool = False) -> ExchangeResponse:
         self.exchanges.purge(org_id, self.assistants.get(org_id)["history_retention_days"])
         exchange = self.exchanges.get(org_id, exchange_id)
         if exchange["status"] == "pending":
@@ -111,4 +112,4 @@ class HistoryService:
         self.evaluations.add_question(org_id, ManualCaseCreate(
             document_id=body.document_id, question=body.question, reference_answer=body.reference_answer,
             kind=body.kind, review_status="pending"), exchange_id=exchange_id)
-        return self.get(org_id, exchange_id)
+        return self.get(org_id, exchange_id, admin=admin)

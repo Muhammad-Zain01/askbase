@@ -14,6 +14,7 @@ from app.channels.adapter import ChannelAdapter
 from app.channels.gmail import GmailAdapter
 from app.channels.slack import SlackAdapter
 from app.channels.telegram import TelegramAdapter
+from app.channels.whatsapp import WhatsAppAdapter
 from app.core.config import Settings
 from app.core.rate_limit import RateLimiter
 from app.core.visitor_presence import VisitorPresence
@@ -80,7 +81,8 @@ CHANNEL_LIMIT_MULTIPLE = 5
 def channel_adapters() -> dict[str, ChannelAdapter]:
     """The adapter that speaks each push channel's protocol, by channel kind. A channel kind without an adapter here
     cannot deliver. Each push channel registers its adapter in this mapping."""
-    return {"slack": SlackAdapter(), "gmail": GmailAdapter(), "telegram": TelegramAdapter()}
+    return {"slack": SlackAdapter(), "gmail": GmailAdapter(), "telegram": TelegramAdapter(),
+            "whatsapp": WhatsAppAdapter()}
 
 
 @dataclass(frozen=True, slots=True)
@@ -128,6 +130,7 @@ def shared_services(config: Settings) -> Generator[Services, None, None]:
         sender_limit = stack.enter_context(closing(RateLimiter(config.redis_url, config.visitor_rate_limit)))
         channel_limit = stack.enter_context(closing(RateLimiter(
             config.redis_url, config.visitor_rate_limit * CHANNEL_LIMIT_MULTIPLE)))
+        daily_limit = stack.enter_context(closing(RateLimiter(config.redis_url, 1, 24 * 60 * 60)))
         updates = VisitorUpdates(config.redis_url)
         stack.callback(updates.publisher.close)
         presence = stack.enter_context(closing(VisitorPresence(config.redis_url, updates)))
@@ -147,7 +150,7 @@ def shared_services(config: Settings) -> Generator[Services, None, None]:
         channel_records = ChannelRepository(engine)
         key_records = ApiKeyRepository(engine)
         channels = ChannelService(channel_records, key_records, version_records, settings,
-                                  deliveries, sender_limit, channel_limit, BackgroundJobs(deliveries, publish, "channels").dispatch,
+                                  deliveries, sender_limit, channel_limit, daily_limit, BackgroundJobs(deliveries, publish, "channels").dispatch,
                                   adapters, config.public_url)
         tool_records, connector_records = ToolRepository(engine), ConnectorRepository(engine)
         versions = VersionService(version_records, vectors, settings, jobs, config.version_retention, usage, channels,
@@ -180,7 +183,8 @@ def shared_services(config: Settings) -> Generator[Services, None, None]:
             vectors=vectors,
             channels=channels,
             keys=KeyService(key_records, channel_records),
-            channel_deliveries=ChannelDeliveryService(deliveries, publish, channels, visitors, adapters, checkpoints),
+            channel_deliveries=ChannelDeliveryService(deliveries, publish, channels, visitors, adapters, checkpoints,
+                                                      max(1, config.worker_concurrency // 2)),
             checkpoints=checkpoints,
             visitors=visitors,
             updates=updates,
@@ -215,7 +219,6 @@ class ApiServices:
     history: HistoryService
     updates: VisitorUpdates
     visitor_limit: RateLimiter
-    daily_limit: RateLimiter
     chat_pool: ChatPool
     call_pool: ChatPool
     releases: ReleaseService
@@ -231,7 +234,6 @@ async def api_services(config: Settings) -> AsyncGenerator[ApiServices, None]:
         sign_in_limit = stack.enter_context(closing(RateLimiter(
             config.redis_url, config.login_rate_limit, 900, "Too many attempts. Wait a few minutes and try again.",
         )))
-        daily_limit = stack.enter_context(closing(RateLimiter(config.redis_url, 1, 24 * 60 * 60)))
         # Drain outstanding turns before closing any resource they can use.
         pool = ChatPool(config.chat_concurrency)
         stack.push_async_callback(run_in_threadpool, pool.close)
@@ -259,7 +261,6 @@ async def api_services(config: Settings) -> AsyncGenerator[ApiServices, None]:
             history=HistoryService(visitor_records, assistant_records, shared.evaluations, shared.visitors.presence, shared.vectors, shared.versions, shared.tools),
             updates=updates,
             visitor_limit=visitor_limit,
-            daily_limit=daily_limit,
             chat_pool=pool,
             call_pool=call_pool,
             releases=ReleaseService(config.update_check),

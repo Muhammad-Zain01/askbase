@@ -12,7 +12,7 @@ class Channel(OrgOwned, Base):
     __tablename__ = "channels"
     __table_args__ = (
         UniqueConstraint("org_id", "name", name="uq_channel_org_name"),
-        CheckConstraint("kind IN ('web', 'widget', 'api', 'slack', 'gmail', 'telegram', 'vapi')", name="ck_channel_kind"),
+        CheckConstraint("kind IN ('web', 'widget', 'api', 'slack', 'gmail', 'telegram', 'vapi', 'whatsapp')", name="ck_channel_kind"),
     )
     id: Mapped[str] = mapped_column(Text, primary_key=True)
     kind: Mapped[str] = mapped_column(Text)
@@ -64,6 +64,9 @@ class ChannelDelivery(OrgOwned, Base):
         CheckConstraint("status IN ('queued', 'answering', 'sending', 'sent', 'failed')", name="ck_channel_delivery_status"),
         Index("ix_channel_deliveries_org_thread", "org_id", "channel_id", "thread_key", "created_at"),
         Index("ix_channel_deliveries_org_status", "org_id", "status"),
+        Index("ix_channel_deliveries_org_exchange", "org_id", "exchange_id"),
+        Index("ix_channel_deliveries_message_ids", "message_ids", postgresql_using="gin",
+              postgresql_ops={"message_ids": "jsonb_path_ops"}),
     )
     id: Mapped[str] = mapped_column(Text, primary_key=True)
     # Removing the channel removes its deliveries, so a queued or answering message is never sent after it.
@@ -81,6 +84,8 @@ class ChannelDelivery(OrgOwned, Base):
     status: Mapped[str] = mapped_column(Text)
     # How often a worker started to answer it. A crash allows one more attempt.
     attempts: Mapped[int] = mapped_column(Integer, server_default="0")
+    # The provider's ids of the reply, when it reports later whether it arrived.
+    message_ids: Mapped[list | None] = mapped_column(JSONB)
     # An application-owned sentence, never provider text.
     reason: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[str] = mapped_column(Text)

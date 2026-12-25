@@ -13,6 +13,10 @@ class DailyActivity(BaseModel):
     answered: NonNegativeInt | None
     conversation: NonNegativeInt | None
     no_answer: NonNegativeInt | None
+    # Distinct conversations that day. One that returns the next day counts on both, so these never add up to a total.
+    conversations: NonNegativeInt | None
+    up: NonNegativeInt | None
+    down: NonNegativeInt | None
 
 
 class Activity(BaseModel):

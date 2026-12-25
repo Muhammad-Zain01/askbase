@@ -32,7 +32,7 @@ class Settings:
     # Questions one visitor, or one API key, may ask per minute.
     visitor_rate_limit: int = 20
     web_rate_limit: int = 20
-    worker_concurrency: int = 4
+    worker_concurrency: int = 8
     chat_concurrency: int = 16
     # Phone calls have their own slots, so a busy line cannot block web chat. One channel uses at most half of them.
     voice_concurrency: int = 16

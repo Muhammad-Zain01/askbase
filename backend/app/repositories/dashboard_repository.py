@@ -33,12 +33,14 @@ class DashboardRepository(OrgRepository):
             item = counts.get(at.date().isoformat())
             if at + DAY <= effective:
                 daily.append(DailyActivity(day=at.date(), coverage="unavailable",
-                                           answered=None, conversation=None, no_answer=None))
+                                           answered=None, conversation=None, no_answer=None,
+                                           conversations=None, up=None, down=None))
             else:
                 daily.append(DailyActivity(
                     day=at.date(), coverage="partial" if at < effective or at + DAY > now else "full",
                     answered=item.answered if item else 0, conversation=item.conversation if item else 0,
-                    no_answer=item.no_answer if item else 0,
+                    no_answer=item.no_answer if item else 0, conversations=item.threads if item else 0,
+                    up=item.up if item else 0, down=item.down if item else 0,
                 ))
         return Activity(
             days=days, requested_from=start, effective_from=effective, computed_at=now,

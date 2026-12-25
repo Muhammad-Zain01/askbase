@@ -11,8 +11,9 @@ from sqlalchemy import inspect
 
 from app.channels.adapter import PolledAdapter, TypingAdapter, WebhookAdapter
 from app.channels.telegram import (
-    MAX_AGE_SECONDS, MAX_REPLY_UNITS, MAX_UPDATES, OFFSET_SECONDS, TELEGRAM_API, WAIT_SECONDS, TelegramAdapter, split, units,
+    MAX_AGE_SECONDS, MAX_REPLY_UNITS, MAX_UPDATES, OFFSET_SECONDS, TELEGRAM_API, WAIT_SECONDS, TelegramAdapter,
 )
+from app.channels.text import split, units
 from app.core.errors import ServiceError
 from app.tools.prompts import CHANNEL_FORMATTING, FORM_CHANNELS, NO_SOURCE_LIST, SOURCE_LIST
 from app.workers.worker import poll_chats
@@ -629,7 +630,7 @@ class PollingTests(TelegramCase):
 class TypingTests(TelegramCase):
     def setUp(self):
         super().setUp()
-        self.enterContext(patch("app.services.channel_delivery_service.TYPING_SECONDS", 0.05))
+        self.enterContext(patch.object(self.adapter, "typing_seconds", 0.05))
         self.live()
         self.telegram.deliver(is_topic_message=True, message_thread_id=9)
         self.check()
@@ -666,12 +667,12 @@ class TypingTests(TelegramCase):
 
 
 def test_a_reply_is_split_at_natural_breaks_without_losing_or_cutting_a_character():
-    assert split("Short.") == ["Short."] and split("") == []
+    assert split("Short.", MAX_REPLY_UNITS) == ["Short."] and split("", MAX_REPLY_UNITS) == []
     for text in ("a" * 9000, "😀" * 5000, "word " * 3000, ("Line of text\n" * 100 + "\n") * 9, "x" + "😀" * 4500):
-        parts = split(text)
+        parts = split(text, MAX_REPLY_UNITS)
         assert "".join(parts) == text and max(map(units, parts)) <= MAX_REPLY_UNITS
-    assert split("a" * 3000 + "\n\n" + "b" * 3000) == ["a" * 3000 + "\n\n", "b" * 3000]
-    assert split("a" * 3990 + "\n" * 3000) == ["a" * 3990 + "\n" * 10], "a part of only blank lines is not sent"
+    assert split("a" * 3000 + "\n\n" + "b" * 3000, MAX_REPLY_UNITS) == ["a" * 3000 + "\n\n", "b" * 3000]
+    assert split("a" * 3990 + "\n" * 3000, MAX_REPLY_UNITS) == ["a" * 3990 + "\n" * 10], "a part of only blank lines is not sent"
 
 
 def test_the_migration_adds_the_kind_and_refuses_to_drop_it_while_used():
