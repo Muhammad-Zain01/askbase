@@ -74,9 +74,9 @@ Draft chat follows those switches. A published version uses only the web and API
 
 ## 📸 Screenshots
 
-<img src="docs/screenshots/tour.gif" alt="AskBase tour from adding knowledge and chatting with citations to evaluating answers, publishing a version and reviewing visitor conversations" width="900">
+<img src="docs/screenshots/tour.gif" alt="AskBase tour: the dashboard, adding knowledge, chatting with citations, evaluating answers, publishing a version, the hosted assistant and visitor conversations" width="900">
 
-[Knowledge](docs/screenshots/ingestion.png) · [Chat](docs/screenshots/chat.png) · [Evaluations](docs/screenshots/questions.png) · [Versions](docs/screenshots/versions.png) · [Hosted assistant](docs/screenshots/hosted.png) · [Conversations](docs/screenshots/visitors.png)
+[Dashboard](docs/screenshots/dashboard.png) · [Knowledge](docs/screenshots/ingestion.png) · [Chat](docs/screenshots/chat.png) · [Evaluations](docs/screenshots/questions.png) · [Versions](docs/screenshots/versions.png) · [Hosted assistant](docs/screenshots/hosted.png) · [Conversations](docs/screenshots/visitors.png)
 
 <sub>Screenshots use fictional sample data and scripted answers.</sub>
 
