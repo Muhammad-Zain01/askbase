@@ -112,7 +112,7 @@ jobs:
           fi
       - name: Desktop and mobile Chromium journeys with local providers
         run: |
-          npm install --prefix "$RUNNER_TEMP/browser" --no-save playwright@1.60.0
+          npm install --prefix "$RUNNER_TEMP/browser" --no-save playwright@1.65.2
           "$RUNNER_TEMP/browser/node_modules/.bin/playwright" install --with-deps chromium
           export NODE_PATH="$RUNNER_TEMP/browser/node_modules"
           deploy/ci-browser.sh
