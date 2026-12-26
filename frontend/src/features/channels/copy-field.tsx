@@ -9,7 +9,7 @@ import {toast} from '@/ui/toast';
  * Text to copy: a link, a snippet or a key, in a recessed monospace box with a copy button. It is read-only and
  * selects itself when focused. `row` lays it out as a settings row instead of a stacked field.
  */
-export function CopyField({label, value, hint, multiline = false, row = false}: {label: string; value: string; hint?: string; multiline?: boolean; row?: boolean}) {
+export function CopyField({label, value, hint, multiline = false, rows = 3, row = false}: {label: string; value: string; hint?: string; multiline?: boolean; rows?: number; row?: boolean}) {
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(value);
@@ -24,7 +24,7 @@ export function CopyField({label, value, hint, multiline = false, row = false}: 
       {(props) => (
         <div className={cn(controlBox, 'flex gap-1 pr-1', multiline ? 'items-start py-1 pl-2.5' : 'h-(--control-h) items-center pl-2.5')}>
           {multiline ? (
-            <textarea {...props} readOnly rows={3} value={value} onFocus={(event) => event.target.select()} className="min-w-0 flex-1 resize-none bg-transparent py-0.5 font-mono text-xs outline-none" />
+            <textarea {...props} readOnly rows={rows} value={value} onFocus={(event) => event.target.select()} className="min-w-0 flex-1 resize-none bg-transparent py-0.5 font-mono text-xs outline-none" />
           ) : (
             <input {...props} readOnly value={value} onFocus={(event) => event.target.select()} className="h-full min-w-0 flex-1 bg-transparent font-mono text-xs outline-none" />
           )}

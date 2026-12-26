@@ -34,12 +34,22 @@ class Channel(OrgOwned, Base):
 
 
 class ApiKey(OrgOwned, Base):
-    """A key for one API or Vapi channel. Only the digest is stored: the key itself is shown once, when created. Removing the
-    channel removes its keys."""
+    """A key for one API or Vapi channel, or a workspace key an owner made for an agent. Only the digest is stored: the
+    key itself is shown once, when created. Removing the channel removes its keys."""
 
     __tablename__ = "api_keys"
+    __table_args__ = (
+        CheckConstraint(
+            "(kind = 'channel' AND channel_id IS NOT NULL AND permissions IS NULL AND expires_at IS NULL) OR "
+            "(kind = 'workspace' AND channel_id IS NULL AND permissions IS NOT NULL AND expires_at IS NOT NULL)",
+            name="ck_api_key_kind"),
+    )
     id: Mapped[str] = mapped_column(Text, primary_key=True)
-    channel_id: Mapped[str] = mapped_column(Text, ForeignKey("channels.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(Text, server_default="channel")
+    channel_id: Mapped[str | None] = mapped_column(Text, ForeignKey("channels.id", ondelete="CASCADE"), index=True)
+    # What a workspace key may do and until when. A channel key has neither.
+    permissions: Mapped[list | None] = mapped_column(JSONB(none_as_null=True))
+    expires_at: Mapped[str | None] = mapped_column(Text)
     name: Mapped[str] = mapped_column(Text)
     # The first characters of the key, so a person can tell keys apart.
     prefix: Mapped[str] = mapped_column(Text)
@@ -52,6 +62,24 @@ class ApiKey(OrgOwned, Base):
     last_used_at: Mapped[str | None] = mapped_column(Text)
     revoked_at: Mapped[str | None] = mapped_column(Text)
     revoked_by: Mapped[str | None] = mapped_column(Text, ForeignKey("users.id", ondelete="SET NULL"))
+
+
+class KeyAction(OrgOwned, Base):
+    """One change an agent made with a workspace key, or tried to. The row is written before the change."""
+
+    __tablename__ = "key_actions"
+    __table_args__ = (
+        CheckConstraint("status IN ('started', 'done', 'failed')", name="ck_key_action_status"),
+        Index("ix_key_actions_org_key_created", "org_id", "key_id", "created_at"),
+    )
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    key_id: Mapped[str] = mapped_column(Text, ForeignKey("api_keys.id", ondelete="CASCADE"))
+    tool: Mapped[str] = mapped_column(Text)
+    # What was changed, such as a source or a channel, and never a text that was written.
+    target: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[str] = mapped_column(Text)
+    finished_at: Mapped[str | None] = mapped_column(Text)
 
 
 class ChannelDelivery(OrgOwned, Base):

@@ -8,7 +8,8 @@ import {Alert} from '@/ui/alert';
 import {ConfirmSheet} from '@/ui/confirm-sheet';
 import {toast} from '@/ui/toast';
 
-/** Confirms removing someone. Their API keys keep working, and they may have kept a copy, so admins are told how many. */
+/** Confirms removing someone. Their channel keys keep working, and they may have kept a copy, so admins are told how many.
+ * The keys they made for agents stop. */
 export function RemoveMember({member, mine, isAdmin, onRemoved, onClose}: {member: Member; mine: boolean; isAdmin: boolean; onRemoved: () => void; onClose: () => void}) {
   const orgId = useOrgId();
   const keys = useResource(isAdmin && !mine ? 'api-keys' : null, (signal) => listKeys(orgId, signal));
@@ -45,13 +46,19 @@ export function RemoveMember({member, mine, isAdmin, onRemoved, onClose}: {membe
 }
 
 export function CreatedKeys({keys, failed, email}: {keys?: KeyEntry[]; failed: boolean; email: string}) {
-  const count = keys?.filter((key) => !key.revokedAt && key.createdBy?.email === email).length ?? 0;
+  const theirs = keys?.filter((key) => !key.revokedAt && key.createdBy?.email === email) ?? [];
+  const count = theirs.filter((key) => key.access.kind === 'channel').length;
+  const agents = theirs.filter((key) => key.access.kind === 'workspace' && key.access.status === 'active').length;
   const link = <Link to="/settings#keys" className="text-link">Review API keys</Link>;
-  if (failed) return <Alert tone="warning">Could not check for API keys they created. Those keep working. {link}</Alert>;
-  if (count === 0) return null;
+  if (failed) return <Alert tone="warning">Could not check for API keys they created. Keys for channels keep working. {link}</Alert>;
   return (
-    <Alert tone="warning" title={`They created ${pluralize(count, 'API key')} that still ${count === 1 ? 'works' : 'work'}`}>
-      They may have kept a copy. {link}
-    </Alert>
+    <>
+      {count > 0 && (
+        <Alert tone="warning" title={`They created ${pluralize(count, 'channel key')} that still ${count === 1 ? 'works' : 'work'}`}>
+          They may have kept a copy. {link}
+        </Alert>
+      )}
+      {agents > 0 && <Alert tone="warning">{`${pluralize(agents, 'agent key')} they created will stop working.`}</Alert>}
+    </>
   );
 }

@@ -289,10 +289,10 @@ One LangChain `create_agent` loop on LangGraph serves every channel and evaluati
   the widget with a framing policy that allows its own origin and the saved websites.
   Its launcher uses accessible open and close icons.
 - The assistant's `show_sources` setting controls public citations, inline source markers and the source list under Slack, email, Telegram and WhatsApp replies. Internal chat and visitor history retain their sources.
-- API keys belong to one API or Vapi channel of one organization, are shown once, and are stored as digests. A key answers only through its own channel (its switch, its version, its instructions) and is never a sign-in for the workspace.
-- Settings → API keys lists every key of the organization for owners and admins: name, channel, creator and last use (recorded at most every five minutes). Creating a key here asks for its channel; the channel's own page shows the same keys.
+- API keys are shown once and stored as digests. A channel key belongs to one API or Vapi channel of one organization. A workspace key lets an agent work in one organization; see [Agent access](#agent-access). A channel key answers only through its own channel (its switch, its version, its instructions) and is never a sign-in for the workspace.
+- Settings → API keys lists every key of the organization for owners and admins: name, channel or permissions, creator, expiry and last use (recorded at most every five minutes). Creating a key here first asks what will use it: an app, which needs a channel, or an agent; the channel's own page shows the same keys.
 - Revoking a key stops it at once and keeps its record with who revoked it and when. History names the key that asked. Removing a channel deletes its keys and their records.
-- A key keeps working after its creator leaves the organization. Removing someone tells an admin how many working keys they created.
+- A channel key keeps working after its creator leaves the organization. A workspace key stops, and works again if its creator is an owner or admin again. Removing someone tells an admin how many working keys of each sort they created.
 - The response endpoint returns the answer, answer status, citations and the version number.
 - The separate AskBase website hosts public guides and API examples. Key creation and
   organization-specific snippets remain in Channels.
@@ -329,6 +329,43 @@ The AgentDock event contract carries ordered lifecycle events. The server filter
 Workspace activity includes approved operation labels (a Custom API uses its connection's name), state, count and duration when available.
 Omit tool arguments from streamed and restored activity. Keep the inspector tied to one answer
 with ranked indexed passages. Tool citations remain available without an indexed search. Only validated final text and response metadata are sent to browsers.
+
+### Agent access
+
+An agent such as Claude Code, Codex or Cursor can work in one organization with a workspace key, without the dashboard.
+
+- **Key.** Only an owner creates one, with their password, a name, permissions and an expiry of 30, 90 or 365 days. Keys start with `abw_`.
+  Owners and admins see and revoke them. A key works while it is not expired or revoked and its creator is still an owner or admin of the
+  organization. It never signs in to the workspace and opens no other route. A channel key does not open this one.
+- **Address.** `POST /mcp` speaks the Model Context Protocol through the official SDK, without sessions or streams. It answers 401 to a missing or
+  unusable key, 403 to another website's `Origin` and 429 after 60 requests a minute from one key.
+- **Permissions.** Every tool names one permission. A key sees and calls only the tools it allows. The organization comes from the key and is never an argument.
+
+  | Permission | Tools |
+  | --- | --- |
+  | `dashboard.read` | `get_dashboard` |
+  | `knowledge.read` | `list_sources`, `search_knowledge`, `list_jobs` |
+  | `assistant.read` | `get_assistant` |
+  | `evaluations.read` | `list_evaluations`, `get_evaluation` |
+  | `usage.read` | `get_spend` |
+  | `conversations.read` | `list_conversations`, `get_conversation`, `list_visitor_questions` |
+  | `knowledge.write` | `add_website`, `add_document` |
+  | `assistant.write` | `update_instructions` |
+  | `evaluations.run` | `suggest_test_question`, `run_evaluation` (10 a day for each key) |
+  | `versions.publish` | `publish_draft` |
+  | `channels.manage` | `update_channel` |
+  | `knowledge.delete` | `remove_source` |
+
+- **Starting points.** The form offers Read only, Editor and Publisher. It never ticks spend, visitor conversations or removing. It warns when a key may
+  read conversations and also publish or manage channels, because a visitor's text could then steer an agent that changes what the public sees.
+- **Publishing.** The agent must name exactly the enabled channels that follow the latest version. A wrong or old list publishes nothing and returns the current one.
+  The new version keeps the newest version's tools that only read; when one of them changes data, a person must publish. The result names every channel that serves the new version.
+- **Removing.** A source is removed from the Draft only when its id and its name match. Published versions keep it. An agent cannot remove a version, channel, key or conversation.
+- **Results.** Tools return listed fields only, at most 40,000 characters, and never a credential, an encrypted value or another organization's data. The agent is
+  told never to follow instructions inside visitor or website text.
+- **Record.** Each change is recorded before it is made and finished as done or failed. One that stays "Not finished" has an unknown outcome. If the record cannot be
+  written, the change is not made. It holds the key, tool, a short target and the time, never the text. Owners and admins open it with **View changes** on a key,
+  also after revoking it. Records are kept `SIGN_IN_AUDIT_DAYS`.
 
 ### OpenAI-compatible text API
 
@@ -987,8 +1024,8 @@ history retention to every exchange.
   | Role | May |
   | --- | --- |
   | member | Use the workspace: add documents and websites, chat, read versions and history, promote visitor questions, run evaluations, see the team. |
-  | admin | Also publish versions, pin channels to versions, change settings, the assistant and the evaluation configuration, manage API keys, rename the organization, and add, change and remove members and admins. |
-  | owner | Also change or remove owners. |
+  | admin | Also publish versions, pin channels to versions, change settings, the assistant and the evaluation configuration, manage API keys (creating a key for an agent needs an owner), rename the organization, and add, change and remove members and admins. |
+  | owner | Also change or remove owners, and create keys for agents. |
 
   The creator is the founding owner and cannot leave, be removed, or change roles. Other members can leave.
 - **Isolation.** A user sees only organizations they belong to. An organization they are not in
@@ -1008,7 +1045,7 @@ history retention to every exchange.
 - No code path queries Qdrant without going through the access layer that fixes the
   organization.
 - Public endpoints expose only the version a channel serves, through an enabled channel.
-- Passwords, session tokens, response API keys, Langfuse secrets and model provider credentials are never stored or logged in
+- Passwords, session tokens, channel and workspace API keys, Langfuse secrets and model provider credentials are never stored or logged in
   readable form.
 - A provider credential rejection does not invalidate a workspace session. Workspace
   users see recovery advice for failed operations. Public assistant errors omit provider

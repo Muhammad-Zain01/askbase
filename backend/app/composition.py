@@ -9,12 +9,20 @@ from qdrant_client import QdrantClient
 from sqlalchemy import Engine
 from starlette.concurrency import run_in_threadpool
 
+from app.agent_access.catalog import Catalog, Workspace
+from app.agent_access.change_tools import CHANGE_TOOLS
+from app.agent_access.read_tools import READ_TOOLS
+from app.agent_access.server import AgentServer
 from app.agent_events.stream import ChatPool
 from app.channels.adapter import ChannelAdapter
 from app.channels.gmail import GmailAdapter
 from app.channels.slack import SlackAdapter
 from app.channels.telegram import TelegramAdapter
 from app.channels.whatsapp import WhatsAppAdapter
+from app.controllers.evaluation_controller import EvaluationController
+from app.controllers.jobs_controller import JobsController
+from app.controllers.rag_controller import RagController
+from app.controllers.source_controller import SourceController
 from app.core.config import Settings
 from app.core.rate_limit import RateLimiter
 from app.core.visitor_presence import VisitorPresence
@@ -29,6 +37,7 @@ from app.repositories.conversation_repository import ConversationRepository
 from app.repositories.dashboard_repository import DashboardRepository
 from app.repositories.document_repository import DocumentRepository
 from app.repositories.evaluation_repository import EvaluationRepository
+from app.repositories.key_action_repository import KeyActionRepository
 from app.repositories.ingestion_job_repository import IngestionJobRepository
 from app.repositories.observability_repository import ObservabilityRepository
 from app.repositories.organization_repository import OrganizationRepository
@@ -76,6 +85,8 @@ from app.workers.celery_queue import create_celery, publish_delivery, publish_ev
 
 # A channel's per-minute allowance for all of its senders together, as a multiple of one sender's allowance.
 CHANNEL_LIMIT_MULTIPLE = 5
+# Requests a workspace key may make in a minute, so an agent in a loop stops.
+AGENT_RATE_LIMIT = 60
 
 
 def channel_adapters() -> dict[str, ChannelAdapter]:
@@ -102,6 +113,7 @@ class Services:
     keys: KeyService
     channel_deliveries: ChannelDeliveryService
     checkpoints: CheckpointRepository
+    key_actions: KeyActionRepository
     visitors: VisitorService
     updates: VisitorUpdates
     versions: VersionService
@@ -165,6 +177,7 @@ def shared_services(config: Settings) -> Generator[Services, None, None]:
         tools = ToolService(providers, tool_records, members, web_limit, connector_records, retrieval, usage, channel_records,
                             ToolWriteRepository(engine))
         checkpoints = CheckpointRepository(engine)
+        key_actions = KeyActionRepository(engine, config.sign_in_audit_days)
         agent = AgentService(models, retrieval, tools, usage, checkpoints, tracing)
         ingestion = IngestionService(DocumentService(config), models, vectors, records, config, settings)
         sources = SourceService(SourceRepository(engine), ingestion, tools)
@@ -182,10 +195,11 @@ def shared_services(config: Settings) -> Generator[Services, None, None]:
             settings=settings,
             vectors=vectors,
             channels=channels,
-            keys=KeyService(key_records, channel_records),
+            keys=KeyService(key_records, channel_records, key_actions),
             channel_deliveries=ChannelDeliveryService(deliveries, publish, channels, visitors, adapters, checkpoints,
                                                       max(1, config.worker_concurrency // 2)),
             checkpoints=checkpoints,
+            key_actions=key_actions,
             visitors=visitors,
             updates=updates,
             versions=versions,
@@ -219,6 +233,8 @@ class ApiServices:
     history: HistoryService
     updates: VisitorUpdates
     visitor_limit: RateLimiter
+    agents: AgentServer
+    agent_limit: RateLimiter
     chat_pool: ChatPool
     call_pool: ChatPool
     releases: ReleaseService
@@ -234,6 +250,9 @@ async def api_services(config: Settings) -> AsyncGenerator[ApiServices, None]:
         sign_in_limit = stack.enter_context(closing(RateLimiter(
             config.redis_url, config.login_rate_limit, 900, "Too many attempts. Wait a few minutes and try again.",
         )))
+        agent_limit = stack.enter_context(closing(RateLimiter(
+            config.redis_url, AGENT_RATE_LIMIT, message="This key made too many requests. Wait a minute and try again.",
+        )))
         # Drain outstanding turns before closing any resource they can use.
         pool = ChatPool(config.chat_concurrency)
         stack.push_async_callback(run_in_threadpool, pool.close)
@@ -247,6 +266,17 @@ async def api_services(config: Settings) -> AsyncGenerator[ApiServices, None]:
         organizations = OrganizationService(
             shared.organization_records, shared.member_records, shared.settings, assistants,
         )
+        conversations = ConversationService(ConversationRepository(engine), shared.agent, config.data_dir / "locks/chat")
+        dashboard = DashboardService(DashboardRepository(engine), shared.channels, shared.usage)
+        history = HistoryService(visitor_records, assistant_records, shared.evaluations, shared.visitors.presence, shared.vectors, shared.versions, shared.tools)
+        agents = AgentServer(Catalog(Workspace(
+            dashboard=dashboard, history=history, assistants=assistants, versions=shared.versions, channels=shared.channels,
+            tools=shared.tools, sources=SourceController(shared.sources, shared.ingestion_jobs),
+            documents=RagController(shared.ingestion, shared.ingestion_jobs, config),
+            jobs=JobsController(shared.ingestion_jobs, shared.evaluations),
+            evaluations=EvaluationController(shared.evaluations),
+        ), shared.key_actions, (*READ_TOOLS, *CHANGE_TOOLS)))
+        await stack.enter_async_context(agents.running())
         yield ApiServices(
             config=config,
             shared=shared,
@@ -255,12 +285,14 @@ async def api_services(config: Settings) -> AsyncGenerator[ApiServices, None]:
             assistants=assistants,
             channels=shared.channels,
             keys=shared.keys,
-            conversations=ConversationService(ConversationRepository(engine), shared.agent, config.data_dir / "locks/chat"),
+            conversations=conversations,
             visitors=shared.visitors,
-            dashboard=DashboardService(DashboardRepository(engine), shared.channels, shared.usage),
-            history=HistoryService(visitor_records, assistant_records, shared.evaluations, shared.visitors.presence, shared.vectors, shared.versions, shared.tools),
+            dashboard=dashboard,
+            history=history,
             updates=updates,
             visitor_limit=visitor_limit,
+            agents=agents,
+            agent_limit=agent_limit,
             chat_pool=pool,
             call_pool=call_pool,
             releases=ReleaseService(config.update_check),

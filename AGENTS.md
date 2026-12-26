@@ -132,7 +132,7 @@ Docker app and API: `127.0.0.1:8000`. Development URLs: app `127.0.0.1:5173`, AP
 6. **One assistant per organization.** Do not reintroduce multiple assistants, assistant
    versions or per-assistant knowledge copies.
 7. **One evaluation engine.** Do not add a second evaluation or "answer checks" system.
-8. **Secrets.** Response API keys are shown once and stored as digests. Session tokens are stored
+8. **Secrets.** Channel and workspace API keys are shown once and stored as digests. Session tokens are stored
    as digests and passwords as salted hashes. Model provider keys are encrypted per organization,
    provider and slot by `ProviderRepository`. Never log keys or tokens or commit `.env` or the installation
    encryption key.
@@ -247,9 +247,16 @@ with CHAT_COLORS, ChatIcon and the foreground choice in `chat-theme.ts`. An acce
 `features/channels/widget-test.ts` builds its `srcdoc` from `widgetSnippet`, over a sandboxed website. Keep it signed-in only and never proxy the website.
 Both use the same visitor UI and services. Keep new channels independent.
 
-The keyed response and OpenAI endpoints take the channel from the API key, which belongs to one API or Vapi channel (`api_keys.channel_id`,
+The keyed response and OpenAI endpoints take the channel from a channel key, which belongs to one API or Vapi channel (`api_keys.channel_id`,
 cascade). `KeyService` (`services/key_service.py`) is the only code that creates, revokes or authenticates a key, and `key_for(kind)` in `http_providers.py`
 is the only way a route accepts one; `test_api_keys.py` reads every route from the app, so a new open or keyed route must be added to its lists on purpose. `KEYED` names the kinds that have keys.
+A row without `channel_id` is a workspace key for an agent (`abw_`, `permissions`, `expires_at`): only an owner creates one, with their password, and it stops when its creator is no longer an owner or admin.
+`KeyService.authenticate_workspace` checks it on every request, `WorkspaceKeyDep` is the only way in, and `POST /mcp` (`mcp_router.py`) is its only route. A channel key never opens it.
+`agent_access/` holds that door: `server.py` is the only code that knows the MCP SDK, `catalog.py` checks and runs every call, `read_tools.py` and `change_tools.py` list the tools. Each `AgentTool` names one permission from `schemas/keys.py`,
+a Pydantic input that refuses unknown fields and an output model of listed fields. A tool calls the same services and controllers as the dashboard, takes the organization from the key and never opens a database, Qdrant or HTTP connection itself.
+A tool that changes something names a `target` and needs a permission that does not end in `.read`; startup refuses anything else. `Catalog.change` writes `key_actions` "started" before the change and "done" or "failed" after it: no record, no change. Never put instructions, documents or questions in a record, log or trace.
+`VersionService.publish_for_agent` is the only way an agent publishes: it needs the exact list of channels that change and refuses a version with a tool that changes data. Never give an agent a tool that removes a version, channel, key or conversation, or that handles credentials, members or roles.
+Add a new permission to `KEY_PERMISSIONS` and `features/keys/permissions.ts` too, and never tick spend, conversations or removing for the person. Tests are `test_agent_access.py` and `test_agent_changes.py`. Browser journeys E3-L and E3-O cover it.
 Revoking keeps the row, sets `revoked_at` and `revoked_by`, and replaces the digest. `visitor_exchanges.key_id` has no foreign key and grants nothing. Settings → API keys and an API channel's page share `features/keys/`.
 A wrong-kind browser id looks like an off channel. History keeps `visitor_exchanges.channel_kind` and
 `channel_id` (set null when the channel is removed). The usage ledger records the kind only, never a channel name or id. Versions in use (served or targeted by

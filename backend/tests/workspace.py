@@ -100,6 +100,7 @@ CASES = {
     "E3-L": Expected(embeddings=2, ingestion=1, chat=2),
     "E3-M": Expected(embeddings=3, ingestion=1, chat=4),
     "E3-N": Expected(embeddings=1, ingestion=1),
+    "E3-O": Expected(embeddings=1, ingestion=1),
 }
 FRONTEND = Path(__file__).resolve().parents[2] / "frontend"
 

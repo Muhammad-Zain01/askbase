@@ -1,4 +1,4 @@
-import {useState, type FormEvent} from 'react';
+import {useState, type FormEvent, type ReactNode} from 'react';
 import {Link} from 'react-router';
 import {CopyField} from '@/features/channels/copy-field';
 import {useChannels} from '@/features/channels/use-channels';
@@ -13,7 +13,7 @@ import {Select} from '@/ui/select';
 import {Sheet, SheetClose, SheetContent} from '@/ui/sheet';
 import {toast} from '@/ui/toast';
 
-/** Creates a key and then shows it, once. With `channelId` the key is for that channel; without it the person picks one. */
+/** Creates a channel key and then shows it, once. With `channelId` the key is for that channel; without it the person picks one. */
 export function NewKey({channelId, onCreated, onClose}: {channelId?: string; onCreated: () => void; onClose: () => void}) {
   const orgId = useOrgId();
   const channels = useChannels(channelId === undefined);
@@ -70,7 +70,7 @@ export function NewKey({channelId, onCreated, onClose}: {channelId?: string; onC
   );
 }
 
-function CreatedKey({created, onClose}: {created: CreatedApiKey; onClose: () => void}) {
+export function CreatedKey({created, onClose, children}: {created: CreatedApiKey; onClose: () => void; children?: ReactNode}) {
   return (
     <Sheet open onOpenChange={(open) => { if (!open) onClose(); }}>
       <SheetContent
@@ -81,12 +81,13 @@ function CreatedKey({created, onClose}: {created: CreatedApiKey; onClose: () => 
       >
         <Alert tone="warning">This key is shown only once. Store it securely. If you lose it, revoke it and create another.</Alert>
         <CopyField label="Key" value={created.key} />
+        {children}
       </SheetContent>
     </Sheet>
   );
 }
 
-export function RevokeKey({apiKey, channelId, onRevoked, onClose}: {apiKey: ApiKey; channelId: string; onRevoked: () => void; onClose: () => void}) {
+export function RevokeKey({apiKey, channelId, onRevoked, onClose}: {apiKey: ApiKey; channelId: string | null; onRevoked: () => void; onClose: () => void}) {
   const orgId = useOrgId();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);

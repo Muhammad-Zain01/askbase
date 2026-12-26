@@ -30,7 +30,8 @@ def serve_frontend(app, dist: Path):
 
     @app.api_route("/{path:path}", methods=["GET", "HEAD"], include_in_schema=False)
     def workspace(path: str):
-        if path.partition("/")[0] in ("api", "v1"):
+        # An agent looking for sign-in details under .well-known must not be given a page.
+        if path.partition("/")[0] in ("api", "v1", "mcp", ".well-known"):
             raise ServiceError(404, "API endpoint not found.")
         # Files in the build's top folder, such as the logo and the widget script.
         if path and "/" not in path and (dist / path).is_file():

@@ -9,6 +9,7 @@ from sqlalchemy.orm import aliased
 from app.channels.phone import same_number
 from app.core.errors import ServiceError
 from app.core.ids import new_id
+from app.core.roles import RANK, at_least
 from app.models.auth import Membership, User
 from app.models.channel import ApiKey, Channel, ChannelDelivery
 from app.models.version import Version
@@ -20,6 +21,8 @@ HIDDEN = ("secret",)
 ACCOUNTS = {"gmail": "Gmail address", "telegram": "Telegram bot", "whatsapp": "WhatsApp number"}
 # How far behind a key's last use may be, so a busy key does not write a row for every request.
 USE_INTERVAL = timedelta(minutes=5)
+# A workspace key works only while the person who made it has one of these roles.
+KEY_ROLES = tuple(role for role in RANK if at_least(role, "admin"))
 
 
 def view(item: Channel) -> dict:
@@ -171,53 +174,74 @@ class ChannelRepository(OrgRepository):
 class ApiKeyRepository(OrgRepository):
     DIGEST_FIELDS = ("digest",)
 
-    def list(self, org_id: str, *, active: bool = False) -> Sequence[dict]:
+    def list(self, org_id: str, *, of_channels: bool = False) -> Sequence[dict]:
         """The organization's keys with their channel and the people who created and revoked them, in one query. The
-        working ones come first, then the newest."""
+        ones that were not revoked come first, then the newest. `of_channels` leaves out revoked and workspace keys."""
         creator, revoker = aliased(User), aliased(User)
         creating, revoking = aliased(Membership), aliased(Membership)
-        query = (select(ApiKey, Channel.name, Channel.kind, creator.email, creating.user_id, revoker.email, revoking.user_id)
-                 .join(Channel, (Channel.id == ApiKey.channel_id) & (Channel.org_id == ApiKey.org_id))
+        query = (select(ApiKey, Channel.name, Channel.kind, creator.email, creating.user_id, creating.role, revoker.email, revoking.user_id)
+                 .outerjoin(Channel, (Channel.id == ApiKey.channel_id) & (Channel.org_id == ApiKey.org_id))
                  .outerjoin(creator, creator.id == ApiKey.created_by)
                  .outerjoin(creating, (creating.user_id == ApiKey.created_by) & (creating.org_id == ApiKey.org_id))
                  .outerjoin(revoker, revoker.id == ApiKey.revoked_by)
                  .outerjoin(revoking, (revoking.user_id == ApiKey.revoked_by) & (revoking.org_id == ApiKey.org_id))
                  .where(ApiKey.org_id == org_id)
                  .order_by(ApiKey.revoked_at.is_not(None), ApiKey.created_at.desc(), ApiKey.id))
-        if active:
-            query = query.where(ApiKey.revoked_at.is_(None))
+        if of_channels:
+            query = query.where(ApiKey.revoked_at.is_(None), ApiKey.kind == "channel")
         with self.read() as session:
             return [{**row(key, exclude=self.DIGEST_FIELDS), "channel_name": name, "channel_kind": kind,
+                     "creator_allowed": role in KEY_ROLES,
                      "created_by": person(created, creates), "revoked_by": person(revoked, revokes)}
-                    for key, name, kind, created, creates, revoked, revokes in session.execute(query)]
+                    for key, name, kind, created, creates, role, revoked, revokes in session.execute(query)]
 
-    def create(self, org_id: str, actor_id: str, channel_id: str, name: str, prefix: str, digest: str) -> dict:
+    def create(self, org_id: str, actor_id: str, name: str, prefix: str, digest: str, **access) -> dict:
+        """`access` is the channel of a channel key, or the kind, permissions and expiry of a workspace key."""
         with self.write() as session:
-            item = ApiKey(id=new_id(), org_id=org_id, channel_id=channel_id, name=name, prefix=prefix, digest=digest,
-                          created_at=utc_now(), created_by=actor_id)
+            item = ApiKey(id=new_id(), org_id=org_id, name=name, prefix=prefix, digest=digest,
+                          created_at=utc_now(), created_by=actor_id, **access)
             session.add(item)
             session.flush()
             email = session.scalar(select(User.email).where(User.id == actor_id))
             return {**row(item, exclude=self.DIGEST_FIELDS), "created_by": person(email, actor_id)}
 
-    def revoke(self, org_id: str, actor_id: str, channel_id: str, key_id: str) -> None:
+    def require_workspace(self, org_id: str, key_id: str) -> None:
+        with self.read() as session:
+            found = session.scalar(select(ApiKey.id).where(
+                ApiKey.org_id == org_id, ApiKey.id == key_id, ApiKey.kind == "workspace"))
+            if found is None:
+                raise ServiceError(404, "API key not found.")
+
+    def revoke(self, org_id: str, actor_id: str, channel_id: str | None, key_id: str) -> None:
         """Keeps the row as a record and drops its digest: a release that knows nothing of revoked rows cannot
-        accept the key either."""
+        accept the key either. Without a channel it is a workspace key."""
+        owner = ApiKey.kind == "workspace" if channel_id is None else ApiKey.channel_id == channel_id
         with self.write() as session:
             revoked = session.scalar(update(ApiKey).where(
-                ApiKey.org_id == org_id, ApiKey.channel_id == channel_id, ApiKey.id == key_id, ApiKey.revoked_at.is_(None),
+                ApiKey.org_id == org_id, owner, ApiKey.id == key_id, ApiKey.revoked_at.is_(None),
             ).values(revoked_at=utc_now(), revoked_by=actor_id, digest="revoked:" + key_id).returning(ApiKey.id))
             if revoked is None:
                 raise ServiceError(404, "API key not found.")
 
     def find(self, digest: str) -> dict | None:
-        """The working key with this digest and the kind of its channel. A request that carries only a key gets its
-        organization here, so it is the one lookup that does not start from one."""
+        """The working channel key with this digest and the kind of its channel. A request that carries only a key gets
+        its organization here or in `find_workspace`, so these are the lookups that do not start from one."""
         with self.read() as session:
             found = session.execute(
                 select(ApiKey.id, ApiKey.org_id, ApiKey.channel_id, ApiKey.last_used_at, Channel.kind.label("channel_kind"))
                 .join(Channel, (Channel.id == ApiKey.channel_id) & (Channel.org_id == ApiKey.org_id))
-                .where(ApiKey.digest == digest, ApiKey.revoked_at.is_(None))).mappings().first()
+                .where(ApiKey.digest == digest, ApiKey.kind == "channel", ApiKey.revoked_at.is_(None))).mappings().first()
+            return dict(found) if found else None
+
+    def find_workspace(self, digest: str) -> dict | None:
+        """The workspace key with this digest while it works: not revoked or expired, and made by someone who still
+        manages the organization."""
+        with self.read() as session:
+            found = session.execute(
+                select(ApiKey.id, ApiKey.org_id, ApiKey.created_by, ApiKey.permissions, ApiKey.last_used_at)
+                .join(Membership, (Membership.org_id == ApiKey.org_id) & (Membership.user_id == ApiKey.created_by))
+                .where(ApiKey.digest == digest, ApiKey.kind == "workspace", ApiKey.revoked_at.is_(None),
+                       ApiKey.expires_at > utc_now(), Membership.role.in_(KEY_ROLES))).mappings().first()
             return dict(found) if found else None
 
     def touch(self, org_id: str, key_id: str, last_used_at: str | None) -> None:

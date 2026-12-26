@@ -26,6 +26,9 @@ class AuthController:
     def me(self, user):
         return self.service.respond(user)
 
+    def confirm_password(self, user, password):
+        self.service.confirm_password(user, password)
+
     def change_password(self, user, token, body):
         self.service.change_password(user, token, body)
 

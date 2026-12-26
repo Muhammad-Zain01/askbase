@@ -81,9 +81,17 @@ class AuthService:
         if token:
             self.users.close_session(digest_of(token))
 
-    def change_password(self, user: dict, token: str, body: PasswordChange) -> None:
-        if not verify_password(body.current_password, self.users.password_hash(user["id"])):
+    def confirm_password(self, user: dict, password: str) -> None:
+        """Asks a signed-in person for their password again before something that outlives the session."""
+        self.limiter.hit("confirm-password", user["id"])
+        self.check_password(user, password)
+
+    def check_password(self, user: dict, password: str) -> None:
+        if not verify_password(password, self.users.password_hash(user["id"])):
             raise ServiceError(403, "The current password is not correct.")
+
+    def change_password(self, user: dict, token: str, body: PasswordChange) -> None:
+        self.check_password(user, body.current_password)
         self.users.set_password(user["id"], hash_password(body.password))
         # Everywhere else the account was signed in is signed out, in case the old password was known to someone.
         self.users.close_other_sessions(user["id"], digest_of(token))

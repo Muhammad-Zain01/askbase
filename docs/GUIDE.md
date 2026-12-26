@@ -268,15 +268,38 @@ Calls use the version's knowledge and its tools that only read. The channel stop
 
 ### API keys
 
-A key lets an app or server ask one channel. It opens nothing else in AskBase. Owners and admins manage every key under **Settings → API keys**; the page of an API or Vapi channel shows its own keys too.
+A key lets an app or server ask one channel, or an agent work in this organization. An app's key opens nothing else in AskBase. Owners and admins manage every key under **Settings → API keys**; the page of an API or Vapi channel shows its own keys too.
 
 1. Add an API or Vapi channel under **Channels** if you have none.
-2. Open **Settings → API keys**, choose **New key**, name the app that will use it and choose the channel.
+2. Open **Settings → API keys**, choose **New key → An app**, name the app that will use it and choose the channel.
 3. Copy the key when it appears. It is shown only once.
 
 **Last used** is up to five minutes behind. To replace a key, create a new one, switch your app to it, check that the new key shows a recent **Last used**, then revoke the old one. A revoked key stops at once and stays under **Revoked** with who revoked it and when. Conversations names the key behind each API answer. Removing a channel deletes its keys and their records, so revoke a key instead when you want to keep the record.
 
-A key keeps working when the person who created it leaves. **Team → Remove from organization** tells you how many working keys they created; replace any they may have copied.
+An app's key keeps working when the person who created it leaves. **Team → Remove from organization** tells you how many working keys they created; replace any they may have copied.
+
+#### Connect an agent
+
+An agent such as Claude Code, Codex or Cursor can read and change this organization for you. Only an owner can create its key.
+
+1. Open **Settings → API keys** and choose **New key → An agent**.
+2. Name the key and choose **Read only**, **Editor** or **Publisher**, or tick the permissions yourself.
+3. Choose when it expires, enter your password and choose **Create key**.
+4. Copy the key, choose your agent and run or save what the page shows. Codex and Cursor read the key from the environment variable `ASKBASE_KEY`.
+5. Ask the agent: “Using AskBase, how did our assistant do this week?”
+
+The agent connects to `/mcp` on your AskBase address. From another computer this needs HTTPS and `ASKBASE_PUBLIC_URL`. A plain HTTP address of another
+computer is not offered, because the key could be read on the way.
+
+An Editor changes the Draft only. A Publisher can also publish and change channels, and visitors get that at once. To undo a publish, choose the earlier
+version for the channel. Removing sources is a separate permission. Published versions keep a removed source.
+
+Use two keys if an agent reads visitor conversations: one with **Conversations** and another with **Publish** or **Manage channels**. A visitor can write
+instructions aimed at an agent. AskBase tells the agent not to follow such text, but only a missing permission is certain to stop it. The same goes for websites you do not control. What an agent reads goes to the company that runs its model.
+
+**View changes** in a key's menu lists what it changed. **Not finished** means that AskBase stopped before it could record the result, so check the
+result yourself. The list keeps `SIGN_IN_AUDIT_DAYS` days (90 by default) and stays after you revoke the key. The key stops when the
+person who created it is no longer an owner or admin.
 
 ### Tools and integrations
 
@@ -579,7 +602,7 @@ switch, or `E1-D` for empty and populated activity.
 For Knowledge select `E2-A` for uploads, jobs and filters, `E2-B` for the saved page reader, `E2-C` for Draft
 retrieval, or `E2-D` for organization isolation. For Channels and Tools select `E3-A` for answer settings,
 `E3-B` for tool switches and racing turns, `E3-C` for web and connector setup, `E3-D` for roles and key scope,
-`E3-E` for Slack, `E3-F` for Gmail, `E3-I` for Telegram, `E3-J` for Monid, `E3-K` for Langfuse, `E3-L` for API keys, `E3-M` for Vapi or `E3-N` for WhatsApp. Choose `E3-G` to publish a Custom API write, rotate credentials, save a
+`E3-E` for Slack, `E3-F` for Gmail, `E3-I` for Telegram, `E3-J` for Monid, `E3-K` for Langfuse, `E3-L` for API keys, `E3-M` for Vapi, `E3-N` for WhatsApp or `E3-O` for an agent that publishes. Choose `E3-G` to publish a Custom API write, rotate credentials, save a
 read-only version and check channel pins, filters and organization isolation. Choose `E3-H` for Slack, Gmail, Telegram and WhatsApp
 delivery through the worker and the Conversations page. These journeys use local fakes for external services.
 Use `E4-A` for a first turn without files, `E4-B` for the inspector and activity

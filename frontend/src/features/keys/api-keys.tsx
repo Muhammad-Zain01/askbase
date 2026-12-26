@@ -9,6 +9,8 @@ import {Tile, TileHeader, TileTable} from '@/ui/tile';
 import {EmptyState} from '@/ui/empty-state';
 import {Segmented} from '@/ui/segmented';
 import {Skeleton} from '@/ui/skeleton';
+import {ChooseKey, NewAgentKey} from './agent-key';
+import {KeyChanges} from './key-changes';
 import {NewKey, RevokeKey} from './key-dialogs';
 import {KeysTable} from './keys-table';
 
@@ -16,20 +18,25 @@ import {KeysTable} from './keys-table';
 export function ApiKeys() {
   const orgId = useOrgId();
   const keys = useResource('api-keys', (signal) => listKeys(orgId, signal));
-  const [creating, setCreating] = useState(false);
+  const [creating, setCreating] = useState<'choose' | 'app' | 'agent' | null>(null);
+  const close = () => setCreating(null);
   const [revoking, setRevoking] = useState<KeyEntry | null>(null);
+  const [viewing, setViewing] = useState<KeyEntry | null>(null);
 
   return (
     <>
-      <KeysPanel keys={keys.data} error={keys.error} onRetry={keys.reload} onCreate={() => setCreating(true)} onRevoke={setRevoking} />
-      {creating && <NewKey onCreated={keys.reload} onClose={() => setCreating(false)} />}
-      {revoking && <RevokeKey apiKey={revoking} channelId={revoking.access.channelId} onRevoked={keys.reload} onClose={() => setRevoking(null)} />}
+      <KeysPanel keys={keys.data} error={keys.error} onRetry={keys.reload} onCreate={() => setCreating('choose')} onRevoke={setRevoking} onChanges={setViewing} />
+      {viewing && <KeyChanges apiKey={viewing} onClose={() => setViewing(null)} />}
+      {creating === 'choose' && <ChooseKey onChoose={setCreating} onClose={close} />}
+      {creating === 'app' && <NewKey onCreated={keys.reload} onClose={close} />}
+      {creating === 'agent' && <NewAgentKey onCreated={keys.reload} onClose={close} />}
+      {revoking && <RevokeKey apiKey={revoking} channelId={revoking.access.kind === 'channel' ? revoking.access.channelId : null} onRevoked={keys.reload} onClose={() => setRevoking(null)} />}
     </>
   );
 }
 
-export function KeysPanel({keys, error, onRetry, onCreate, onRevoke}: {
-  keys?: KeyEntry[]; error?: string; onRetry: () => void; onCreate: () => void; onRevoke: (key: KeyEntry) => void;
+export function KeysPanel({keys, error, onRetry, onCreate, onRevoke, onChanges}: {
+  keys?: KeyEntry[]; error?: string; onRetry: () => void; onCreate: () => void; onRevoke: (key: KeyEntry) => void; onChanges: (key: KeyEntry) => void;
 }) {
   const [view, setView] = useState<'active' | 'revoked'>('active');
   if (!keys) {
@@ -46,17 +53,17 @@ export function KeysPanel({keys, error, onRetry, onCreate, onRevoke}: {
       <Tile>
         <TileHeader
           title="API keys"
-          info="A key lets an app or server ask one channel. It opens nothing else in AskBase. To replace one, create a new key, switch your app to it, then revoke the old one."
+          info="A key lets an app ask one channel, or an agent such as Claude Code work in this organization with the permissions you choose. To replace one, create a new key, switch to it, then revoke the old one."
           actions={
             <>
               {revoked.length > 0 && <Segmented size="sm" aria-label="Show keys" value={shown} onValueChange={setView}
                 options={[{value: 'active', label: 'Active'}, {value: 'revoked', label: 'Revoked'}]} />}
-              <Button size="sm" onClick={onCreate}><Plus aria-hidden />New key</Button>
+              <Button size="sm" onClick={() => { setView('active'); onCreate(); }}><Plus aria-hidden />New key</Button>
             </>
           }
         />
-        {shown === 'revoked' ? <TileTable><KeysTable keys={revoked} /></TileTable> : active.length > 0 ? <TileTable><KeysTable keys={active} onRevoke={onRevoke} /></TileTable> : (
-          <EmptyState icon={<KeyRound aria-hidden />} title="No API keys" description="Create a key to connect an app or server to one of your channels." />
+        {shown === 'revoked' ? <TileTable><KeysTable keys={revoked} onChanges={onChanges} /></TileTable> : active.length > 0 ? <TileTable><KeysTable keys={active} onRevoke={onRevoke} onChanges={onChanges} /></TileTable> : (
+          <EmptyState icon={<KeyRound aria-hidden />} title="No API keys" description="Create a key to connect an app to one of your channels, or an agent to this organization." />
         )}
       </Tile>
     </div>

@@ -354,6 +354,7 @@ def test_dropping_the_visitor_choice_keeps_connections_and_a_rollback_opens_noth
 def test_api_key_use_upgrade_keeps_keys_working_and_the_rollback_never_revives_one():
     from app.core.security import digest_of
     from app.repositories.channel_repository import ApiKeyRepository, ChannelRepository
+    from app.repositories.key_action_repository import KeyActionRepository
     from app.services.key_service import KeyService
 
     with isolated_schema(initialize=False) as engine:
@@ -370,17 +371,64 @@ def test_api_key_use_upgrade_keeps_keys_working_and_the_rollback_never_revives_o
                 db.exec_driver_sql("insert into api_keys (id,org_id,channel_id,name,prefix,digest,created_at) "
                                    "values (%s,'a','c',%s,'ab_',%s,'t')", (name, name, digest_of(name)))
         migrate(engine)
-        keys = KeyService(ApiKeyRepository(engine), ChannelRepository(engine))
+        keys = KeyService(ApiKeyRepository(engine), ChannelRepository(engine), KeyActionRepository(engine, 90))
         listed = {key.id: key for key in keys.list("a")}
         assert listed["old"].created_by is None and listed["old"].last_used_at is None
         assert keys.authenticate("old").channel_id == "c"
         assert {key.id: key.last_used_at for key in keys.list("a")}["old"] is not None
-        keys.revoke("a", "u", "c", "leaked")
+        keys.revoke("a", "u", "leaked", "c")
         migrate_to(engine, "pg_0018", downgrade=True)
         with engine.connect() as db:
             assert db.exec_driver_sql("select id, digest from api_keys").all() == [("old", digest_of("old"))]
             assert db.exec_driver_sql("select answer from visitor_exchanges").scalar() == "A"
         migrate(engine)
+
+
+def test_workspace_key_upgrade_keeps_channel_keys_and_the_downgrade_drops_only_workspace_keys():
+    from sqlalchemy.exc import IntegrityError
+
+    from app.core.security import digest_of
+    from app.repositories.channel_repository import ApiKeyRepository, ChannelRepository
+    from app.repositories.key_action_repository import KeyActionRepository
+    from app.services.key_service import KeyService
+
+    key = "insert into api_keys (id,org_id,channel_id,name,prefix,digest,created_at) values (%s,'a','c',%s,'ab_',%s,'t')"
+    agent = ("insert into api_keys (id,org_id,kind,permissions,expires_at,name,prefix,digest,created_at,created_by) "
+             "values (%s,'a','workspace',%s,%s,'Agent','abw_',%s,'t','u')")
+    with isolated_schema(initialize=False) as engine:
+        migrate_to(engine, "pg_0024")
+        with engine.begin() as db:
+            db.exec_driver_sql("""
+                insert into organizations (id,name,created_at,updated_at) values ('a','A','t','t');
+                insert into users (id,email,name,password_hash,created_at) values ('u','u@example.com','U','h','t');
+                insert into memberships (org_id,user_id,role,is_founder,created_at) values ('a','u','owner',true,'t');
+                insert into channels (id,org_id,kind,name,enabled,config,state,updated_at) values ('c','a','api','API',true,'{}','{}','t')
+            """)
+            db.exec_driver_sql(key, ("old", "Old", digest_of("old")))
+        keys = KeyService(ApiKeyRepository(engine), ChannelRepository(engine), KeyActionRepository(engine, 90))
+        for upgrade in range(2):
+            migrate(engine)
+            assert keys.authenticate("old").channel_id == "c"
+            with engine.begin() as db:
+                # v0.4.0 can still run on this schema and knows nothing of the new columns.
+                db.exec_driver_sql(key, (f"by-v040-{upgrade}", "New", digest_of(f"new-{upgrade}")))
+                db.exec_driver_sql(agent, ("agent", '["dashboard.read"]', "9999", digest_of("agent")))
+            assert keys.authenticate(f"new-{upgrade}").channel_id == "c"
+            assert keys.authenticate_workspace("agent").org_id == "a"
+            keys.actions.start("a", "agent", "update_channel", "Web chat: off")
+            assert [item.status for item in keys.changes("a", "agent")] == ["started"]
+            with pytest.raises(IntegrityError), engine.begin() as db:
+                db.exec_driver_sql("update key_actions set status = 'other'")
+            for permissions, expires in ((None, "9999"), ('["x"]', None)):
+                with pytest.raises(IntegrityError), engine.begin() as db:
+                    db.exec_driver_sql(agent, ("half", permissions, expires, "half"))
+            with pytest.raises(IntegrityError), engine.begin() as db:
+                db.exec_driver_sql("update api_keys set channel_id = null where id = 'old'")
+            migrate_to(engine, "pg_0024", downgrade=True)
+            with engine.connect() as db:
+                assert "agent" not in db.exec_driver_sql("select id from api_keys").scalars().all()
+        migrate(engine)
+        assert {entry.id for entry in keys.list("a")} == {"old", "by-v040-0", "by-v040-1"}
 
 
 def test_vapi_upgrade_keeps_conversations_and_the_downgrade_refuses_while_calls_remain():

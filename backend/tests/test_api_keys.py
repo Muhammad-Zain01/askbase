@@ -9,7 +9,12 @@ from sqlalchemy import event
 from sqlalchemy.exc import OperationalError
 
 from app.dependencies import current_user
-from tests.support import OWNER_EMAIL
+from app.http_providers import workspace_key
+from app.schemas.keys import PERMISSIONS
+from app.services.key_service import WorkspaceAccess
+from app.core.errors import ServiceError
+from app.core.security import digest_of
+from tests.support import OWNER_EMAIL, PASSWORD
 from test_assistant import AssistantCase
 from test_auth import AuthCase
 
@@ -24,6 +29,8 @@ OPEN = {
     ("POST", "/api/v1/public/{surface}/{channel_id}/answers/{exchange_id}/feedback"),
     ("POST", "/api/v1/public/channels/{channel_id}/openai/v1/chat/completions"),
     ("POST", "/api/v1/public/channels/{channel_id}/openai/v1/responses"),
+    # It says that there is no stream, and nothing else.
+    ("GET", "/mcp"),
 }
 KEYED_ROUTES = {
     ("POST", "/api/v1/responses"), ("POST", "/api/v1/responses/{exchange_id}/feedback"),
@@ -32,12 +39,19 @@ KEYED_ROUTES = {
 }
 
 
+AGENT_ROUTES = {("POST", "/mcp")}
+
+
 def depends_on(dependant, call) -> bool:
     return dependant.call is call or any(depends_on(item, call) for item in dependant.dependencies)
 
 
 def takes_key(dependant) -> bool:
     return getattr(dependant.call, "__qualname__", "").startswith("key_for.") or any(map(takes_key, dependant.dependencies))
+
+
+def takes_agent_key(dependant) -> bool:
+    return depends_on(dependant, workspace_key)
 
 
 def api_routes(routes):
@@ -58,27 +72,50 @@ class KeyCase(AssistantCase, AuthCase):
     def revoke(self, key, client=None):
         return (client or self.client).delete(f"{self.channel_url('api')}/keys/{key['id']}")
 
+    def new_agent_key(self, client=None, org_id=None, **changes):
+        body = {"name": "Claude", "permissions": ["dashboard.read"], "expires_in_days": 30, "password": PASSWORD, **changes}
+        return (client or self.client).post(f"{self.base_of(org_id or self.org_id)}/keys", json=body)
+
+    def agent_key(self, **changes):
+        response = self.new_agent_key(**changes)
+        self.assertEqual(response.status_code, 201, response.text)
+        return response.json()
+
+    def assertRefused(self, key):
+        with self.assertRaises(ServiceError) as refused:
+            self.services.keys.authenticate_workspace(key)
+        self.assertEqual(refused.exception.status_code, 401)
+
 
 class ReachTests(KeyCase):
     def test_a_key_is_no_sign_in_on_any_route(self):
         self.go_live()
-        key = self.create_key()["key"]
+        key, agent = self.create_key()["key"], self.agent_key(permissions=list(PERMISSIONS))["key"]
         stranger = self.browser()
-        signed_in, keyed, other = set(), set(), set()
+        signed_in, keyed, agents, other = set(), set(), set(), set()
         for route in api_routes(self.client.app.routes):
             for method in route.methods - {"HEAD"}:
                 name = (method, route.path)
-                if takes_key(route.dependant):
+                path = re.sub(r"\{[^}]+\}", "1", route.path.replace("{org_id}", self.org_id))
+                if takes_agent_key(route.dependant):
+                    agents.add(name)
+                    refused = stranger.request(method, path, json={}, headers={"Authorization": f"Bearer {key}"})
+                    self.assertEqual(refused.status_code, 401, f"{name}: {refused.text[:200]}")
+                    self.assertFalse(takes_key(route.dependant) or depends_on(route.dependant, current_user), name)
+                elif takes_key(route.dependant):
                     keyed.add(name)
+                    refused = stranger.request(method, path, json={}, headers={"Authorization": f"Bearer {agent}"})
+                    self.assertEqual(refused.status_code, 401, f"{name}: {refused.text[:200]}")
                     self.assertFalse(depends_on(route.dependant, current_user), f"{name} takes a key and a user")
                 elif depends_on(route.dependant, current_user):
                     signed_in.add(name)
-                    path = re.sub(r"\{[^}]+\}", "1", route.path.replace("{org_id}", self.org_id))
-                    response = stranger.request(method, path, json={}, headers={"Authorization": f"Bearer {key}"})
-                    self.assertEqual(response.status_code, 401, f"{name}: {response.text[:200]}")
+                    for secret in (key, agent):
+                        response = stranger.request(method, path, json={}, headers={"Authorization": f"Bearer {secret}"})
+                        self.assertEqual(response.status_code, 401, f"{name}: {response.text[:200]}")
                 else:
                     other.add(name)
         self.assertEqual(keyed, KEYED_ROUTES)
+        self.assertEqual(agents, AGENT_ROUTES)
         self.assertEqual(other, OPEN)
         self.assertGreater(len(signed_in), 80)
 
@@ -207,3 +244,127 @@ class UseTests(KeyCase):
         self.assertEqual(saved()["key_name"], "Website backend", "the record outlives the key")
         with self.database() as db:
             self.assertEqual(db.execute("select key_id from visitor_exchanges").fetchall(), [(key["id"],)])
+
+
+class WorkspaceKeyTests(KeyCase):
+    def test_an_owner_creates_a_key_that_is_shown_once_and_stored_as_a_digest(self):
+        made = self.agent_key(name=" Claude ", permissions=["knowledge.read", "dashboard.read", "dashboard.read"], expires_in_days=90)
+        self.assertTrue(made["key"].startswith("abw_"))
+        self.assertEqual((made["name"], made["prefix"]), ("Claude", made["key"][:10]))
+        with self.database() as db:
+            row = db.execute("select kind, digest, permissions, expires_at, channel_id from api_keys").fetchone()
+        self.assertEqual((row[0], row[1], row[2], row[4]),
+                         ("workspace", digest_of(made["key"]), ["dashboard.read", "knowledge.read"], None))
+        left = datetime.fromisoformat(row[3]) - datetime.now(timezone.utc)
+        self.assertTrue(timedelta(days=89, hours=23) < left <= timedelta(days=90))
+        (entry,) = self.listed()
+        self.assertEqual(entry["access"], {"kind": "workspace", "permissions": ["dashboard.read", "knowledge.read"],
+                                           "expires_at": row[3], "status": "active"})
+        self.assertNotIn(made["key"], self.client.get(f"{self.base}/keys").text)
+        access = self.services.keys.authenticate_workspace(made["key"])
+        owner = self.client.get("/api/v1/auth/me").json()["id"]
+        self.assertEqual(access, WorkspaceAccess(self.org_id, made["id"], owner, frozenset({"dashboard.read", "knowledge.read"})))
+        self.assertIsNotNone(self.listed()[0]["last_used_at"])
+
+    def test_only_an_owner_with_the_right_password_creates_one(self):
+        ada, max_ = self.join("ada@example.com", "admin"), self.join("max@example.com")
+        other = self.create_org("Globex")
+        self.assertEqual([self.new_agent_key(client).status_code for client in (ada, max_, self.browser())], [403, 403, 401])
+        self.assertEqual(self.new_agent_key(ada, org_id=other).status_code, 404)
+        wrong = self.new_agent_key(password="not the password")
+        self.assertEqual((wrong.status_code, wrong.json()["detail"]), (403, "The current password is not correct."))
+        self.assertEqual((self.listed(), self.listed(other)), ([], []))
+
+    def test_repeated_wrong_passwords_are_refused_for_a_while(self):
+        attempts = [self.new_agent_key(password="wrong guess").status_code for _ in range(self.settings.login_rate_limit)]
+        self.assertEqual(set(attempts), {403})
+        self.assertEqual(self.new_agent_key().status_code, 429, "the right password waits too")
+        self.assertEqual(self.listed(), [])
+
+    def test_a_key_needs_offered_permissions_and_an_allowed_expiry(self):
+        for change in ({"permissions": []}, {"permissions": ["everything"]}, {"permissions": ["dashboard.read", "versions.delete"]},
+                       {"expires_in_days": 7}, {"expires_in_days": None}, {"name": "  "}, {"password": ""}, {"role": "owner"}):
+            with self.subTest(change=change):
+                refused = self.new_agent_key(**change)
+                self.assertEqual(refused.status_code, 422)
+                self.assertNotIn(PASSWORD, refused.text)
+        self.assertEqual(self.listed(), [])
+
+    def test_neither_kind_of_key_opens_the_door_of_the_other(self):
+        self.go_live()
+        channel, agent = self.create_key()["key"], self.agent_key()["key"]
+        self.assertEqual((self.respond(channel).status_code, self.respond(agent).status_code), (200, 401))
+        self.assertRefused(channel)
+        self.assertEqual([key["name"] for key in self.keys()], ["Website"], "the channel lists its own keys only")
+
+    def test_a_key_stops_when_revoked_expired_or_when_its_creator_no_longer_manages_the_organization(self):
+        works = lambda key: self.services.keys.authenticate_workspace(key).org_id == self.org_id
+        status = lambda: {item["name"]: item["access"]["status"] for item in self.listed() if not item["revoked_at"]}
+        ada = self.join("ada@example.com", "owner")
+        ada_id = ada.get("/api/v1/auth/me").json()["id"]
+        revoked, expired, hers = self.agent_key(name="Revoked"), self.agent_key(name="Expired"), self.agent_key(client=ada, name="Hers")
+        self.assertTrue(all(works(item["key"]) for item in (revoked, expired, hers)))
+        self.assertEqual(self.client.delete(f"{self.base}/keys/{revoked['id']}").status_code, 204)
+        with self.database() as db:
+            db.execute("update api_keys set expires_at = %s where id = %s", (datetime.now(timezone.utc).isoformat(), expired["id"]))
+        self.assertRefused(revoked["key"])
+        self.assertRefused(expired["key"])
+        self.assertEqual(status(), {"Expired": "expired", "Hers": "active"})
+        role = lambda name: self.client.patch(f"{self.base}/members/{ada_id}", json={"role": name}).status_code
+        self.assertEqual((role("admin"), works(hers["key"])), (204, True))
+        self.assertEqual((role("member"), status()["Hers"]), (204, "stopped"))
+        self.assertRefused(hers["key"])
+        self.assertEqual((role("admin"), works(hers["key"])), (204, True))
+        self.assertEqual(self.client.delete(f"{self.base}/members/{ada_id}").status_code, 204)
+        self.assertRefused(hers["key"])
+        self.assertEqual(status()["Hers"], "stopped")
+        with self.database() as db:
+            db.execute("update api_keys set created_by = null where id = %s", (hers["id"],))
+        self.assertRefused(hers["key"])
+
+    def test_an_unknown_permission_in_the_database_grants_nothing_and_breaks_nothing(self):
+        key = self.agent_key()
+        with self.database() as db:
+            db.execute("""update api_keys set permissions = '["dashboard.read", "everything.write"]'""")
+        self.assertEqual(self.services.keys.authenticate_workspace(key["key"]).permissions, {"dashboard.read"})
+        self.assertEqual(self.listed()[0]["access"]["permissions"], ["dashboard.read"])
+
+    def test_two_organizations_never_see_create_or_revoke_each_others_keys(self):
+        other = self.create_org("Globex")
+        ada = self.join("ada@example.com", "admin")
+        mine, theirs = self.agent_key(name="Mine"), self.agent_key(name="Theirs", org_id=other)
+        self.assertEqual(([k["name"] for k in self.listed()], [k["name"] for k in self.listed(other)]), (["Mine"], ["Theirs"]))
+        self.assertEqual([ada.delete(f"{self.base_of(org)}/keys/{theirs['id']}").status_code for org in (self.org_id, other)], [404, 404])
+        self.assertEqual(self.services.keys.authenticate_workspace(theirs["key"]).org_id, other)
+        channel_key = self.create_key()
+        self.assertEqual(ada.delete(f"{self.base}/keys/{channel_key['id']}").status_code, 404, "a channel key is revoked on its channel")
+        self.assertEqual(ada.delete(f"{self.channel_url('api')}/keys/{mine['id']}").status_code, 404)
+        self.assertEqual(ada.delete(f"{self.base}/keys/{mine['id']}").status_code, 204)
+        self.assertEqual(ada.delete(f"{self.base}/keys/{mine['id']}").status_code, 404)
+
+    def test_both_kinds_are_listed_in_one_query(self):
+        self.create_key()
+        self.agent_key()
+        statements = []
+        def track(_connection, _cursor, statement, *_):
+            if "api_keys" in statement:
+                statements.append(statement)
+        event.listen(self.services.engine, "before_cursor_execute", track)
+        self.addCleanup(event.remove, self.services.engine, "before_cursor_execute", track)
+        self.assertEqual((len(self.client.get(f"{self.base}/keys").json()), len(statements)), (2, 1))
+        with self.database() as db:
+            db.execute("insert into api_keys (id,org_id,kind,permissions,expires_at,name,prefix,digest,created_at) select 'k' || n, %s, "
+                       "'workspace', '[]', '9999', 'Key ' || n, 'abw_', 'd' || n, 't' from generate_series(1, 50) n", (self.org_id,))
+        statements.clear()
+        self.assertEqual((len(self.client.get(f"{self.base}/keys").json()), len(statements)), (52, 1))
+
+    def test_the_key_and_the_password_are_never_logged(self):
+        with self.assertLogs(level=logging.DEBUG) as logs:
+            key = self.agent_key()["key"]
+            self.new_agent_key(password="wrong guess")
+            self.new_agent_key(password=PASSWORD, expires_in_days=1)
+            self.services.keys.authenticate_workspace(key)
+            self.assertRefused("abw_unknown-key")
+        text = "".join(logs.output)
+        for secret in (key, PASSWORD, "wrong guess", "abw_unknown-key"):
+            self.assertNotIn(secret, text)
