@@ -110,7 +110,8 @@ The current page in the sidebar is a `primary/12` pill with its name and icon in
 - `TileToolbar`: search and filters at the top of a tile, instead of a title that the page already gives.
 - `TileList` with `TileRow`: rows that are not a table, such as tools. `opens` when a link covers the row.
 - A list of things a person switches or opens, such as tools, is a grid of cards with the switch beside the icon, so the control is
-  never far from the name. Rows inside a page go in tiles side by side for the same reason.
+  never far from the name. A `⋯` menu beside it removes what a person added. A link that covers the whole card goes under both
+  (`isolate` on the card, `z-1` on the controls), or it takes their clicks. Rows inside a page go in tiles side by side for the same reason.
 - Show what is chosen, and keep the rest behind an **Add** button that opens a drawer, instead of a long list of empty checkboxes.
 - `Connected` or `On` for everything says nothing. Give a badge only to what needs attention.
 - `TileFooter`: the last line of a form, a quiet note at the left and its buttons at the right.

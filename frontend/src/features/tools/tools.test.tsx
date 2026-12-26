@@ -7,7 +7,7 @@ import type {Integration, ToolCatalog} from '@/lib/api/tools';
 import {assign, newsUnavailable, toolCount, usualTools} from './web-tools';
 import {ToolChoices} from './tool-drawer';
 import {ToolGroups} from './tool-groups';
-import {twentyConnector} from './own-app-fixture';
+import {monidConnector, twentyConnector} from './own-app-fixture';
 import {OwnAppTools} from './own-app-tools';
 import {toolMatches} from './tool-match';
 import {WebAppTools} from './web-app-tools';
@@ -72,6 +72,20 @@ it('shows each connected app as one card that opens its page', () => {
   // Connected is the normal state, so only trouble gets a badge.
   expect(html).not.toContain('Connected');
   expect(html).not.toContain('General search');
+});
+
+it('keeps the switch and the menu above the link that covers a card', () => {
+  const api = {...twentyConnector, id: 'lead', kind: 'api' as const, name: 'Create Lead', tools: twentyConnector.tools.slice(0, 1)};
+  const html = groups({...catalog, connectors: [api, twentyConnector, monidConnector]});
+  expect(cards(html)).toHaveLength(6);
+  // The link comes later in the card, so without the raise it takes every click meant for the controls.
+  for (const card of cards(html)) {
+    expect(card).toContain('isolate');
+    expect(card.indexOf('relative z-1')).toBeLessThan(card.indexOf('after:inset-0'));
+    expect(card.indexOf('relative z-1')).toBeGreaterThan(0);
+  }
+  const menus = [...html.matchAll(/aria-label="Actions for ([^"]+)"/g)].map((match) => match[1]);
+  expect(menus.sort()).toEqual(['Context.dev', 'Create Lead', 'Firecrawl', 'Monid', 'Twenty']);
 });
 
 it('gives every tool of an app its own switch', () => {

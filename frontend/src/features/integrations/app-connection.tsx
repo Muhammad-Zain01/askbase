@@ -11,7 +11,7 @@ import {ConfirmSheet} from '@/ui/confirm-sheet';
 import {Field, Input} from '@/ui/input';
 import {PasswordInput} from '@/ui/password-input';
 import {toast} from '@/ui/toast';
-import {reachText, type App} from './apps';
+import {disconnectText, reachText, type App} from './apps';
 
 const TWENTY = [
   {title: 'Create an API key in Twenty', body: <p>Open <Term>Settings</Term>, go to the API page and choose <Term>Create API key</Term>.</p>},
@@ -103,7 +103,7 @@ export function AppConnection({app, item, reload, close, onBusy}: {
             <Button variant="ghost" disabled={busy} onClick={() => { setError(undefined); setConfirm(true); }}>Disconnect</Button>
           </div>
           {confirm && (
-            <ConfirmSheet title={`Disconnect ${app.name}?`} description={`This removes the saved key. ${app.keyOnly ? 'Draft chat stops' : 'Draft chat and saved versions stop'} using its tools.`}
+            <ConfirmSheet title={`Disconnect ${app.name}?`} description={disconnectText(app)}
               action="Disconnect" busy={pending === 'disconnect'} error={error?.text}
               onClose={() => { setConfirm(false); setError(undefined); }}
               onConfirm={() => void run('disconnect', `${app.name} was not disconnected`, async () => {

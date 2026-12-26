@@ -2,13 +2,13 @@ import {useState} from 'react';
 import {useNavigate} from 'react-router';
 import {useOrgId} from '@/features/organizations/organization-context';
 import {errorMessage} from '@/lib/api';
-import {approveChangedTool, removeConnector, switchTool, type Connector} from '@/lib/api/tools';
+import {approveChangedTool, switchTool, type Connector} from '@/lib/api/tools';
 import {Alert} from '@/ui/alert';
 import {Badge} from '@/ui/badge';
 import {ModelInstructions} from './model-instructions';
+import {RemoveCustomApi} from './remove-tool';
 import {Button} from '@/ui/button';
 import {Tile, TileHeader} from '@/ui/tile';
-import {ConfirmSheet} from '@/ui/confirm-sheet';
 import {toast} from '@/ui/toast';
 
 /** What the service returned when it was connected: shown once, on the page the connection opens. */
@@ -85,45 +85,18 @@ export function OperationsSection({item, reload}: {item: Connector; reload: () =
   );
 }
 
-/** Disconnecting removes the connection, its operations and its credential. */
+/** Where a Custom API connects to, and removing it with its operations and saved secrets. */
 export function ConnectionSection({item}: {item: Connector}) {
-  const org = useOrgId();
   const navigate = useNavigate();
-  const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState(false);
-  const [error, setError] = useState('');
-
-  async function run(action: () => Promise<void>) {
-    if (busy) return;
-    setBusy(true);
-    setError('');
-    try {
-      await action();
-    } catch (caught) {
-      setError(errorMessage(caught));
-    } finally {
-      setBusy(false);
-    }
-  }
-
   return (
     <Tile aria-label="Connection">
-      <TileHeader title="Connection" info="Disconnecting removes this tool and its saved secrets." />
+      <TileHeader title="Connection" />
       <div className="space-y-3 text-sm">
         <p className="break-all font-mono text-xs">{item.url}</p>
         {item.headers.length > 0 && <p className="text-xs text-muted">Secret headers: {item.headers.join(', ')}. Their values are never shown.</p>}
-        <Button variant="ghost" disabled={busy} onClick={() => setConfirm(true)}>Disconnect</Button>
-        {confirm && (
-          <ConfirmSheet title={`Disconnect ${item.name}?`} description="This removes its tools and saved credentials." action="Disconnect" busy={busy} error={error}
-            onClose={() => { setConfirm(false); setError(''); }}
-            onConfirm={() => void run(async () => {
-              await removeConnector(org, item.id);
-              toast.success('Connection removed');
-              void navigate('/tools', {replace: true});
-            })}>
-            {item.tools.length > 0 && <p className="text-sm wrap-anywhere">Affected tools in Draft and versions include {item.tools.map(t => t.name).join(', ')}.</p>}
-          </ConfirmSheet>
-        )}
+        <Button variant="ghost" onClick={() => setConfirm(true)}>Remove tool</Button>
+        {confirm && <RemoveCustomApi item={item} onRemoved={() => void navigate('/tools', {replace: true})} onClose={() => setConfirm(false)} />}
       </div>
     </Tile>
   );

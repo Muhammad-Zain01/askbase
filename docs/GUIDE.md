@@ -346,7 +346,7 @@ The service receives the arguments. The model provider may receive the resulting
   Put exact values in the current message; part of a longer word or number is not accepted. A turn can make two
   remote calls in total. To rotate a key, open the connection's page and use **Replace credentials**;
   versions keep working.
-  Use **Disconnect** on the connection's page to remove it and its tools. Edit its tabs to change an endpoint or its parameters.
+  Use **Remove tool** in the menu of its card, or under **Details** on its page, to remove it. Edit its tabs to change an endpoint or its parameters.
 
 #### Twenty
 
