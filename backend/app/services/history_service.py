@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import re
+
 from app.core.errors import ServiceError
 from app.core.visitor_presence import VisitorPresence
 from app.repositories.assistant_repository import AssistantRepository
 from app.repositories.vector_repository import VectorRepository
 from app.repositories.visitor_repository import VisitorRepository
-from app.schemas.evaluation import ManualCaseCreate
+from app.schemas.evaluation import MAX_ANSWER, NewQuestion
 from app.schemas.history import (
     ConversationPage, ConversationResponse, ConversationStatus, ConversationSummary, ExchangePage, ExchangePassage,
     ExchangeResponse, PromoteInput, ServiceReply, StepResponse,
@@ -15,13 +17,35 @@ from app.services.tool_service import ToolService
 from app.services.version_service import VersionService
 
 
+# A source mark such as [1], but not a year such as [2024] or a Markdown link.
+MARKER = re.compile(r"[ \t]*\[\d{1,3}\](?!\()")
+
+
+def used_other_tools(exchange: dict) -> bool:
+    """Whether anything but the knowledge was behind an answer."""
+    return (any(step["name"] != "retrieve_knowledge" for step in exchange["steps"])
+            or any(source.get("kind", "indexed") != "indexed" for source in exchange["sources"]))
+
+
+def test_question(exchange: dict, body: PromoteInput) -> NewQuestion:
+    """The evaluation question a person makes of an exchange, with the assistant's own answer as good or as bad."""
+    answer = MARKER.sub("", exchange["answer"]).strip()
+    if len(answer) > MAX_ANSWER:
+        raise ServiceError(422, "This answer is too long to use as a test.")
+    if not body.was_good:
+        return NewQuestion(**body.model_dump(exclude={"was_good"}), bad_answer=answer or None)
+    if exchange["status"] == "no_answer":
+        return NewQuestion(question=body.question, expects="not_covered")
+    return NewQuestion(question=body.question, good_answer=answer)
+
+
 def conversation_status(*, present: bool, pending: bool) -> ConversationStatus:
     return "live" if present or pending else "ended"
 
 
 class HistoryService:
     """What the owner sees of visitor history, and the one way it feeds evaluations: a person turns a visitor question
-    into a draft question and writes its reference answer."""
+    into a pending evaluation question."""
 
     def __init__(self, exchanges: VisitorRepository, assistants: AssistantRepository, evaluations: EvaluationService,
                  presence: VisitorPresence, vectors: VectorRepository, versions: VersionService, tools: ToolService):
@@ -38,7 +62,9 @@ class HistoryService:
         arrive can be about the account, so it is for the people who manage channels."""
         visible = self.tools.activity_visible(org_id)
         hidden = {**({} if visible else {"steps": []}), **({} if admin else {"delivery_reason": None})}
-        return [ExchangeResponse(**{**item, **hidden}, unanswered=item["status"] == "no_answer") for item in items]
+        return [ExchangeResponse(**{**item, **hidden}, unanswered=item["status"] == "no_answer",
+                                 used_other_tools=used_other_tools(item), follow_up=item["previous_exchange_id"] is not None)
+                for item in items]
 
     def list(self, org_id: str, *, status, feedback, version, limit: int, offset: int, admin: bool = False) -> ExchangePage:
         # Old rows are removed here too, so a short retention applies even while no visitor is asking.
@@ -107,9 +133,7 @@ class HistoryService:
         exchange = self.exchanges.get(org_id, exchange_id)
         if exchange["status"] == "pending":
             raise ServiceError(409, "Wait for the answer before promoting this question.")
-        if exchange["promoted_case_id"]:
+        if exchange["evaluation_question_id"]:
             raise ServiceError(409, "This question is already in your evaluation questions.")
-        self.evaluations.add_question(org_id, ManualCaseCreate(
-            document_id=body.document_id, question=body.question, reference_answer=body.reference_answer,
-            kind=body.kind, review_status="pending"), exchange_id=exchange_id)
+        self.evaluations.add_question(org_id, test_question(exchange, body), "conversation", exchange_id=exchange_id)
         return self.get(org_id, exchange_id, admin=admin)

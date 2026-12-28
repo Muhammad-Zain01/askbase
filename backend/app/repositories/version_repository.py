@@ -33,9 +33,9 @@ class VersionRepository(OrgRepository):
     def evaluating(self, org_id: str) -> set[int]:
         """The versions that queued or running evaluations target."""
         with self.read() as session:
-            targets = session.scalars(select(EvaluationRun.config["target"].as_string()).where(
+            targets = session.scalars(select(EvaluationRun.target).where(
                 EvaluationRun.org_id == org_id, EvaluationRun.status.in_(("queued", "running"))))
-            return {int(target[1:]) for target in targets if target and target[0] == "v" and target[1:].isdigit()}
+            return {int(target[1:]) for target in targets if target.startswith("v")}
 
     def snapshot_of(self, org_id: str, number: int) -> int | None:
         """The knowledge snapshot a version reads, or None once the version is gone. This is the only place a version

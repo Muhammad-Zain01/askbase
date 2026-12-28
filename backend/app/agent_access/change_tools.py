@@ -5,6 +5,7 @@ from urllib.parse import urlsplit
 from app.agent_access.catalog import AgentTool, Workspace
 from app.agent_access.read_tools import all_sources, channel_line
 from app.core.errors import ServiceError
+from app.core.target import Target
 from app.schemas.agent_access import (
     AddedSource, ChangedChannel, ChangedInstructions, ChannelInput, DocumentInput, InstructionsInput, PublishedVersion,
     PublishInput, RemovedSource, RemoveInput, RunEvaluationInput, ServingChannel, StartedEvaluation, SuggestedQuestion,
@@ -12,7 +13,7 @@ from app.schemas.agent_access import (
 )
 from app.schemas.assistant import AssistantUpdate
 from app.schemas.channels import ChannelUpdate, ChannelVersion
-from app.schemas.evaluation import ManualCaseCreate, RunCreate
+from app.schemas.evaluation import QuestionInput
 from app.schemas.source import AddWebsites
 from app.schemas.source import WebsiteInput as SourceInput
 from app.services.document_service import TEXT_TYPES
@@ -21,6 +22,8 @@ from app.services.key_service import WorkspaceAccess
 # An evaluation asks a model for every question and grades each answer.
 EVALUATIONS_A_DAY = 10
 DRAFT = "Draft"
+# The record of a change never holds the question.
+SUGGESTED = "A test question"
 
 
 # Draft knowledge
@@ -101,23 +104,16 @@ def update_channel(workspace: Workspace, access: WorkspaceAccess, body: ChannelI
 
 # Evaluations
 
-def document_name(workspace: Workspace, access: WorkspaceAccess, document_id: str) -> str:
-    return next((item["filename"] for item in workspace.documents.list_documents(access.org_id) if item["id"] == document_id), document_id)
-
-
 def suggest_test_question(workspace: Workspace, access: WorkspaceAccess, body: TestQuestionInput) -> SuggestedQuestion:
-    # Always pending: the person who approves it checks the expected answer.
-    saved = workspace.evaluations.add_question(access.org_id, ManualCaseCreate(
-        document_id=body.document_id, question=body.question, reference_answer=body.expected_answer,
-        kind="unanswerable" if body.unanswerable else "answer", review_status="pending"))
-    return SuggestedQuestion(id=saved["id"], document_id=body.document_id, review_status=saved["review_status"],
-                             target=document_name(workspace, access, body.document_id))
+    # Always pending: the person who approves it checks the good answer.
+    saved = workspace.evaluations.add_question(access.org_id, QuestionInput(
+        question=body.question, good_answer=body.good_answer, expects="not_covered" if body.not_covered else "answer"), "agent")
+    return SuggestedQuestion(id=saved.id, status=saved.status, target=SUGGESTED)
 
 
 def run_evaluation(workspace: Workspace, access: WorkspaceAccess, body: RunEvaluationInput) -> StartedEvaluation:
-    started = workspace.evaluations.create_run(access.org_id, RunCreate(document_id=body.document_id, target=body.target))
-    return StartedEvaluation(evaluation_id=started["run_id"],
-                             target=f"{document_name(workspace, access, body.document_id)} on {body.target}")
+    started = workspace.evaluations.create_run(access.org_id, Target.parse(body.target))
+    return StartedEvaluation(evaluation_id=started.run_id, target=workspace.evaluations.run(access.org_id, started.run_id).target)
 
 
 CHANGE_TOOLS = (
@@ -133,12 +129,12 @@ CHANGE_TOOLS = (
               "first and send the whole text. Visitors see it after the Draft is published.",
               InstructionsInput, update_instructions, target=lambda body: DRAFT),
     AgentTool("suggest_test_question", "evaluations.run",
-              "Suggest a test question with its expected answer for one document. A person approves it before an evaluation asks it.",
-              TestQuestionInput, suggest_test_question, target=lambda body: body.document_id),
+              "Suggest a test question with its good answer. A person approves it before an evaluation asks it.",
+              TestQuestionInput, suggest_test_question, target=lambda body: SUGGESTED),
     AgentTool("run_evaluation", "evaluations.run",
-              "Ask a document's approved test questions and score the answers of the Draft or of a version. It costs model calls. "
+              "Ask every approved test question of the Draft or of a version and check the answers. It costs model calls. "
               f"A key can start {EVALUATIONS_A_DAY} a day.", RunEvaluationInput, run_evaluation,
-              target=lambda body: f"{body.document_id} on {body.target}", daily=EVALUATIONS_A_DAY),
+              target=lambda body: body.target, daily=EVALUATIONS_A_DAY),
     AgentTool("publish_draft", "versions.publish",
               "Publish the Draft as a new version. Visitors of every channel that follows the latest version get it at once. Name "
               "those channels to the person you work for and get their agreement first.",

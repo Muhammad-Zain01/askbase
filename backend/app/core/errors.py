@@ -8,7 +8,7 @@ from fastapi import FastAPI, Request
 from fastapi.exception_handlers import http_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from openai import APIError, APIStatusError, APITimeoutError
+from openai import APIConnectionError, APIError, APIStatusError, APITimeoutError
 from pydantic import ValidationError
 from qdrant_client.http.exceptions import ResponseHandlingException, UnexpectedResponse
 from starlette.exceptions import HTTPException
@@ -104,10 +104,13 @@ def failure_kind(error: BaseException) -> str:
     return "unexpected"
 
 
-def is_provider_outage(error: BaseException) -> bool:
-    """Stop the batch when all remaining questions would hit the same outage."""
+def is_outage(error: BaseException) -> bool:
+    """Whether the next request would fail in the same way: a refused key, no credits, an unknown model, a rate limit, or
+    a service that is down. A timeout is not one, because it can be about a single request."""
     return any(
-        isinstance(item, APIStatusError) and item.status_code in (401, 402, 403)
+        isinstance(item, APIStatusError) and (item.status_code in (401, 402, 403, 404, 429) or item.status_code >= 500)
+        or isinstance(item, APIConnectionError) and not isinstance(item, APITimeoutError)
+        or isinstance(item, VECTOR_ERRORS)
         or isinstance(item, ServiceError) and item.status_code == 503
         for item in causes(error)
     )

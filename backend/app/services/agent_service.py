@@ -20,6 +20,7 @@ from app.core.errors import TIMEOUT, TURN_SECONDS, ServiceError
 from app.core.target import Target
 from app.services.retrieval_service import RetrievalService
 from app.repositories.checkpoint_repository import CheckpointRepository
+from app.schemas.evaluation import TestedAnswer
 from app.schemas.rag import ChatRequest, ChatResponse, Citation, ModelAnswer, Person
 from app.schemas.settings import PipelineSettings
 from app.services.answer_tracing import UNTRACED, AnswerTracing, Trace
@@ -69,11 +70,10 @@ class AgentService:
         return prompt + registry.prompt()
 
     def evaluation_conditions(self, org_id, target, pipeline):
-        turn = Turn(org_id, target, pipeline, target.version, None, self.retrieval, evaluation=True)
+        turn = Turn(org_id, target, pipeline, target.version, self.retrieval, evaluation=True)
         prompt = self.system_prompt(ToolRegistry(turn, self.tools, ""))
         return {
             "prompt_hash": hashlib.sha256(prompt.encode()).hexdigest(),
-            "ranking": "first_knowledge_query",
             # Whatever tools a version froze, an evaluation reads its indexed knowledge and nothing else.
             "tools": "knowledge_only",
             "evidence_bytes": MAX_EVIDENCE_BYTES,
@@ -219,7 +219,7 @@ class AgentService:
         with self.tracing.answer(org_id, channel=channel or "workspace", version=target.version,
                                  conversation=conversation_id) as trace:
             pipeline = self.versions.pipeline(org_id, target)
-            turn = Turn(org_id, target, pipeline, target.version, None, self.retrieval, events, user_id=user_id,
+            turn = Turn(org_id, target, pipeline, target.version, self.retrieval, events, user_id=user_id,
                         channel=channel, channel_id=channel_id, channel_instructions=instructions, person=person,
                         show_sources=show_sources, can_confirm=can_confirm, delivery_id=delivery_id, seconds=seconds,
                         said=tuple(m.content for m in request.history if m.role == "user"),
@@ -268,31 +268,14 @@ class AgentService:
             return ChatResponse(answer=NO_ANSWER, status="no_answer")
         return ChatResponse(answer=output.answer, status=status, citations=[by_id[i] for i in cited])
 
-    def evaluate(self, org_id, target, question, settings, document_id=None, *, run_id=None):
+    def evaluate(self, org_id: str, target: Target, question: str, pipeline: PipelineSettings, *,
+                 run_id: str | None = None) -> TestedAnswer:
+        """One question answered as in chat, from the indexed knowledge alone."""
         started = perf_counter()
-        pipeline = PipelineSettings.model_validate(settings)
-        turn = Turn(
-            org_id, target, pipeline, target.version, document_id, self.retrieval, evaluation=True
-        )
+        turn = Turn(org_id, target, pipeline, target.version, self.retrieval, evaluation=True)
         with (self.tracing.answer(org_id, channel="evaluation", version=target.version, conversation=run_id) as trace,
               self.usage.within(org_id, "evaluation")):
-            response, usage = asyncio.run(self.run(ChatRequest(question=question), turn, trace))
+            response, _ = asyncio.run(self.run(ChatRequest(question=question), turn, trace))
             trace.finish(self.outcome(response), question, response.answer)
-        return {
-            "kind": {
-                "no_answer": "insufficient_information",
-                "answered": "answer",
-                "conversation": "conversation",
-            }[response.status],
-            "model": pipeline.chat_model,
-            "usage": usage,
-            "answer": response.answer,
-            "citations": [c.model_dump() for c in response.citations],
-            # First planned indexed query in provider rank order, before evidence allocation.
-            "ranked_passages": [
-                p.model_dump(include={"document_id", "chunk", "page", "rank", "score"})
-                for p in turn.trace.passages if p.search == 1 and p.kind == "indexed"
-            ],
-            "retrieved_contexts": [c.model_dump() for c in turn.evidence.values()],
-            "latency_ms": round((perf_counter() - started) * 1000),
-        }
+        return TestedAnswer(answer=response.answer, citations=response.citations, passages=list(turn.evidence.values()),
+                            searched=turn.searched, latency_ms=round((perf_counter() - started) * 1000))

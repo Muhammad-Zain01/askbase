@@ -59,7 +59,7 @@ def populate(engine, org="a"):
 def test_upgrade_preserves_frozen_selections_and_credential_ownership():
     with isolated_schema(initialize=False) as engine:
         populate(engine)
-        upgrade(engine)
+        upgrade(engine, "pg_0027")
         with engine.connect() as db:
             query = db.exec_driver_sql
             assert query("SELECT * FROM alembic_version").scalar() == "pg_0027"
@@ -102,7 +102,7 @@ def test_ambiguous_frozen_run_rolls_back_the_whole_upgrade():
         with engine.begin() as db:
             db.exec_driver_sql("UPDATE evaluation_runs SET config='{}' WHERE org_id='a' AND id='future'")
         with pytest.raises(RuntimeError, match="ambiguous"):
-            upgrade(engine)
+            upgrade(engine, "pg_0027")
         with engine.connect() as db:
             assert db.exec_driver_sql("SELECT * FROM alembic_version").scalar() == "pg_0004"
             assert "embedding_profile" not in db.exec_driver_sql("SELECT settings FROM versions WHERE org_id='a'").scalar()
@@ -129,7 +129,7 @@ def test_version_vectors_survive_upgrade_and_every_channel_follows_latest(tmp_pa
                 assert vectors.publish_snapshot(org, number) == count
             before = manifest()
             assert list(map(len, before)) == [3, 9]
-            upgrade(engine)
+            upgrade(engine, "pg_0027")
             assert manifest() == before
             with engine.connect() as db:
                 for table in ("ingestion_jobs", "usage_attempts"):

@@ -1,60 +1,41 @@
-// The evaluation data each screen needs. Every hook polls only while something it shows is still in progress.
+// The evaluation data each screen needs. A hook polls only while something it shows is still in progress.
 import {useOrgId} from '@/features/organizations/organization-context';
 import * as api from '@/lib/api/evaluations';
 import {useResource} from '@/lib/use-resource';
-import {isRunActive} from './report';
+import {isJobActive} from './jobs';
 
 const POLL_MS = 3000;
-const whileBusy = (busy: boolean) => (busy ? POLL_MS : null);
 
-/** The Questions table. It refreshes after generation and keeps the old rows on screen while a new filter loads. */
-export function useQuestions(filters: api.QuestionFilters, enabled: boolean, finishedGenerations: string) {
+/** Reads the list again after each document a generation finishes. The old rows stay on screen while it loads. */
+export function useQuestions(filters: api.QuestionFilters, generation?: api.EvaluationJob) {
   const orgId = useOrgId();
-  // The finished job IDs are part of the key, so the table reloads even when the history limit has been reached.
-  const key = enabled ? `questions:${JSON.stringify(filters)}:${finishedGenerations}` : null;
-  return useResource(key, (signal) => api.listQuestions(orgId, filters, signal), undefined, {keepPrevious: true});
+  const progress = generation ? `${generation.id}:${generation.completed}:${generation.status}` : '';
+  return useResource(`questions:${JSON.stringify(filters)}:${progress}`, (signal) => api.listQuestions(orgId, filters, signal), undefined, {keepPrevious: true});
 }
 
-export function useRuns(documentId: string) {
+export function useRuns() {
   const orgId = useOrgId();
-  return useResource(`runs:${documentId}`, (signal) => api.listRuns(orgId, documentId, signal), (runs) => whileBusy(!!runs?.some(isRunActive)));
+  return useResource('runs', (signal) => api.listRuns(orgId, signal), (runs) => (runs?.some(isJobActive) ? POLL_MS : null));
 }
 
-/** A question set's own page, which carries the saved document text that quotes are checked against. */
-export function useDatasetDetail(datasetId: string) {
+export function useRun(runId: string) {
   const orgId = useOrgId();
-  return useResource(datasetId ? `dataset:${datasetId}` : null, (signal) => api.getDataset(orgId, datasetId, signal));
+  return useResource(`run:${runId}`, (signal) => api.getRun(orgId, runId, signal), (run) => (run && isJobActive(run) ? POLL_MS : null));
 }
 
-/** The document text a new hand-written question is checked against. */
-export function usePassages(documentId: string) {
+/** The status is part of the key, so the last answers are read once more when the run ends. */
+export function useResults(runId: string, status: api.Run['status'] | undefined) {
   const orgId = useOrgId();
-  return useResource(documentId ? `passages:${documentId}` : null, (signal) => api.getPassages(orgId, documentId, signal));
+  return useResource(status ? `results:${runId}:${status}` : null, (signal) => api.listResults(orgId, runId, signal),
+    () => (status && isJobActive({status}) ? POLL_MS : null), {keepPrevious: true});
 }
 
-export function useIndexInfo(documentId: string) {
+export function useResult(runId: string, questionId: string) {
   const orgId = useOrgId();
-  return useResource(documentId ? `index:${documentId}` : null, (signal) => api.getIndexInfo(orgId, documentId, signal));
+  return useResource(`result:${runId}:${questionId}`, (signal) => api.getResult(orgId, runId, questionId, signal));
 }
 
-export function useRunDetail(runId: string) {
+export function useEvaluationModel() {
   const orgId = useOrgId();
-  return useResource(runId ? `run:${runId}` : null, (signal) => api.getRun(orgId, runId, signal), (run) => whileBusy(!!run && isRunActive(run)));
-}
-
-/**
- * A run's results. They are polled while the run is going, and for as long as the list is shorter than the total the
- * finished run reports, so the last answers are never missed between the final poll and completion.
- */
-export function useResults(runId: string, run: api.EvalRun | undefined) {
-  const orgId = useOrgId();
-  const expected = run?.summary.total;
-  return useResource(runId ? `results:${runId}` : null, (signal) => api.listResults(orgId, runId, signal), (results) =>
-    whileBusy(!!run && (isRunActive(run) || (expected !== undefined && results?.length !== expected))),
-  );
-}
-
-export function useEvalSettings() {
-  const orgId = useOrgId();
-  return useResource('eval-settings', (signal) => api.getEvalSettings(orgId, signal));
+  return useResource('evaluation-model', (signal) => api.getEvaluationModel(orgId, signal));
 }

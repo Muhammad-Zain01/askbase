@@ -48,7 +48,7 @@ See the [engineering checklist](PROCESS.md) for code review, testing and verific
    targets the draft or any version and records the settings it used. The draft and the
    latest version can be compared.
 5. **Visitor history feeds evaluations.** Visitor conversations are stored per organization
-   and version. A person can review a visitor question and promote it into an evaluation set.
+   and version. A person can turn a visitor question into a test question.
 6. **Real login.** Users sign in with an email and password. Memberships give each user a
    role in each organization. Owners and admins add team members directly.
 
@@ -78,7 +78,7 @@ See the [engineering checklist](PROCESS.md) for code review, testing and verific
 
 ## Workspace interface
 
-- Modal tasks such as setup, editing and evaluation wizards open in a right-side drawer. A question before something is
+- Modal tasks such as setup, editing and choosing what to evaluate open in a right-side drawer. A question before something is
   removed, disconnected or turned off opens in a small modal in the middle of the screen, also over an open drawer.
   The header and action buttons stay in view while the body scrolls. A drawer is a rounded
   panel with a small gap on every side, also on narrow screens.
@@ -867,7 +867,7 @@ tests. A hosted URL can also be embedded, so those two uses share one channel.
 | --- | --- | --- | --- |
 | Answer, including final synthesis and evaluation answers | Model client HTTP send | Input and output tokens, cached input and reasoning subsets | Keep request count alone |
 | Index, reindex and query embeddings | Embedding HTTP send per batch | Input tokens and texts | Count texts, leave tokens unknown |
-| Ragas generation, quote review, generation embeddings and judgement | Ragas model client HTTP send per request | Same model units per request | Keep each attempt even without a completion callback |
+| Writing questions, drafting answers, judging and finding a cause | Evaluation model client HTTP send per request | Same model units per request | Keep each attempt. Rows of older releases also hold `review` and `embed_generation` |
 | Web reader, search, news, map, crawl and research, including imports and tests | Web adapter send | Requests, returned pages or credits if reported | Keep requests. Separate polls and cancellation from job submission |
 | Filtered API previews and calls | Pinned transport | Requests by operation | Keep transport counts without guessing vendor billing |
 | Direct website reads including robots and sitemaps | Pinned website connection | Fetches | Network and hosting expenses unknown |
@@ -910,31 +910,39 @@ Indexing, embeddings, question generation, grading and visitor ratings are not t
 
 ## Evaluations
 
-- Questions, reference answers and evidence belong to an organization.
-- Suggest one question per indexed passage up to the saved count, within 1–50. Changing the source
-  resets the suggestion. Keep edits when moving between steps. Show paid-call guidance and a link
-  to the provider’s pricing before generation. Show metric questions alongside the scores.
-- Generation uses saved passages and AskBase grounding instructions, with most candidates
-  focused on a single passage when possible. An evidence review checks
-  premises in the question, claims in the expected answer, and answer coverage using only those
-  passages. The app verifies every returned quote verbatim. Accepted questions wait for approval,
-  and a batch may return fewer questions than requested.
-- While question generation is queued or running, the Questions page displays a loader and
-  disables its actions. The question list and actions return when generation completes or fails.
-- A run records its target, the settings used, and the metrics scored.
-- Reviews can grade an evidence passage as partially or directly relevant. Answerable questions
-  receive Recall@k, reciprocal rank (averaged as MRR@k), and graded nDCG@k using their snapshotted
-  labels and the run's top-k. Unlabeled passages contribute zero gain. If a question has no labels
-  or a labeled quote cannot be matched to the same passage in the target, ranked metrics are N/A.
-- New reports save the actual Ragas judge verdicts and reasons used for scoring. Historical
-  reports retain their recorded metrics and findings.
-- Reports for different targets can be compared, including draft against the latest version. Two reports
-  are comparable when they asked the same questions (the same fingerprint), searched the same
-  scope and were graded the same way; what was tested (target, model, instructions, top-k,
-  chunking, embedding model, prompt) may differ and is listed as the difference.
-- A run's `config` records `target` (`draft` or `v<N>`, never `latest`), `rag` (the pipeline the
-  target answered with) and the grading settings. A run against a version never takes the draft
-  lock.
+- A **question** belongs to the organization, up to 500 of them. It expects an answer, with a good answer that a person
+  approved, or that the assistant says it does not know (`not_covered`). It keeps a copy of its sources (file, page and
+  exact quote), so it outlives a document. It is `pending` or `approved`, and only approved questions run. A question that
+  expects an answer cannot be approved without a good one.
+- Questions come from four places: written by a person, generated from documents, made from a visitor conversation, or
+  suggested by an agent through MCP. A person approves every one.
+- **Generating** writes 1 to 50 questions, spread evenly over the chosen documents of the Draft. A question is kept only when each
+  quote is word for word in its passage and nobody asked it before, so a job can write fewer than requested. Each
+  document's questions are saved with the job's progress, and a retry continues with the next document.
+- **Draft from documents** drafts a good answer with its sources for a person to check, or says that the documents do not answer the
+  question. It saves nothing.
+- A **run** tests the Draft or one version. It freezes the questions, the settings and the target (`draft` or `v<N>`,
+  never `latest`), and asks each question through the same agent as chat with the knowledge only. A run against a version never
+  takes the draft lock.
+- One model judges each answer against the good answer, and the bad one if there is one. It gives a reason, then `passed` or `failed`.
+  Other wording and extra true facts pass. A missing or different fact fails. When the judge fails, the result is
+  `not_graded` and says nothing about the assistant.
+- A failed answer to a question that expects one gets a **likely cause**. AskBase searches the tested knowledge with the good answer, one
+  model call reads which passages state it and which say something else, and code decides:
+
+  | Cause | Means |
+  | --- | --- |
+  | `answer` | The assistant had the information, or did not search, and answered wrong |
+  | `search` | The information exists but was not found |
+  | `conflict` | The documents disagree |
+  | `wrong` | The documents say something else |
+  | `missing` | The documents do not say it |
+
+  The report shows the passages behind the cause. A failed answer stays failed when no cause can be found.
+- A report is compared with an earlier finished run, the previous one by default. A question **broke** when it passed before and
+  fails now, and is **fixed** the other way round. Only questions that are identical and graded in both runs count. The report says
+  when the two runs were judged by different models.
+- One provider and model, chosen under **Configuration**, writes questions, drafts answers and judges.
 - There is one evaluation engine. Nothing else grades answers.
 - Visitor messages carry their version number so history can be filtered by version.
 
@@ -953,14 +961,13 @@ Indexing, embeddings, question generation, grading and visitor ratings are not t
   `HISTORY_RETENTION_DAYS`). Older rows are deleted when the next answer is stored, when the
   history is listed and when the period is shortened.
 - The owner lists history at `/api/v1/orgs/{org_id}/visitors` (filters: status, feedback,
-  version; newest first) and promotes an exchange with `POST .../{id}/promote`. Promoting needs
-  a document, the question text and a reference answer typed by a person, and creates a
-  `pending` evaluation question in that document's newest question set; nothing is approved
-  automatically and the visitor's answer is never copied in as the reference. An exchange is
-  promoted once, until its evaluation question is deleted.
-- In the transcript, **Use as a test** opens a drawer on each completed exchange.
-  Require explicit document and expectation choices, including the option that the documents
-  do not answer the question. A cited file is a hint only.
+  version; newest first) and turns an exchange into a test question
+  with `POST .../{id}/promote`. A person says whether the answer was good. A good answer is copied by the server, without its
+  citation numbers, and is never sent by the browser. A bad answer is kept as the bad one, beside the right answer or without it
+  until someone writes one. The question is `pending`: nothing is approved automatically. An exchange is used once, until its
+  question is deleted.
+- In the transcript, **Use as a test** opens a drawer on each completed exchange. It shows the answer and says when the
+  message was a follow-up or the answer used other tools, because a test asks one question and reads the documents only.
 - Explain that answer status records a response outcome and does not grade correctness.
   Keep copy and feedback actions visible without hover. Describe sources and passages,
   and explain that similarity measures the match to the search and cannot verify the answer.
@@ -1010,7 +1017,7 @@ history retention to every exchange.
   encrypted per organization, provider and slot in PostgreSQL using the installation key in the data directory.
   Embeddings can share the primary key for their provider or use a separate key. Owners and admins
   can test a key without sending content. Saves reject stale timestamps and incompatible assistant overrides.
-  Generator and judge selections use their own provider and model. They remain fixed when chat changes.
+  The evaluation model has its own provider and model. It stays the same when chat changes.
   The embedding profile records the adapter revision, dimensions, normalization and encoding modes.
   Queries require a matching profile. Failed rebuilds keep the prior settings available for recovery.
   The API and worker use those credentials for chat, embeddings and evaluations. Versions keep their
@@ -1056,7 +1063,7 @@ history retention to every exchange.
   users see recovery advice for failed operations. Public assistant errors omit provider
   and organization settings. Validation errors identify the field without copying its value.
 - Job failures, evaluation errors and terminal chat events use safe descriptions.
-  New judge errors identify the recovery category without exposing exception names.
+  A judge error identifies the recovery category without exposing exception names.
   A timeout after dispatch can still incur a charge. The UI must not repeat a request
   automatically to recover its result. A malformed reply cannot confirm a save.
 - Jobs polls while work is queued or running. It refreshes after submissions, on
@@ -1068,7 +1075,7 @@ history retention to every exchange.
 - Two organizations can ingest and chat with no cross-visibility.
 - A publish, a channel pin and a retention cleanup work on a real Qdrant instance.
 - A draft-versus-latest evaluation comparison works.
-- A visitor question can be promoted into an evaluation set.
+- A visitor question can become a test question, and a later run shows whether its answer was fixed.
 - Several users can belong to several organizations, and an outsider cannot reach any
   organization's data.
 - The old assistant and answer check code is gone.
@@ -1079,4 +1086,4 @@ The API and worker share one service factory. A single Celery worker owns recove
 
 Version readers share a short version lock that deleting a version holds exclusively. Draft readers can share an evaluation snapshot and fail promptly during a rebuild. Browser turns have a bounded pool. Workspace messages serialize by organization and conversation across processes sharing the data directory.
 
-Ranked retrieval metrics use the first indexed query’s original ranks before the evidence budget is applied. Report totals and retries include every case across all datasets. Compare judge providers and ranking methods, and show changes in answer provider, prompt and budgets. A frozen version can be evaluated after its draft document is removed. New retries must match the recorded evaluation conditions.
+A result and the job’s progress are saved together, so a retry asks only the questions that have no result. It must match the recorded conditions: prompts, settings, budgets and, for the Draft, a hash of its passages. An outage of the provider stops a run; any other error is about one question. A frozen version can be evaluated after its draft document is removed.

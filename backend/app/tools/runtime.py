@@ -81,7 +81,6 @@ class Turn:
     target: Target
     pipeline: PipelineSettings
     version: int | None
-    document_id: str | None
     retrieval: RetrievalService
     events: Events | None = None
     evaluation: bool = False
@@ -107,6 +106,8 @@ class Turn:
     can_confirm: bool = False
     confirmation: PendingDelete | None = None
     evidence_limit: int = MAX_EVIDENCE_BYTES
+    # Whether the indexed knowledge was searched, with or without a result. An evaluation report uses it.
+    searched: bool = False
     # A request that changes data left this turn, so the turn may not end as a plain failure or "no answer".
     write_sent: bool = False
     writes_unknown: int = 0  # sent, and not answered with success
@@ -139,7 +140,7 @@ class Turn:
                 passage = hit.model_copy(update={"id": self.ids.setdefault(key, len(self.ids) + 1)})
 
             def encode(text, passage=passage):
-                item = {"id": passage.id, "source": passage.source_title or passage.filename, "text": text}
+                item = {"id": passage.id, "source": passage.title, "text": text}
                 if passage.kind == "web":
                     item["url"] = passage.source_url
                 return json.dumps(item, ensure_ascii=False)

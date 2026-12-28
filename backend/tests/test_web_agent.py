@@ -102,7 +102,7 @@ class WebAgentTests(AppTestCase):
         self.client.post(other + "/chat", json={"question": "Hi"})
         assert len(self.provider.requests[-1][1]["tools"]) == 1
         agent = self.services.agent
-        settings = agent.versions.pipeline(self.org_id, Target.draft()).model_dump()
+        settings = agent.versions.pipeline(self.org_id, Target.draft())
         agent.evaluate(self.org_id, Target.draft(), "Hi", settings)
         assert len(self.provider.requests[-1][1]["tools"]) == 1
         self.news.assert_not_called()

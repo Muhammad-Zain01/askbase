@@ -1,5 +1,4 @@
 from unittest.mock import patch
-from types import SimpleNamespace
 
 import pytest
 
@@ -9,9 +8,8 @@ from sqlalchemy import select
 
 from app.models.usage import UsageAttempt
 from app.core.target import Target
-from test_evaluations import EvaluationHarness
+from evaluation_fixture import EvaluationHarness
 from support import AppTestCase, chat_result
-from tests.usage_fixture import generation_workload, structured_reply
 from tests.version_names import named
 
 
@@ -43,35 +41,6 @@ class RoleRoutingTests(AppTestCase):
         assert self.save(api_key=None).status_code == 422
         assert self.save(embedding_slot="primary", embedding_api_key="invalid").status_code == 422
 
-    def test_generation_uses_independent_embedding_and_judge(self):
-        self.provider.structured = structured_reply
-        self.addCleanup(delattr, self.provider, "structured")
-        path = self.base + "/evaluations/settings"
-        original = self.client.get(path).json()
-        assert self.save(provider="openai", chat_model="openai/chat", api_key="direct").status_code == 200
-        assert self.client.get(path).json() == original
-        assert self.save(embedding_slot="embedding", embedding_api_key="vectors").status_code == 200
-        config = dict(original, judge_provider="openai", judge_model="openai/judge",
-                      metrics=["context_precision"], retries=0)
-        assert self.client.patch(path, json=config).status_code == 200
-        service = self.services.evaluations
-        pipeline = service.versions.pipeline(self.org_id, Target.draft())
-        config.update(pipeline.embedding_settings())
-        passage = {"text": "Returns are accepted within 30 days.", "chunk": 1, "page": None}
-        with patch("app.services.ragas_service.question_generator", generation_workload):
-            cases = service.adapter.generate(self.org_id, [passage], config, {})
-        service.adapter.score(self.org_id, cases[0], {"answer": "30 days.", "retrieved_contexts": [passage], "kind": "answer"}, config)
-        with service.repository.read() as db:
-            rows = db.execute(select(UsageAttempt.operation, UsageAttempt.provider).where(
-                UsageAttempt.org_id == self.org_id).order_by(UsageAttempt.started_at)).all()
-        assert len(rows) == len(self.provider.credentials) == 5
-        for (operation, provider), credential in zip(rows, self.provider.credentials, strict=True):
-            if operation == "judge":
-                assert provider == "openai" and credential == "Bearer direct"
-            else:
-                assert provider == "openrouter"
-                assert credential == ("Bearer vectors" if operation == "embed_generation" else "Bearer test-only")
-
     def test_version_refuses_equal_dimension_profile_changes_before_any_send(self):
         self.upload()
         assert self.client.post(self.base + "/versions", json=named()).status_code == 201
@@ -83,40 +52,35 @@ class RoleRoutingTests(AppTestCase):
                         {"normalization": "l2"}, {"document_mode": "different"}):
             profile = original.embedding_profile.model_copy(update=changes)
             pipeline = original.model_copy(update={"embedding_profile": profile})
-            turn = SimpleNamespace(org_id=self.org_id, target=target, pipeline=pipeline, version=1)
             with pytest.raises(ServiceError, match="embedding profile"):
-                retrieval.search(turn, "How long?")
+                retrieval.search(self.org_id, target, pipeline, "How long?", 5)
         assert self.provider.requests == []
 
 
 class FrozenRoleTests(EvaluationHarness):
-    def test_old_version_after_draft_change_and_deletion_uses_current_judge(self):
-        self.provider.structured = structured_reply
-        self.addCleanup(delattr, self.provider, "structured")
-        dataset = self.generate()["dataset_id"]
-        self.approve(dataset)
+    def test_an_old_version_is_answered_with_its_own_models_and_graded_with_the_chosen_one(self):
+        self.add()
         assert self.client.post(self.base + "/versions", json=named()).status_code == 201
+        path = self.base + "/evaluations/settings"
+        original = self.client.get(path).json()
         changed = self.client.patch(self.base + "/settings", json={
             "provider": "openai", "api_key": "direct", "chat_model": "openai/new",
             "embedding_provider": "openai", "embedding_slot": "primary"})
         assert changed.status_code == 200
+        assert self.client.get(path).json() == original
         jobs = self.services.ingestion_jobs
         rebuild, = jobs.repository.queued_ids(self.org_id)
         jobs.execute(self.org_id, rebuild)
         assert self.client.post(self.base + "/versions", json=named()).status_code == 201
-        path = self.base + "/evaluations/settings"
-        config = dict(self.client.get(path).json(), judge_provider="openai", judge_model="openai/judge",
-                      metrics=["context_precision"], retries=0)
-        assert self.client.patch(path, json=config).status_code == 200
-        assert self.client.delete(self.base + "/documents/" + self.doc["id"]).status_code == 204
-        url = self.base + "/evaluations/runs"
-        run = self.client.post(url, json={"dataset_id": dataset, "target": "v1"}).json()
+        judge = {"provider": "openai", "model": "openai/judge"}
+        assert self.client.patch(path, json=judge).status_code == 200
+        document, = self.client.get(self.base + "/documents").json()
+        assert self.client.delete(self.base + "/documents/" + document["id"]).status_code == 204
         self.provider.credentials.clear()
-        self.service.process(self.claim())
-        report = self.client.get(url + "/" + run["run_id"]).json()
-        assert report["status"] == "completed"
-        assert report["config"]["judge_provider"] == "openai"
-        assert report["config"]["rag"]["embedding_profile"]["provider"] == "openrouter"
+        report = self.evaluate("v1")
+        assert (report["status"], report["judge"]) == ("completed", judge)
+        settings = self.repo.saved_run(self.org_id, report["id"])["config"]["settings"]
+        assert settings["embedding_profile"]["provider"] == "openrouter"
         assert self.provider.credentials == ["Bearer test-only"] * 3 + ["Bearer direct"]
         with self.repo.read() as db:
             assert db.execute(select(UsageAttempt.operation, UsageAttempt.provider).where(

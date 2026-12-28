@@ -28,15 +28,15 @@ CHANGES = {
     "add_website": {"url": "https://docs.example.org/help"},
     "add_document": {"name": "delivery", "text": f"Delivery takes two days. {SECRET}"},
     "update_instructions": {"instructions": f"Answer in one sentence. {SECRET}"},
-    "suggest_test_question": {"document_id": "{document}", "question": f"How long? {SECRET}", "expected_answer": f"30 days. {SECRET}"},
-    "run_evaluation": {"document_id": "{document}"},
+    "suggest_test_question": {"question": f"How long? {SECRET}", "good_answer": f"30 days. {SECRET}"},
+    "run_evaluation": {},
     "publish_draft": {"name": "By an agent", "note": SECRET, "channel_ids": "{following}"},
     "update_channel": {"channel_id": "{web}", "instructions": f"Be brief. {SECRET}"},
     "remove_source": {"source_id": "{document}", "name": "policy.md"},
 }
 TARGETS = {
     "add_website": "https://docs.example.org/help", "add_document": "delivery.md", "update_instructions": "Draft",
-    "suggest_test_question": "policy.md", "run_evaluation": "policy.md on draft", "publish_draft": "v2: By an agent",
+    "suggest_test_question": "A test question", "run_evaluation": "draft", "publish_draft": "v2: By an agent",
     "update_channel": "Web chat: instructions", "remove_source": "policy.md",
 }
 
@@ -53,10 +53,9 @@ class ChangeCase(ToolVersionCase, AgentCase):
         org_id = org_id or self.org_id
         self.go_live(org_id)
         document = self.client.get(f"{self.base_of(org_id)}/documents").json()[0]["id"]
-        saved = self.client.post(f"{self.base_of(org_id)}/evaluations/cases", json={
-            "document_id": document, "question": "How long?", "reference_answer": "30 days.", "review_status": "approved",
-            "evidence": [{"text": "Returns are accepted within 30 days.", "page": None, "chunk": 1}]})
-        self.assertIn(saved.status_code, (200, 201), saved.text)
+        saved = self.client.post(f"{self.base_of(org_id)}/evaluations/questions", json={
+            "question": "How long?", "good_answer": "30 days.", "status": "approved"})
+        self.assertEqual(saved.status_code, 201, saved.text)
         return {"document": document, "following": self.following(org_id), "web": self.channel_id("web", org_id)}
 
     def following(self, org_id=None):
@@ -79,7 +78,7 @@ class ChangeCase(ToolVersionCase, AgentCase):
         """Everything a change tool could touch in one organization."""
         with self.database() as db:
             return {table: db.execute(f"select * from {table} where org_id = %s order by 1, 2", (org_id,)).fetchall()
-                    for table in ("documents", "website_sources", "assistants", "evaluation_cases", "evaluation_runs", "versions",
+                    for table in ("documents", "website_sources", "assistants", "evaluation_questions", "evaluation_runs", "versions",
                                   "channels", "key_actions")}
 
 
@@ -127,8 +126,6 @@ class PermissionTests(ChangeCase):
         key = self.agent_key(permissions=list(PERMISSIONS))
         before = self.state(other)
         for name, arguments in (
-            ("suggest_test_question", self.filled("suggest_test_question", foreign)),
-            ("run_evaluation", self.filled("run_evaluation", foreign)),
             ("publish_draft", self.filled("publish_draft", foreign)),
             ("update_channel", self.filled("update_channel", foreign)),
             ("update_channel", {"channel_id": foreign["web"], "enabled": False}),
@@ -137,7 +134,7 @@ class PermissionTests(ChangeCase):
         ):
             with self.subTest(name, arguments=arguments):
                 self.refused(key["key"], name, **arguments)
-        for name in ("add_website", "add_document", "update_instructions"):
+        for name in ("add_website", "add_document", "update_instructions", "suggest_test_question", "run_evaluation"):
             self.read(key["key"], name, **self.filled(name, own))
         self.assertEqual(self.state(other), before)
         self.assertEqual({status for tool, _, status in self.record(key) if tool in ("remove_source", "update_channel")}, {"failed"})
@@ -357,27 +354,28 @@ class EvaluationTests(ChangeCase):
     def test_a_suggested_question_waits_for_a_person(self):
         place, key = self.prepare(), self.agent_key(permissions=["evaluations.run"])["key"]
         body = self.filled("suggest_test_question", place)
-        self.assertIn("review_status", self.refused(key, "suggest_test_question", review_status="approved", **body))
-        self.assertEqual(self.read(key, "suggest_test_question", **body)["review_status"], "pending")
-        self.assertEqual(self.read(key, "suggest_test_question", unanswerable=True, **body)["review_status"], "pending")
+        self.assertIn("status", self.refused(key, "suggest_test_question", status="approved", **body))
+        self.assertEqual(self.read(key, "suggest_test_question", **body)["status"], "pending")
+        self.assertEqual(self.read(key, "suggest_test_question", question="Anything?", not_covered=True)["status"], "pending")
         with self.database() as db:
-            self.assertEqual(db.execute("select review_status, count(*) from evaluation_cases group by 1 order by 1").fetchall(),
-                             [("approved", 1), ("pending", 2)])
+            self.assertEqual(db.execute("select origin, status, expects, count(*) from evaluation_questions group by 1, 2, 3 order by 1, 3").fetchall(),
+                             [("agent", "pending", "answer", 1), ("agent", "pending", "not_covered", 1), ("written", "approved", "answer", 1)])
 
     def test_a_key_starts_ten_evaluations_a_day(self):
-        place, key, other = self.prepare(), self.agent_key(permissions=["evaluations.run"]), self.agent_key(permissions=["evaluations.run"])
-        self.refused(key["key"], "run_evaluation", document_id="nothing")  # What failed is not counted.
+        self.prepare()
+        key, other = self.agent_key(permissions=["evaluations.run"]), self.agent_key(permissions=["evaluations.run"])
+        self.refused(key["key"], "run_evaluation", target="v9")  # What failed is not counted.
         for target in ("draft", "latest", "v1") * 3 + ("draft",):
-            self.read(key["key"], "run_evaluation", document_id=place["document"], target=target)
+            self.read(key["key"], "run_evaluation", target=target)
         self.assertEqual(self.jobs.call_count, EVALUATIONS_A_DAY)
         asked = len(self.provider.requests)
-        self.assertEqual(self.refused(key["key"], "run_evaluation", document_id=place["document"]),
+        self.assertEqual(self.refused(key["key"], "run_evaluation"),
                          "This key may do this 10 times a day. Try again tomorrow.")
         self.assertEqual((self.jobs.call_count, len(self.provider.requests)), (EVALUATIONS_A_DAY, asked))
-        self.read(other["key"], "run_evaluation", document_id=place["document"])
+        self.read(other["key"], "run_evaluation")
         with self.database() as db:
             db.execute("update key_actions set created_at = %s", ((datetime.now(timezone.utc) - timedelta(days=1, minutes=1)).isoformat(),))
-        self.read(key["key"], "run_evaluation", document_id=place["document"])
+        self.read(key["key"], "run_evaluation")
 
 
 def serve(config, provider, port, copying):

@@ -1,10 +1,8 @@
-import {Link} from 'react-router';
 import type {DocumentRecord} from '@/lib/api';
 import {formatBytes, formatDateTime, pluralize} from '@/lib/format';
 import {Alert} from '@/ui/alert';
 import {Badge} from '@/ui/badge';
 import {Button} from '@/ui/button';
-import {buttonVariants} from '@/ui/button-variants';
 import {DescriptionList} from '@/ui/description-list';
 import {Sheet, SheetContent} from '@/ui/sheet';
 import {Skeleton} from '@/ui/skeleton';
@@ -56,14 +54,6 @@ export function DocumentSheet({document, onClose}: {document: DocumentRecord | n
         <SheetContent
           title={document.filename}
           description={`${formatBytes(document.sizeBytes)} · added ${formatDateTime(document.createdAt)}`}
-          footer={
-            <>
-              <Button variant="outline" onClick={onClose}>Close</Button>
-              <Link className={buttonVariants()} to={`/evaluations/questions?document=${document.id}`} onClick={onClose}>
-                Evaluate this document
-              </Link>
-            </>
-          }
         >
           <div className="space-y-5">
             {document.status === 'failed' && document.lastError ? (

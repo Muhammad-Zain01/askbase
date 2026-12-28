@@ -86,7 +86,7 @@ class VisitorRepository(OrgRepository):
                 raise ServiceError(400, "The previous response is unavailable.")
             item = VisitorExchange(id=exchange_id, org_id=org_id, conversation_id=conversation_id,
                                    previous_exchange_id=parent_id, version=version, question=question, answer="",
-                                   status="pending", sources=[], steps=[], feedback=None, promoted_case_id=None,
+                                   status="pending", sources=[], steps=[], feedback=None, evaluation_question_id=None,
                                    channel_kind=channel_kind, channel_id=channel_id, sender=sender, key_id=key_id,
                                    thread_key=thread,
                                    created_at=utc_now())

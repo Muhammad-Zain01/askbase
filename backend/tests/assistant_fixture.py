@@ -82,8 +82,7 @@ def check_assistant(engine: Engine, case: str, requests: list) -> None:
             rows = db.execute(text("select role from messages where org_id = :org"), {"org": org})
             assert sorted(rows.scalars()) == ["assistant", "user"]
         if case == "E3-D":
-            result = db.execute(text("select data from evaluation_results where org_id = :org"), {"org": org}).scalar_one()
-            assert result["metrics"]["expected_behavior"]["value"] == 1
+            assert db.execute(text("select verdict from evaluation_results where org_id = :org"), {"org": org}).scalar_one() == "passed"
             assert db.execute(text("select count(*) from visitor_exchanges where org_id = :org"), {"org": org}).scalar_one() == 3
         if case == "E3-C":
             web = db.execute(text("""

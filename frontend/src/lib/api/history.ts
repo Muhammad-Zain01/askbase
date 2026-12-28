@@ -1,4 +1,5 @@
 import {z} from 'zod';
+import type {QuestionInput} from './evaluations';
 import {json, orgBase, request} from './http';
 
 const SourceSchema = z.object({
@@ -47,7 +48,9 @@ const ExchangeSchema = z
     sources: z.array(SourceSchema),
     steps: z.array(StepSchema),
     feedback: z.enum(['up', 'down']).nullable(),
-    promoted_case_id: z.string().nullable(),
+    evaluation_question_id: z.string().nullable(),
+    used_other_tools: z.boolean(),
+    follow_up: z.boolean(),
     delivery_failed: z.boolean().optional(),
     delivery_reason: z.string().nullish(),
     created_at: z.string(),
@@ -71,7 +74,11 @@ const ExchangeSchema = z
     steps: row.steps,
     feedback: row.feedback,
     /** The evaluation question made from this one, while it exists. */
-    promotedCaseId: row.promoted_case_id,
+    evaluationQuestionId: row.evaluation_question_id,
+    /** More than the documents was behind the answer. A test reads the documents only. */
+    usedOtherTools: row.used_other_tools,
+    /** It continued an earlier question. A test asks one question by itself. */
+    followUp: row.follow_up,
     /** The reply may not have reached the person. `deliveryReason` says why, to owners and admins only. */
     deliveryFailed: row.delivery_failed ?? false,
     deliveryReason: row.delivery_reason ?? null,
@@ -91,13 +98,10 @@ export interface ExchangeFilters {
   offset?: number;
 }
 
-/** What a person writes to turn a visitor question into a draft evaluation question. */
-export interface Promotion {
-  documentId: string;
-  question: string;
-  referenceAnswer: string;
-  kind: 'answer' | 'unanswerable';
-}
+/** A visitor question as a pending evaluation question. The server copies the answer itself. A bad one can come with the right one. */
+export type Promotion =
+  | {question: string; was_good: true}
+  | ({was_good: false} & Pick<QuestionInput, 'question' | 'expects' | 'good_answer' | 'sources'>);
 
 const base = (orgId: string) => `${orgBase(orgId)}/visitors`;
 
@@ -167,6 +171,6 @@ export const getStepResponse = (orgId: string, exchangeId: string, step: number,
 export const promoteExchange = (orgId: string, id: string, promotion: Promotion) =>
   request(
     `${base(orgId)}/${encodeURIComponent(id)}/promote`,
-    json('POST', {document_id: promotion.documentId, question: promotion.question, reference_answer: promotion.referenceAnswer, kind: promotion.kind}),
+    json('POST', promotion),
     ExchangeSchema,
   );

@@ -40,7 +40,7 @@ class RecordingTests(HistoryCase):
                          (answer["id"], "How long?", "30 days. [1]", 1, "answered"))
         self.assertEqual([(s["filename"], s["page"], s["chunk"]) for s in item["sources"]], [("policy.md", None, 1)])
         self.assertNotIn("text", item["sources"][0])
-        self.assertEqual((item["feedback"], item["unanswered"], item["promoted_case_id"]), (None, False, None))
+        self.assertEqual((item["feedback"], item["unanswered"], item["evaluation_question_id"]), (None, False, None))
 
     def test_question_is_live_while_the_answer_is_pending(self):
         self.go_live()
@@ -333,12 +333,11 @@ class FeedbackTests(HistoryCase):
 
 class PromotionTests(HistoryCase):
     def promote(self, exchange_id, **changes):
-        body = {"document_id": self.doc_id(), "question": "How long do returns take?",
-                "reference_answer": "Returns are accepted within 30 days.", **changes}
+        body = {"question": "How long do returns take?", "was_good": True, **changes}
         return self.client.post(f"{self.history_url}/{exchange_id}/promote", json=body)
 
-    def doc_id(self):
-        return self.client.get(f"{self.base}/documents").json()[0]["id"]
+    def questions(self):
+        return self.client.get(f"{self.base}/evaluations/questions").json()["items"]
 
     def test_racing_promotions_insert_only_one_case(self):
         from concurrent.futures import ThreadPoolExecutor
@@ -353,47 +352,85 @@ class PromotionTests(HistoryCase):
         with ThreadPoolExecutor(2) as pool:
             futures = [pool.submit(attempt) for _ in range(2)]
         self.assertEqual(sorted(f.result() for f in futures), [200, 409])
-        cases = self.client.get(f"{self.base}/evaluations/cases", params={"review_status": "pending"}).json()
-        self.assertEqual([c["id"] for c in cases["items"]], [self.history()["items"][0]["promoted_case_id"]])
+        self.assertEqual([q["id"] for q in self.questions()], [self.history()["items"][0]["evaluation_question_id"]])
 
-    def test_a_person_turns_a_visitor_question_into_a_draft_evaluation_question(self):
+    def test_a_person_turns_a_visitor_question_into_a_pending_evaluation_question(self):
         self.go_live()
         exchange = self.ask("How long?")["id"]
         response = self.promote(exchange)
         self.assertEqual(response.status_code, 200, response.text)
-        case_id = response.json()["promoted_case_id"]
-        cases = self.client.get(f"{self.base}/evaluations/cases", params={"review_status": "pending"}).json()
-        case = next(c for c in cases["items"] if c["id"] == case_id)
-        self.assertEqual((case["question"], case["reference_answer"], case["review_status"], case["kind"]),
-                         ("How long do returns take?", "Returns are accepted within 30 days.", "pending", "answer"))
-        self.assertEqual(self.history()["items"][0]["promoted_case_id"], case_id)
+        saved, = self.questions()
+        self.assertEqual({name: saved[name] for name in ("question", "good_answer", "bad_answer", "status", "expects", "origin")}, {
+            "question": "How long do returns take?", "good_answer": "30 days.", "bad_answer": None, "status": "pending",
+            "expects": "answer", "origin": "conversation"})
+        self.assertEqual(response.json()["evaluation_question_id"], saved["id"])
 
     def test_a_question_is_promoted_once_until_its_evaluation_question_is_deleted(self):
         self.go_live()
         exchange = self.ask()["id"]
-        case_id = self.promote(exchange).json()["promoted_case_id"]
+        saved = self.promote(exchange).json()["evaluation_question_id"]
         self.assertEqual(self.promote(exchange).status_code, 409)
-        self.assertEqual(self.client.delete(f"{self.base}/evaluations/cases/{case_id}").status_code, 204)
-        self.assertIsNone(self.history()["items"][0]["promoted_case_id"])
+        self.assertEqual(self.client.delete(f"{self.base}/evaluations/questions/{saved}").status_code, 204)
+        self.assertIsNone(self.history()["items"][0]["evaluation_question_id"])
         self.assertEqual(self.promote(exchange).status_code, 200)
 
-    def test_an_unanswered_question_can_become_an_unanswerable_test(self):
+    def test_a_question_the_knowledge_does_not_cover_needs_no_answer(self):
         self.go_live()
         exchange = self.ask("Anything?")["id"]
-        response = self.promote(exchange, question="Anything?", reference_answer="The documents do not say.", kind="unanswerable")
+        response = self.promote(exchange, question="Anything?")
         self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual([(q["expects"], q["good_answer"]) for q in self.questions()], [("not_covered", None)])
 
-    def test_the_reference_answer_is_written_by_a_person_and_the_document_must_exist(self):
+    def test_a_bad_answer_is_kept_beside_the_corrected_one(self):
+        self.go_live()
+        source = {"filename": "policy.md", "page": None, "quote": "within 30 days"}
+        self.promote(self.ask()["id"], was_good=False, good_answer="Within 30 days of delivery.", sources=[source])
+        self.promote(self.ask("Anything?")["id"], was_good=False, expects="not_covered")
+        corrected, unknown = sorted(self.questions(), key=lambda item: item["expects"])
+        self.assertEqual((corrected["good_answer"], corrected["bad_answer"], corrected["sources"]),
+                         ("Within 30 days of delivery.", "30 days.", [source]))
+        self.assertEqual((unknown["good_answer"], unknown["bad_answer"]), (None, "No evidence."))
+
+    def test_a_bad_answer_can_wait_for_a_good_one_and_does_not_run(self):
+        self.go_live()
+        self.promote(self.ask()["id"], was_good=False)
+        saved, = self.questions()
+        self.assertEqual((saved["good_answer"], saved["bad_answer"], saved["status"]), (None, "30 days.", "pending"))
+        url = f"{self.base}/evaluations"
+        approved = {"question": saved["question"], "status": "approved"}
+        self.assertEqual(self.client.patch(f"{url}/questions/{saved['id']}", json=approved).status_code, 422)
+        self.assertEqual(self.client.post(f"{url}/runs", json={}).status_code, 422)
+        edited = self.client.patch(f"{url}/questions/{saved['id']}", json={**approved, "good_answer": "Within 30 days."})
+        self.assertEqual((edited.status_code, edited.json()["bad_answer"]), (200, "30 days."))
+
+    def test_an_answer_too_long_to_test_is_refused(self):
         self.go_live()
         exchange = self.ask()["id"]
-        for changes in ({"reference_answer": "  "}, {"reference_answer": ""}, {"question": " "}, {"kind": "greeting"},
-                        {"question": "x" * 1001}):
+        with self.database() as db:
+            db.execute("update visitor_exchanges set answer = %s where id = %s", ("x" * 8001, exchange))
+        self.assertEqual(self.promote(exchange).status_code, 422)
+        self.assertEqual(self.questions(), [])
+
+    def test_what_an_evaluation_will_miss_is_said_even_when_activity_is_hidden(self):
+        self.go_live()
+        first = self.ask()
+        followed = self.ask(previous_exchange_id=first["id"])
+        with self.database() as db:
+            db.execute("update visitor_exchanges set steps = %s where id = %s",
+                       ('[{"name": "find_people", "status": "complete"}]', first["id"]))
+        self.client.patch(f"{self.base}/tools/activity", json={"workspace_activity": False})
+        notes = {item["id"]: (item["used_other_tools"], item["follow_up"]) for item in self.history()["items"]}
+        self.assertEqual(notes, {first["id"]: (True, False), followed["id"]: (False, True)})
+
+    def test_blank_long_and_unknown_values_are_refused(self):
+        self.go_live()
+        exchange = self.ask()["id"]
+        for changes in ({"was_good": False, "good_answer": " "}, {"question": " "}, {"was_good": False, "expects": "greeting"},
+                        {"question": "x" * 1001}, {"status": "approved"}, {"was_good": None}, {"good_answer": "Mine."},
+                        {"expects": "not_covered"}, {"was_good": False, "bad_answer": "Mine."}):
             with self.subTest(changes=changes):
                 self.assertEqual(self.promote(exchange, **changes).status_code, 422)
-        self.assertEqual(self.client.post(f"{self.history_url}/{exchange}/promote",
-                                          json={"question": "Q", "reference_answer": "A"}).status_code, 422)
-        self.assertEqual(self.promote(exchange, document_id="missing").status_code, 404)
-        self.assertEqual(self.history()["items"][0]["promoted_case_id"], None)
+        self.assertEqual(self.questions(), [])
 
 
 class HistoryIsolationTests(HistoryCase):
@@ -404,18 +441,8 @@ class HistoryIsolationTests(HistoryCase):
         self.assertEqual(self.history(other)["total"], 0)
         self.assertEqual(self.client.get(f"{self.base_of(other)}/visitors/{exchange}").status_code, 404)
         self.assertEqual(self.client.post(f"{self.base_of(other)}/visitors/{exchange}/promote", json={
-            "document_id": "x", "question": "Q", "reference_answer": "A"}).status_code, 404)
+            "question": "Q", "was_good": True}).status_code, 404)
         self.assertEqual(self.history()["total"], 1)
-
-    def test_an_exchange_cannot_be_turned_into_another_organizations_question(self):
-        other = self.create_org("Globex")
-        self.go_live()
-        self.upload("globex.md", b"Globex sells anvils.", org_id=other)
-        exchange = self.ask()["id"]
-        theirs = self.client.get(f"{self.base_of(other)}/documents").json()[0]["id"]
-        response = self.client.post(f"{self.history_url}/{exchange}/promote", json={
-            "document_id": theirs, "question": "Q?", "reference_answer": "A."})
-        self.assertEqual(response.status_code, 404)
 
     def test_every_history_route_needs_a_known_organization(self):
         for method, path in (("get", ""), ("get", "/x"), ("post", "/x/promote")):

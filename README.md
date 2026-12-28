@@ -56,9 +56,9 @@ Draft chat follows those switches. A published version uses only the web and API
 
 ### 🧪 Built-in evaluations
 
-- Generate test questions from your sources, or write your own, and approve the ones you trust.
-- Score answers with Ragas, and measure retrieval against passages you label.
-- Compare your draft with a published version before visitors see a change.
+- Generate test questions from your documents, take them from real conversations, or write your own.
+- See which answers passed, why the others failed and where to fix them.
+- Run the same questions again and see what broke and what was fixed, before visitors see a change.
 
 ### 🚢 And everything around it
 
@@ -175,7 +175,7 @@ limits and revocation.
 | --- | --- |
 | 🖥️ Frontend | React, TypeScript, Vite, Tailwind CSS |
 | ⚡ Backend | FastAPI, SQLAlchemy, Alembic, PostgreSQL |
-| 🧠 AI | LangChain, LangGraph, Ragas |
+| 🧠 AI | LangChain, LangGraph |
 | 🗄️ Data and jobs | Qdrant, Redis, Celery |
 | 📦 Deployment | Docker Compose |
 

@@ -85,7 +85,7 @@ async function enableDraftTools(page, org) {
 }
 
 exports.scopes = async function scopes({page, org, origin, upload, visible, press, checkLayout, observe, failures, requests}) {
-  const {document_id} = await upload(page);
+  await upload(page);
   await visible(page, 'Ready');
   assert.equal((await page.request.post(org + '/versions', {data: {name: 'Version 1'}})).status(), 201);
   for (const kind of ['web', 'api']) assert.equal((await page.request.patch(await channelUrl(page.request, org, kind), {data: {enabled: true}})).status(), 200);
@@ -125,11 +125,9 @@ exports.scopes = async function scopes({page, org, origin, upload, visible, pres
   });
   assert.equal(response.status(), 200);
   assert.equal((await response.json()).answer, answer);
-  const candidate = await page.request.post(org + '/evaluations/cases', {data: {
-    document_id, question, reference_answer: 'Decline without evidence.', kind: 'unanswerable', review_status: 'approved',
-  }});
-  assert.ok(candidate.ok());
-  const job = await page.request.post(org + '/evaluations/runs', {data: {document_id, scope: 'document'}});
+  const added = await page.request.post(org + '/evaluations/questions', {data: {question, expects: 'not_covered', status: 'approved'}});
+  assert.equal(added.status(), 201);
+  const job = await page.request.post(org + '/evaluations/runs', {data: {}});
   assert.equal(job.status(), 202);
   await page.goto(origin + '/jobs');
   await page.getByRole('table', {name: 'Background jobs'}).getByText('Completed', {exact: true}).nth(1).waitFor();

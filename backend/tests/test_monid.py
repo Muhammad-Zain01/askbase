@@ -628,7 +628,7 @@ class AudienceTests(MonidCase):
     def group(self, **fields):
         from app.core.target import Target
         from app.tools.runtime import Turn
-        turn = Turn(self.org_id, Target.draft(), None, None, None, None, **fields)
+        turn = Turn(self.org_id, Target.draft(), None, None, None, **fields)
         return agent.monid_group(turn, self.services.tools, QUESTION, self.services.tools.draft_policy(self.org_id))
 
     def test_another_organization_never_uses_this_key(self):

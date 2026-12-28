@@ -155,4 +155,4 @@ def check_offers(case: str, requests: list) -> None:
         mixed, *protected = offered
         assert {"day_count", "retrieve_knowledge", "search_web"} <= mixed
         assert len(mixed) == 5 and sum(name.startswith("api_") for name in mixed) == 2
-        assert protected == [{"retrieve_knowledge"}] * 12, protected
+        assert protected == [{"retrieve_knowledge"}] * 12 + [set()], protected  # The judge has no tools.

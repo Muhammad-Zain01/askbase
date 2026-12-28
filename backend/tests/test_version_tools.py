@@ -131,7 +131,7 @@ class FrozenWriteTests(ToolVersionCase):
         from app.core.target import Target
         agent = self.services.agent
         target = Target.of_version(1)
-        agent.evaluate(self.org_id, target, "How long?", agent.versions.pipeline(self.org_id, target).model_dump())
+        agent.evaluate(self.org_id, target, "How long?", agent.versions.pipeline(self.org_id, target))
         self.assertEqual(self.offered(), {"retrieve_knowledge"})
         self.assertEqual(self.api.methods, ["POST"], "evaluation cannot repeat the frozen write")
         self.api.default = httpx.Response(503)
@@ -169,7 +169,7 @@ class CallerTests(ToolVersionCase):
         self.web_version()
         agent = self.services.agent
         target = Target.of_version(1)
-        turn = Turn(self.org_id, target, agent.versions.pipeline(self.org_id, target), 1, None, agent.retrieval)
+        turn = Turn(self.org_id, target, agent.versions.pipeline(self.org_id, target), 1, agent.retrieval)
         question = "Find AI news"
         self.provider.scripts[question] = [call("search_news", query="AI news"), final("Done [1]", [1])]
         before = len(self.provider.requests)
@@ -346,7 +346,7 @@ class FrozenToolsTests(ToolVersionCase):
         agent = self.services.agent
         from app.core.target import Target
         self.sent.clear()
-        settings = agent.versions.pipeline(self.org_id, Target.of_version(1)).model_dump()
+        settings = agent.versions.pipeline(self.org_id, Target.of_version(1))
         with self.search() as send:
             agent.evaluate(self.org_id, Target.of_version(1), "How long?", settings)
         self.assertEqual(self.offered(), {"retrieve_knowledge"})

@@ -85,20 +85,20 @@ async function visitorDoors(context, key, checkBlocked) {
   }
 }
 
-async function evaluate({page, org, origin, visible}, document_id, id, days) {
+async function evaluate({page, org, origin, visible}, id, days) {
   const runs = org + '/evaluations/runs';
-  const queued = await page.request.post(runs, {data: {document_id, target: 'draft', scope: 'document'}});
+  const queued = await page.request.post(runs, {data: {target: 'draft'}});
   assert.equal(queued.status(), 202);
   const {run_id} = await queued.json();
   await page.goto(origin + '/jobs');
   await page.getByRole('table', {name: 'Background jobs'}).getByText('Completed', {exact: true}).nth(days === 30 ? 1 : 3).waitFor({timeout: 30000});
   const report = await (await page.request.get(runs + '/' + run_id)).json();
   assert.equal(report.status, 'completed');
-  assert.equal(report.config.target, 'draft');
+  assert.equal(report.target, 'draft');
   const results = await (await page.request.get(runs + '/' + run_id + '/results')).json();
-  assert.deepEqual(results.map(row => row.case_id), [id]);
-  assert.equal(results[0].data.execution.answer, days + ' days. [1]');
-  assert.ok(Math.abs(results[0].data.metrics.context_precision.value - 1) < 1e-9);
+  assert.deepEqual(results.map(row => [row.question_id, row.verdict]), [[id, 'passed']]);
+  const result = await (await page.request.get(runs + '/' + run_id + '/results/' + id)).json();
+  assert.equal(result.tested.answer, days + ' days. [1]');
   await page.goto(origin + '/evaluations/reports');
   await visible(page, 'Completed');
   return run_id;
@@ -121,9 +121,6 @@ async function compare(context) {
   const api = page.request;
   const evaluations = org + '/evaluations';
   const quote = days => 'Returns are accepted within ' + days + ' days.';
-  const reference = days => ({
-    question: policy, reference_answer: quote(days), review_status: 'approved', evidence: [{text: quote(days)}],
-  });
   await page.goto(origin + '/tools');
   const toggle = page.getByRole('switch', {name: 'Day count in draft chat'});
   assert.equal(await toggle.getAttribute('aria-checked'), 'false');
@@ -138,11 +135,10 @@ async function compare(context) {
   await visible(page, 'Ready');
   await page.goto(session);
   await ask(page, policy, /30 days/);
-  const settings = await (await api.get(evaluations + '/settings')).json();
-  assert.equal((await api.patch(evaluations + '/settings', {data: {...settings, metrics: ['context_precision']}})).status(), 200);
-  const approved = await api.post(evaluations + '/cases', {data: {document_id: first.document_id, ...reference(30)}});
+  const approved = await api.post(evaluations + '/questions', {data: {question: policy, good_answer: '30 days.', status: 'approved'}});
   assert.equal(approved.status(), 201);
-  await evaluate(context, first.document_id, (await approved.json()).id, 30);
+  const {id: outdated} = await approved.json();
+  await evaluate(context, outdated, 30);
 
   assert.equal((await api.post(org + '/versions', {data: {name: 'Version 1'}})).status(), 201);
   for (const kind of ['web', 'api']) assert.equal((await api.patch(await channelUrl(api, org, kind), {data: {enabled: true}})).status(), 200);
@@ -158,7 +154,6 @@ async function compare(context) {
     file: {name: 'revised.md', mimeType: 'text/markdown', buffer: Buffer.from(quote(45))},
   }});
   assert.equal(replacement.status(), 202);
-  const {document_id} = await replacement.json();
   await page.goto(origin + '/knowledge');
   await visible(page, 'Ready');
   await page.goto(session);
@@ -175,14 +170,17 @@ async function compare(context) {
   });
   assert.equal(rating.status(), 204);
   const promote = await api.post(org + '/visitors/' + exchange + '/promote', {
-    data: {document_id, question: policy, reference_answer: quote(45)},
+    data: {question: policy, was_good: false, good_answer: '45 days.'},
   });
   assert.equal(promote.status(), 200);
-  const {promoted_case_id} = await promote.json();
-  const pending = await (await api.get(evaluations + '/cases?review_status=pending')).json();
-  assert.deepEqual(pending.items.map(row => row.id), [promoted_case_id]);
-  assert.equal((await api.patch(evaluations + '/cases/' + promoted_case_id, {data: reference(45)})).status(), 200);
-  const run = await evaluate(context, document_id, promoted_case_id, 45);
+  const {evaluation_question_id} = await promote.json();
+  const pending = await (await api.get(evaluations + '/questions?status=pending')).json();
+  assert.deepEqual(pending.items.map(row => row.id), [evaluation_question_id]);
+  assert.equal((await api.patch(evaluations + '/questions/' + evaluation_question_id, {
+    data: {question: policy, good_answer: '45 days.', status: 'approved'},
+  })).status(), 200);
+  assert.equal((await api.delete(evaluations + '/questions/' + outdated)).status(), 204);
+  const run = await evaluate(context, evaluation_question_id, 45);
 
   const second = await api.post(origin + '/api/v1/orgs', {
     data: {name: 'Workspace B', settings: {provider: 'openai', api_key: 'test-only', chat_model: 'openai/gpt-5-mini'}},

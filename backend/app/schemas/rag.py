@@ -16,6 +16,11 @@ class StoredPassage(BaseModel):
     chunk: int
     text: str
 
+    @property
+    def title(self) -> str:
+        """What a person calls the document: a page's title or address, or a file's name."""
+        return self.source_title or self.source_url or self.filename
+
 
 EvidenceKind = Literal["indexed", "web", "tool"]
 

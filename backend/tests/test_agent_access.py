@@ -86,9 +86,12 @@ class AgentCase(KeyCase):
     def seed(self, org_id, word, rows=1):
         """Fills an organization with one published document and `rows` of everything else, each carrying `word`."""
         self.go_live(org_id)
-        case = {"id": f"{word}-case", "question": f"{word} test question", "reference_answer": f"{word} expected"}
-        result = {"case": case, "execution": {"answer": f"{word} test answer", "citations": [{"filename": f"{word}.md"}]},
-                  "metrics": {"faithfulness": {"value": 0.5, "status": "scored", "reason": f"{word} reason"}}}
+        question = {"id": f"{word}-question", "question": f"{word} test question", "expects": "answer",
+                    "good_answer": f"{word} expected", "bad_answer": None, "fingerprint": HIDDEN}
+        citation = {"id": 1, "document_id": HIDDEN, "filename": f"{HIDDEN}.md", "source_title": f"{word} page", "page": None, "chunk": 1, "chunk_size": 800,
+                    "chunk_overlap": 100, "text": HIDDEN, "score": 0.5}
+        tested = {"answer": f"{word} test answer", "citations": [citation], "passages": [citation], "searched": True, "latency_ms": 5}
+        config = {"judge": {"provider": "openrouter", "model": f"{word}/judge"}, "private": HIDDEN}
         steps = [{"name": "search_web", "label": HIDDEN, "status": "failed", "response": HIDDEN, "reply": {"status": 402, "text": HIDDEN}}]
         source = {"kind": "indexed", "document_id": None, "filename": f"{word}.md", "source_title": None, "source_url": None,
                   "page": None, "chunk": 0}
@@ -110,15 +113,12 @@ class AgentCase(KeyCase):
                            "values (%s,%s,%s,'single',1,'ready',false,%s)", (f"{tag}-site", org_id, f"https://{tag}.example/", NOW))
                 db.execute("insert into website_pages (id,org_id,source_id,url,status,chunks) values (%s,%s,%s,%s,'ready',3)",
                            (f"{tag}-page", org_id, f"{tag}-site", f"https://{tag}.example/"))
-                db.execute("insert into evaluation_datasets (id,org_id,document_id,name,revision,status,source,config,created_at) "
-                           "values (%s,%s,%s,'Set',1,'ready',%s,'{}',%s)",
-                           (f"{tag}-set", org_id, f"{word}-doc", json.dumps({"filename": f"{word}.md", "passages": [{"text": HIDDEN}]}), NOW))
-                db.execute("insert into evaluation_runs (id,org_id,dataset_id,document_id,revision,scope,status,config,cases,corpus,summary,created_at) "
-                           "values (%s,%s,%s,%s,1,'library','completed',%s,%s,'[]',%s,%s)",
-                           (f"{tag}-run", org_id, f"{tag}-set", f"{word}-doc", json.dumps({"target": "v1"}), json.dumps([case]),
-                            json.dumps({"total": 1, "errors": 0, "metrics": {"faithfulness": {"mean": 0.5, "scored": 1, "errors": 0, "not_applicable": 0}}}), NOW))
-                db.execute("insert into evaluation_results (id,org_id,run_id,case_id,status,data) values (%s,%s,%s,%s,'completed',%s)",
-                           (f"{tag}-result", org_id, f"{tag}-run", case["id"], json.dumps(result)))
+                db.execute("insert into evaluation_runs (id,org_id,target,status,config,questions,draft_hash,created_at) "
+                           "values (%s,%s,'v1','completed',%s,%s,%s,%s)",
+                           (f"{tag}-run", org_id, json.dumps(config), json.dumps([question]), HIDDEN, NOW))
+                db.execute("insert into evaluation_results (id,org_id,run_id,question_id,verdict,reason,cause,data) "
+                           "values (%s,%s,%s,%s,'failed',%s,'search',%s)",
+                           (f"{tag}-result", org_id, f"{tag}-run", question["id"], f"{word} reason", json.dumps({"tested": tested})))
                 db.execute("insert into ingestion_jobs (id,org_id,kind,target_id,title,status,completed,total,attempts,created_at,finished_at,details) "
                            "values (%s,%s,'ingest_website',%s,%s,'completed',1,1,1,%s,%s,%s)",
                            (f"{tag}-job", org_id, f"{tag}-site", f"https://{tag}.example/", NOW, NOW, json.dumps({"private": HIDDEN})))
@@ -200,12 +200,14 @@ class ProtocolTests(AgentCase):
         self.assertEqual([(item["name"], item["version"], item["follows_latest"]) for item in assistant["channels"]],
                          [("Web chat", 1, True), ("API", 1, True), ("acme phone", 1, True)])
         reports = self.read(key, "list_evaluations")
-        self.assertEqual([(item["id"], item["target"], item["scores"]["faithfulness"]["mean"]) for item in reports["items"]],
-                         [("acme-run", "v1", 0.5)])
+        self.assertEqual([(item["id"], item["target"], item["questions"], item["failed"]) for item in reports["items"]],
+                         [("acme-run", "v1", 1, 1)])
+        self.assertEqual(reports["questions"], {"pending": 0, "approved": 0})
         report = self.read(key, "get_evaluation", evaluation_id="acme-run")
-        self.assertEqual((report["report"]["id"], report["items"][0]["expected"], report["items"][0]["answer"],
-                          report["items"][0]["scores"]["faithfulness"]["reason"]),
-                         ("acme-run", "acme expected", "acme test answer", "acme reason"))
+        self.assertEqual(report["report"]["id"], "acme-run")
+        self.assertEqual(report["items"], [{
+            "question": "acme test question", "expects": "answer", "good_answer": "acme expected", "answer": "acme test answer",
+            "verdict": "failed", "reason": "acme reason", "cause": "search", "sources": ["acme page"]}])
 
     def test_long_instructions_are_shortened_in_the_list_and_whole_when_asked_for(self):
         self.client.patch(self.assistant_url, json={"instructions": "a" * 2000})
@@ -270,7 +272,7 @@ class IsolationTests(AgentCase):
                         self.assertIn(own, text)
             for name, arguments, message in (
                 ("get_conversation", {"conversation_id": f"{foreign}-talk"}, "Visitor conversation not found."),
-                ("get_evaluation", {"evaluation_id": f"{foreign}-run"}, "Evaluation resource not found."),
+                ("get_evaluation", {"evaluation_id": f"{foreign}-run"}, "Report not found."),
                 ("list_sources", {"website_id": f"{foreign}-site"}, "Source or page not found."),
                 ("get_assistant", {"channel_id": f"{foreign}-wa"}, "Channel not found."),
                 ("get_assistant", {"version": 9}, "Version not found."),
@@ -278,7 +280,6 @@ class IsolationTests(AgentCase):
                 with self.subTest(name, foreign=foreign):
                     self.assertEqual(self.refused(key, name, **arguments), message)
             self.assertEqual(self.read(key, "list_conversations", channel_id=f"{foreign}-wa")["items"], [])
-            self.assertEqual(self.read(key, "list_evaluations", document_id=f"{foreign}-doc")["items"], [])
 
 
 class ErrorTests(AgentCase):
@@ -390,7 +391,7 @@ class SizeTests(AgentCase):
         for rows in (1, 60):
             if rows > 1:
                 with self.database() as db:
-                    for table in ("visitor_exchanges", "evaluation_results", "evaluation_runs", "evaluation_datasets",
+                    for table in ("visitor_exchanges", "evaluation_runs",
                                   "website_pages", "website_sources", "ingestion_jobs", "channels"):
                         db.execute(f"delete from {table} where id like 'acme%%'")
                 self.seed(self.org_id, "acme", rows)

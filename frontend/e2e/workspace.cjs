@@ -93,58 +93,43 @@ async function evaluate(page) {
   } finally {
     await visitor.close();
   }
-  // Open the drawer while its documents are still loading.
-  const documents = url => url.href.split('?')[0] === org + '/documents';
-  const versionList = Promise.withResolvers();
-  await page.route(documents, async route => {
-    await versionList.promise;
-    await route.continue();
-  });
   await page.goto(origin + '/evaluations/questions');
+  await visible(page, 'No questions yet');
   await press(page, 'Add question');
-  await page.getByRole('dialog', {name: 'Add a question'}).waitFor();
-  versionList.resolve();
-  await page.unroute(documents);
-  const editor = page.getByRole('region', {name: 'New question'});
-  await editor.getByRole('combobox').press('Enter');
-  await page.getByRole('option', {name: 'Greeting'}).press('Enter');
-  await editor.getByLabel('Question', {exact: true}).fill('Hello');
-  await press(editor, 'Save and approve');
+  const editor = page.getByRole('dialog', {name: 'Add a question'});
+  await checkDrawer(page, editor);
+  await editor.getByLabel('Question', {exact: true}).fill('How long are returns accepted?');
+  assert.ok(await button(editor, 'Approve').isDisabled());
+  await editor.getByLabel('Good answer').fill('30 days.');
+  await press(editor, 'Approve');
   await editor.waitFor({state: 'hidden'});
-  await visible(page, 'Hello');
+  await visible(page.getByRole('table'), 'Approved');
   const dialog = page.getByRole('dialog');
-  await press(page, 'Hello');
+  await press(page, 'How long are returns accepted?');
   const question = page.getByRole('dialog', {name: 'Question', exact: true});
   await press(question, 'Delete question');
   const remove = page.getByRole('dialog', {name: 'Delete this question?'});
   await checkModal(page, remove);
   await press(remove, 'Cancel');
   await press(question, 'Close');
-  await press(page, 'Generate questions');
-  await checkDrawer(page);
-  await press(dialog, 'Next');
-  const count = dialog.getByLabel(/Number of questions/);
-  assert.equal(await count.inputValue(), '1');
-  await dialog.getByRole('link', {name: /pricing/}).waitFor();
-  await count.fill('3');
-  await press(dialog, 'Back');
-  await press(dialog, 'Next');
-  assert.equal(await count.inputValue(), '3');
-  await press(dialog, 'Back');
-  await press(dialog, 'Cancel');
   await press(page, 'Run evaluation');
   await checkDrawer(page);
+  await visible(dialog, 'Asks 1 approved question. Model calls are paid.');
   const queued = page.waitForResponse(r => r.url().endsWith('/evaluations/runs') && r.status() === 202);
-  await press(page.getByRole('dialog'), 'Run evaluation');
+  await press(dialog, 'Run evaluation');
   await queued;
+  await page.waitForURL(origin + '/evaluations/reports/*');
+  await visible(page, '1 of 1');
+  await checkLayout(page);
+  await press(page, 'How long are returns accepted?');
+  await visible(dialog, 'It gives the expected facts.');
+  await dialog.getByText('Returns are accepted within 30 days.').waitFor();
+  await press(dialog, 'Close');
   await page.goto(origin + '/jobs');
-  await page.getByRole('table', {name: 'Background jobs'}).getByText('Completed', {exact: true}).nth(1).waitFor();
-  await page.reload();
-  await page.getByRole('table', {name: 'Background jobs'}).getByText('Completed', {exact: true}).nth(1).waitFor();
+  const evaluations = page.getByRole('table', {name: 'Background jobs'}).getByText('Completed', {exact: true}).nth(1);
+  await evaluations.waitFor();
   await page.goto(origin + '/evaluations/reports');
-  await visible(page, 'Completed');
-  await page.reload();
-  await visible(page, 'Completed');
+  await visible(page, '1 of 1 passed');
   await page.getByRole('button', {name: /^Actions for the report/}).press('Enter');
   await page.getByRole('menuitem', {name: 'Delete report'}).press('Enter');
   await checkModal(page);
@@ -152,20 +137,13 @@ async function evaluate(page) {
   await page.goto(origin + '/visitors?view=messages');
   await page.getByRole('link', {name: 'How long are returns accepted?', exact: true}).click();
   await press(page, 'Use as a test');
-  const source = dialog.getByRole('combobox', {name: 'Document', exact: true});
-  const expected = dialog.getByRole('combobox', {name: 'Expected result'});
-  const submit = dialog.getByRole('button', {name: 'Add to evaluation questions'});
-  assert.match(await source.innerText(), /Choose a document/);
-  assert.ok(await expected.isDisabled());
-  await source.press('Enter');
-  await page.getByRole('option', {name: 'policy.md'}).press('Enter');
-  assert.match(await expected.innerText(), /Choose what should happen/);
   await dialog.getByLabel('Question', {exact: true}).fill('Does a gift qualify?');
-  await expected.press('Enter');
-  await page.getByRole('option', {name: 'The documents do not answer it'}).press('Enter');
-  assert.ok(await submit.isDisabled());
-  await dialog.getByLabel('Reference answer').fill('Explain that the policy does not cover gifts.');
-  await submit.press('Enter');
+  assert.ok(await button(dialog, 'Add question').isDisabled());
+  await dialog.getByRole('radio', {name: 'Bad'}).press('Enter');
+  await dialog.getByRole('textbox', {name: 'Good answer'}).waitFor();
+  await dialog.getByRole('radio', {name: 'Say it doesn’t know'}).press('Enter');
+  assert.equal(await dialog.getByRole('textbox', {name: 'Good answer'}).count(), 0);
+  await press(dialog, 'Add question');
   await visible(page, 'Test added');
 }
 
@@ -411,6 +389,8 @@ async function main() {
       await require('./providers.cjs')({page, origin, press, setup, checkLayout});
     } else if (journey === 'E6-B') {
       await require('./roles.cjs')({page, origin, press, setup, checkLayout, failures});
+    } else if (journey === 'E8-A') {
+      await require('./evaluation.cjs')({page, origin, press, visible, setup, checkLayout, upload});
     } else if (journey.startsWith('E5-')) {
       await require('./usage.cjs')({page, origin, width, journey, password, press, visible, setup, checkLayout, upload, failures});
     } else if (journey.startsWith('E4-')) {

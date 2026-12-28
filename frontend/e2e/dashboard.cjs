@@ -94,7 +94,7 @@ module.exports = async function dashboard({page, origin, width, journey, passwor
     await login();
     await page.waitForURL(deep);
     // Wait for the protected query to complete before revoking its session.
-    await visible(page, 'No questions match');
+    await visible(page, 'No questions yet');
     await logout();
     await page.goto(origin);
     await login('former@example.org');

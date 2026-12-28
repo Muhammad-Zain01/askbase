@@ -9,7 +9,6 @@ from app.controllers.assistant_controller import AssistantController
 from app.controllers.channel_controller import ChannelController
 from app.controllers.auth_controller import AuthController
 from app.controllers.conversation_controller import ConversationController
-from app.controllers.evaluation_controller import EvaluationController
 from app.controllers.history_controller import HistoryController
 from app.controllers.jobs_controller import JobsController
 from app.controllers.member_controller import MemberController
@@ -27,6 +26,7 @@ from app.core.origin_guard import own_origin
 from app.core.visitor_updates import VisitorUpdates
 from app.schemas.channels import ChannelKind
 from app.services.dashboard_service import DashboardService
+from app.services.evaluation_service import EvaluationService
 from app.services.key_service import KeyAccess, KeyService, WorkspaceAccess
 from app.services.observability_service import ObservabilityService
 from app.services.release_service import ReleaseService
@@ -89,8 +89,8 @@ async def get_conversation_controller(api: Api) -> ConversationController:
     return ConversationController(api.conversations, api.chat_pool)
 
 
-async def get_evaluation_controller(api: Api) -> EvaluationController:
-    return EvaluationController(api.shared.evaluations)
+async def get_evaluations(api: Api) -> EvaluationService:
+    return api.shared.evaluations
 
 
 async def get_dashboard(api: Api) -> DashboardService:
@@ -149,7 +149,7 @@ AssistantControllerDep = Annotated[AssistantController, Depends(get_assistant_co
 ChannelControllerDep = Annotated[ChannelController, Depends(get_channel_controller)]
 AuthControllerDep = Annotated[AuthController, Depends(get_auth_controller)]
 ConversationControllerDep = Annotated[ConversationController, Depends(get_conversation_controller)]
-EvaluationControllerDep = Annotated[EvaluationController, Depends(get_evaluation_controller)]
+EvaluationsDep = Annotated[EvaluationService, Depends(get_evaluations)]
 DashboardDep = Annotated[DashboardService, Depends(get_dashboard)]
 HistoryControllerDep = Annotated[HistoryController, Depends(get_history_controller)]
 JobsControllerDep = Annotated[JobsController, Depends(get_jobs_controller)]

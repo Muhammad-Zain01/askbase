@@ -19,7 +19,6 @@ from app.channels.gmail import GmailAdapter
 from app.channels.slack import SlackAdapter
 from app.channels.telegram import TelegramAdapter
 from app.channels.whatsapp import WhatsAppAdapter
-from app.controllers.evaluation_controller import EvaluationController
 from app.controllers.jobs_controller import JobsController
 from app.controllers.rag_controller import RagController
 from app.controllers.source_controller import SourceController
@@ -58,6 +57,7 @@ from app.services.auth_service import AuthService
 from app.services.conversation_service import ConversationService
 from app.services.dashboard_service import DashboardService
 from app.services.document_service import DocumentService
+from app.services.evaluation_model import EvaluationModel
 from app.services.evaluation_service import EvaluationService
 from app.services.history_service import HistoryService
 from app.services.ingestion_jobs_service import IngestionJobsService
@@ -68,7 +68,6 @@ from app.services.model_service import ModelService
 from app.services.observability_service import ObservabilityService
 from app.services.organization_service import OrganizationService
 from app.services.agent_service import AgentService
-from app.services.ragas_service import RagasService
 from app.services.release_service import ReleaseService
 from app.services.version_service import VersionService
 from app.services.version_tools import ToolFreezer
@@ -208,10 +207,8 @@ def shared_services(config: Settings) -> Generator[Services, None, None]:
             ingestion=ingestion,
             sources=sources,
             ingestion_jobs=IngestionJobsService(jobs, ingestion, sources, partial(publish_ingestion, queue), usage),
-            evaluations=EvaluationService(
-                EvaluationRepository(engine), records, agent, RagasService(providers, usage), versions,
-                partial(publish_evaluation, queue), usage,
-            ),
+            evaluations=EvaluationService(EvaluationRepository(engine), agent, EvaluationModel(providers), records,
+                                          partial(publish_evaluation, queue), usage),
             members=members,
             observability=observability,
             tracing=tracing,
@@ -274,7 +271,7 @@ async def api_services(config: Settings) -> AsyncGenerator[ApiServices, None]:
             tools=shared.tools, sources=SourceController(shared.sources, shared.ingestion_jobs),
             documents=RagController(shared.ingestion, shared.ingestion_jobs, config),
             jobs=JobsController(shared.ingestion_jobs, shared.evaluations),
-            evaluations=EvaluationController(shared.evaluations),
+            evaluations=shared.evaluations,
         ), shared.key_actions, (*READ_TOOLS, *CHANGE_TOOLS)))
         await stack.enter_async_context(agents.running())
         yield ApiServices(

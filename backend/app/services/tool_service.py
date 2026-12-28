@@ -115,7 +115,7 @@ class ToolService:
     def python_tools(self, org_id, user_id):
         target = Target.draft()
         pipeline = self.retrieval.versions.pipeline(org_id, target)
-        turn = Turn(org_id, target, pipeline, None, None, self.retrieval, user_id=user_id)
+        turn = Turn(org_id, target, pipeline, None, self.retrieval, user_id=user_id)
         return [
             {"name": op.operation_id, "label": op.label or op.name, "description": op.description}
             for factory in registry.python_groups()
@@ -288,14 +288,13 @@ class ToolService:
             encrypted_headers=self.providers.encrypt(json.dumps(headers)) if headers else None)
         return remote.view(item)
 
-    def test_knowledge(self, org_id, user_id, query):
+    def test_knowledge(self, org_id, query):
         """Searches the Draft knowledge as the assistant would, without asking a model to answer."""
         target = Target.draft()
-        turn = Turn(org_id, target, self.retrieval.versions.pipeline(org_id, target), None, None, self.retrieval,
-                    user_id=user_id)
+        pipeline = self.retrieval.versions.pipeline(org_id, target)
         self.limiter.hit("page", org_id)
         with self.usage.scope(org_id, "probe"):
-            found = self.retrieval.search(turn, query)
+            found = self.retrieval.search(org_id, target, pipeline, query, pipeline.top_k)
         return {"results": jsonable_encoder(found)}
 
     def test_web(self, org_id, provider, capability, value):

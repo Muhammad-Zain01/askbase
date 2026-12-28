@@ -171,7 +171,7 @@ class RoleTests(AuthCase):
             self.member.post(f"{self.base}/channels/{self.channel_id('api')}/keys", json={"name": "Site"}),
             self.member.get(f"{self.base}/channels"),
             self.member.patch(f"{self.base}/channels/{self.channel_id('web')}", json={"enabled": False}),
-            self.member.patch(f"{self.base}/evaluations/settings", json={}),
+            self.member.patch(f"{self.base}/evaluations/settings", json={"provider": "openrouter", "model": "acme/judge"}),
             self.member.patch(self.base, json={"name": "Mine now"}),
             self.member.post(f"{self.base}/members", json={"email": "x@example.com", "password": PASSWORD}),
         ]

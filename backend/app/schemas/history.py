@@ -1,8 +1,9 @@
-from typing import Literal
+from typing import Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.schemas.channels import ChannelKind
+from app.schemas.evaluation import AnswerText, Expects, QuestionText, Source
 from app.schemas.rag import EvidenceKind
 
 AnswerStatus = Literal["pending", "answered", "conversation", "no_answer"]
@@ -81,7 +82,10 @@ class ExchangeResponse(BaseModel):
     delivery_failed: bool = False
     delivery_reason: str | None = None
     # The evaluation question this exchange was turned into, while that question exists.
-    promoted_case_id: str | None
+    evaluation_question_id: str | None
+    # What an evaluation of this question will miss: it reads the knowledge only, and asks one question by itself.
+    used_other_tools: bool
+    follow_up: bool
     created_at: str
 
 
@@ -120,17 +124,20 @@ class ConversationResponse(BaseModel):
 
 
 class PromoteInput(BaseModel):
-    """Turns a visitor question into a draft evaluation question. A person writes the reference answer."""
+    """Turns a visitor question into a pending evaluation question. A person says whether the answer was good.
+
+    The answer itself is never sent: it is copied from the saved exchange. After a bad answer a person can give the
+    right one, or leave it for later."""
 
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-    document_id: str = Field(min_length=1)
-    question: str = Field(min_length=1, max_length=1000)
-    reference_answer: str = Field(min_length=1, max_length=8000)
-    kind: Literal["answer", "unanswerable"] = "answer"
+    question: QuestionText
+    was_good: bool
+    expects: Expects = "answer"
+    good_answer: AnswerText | None = None
+    sources: list[Source] = Field(default_factory=list, max_length=30)
 
-    @field_validator("question", "reference_answer")
-    @classmethod
-    def not_blank(cls, value: str) -> str:
-        if not value.strip():
-            raise ValueError("This cannot be empty.")
-        return value
+    @model_validator(mode="after")
+    def correct_only_a_bad_answer(self) -> Self:
+        if self.was_good and (self.expects != "answer" or self.good_answer or self.sources):
+            raise ValueError("A good answer is saved as it was given.")
+        return self

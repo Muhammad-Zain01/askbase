@@ -102,10 +102,9 @@ def test_first_owner_job_claims_and_version_numbers_are_serialized():
         job_id, _ = jobs.submit_discovery(org, "https://example.org", 5)
         assert race(lambda _: jobs.claim(org, job_id)).count(None) == 1
         evaluations = EvaluationRepository(engine)
-        job = evaluations.job(org, "generate", "target", 2)
-        job_id = job.id
-        with Session(engine) as session, session.begin():
-            session.add(job)
+        evaluations.add_question(org, {"question": "How long?", "expects": "not_covered", "sources": [],
+                                       "origin": "written", "status": "approved"})
+        _, job_id = evaluations.create_run(org, "draft", "Draft", {})
         assert race(lambda _: evaluations.claim(org, job_id)).count(None) == 1
 
         versions = VersionRepository(engine)

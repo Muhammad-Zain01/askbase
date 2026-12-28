@@ -7,7 +7,6 @@ from functools import cached_property
 from pydantic import BaseModel, ValidationError
 from sqlalchemy.exc import SQLAlchemyError
 
-from app.controllers.evaluation_controller import EvaluationController
 from app.controllers.jobs_controller import JobsController
 from app.controllers.rag_controller import RagController
 from app.controllers.source_controller import SourceController
@@ -18,6 +17,7 @@ from app.schemas.keys import PERMISSIONS, Permission
 from app.services.assistant_service import AssistantService
 from app.services.channel_service import ChannelService
 from app.services.dashboard_service import DashboardService
+from app.services.evaluation_service import EvaluationService
 from app.services.history_service import HistoryService
 from app.services.key_service import WorkspaceAccess
 from app.services.tool_service import ToolService
@@ -42,7 +42,7 @@ class Workspace:
     sources: SourceController
     documents: RagController
     jobs: JobsController
-    evaluations: EvaluationController
+    evaluations: EvaluationService
 
 
 @dataclass(frozen=True)

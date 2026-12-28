@@ -14,7 +14,7 @@ export interface SegmentedOption<T extends string> {
 
 /** A small set of choices side by side in a grey pill, the picked one filled (a date range, a view). Arrow keys move
  * between them. Directly on a grey panel, make the pill white with `bg-surface`. */
-export function Segmented<T extends string>({value, onValueChange, options, size = 'md', className, 'aria-label': ariaLabel}: {value: T; onValueChange: (value: T) => void; options: SegmentedOption<T>[]; size?: 'sm' | 'md'; className?: string; 'aria-label'?: string}) {
+export function Segmented<T extends string>({value, onValueChange, options, size = 'md', className, 'aria-label': ariaLabel}: {/** Null until something is picked. */ value: T | null; onValueChange: (value: T) => void; options: SegmentedOption<T>[]; size?: 'sm' | 'md'; className?: string; 'aria-label'?: string}) {
   const index = options.findIndex((o) => o.value === value);
   return (
     <div
@@ -30,7 +30,7 @@ export function Segmented<T extends string>({value, onValueChange, options, size
         (event.currentTarget.children[(index + move + options.length) % options.length] as HTMLElement | undefined)?.focus();
       }}
     >
-      {options.map((option) => {
+      {options.map((option, position) => {
         const active = option.value === value;
         return (
           <button
@@ -39,7 +39,7 @@ export function Segmented<T extends string>({value, onValueChange, options, size
             role="radio"
             aria-checked={active}
             aria-label={option['aria-label']}
-            tabIndex={active ? 0 : -1}
+            tabIndex={position === Math.max(index, 0) ? 0 : -1}
             onClick={() => onValueChange(option.value)}
             className={cn(
               'focus-ring inline-flex h-full shrink-0 items-center justify-center whitespace-nowrap gap-1.5 rounded-full text-xs font-medium transition-colors [&_svg]:size-4',

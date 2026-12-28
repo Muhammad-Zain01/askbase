@@ -9,6 +9,7 @@ from typing import Generic, Literal, Self, TypeVar
 from pydantic import BaseModel, ConfigDict, Field, field_serializer, model_validator
 
 from app.schemas.channels import MAX_INSTRUCTIONS, ChannelKind, ChannelStatus
+from app.schemas.evaluation import AnswerText, Cause, Expects, QuestionCounts, QuestionText, ResultVerdict, RunStatus
 from app.schemas.history import AnswerStatus
 from app.schemas.version import NAME_MAX, NOTE_MAX
 
@@ -261,66 +262,37 @@ class AssistantView(Shown):
 
 # Evaluations
 
-class EvaluationsInput(PageInput):
-    document_id: str | None = Field(default=None, min_length=1, max_length=64)
-
-
-class Score(Shown):
-    mean: float | None = Field(description="From 0 to 1. Null when nothing could be scored.")
-    scored: int
-    errors: int
-
-
 class ReportLine(Shown):
     id: str
-    document_id: str
     target: str = Field(description="draft, or a version such as v2.")
-    status: str
+    status: RunStatus
     created_at: str
-    questions: int | None
-    errors: int | None
-    scores: dict[str, Score]
-
-
-class QuestionCounts(Shown):
-    pending: int
-    approved: int
-    rejected: int
-
-
-class QuestionDocument(Shown):
-    document_id: str
-    document_name: str | None
-    total: int
-    approved: int
+    questions: int
+    passed: int
+    failed: int
+    not_graded: int = Field(description="Questions whose test did not work. It says nothing about the assistant.")
 
 
 class EvaluationsPage(Page[ReportLine]):
-    questions: QuestionCounts
-    documents: list[QuestionDocument] = Field(description="Documents that have test questions. An evaluation asks the approved ones.")
+    questions: QuestionCounts = Field(description="An evaluation asks every approved question. A person approves them.")
 
 
 class EvaluationInput(PageInput):
     evaluation_id: str = Field(min_length=1, max_length=64)
 
 
-class ScoreLine(Shown):
-    value: float | None
-    status: str
-    reason: str | None = None
-
-
-class ResultLine(Shown):
+class AnswerLine(Shown):
     question: str
-    expected: str
+    expects: Expects
+    good_answer: str | None
     answer: str | None
-    status: str
-    error: str | None
+    verdict: ResultVerdict
+    reason: str
+    cause: Cause | None
     sources: list[str]
-    scores: dict[str, ScoreLine]
 
 
-class EvaluationPage(Page[ResultLine]):
+class EvaluationPage(Page[AnswerLine]):
     report: ReportLine
 
 
@@ -360,27 +332,24 @@ class ChangedInstructions(Changed):
 
 
 class TestQuestionInput(Input):
-    document_id: str = Field(min_length=1, max_length=64, description="The document or website page the answer comes from.")
-    question: str = Field(min_length=1, max_length=1000)
-    expected_answer: str = Field(min_length=1, max_length=8000)
-    unanswerable: bool = Field(default=False, description="True when the right reply is that the knowledge does not say.")
+    question: QuestionText = Field(description="It must make sense without an earlier message.")
+    good_answer: AnswerText | None = Field(default=None, description="What a good answer says. Without one a person has to write it.")
+    not_covered: bool = Field(default=False, description="True when the assistant should say that it does not know this.")
 
 
 class SuggestedQuestion(Changed):
     id: str
-    document_id: str
-    review_status: Literal["pending"]
+    status: Literal["pending"]
     note: str = "A person must approve it in AskBase under Evaluations, Questions, before an evaluation asks it."
 
 
 class RunEvaluationInput(Input):
-    document_id: str = Field(min_length=1, max_length=64, description="Its approved questions are asked. list_evaluations shows which documents have some.")
     target: str = Field(default="draft", pattern=r"^(draft|latest|v[1-9][0-9]{0,8})$", description="draft, latest or a version such as v2.")
 
 
 class StartedEvaluation(Changed):
     evaluation_id: str
-    note: str = "It runs in the background. get_evaluation shows its scores when it is completed."
+    note: str = "It runs in the background. get_evaluation shows its results."
 
 
 class PublishInput(Input):

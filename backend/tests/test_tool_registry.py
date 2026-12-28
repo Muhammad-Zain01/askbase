@@ -46,14 +46,13 @@ class RegistryTests(AppTestCase):
             Target.draft(),
             self.agent.versions.pipeline(self.org_id, Target.draft()),
             None,
-            None,
             self.agent.retrieval,
             user_id=self.user_id,
             **options,
         )
 
     def test_a_failed_search_goes_to_the_model_in_chat_and_fails_an_evaluation_case(self):
-        settings = self.agent.versions.pipeline(self.org_id, Target.draft()).model_dump()
+        settings = self.agent.versions.pipeline(self.org_id, Target.draft())
         failing = patch.object(self.agent.retrieval, "search", side_effect=ServiceError(502, "Invalid embedding batch."))
         steps = (call("retrieve_knowledge", query="coverage"), final("The search did not work.", [], "conversation"))
         with failing:

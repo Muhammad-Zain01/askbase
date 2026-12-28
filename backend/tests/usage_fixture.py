@@ -1,34 +1,5 @@
-"""Deterministic Ragas workload with real model, embedding, review and judge clients."""
-import asyncio
-import json
+"""Seeds and checks the usage ledger for browser journeys."""
 from types import SimpleNamespace
-
-from app.services.evaluation_generation import GroundingReview
-from support import call
-
-PASSAGE = "Returns are accepted within 30 days."
-
-
-def generation_workload(llm, embeddings):
-    def generate(documents, **kwargs):
-        assert documents[0].page_content == PASSAGE
-        assert len(embeddings.embed_documents([PASSAGE])) == 1
-        assert len(asyncio.run(embeddings.aembed_documents([PASSAGE, PASSAGE]))) == 2
-        llm.generate("Generate a candidate from the fixture.", GroundingReview)
-        sample = SimpleNamespace(user_input="How long are returns accepted?", reference="30 days.",
-                                 reference_contexts=[PASSAGE])
-        return SimpleNamespace(samples=[SimpleNamespace(eval_sample=sample)])
-
-    return SimpleNamespace(generate_with_chunks=generate)
-
-
-def structured_reply(body):
-    fields = {"accepted": True, "evidence": [{"passage": 1, "quote": PASSAGE}]}
-    if "verdict" in json.dumps(body):
-        fields = {"verdict": 1, "reason": "The passage contains the answer."}
-    if body.get("tools"):
-        return call(body["tools"][0]["function"]["name"], **fields)
-    return {"role": "assistant", "content": json.dumps(fields)}
 
 
 def seed_usage(origin, database_url, case):
@@ -73,8 +44,7 @@ def check_usage(engine, case):
                     expected[channel, "answer"] = 2
                     expected[channel, "embed_query"] = 1
                     expected[channel, "vector_search"] = 1
-                expected.update({("generation", "generate"): 1, ("generation", "review"): 1,
-                                 ("generation", "embed_generation"): 2, ("evaluation", "judge"): 1})
+                expected["evaluation", "judge"] = 1
                 assert counts == expected, counts
 
 

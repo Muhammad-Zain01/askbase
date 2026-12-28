@@ -1,43 +1,10 @@
-"""Version comparison with real indexing, agent and Ragas, and synthetic model responses."""
+"""Version comparison with real indexing and agent, and synthetic model responses."""
 from collections import Counter
-from contextlib import contextmanager
 from decimal import Decimal
-from math import isclose
-from types import SimpleNamespace
-from unittest.mock import patch
 
 from sqlalchemy import Engine, text
 
 from dispatch_fixture import check_offers
-
-
-@contextmanager
-def simulated_judge(case):
-    if case != "E4-D":
-        yield
-        return
-
-    from ragas.llms.base import InstructorBaseRagasLLM
-    from ragas.metrics.collections.context_precision.util import ContextPrecisionOutput
-
-    attempts = []
-
-    class Judge(InstructorBaseRagasLLM):
-        client = SimpleNamespace(on=lambda *args: None)
-
-        def generate(self, prompt, response_model):
-            assert response_model is ContextPrecisionOutput
-            days = (30, 45)[len(attempts)]
-            assert f"Returns are accepted within {days} days." in str(prompt)
-            attempts.append(days)
-            return response_model(verdict=1, reason="The reviewed interval is in the passage.")
-
-        async def agenerate(self, prompt, response_model):
-            return self.generate(prompt, response_model)
-
-    with patch("ragas.llms.llm_factory", side_effect=lambda *args, **kwargs: Judge()):
-        yield
-    assert attempts == [30, 45], attempts
 
 
 def check_journey(engine: Engine, requests: list):
@@ -51,21 +18,20 @@ def check_journey(engine: Engine, requests: list):
         assert [r["target"] for _, r in turns] == ["draft", "draft", "draft", "v1"]
         assert [answer for answer, _ in turns] == ["Seven days. [1]", "30 days. [1]", "45 days. [1]", "30 days. [1]"]
         visitors = scoped("""
-            select version, answer, feedback, promoted_case_id from visitor_exchanges where org_id=:org
+            select version, answer, feedback, evaluation_question_id from visitor_exchanges where org_id=:org
         """)
         assert len(visitors) == 6 and all(r == 1 and a == "30 days. [1]" for r, a, _, _ in visitors)
-        promoted, = [row for row in visitors if row.promoted_case_id]
+        promoted, = [row for row in visitors if row.evaluation_question_id]
         assert promoted.feedback == "up"
-        results = scoped("select case_id, status, data from evaluation_results where org_id=:org")
+        results = scoped("select question_id, verdict, data from evaluation_results where org_id=:org")
         assert len(results) == 2
-        for identifier, status, data in results:
-            days = 45 if identifier == promoted.promoted_case_id else 30
-            assert data["execution"]["answer"] == f"{days} days. [1]"
-            assert isclose(data["metrics"]["context_precision"]["value"], 1) and status == "completed"
+        for identifier, verdict, data in results:
+            days = 45 if identifier == promoted.evaluation_question_id else 30
+            assert (data["tested"]["answer"], verdict) == (f"{days} days. [1]", "passed")
 
     chats = [body for path, body in requests if path.endswith("/chat/completions")]
-    offers = Counter(tuple(sorted(tool["function"]["name"] for tool in body["tools"])) for body in chats)
-    assert offers == {("day_count", "retrieve_knowledge"): 6, ("retrieve_knowledge",): 18}
+    offers = Counter(tuple(sorted(tool["function"]["name"] for tool in body.get("tools", []))) for body in chats)
+    assert offers == {("day_count", "retrieve_knowledge"): 6, ("retrieve_knowledge",): 18, (): 2}  # The judge has no tools.
     assert sum("Use the revised policy" in body["messages"][0]["content"] for body in chats) == 4
 
 

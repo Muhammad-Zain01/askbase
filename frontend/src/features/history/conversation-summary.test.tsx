@@ -11,7 +11,7 @@ vi.mock('@/features/organizations/organization-context', () => ({useIsAdmin: () 
 const turn = (change: Partial<Exchange> = {}): Exchange => ({
   id: 'one', conversationId: 'one', channelKind: 'vapi', channelId: 'channel-1', channelName: 'Support line', keyName: 'Phone',
   version: 2, question: 'Hello', answer: 'Hi', status: 'answered', unanswered: false, sources: [], steps: [], feedback: null,
-  promotedCaseId: null,
+  evaluationQuestionId: null, usedOtherTools: false, followUp: false,
   deliveryFailed: false,
   deliveryReason: null, createdAt: '2026-12-23T17:11:00Z', ...change,
 });

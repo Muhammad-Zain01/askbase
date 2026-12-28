@@ -132,8 +132,7 @@ class WebsiteSourceTests(AppTestCase):
                 assert self.client.patch(path, json=patch_body).status_code == status
             assert self.client.patch(self.base + "/assistant", json={"top_k": 8, "instructions": "Test"}).status_code == 200
             defaults = self.base + "/evaluations/settings"
-            config = dict(self.client.get(defaults).json(), generator_model="other/writer", judge_model="other/judge")
-            assert self.client.patch(defaults, json=config).status_code == 200
+            assert self.client.patch(defaults, json={"provider": "openrouter", "model": "other/judge"}).status_code == 200
             self.publish_ingestion.assert_not_called()
             assert self.provider.credentials == []
             for change in ({"embedding_provider": "openai", "embedding_slot": "primary"},

@@ -15,7 +15,8 @@ class Search(BaseModel):
 
 
 def search(turn: Turn, query: str):
-    return turn.retrieval.search(turn, query)
+    turn.searched = True
+    return turn.retrieval.search(turn.org_id, turn.target, turn.pipeline, query, turn.pipeline.top_k)
 
 
 def knowledge_operation(turn: Turn) -> Operation:

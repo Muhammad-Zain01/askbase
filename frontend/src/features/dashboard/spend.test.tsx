@@ -74,7 +74,7 @@ it('lists the five busiest operations in words, against the busiest', () => {
   const names = ['answer', 'embed_query', 'vector_search', 'api_get', 'judge', 'extract'];
   const html = renderToStaticMarkup(<BusiestOperations data={usage({attempts: 21}, {operations: names.map((label, i) => ({...empty, label, attempts: i + 1}))})} />);
   expect(html.match(/<li>/g)).toHaveLength(5);
-  expect(html.indexOf('Text extraction')).toBeLessThan(html.indexOf('Scoring answers'));
+  expect(html.indexOf('Text extraction')).toBeLessThan(html.indexOf('Checking answers'));
   expect(html).toContain('width:100%');
   expect(html).not.toContain('Answering');
   expect(renderToStaticMarkup(<BusiestOperations data={usage({})} />)).toBe('');

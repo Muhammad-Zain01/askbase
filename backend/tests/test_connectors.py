@@ -164,7 +164,6 @@ class ConnectorTests(ConnectorCase):
             target,
             agent.versions.pipeline(self.org_id, target),
             None,
-            None,
             agent.retrieval,
             evaluation=True,
         )
@@ -179,7 +178,7 @@ class ConnectorTests(ConnectorCase):
         assert self.client.get(self.path).json()["python_tools"] == []
         target = Target.draft()
         agent = self.services.agent
-        turn = Turn(self.org_id, target, agent.versions.pipeline(self.org_id, target), None, None,
+        turn = Turn(self.org_id, target, agent.versions.pipeline(self.org_id, target), None,
                     agent.retrieval, user_id=self.client.get("/api/v1/auth/me").json()["id"])
         assert list(ToolRegistry(turn, agent.tools, "").operations) == ["retrieve_knowledge"]
         chat_result(self.client.post(self.base + "/chat", json={"question": "Hi"}))
@@ -203,7 +202,6 @@ class ConnectorTests(ConnectorCase):
             self.org_id,
             target,
             agent.versions.pipeline(self.org_id, target),
-            None,
             None,
             agent.retrieval,
             user_id=user_id,

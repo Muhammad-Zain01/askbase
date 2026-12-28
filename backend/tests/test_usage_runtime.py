@@ -13,9 +13,8 @@ from app.models.usage import UsageAttempt
 from app.schemas.usage import Charge, Quantities
 from app.services.tool_service import SCRAPERS
 from app.services.usage_pricing import PriceBook, Rate
+from evaluation_fixture import EvaluationHarness
 from support import AppTestCase, call, chat_frames, chat_result, final
-from test_evaluations import EvaluationHarness
-from usage_fixture import generation_workload, structured_reply
 
 
 class UsageRuntimeTests(AppTestCase):
@@ -115,51 +114,18 @@ class UsageRuntimeTests(AppTestCase):
         assert len([r for r in self.attempts() if r.channel == "draft" and r.provider != "qdrant"]) == 5
         assert len(self.provider.requests) == 4 and send.call_count == 1
 
-    def test_generation_review_embeddings_and_judgement(self):
-        self.provider.structured = structured_reply
-        self.addCleanup(delattr, self.provider, "structured")
-        adapter = self.services.evaluations.adapter
-        config = self.client.get(self.base + "/evaluations/settings").json()
-        config.update(**self.services.evaluations.versions.settings.draft_pipeline(self.org_id).embedding_settings(),
-                      metrics=["context_precision"], retries=0)
-        passage = {"text": "Returns are accepted within 30 days.", "chunk": 1, "page": None}
-        usage = {}
-        with patch("app.services.ragas_service.question_generator", generation_workload):
-            cases = adapter.generate(self.org_id, [passage], config, usage)
-        assert usage["responses"] == 2
-        execution = {"answer": "30 days.", "retrieved_contexts": [passage], "kind": "answer"}
-        scores = adapter.score(self.org_id, cases[0], execution, config)
-        assert scores["context_precision"]["status"] == "scored"
-        rows = self.attempts()
-        assert len(rows) == len(self.provider.requests) == 5
-        assert [r.operation for r in rows] == ["embed_generation", "embed_generation", "generate", "review", "judge"]
-        assert [r.quantities["texts"] for r in rows[:2]] == [1, 2]
-        assert [r.channel for r in rows] == ["generation"] * 4 + ["evaluation"]
-
 
 class UsageJobTests(EvaluationHarness):
-    def test_generation_and_evaluation_have_independent_attempts(self):
-        self.provider.structured = structured_reply
-        self.addCleanup(delattr, self.provider, "structured")
+    def test_every_call_of_an_evaluation_is_recorded_once_with_its_job_and_run(self):
+        self.add()
         self.provider.requests.clear()
-        base = self.base + "/evaluations"
-        settings = self.client.get(base + "/settings").json()
-        settings.update(metrics=["context_precision"], retries=0)
-        assert self.client.patch(base + "/settings", json=settings).status_code == 200
-        dataset = self.client.post(base + "/datasets", json={"document_id": self.doc["id"]}).json()
-        with patch("app.services.ragas_service.question_generator", generation_workload):
-            self.service.execute(self.org_id, dataset["job_id"])
-        self.approve(dataset["dataset_id"])
-        run = self.run_dataset(dataset["dataset_id"])
-        for _ in range(2):
+        run = self.start()
+        for _ in range(2):  # A job delivered twice runs once.
             self.service.execute(self.org_id, run["job_id"])
         with self.services.usage.repository.read() as db:
             rows = list(db.scalars(select(UsageAttempt).where(
-                UsageAttempt.org_id == self.org_id, UsageAttempt.channel.in_(("generation", "evaluation")),
+                UsageAttempt.org_id == self.org_id, UsageAttempt.channel == "evaluation",
                 UsageAttempt.provider == "openrouter").order_by(UsageAttempt.started_at)))
-        assert len(rows) == len(self.provider.requests) == 8
-        assert [r.operation for r in rows] == [
-            "embed_generation", "embed_generation", "generate", "review", "answer", "embed_query", "answer", "judge"]
-        assert {r.job_id for r in rows[:4]} == {UUID(dataset["job_id"])}
-        assert {r.job_id for r in rows[4:]} == {UUID(run["job_id"])}
-        assert {r.run_id for r in rows[4:]} == {UUID(run["run_id"])}
+        assert [r.operation for r in rows] == ["answer", "embed_query", "answer", "judge"]
+        assert len(self.provider.requests) == 4
+        assert {(r.job_id, r.run_id) for r in rows} == {(UUID(run["job_id"]), UUID(run["run_id"]))}

@@ -75,12 +75,10 @@ class VectorRepository:
         name = _name(org_id, knowledge)
         return self.client.collection_exists(name) and self.client.count(name).count > 0
 
-    def search(self, org_id: str, knowledge: Knowledge, vector: list[float], top_k: int,
-               document_id: str | None = None) -> list[Citation]:
+    def search(self, org_id: str, knowledge: Knowledge, vector: list[float], top_k: int) -> list[Citation]:
         result = self.client.query_points(
             collection_name=_name(org_id, knowledge),
             query=vector,
-            query_filter=self.document_filter(document_id) if document_id else None,
             limit=top_k,
             with_payload=True,
         )

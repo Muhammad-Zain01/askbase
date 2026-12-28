@@ -5,14 +5,14 @@ from typing import TypeVar
 from app.agent_access.catalog import AgentTool, Workspace
 from app.core.errors import ServiceError
 from app.schemas.agent_access import (
-    LONG, SHORT, AssistantInput, AssistantView, ChannelLine, ConversationInput, ConversationLine, ConversationsInput,
-    ConversationTurn, DashboardView, DraftView, EvaluationInput, EvaluationPage, EvaluationsInput, EvaluationsPage, Input,
-    JobLine, JobsInput, Page, PageInput, PassageLine, Period, QuestionCounts, QuestionDocument, ReportLine, ResultLine,
-    Score, ScoreLine, SearchInput, SourceLine, SourcesInput, SpendLine, SpendView, VersionLine, VisitorQuestionLine,
+    LONG, SHORT, AnswerLine, AssistantInput, AssistantView, ChannelLine, ConversationInput, ConversationLine, ConversationsInput,
+    ConversationTurn, DashboardView, DraftView, EvaluationInput, EvaluationPage, EvaluationsPage, JobLine,
+    JobsInput, Page, PageInput, PassageLine, Period, ReportLine, SearchInput, SourceLine, SourcesInput, SpendLine, SpendView, VersionLine, VisitorQuestionLine,
     VisitorQuestionsInput, shorten,
 )
 from app.schemas.channels import ChannelResponse
 from app.schemas.dashboard import UsageBucket
+from app.schemas.evaluation import Result, Run
 from app.schemas.history import ExchangeResponse
 from app.schemas.version import VersionResponse
 from app.services.key_service import WorkspaceAccess
@@ -109,7 +109,7 @@ def all_sources(workspace: Workspace, org_id: str) -> list[SourceLine]:
 
 
 def search_knowledge(workspace: Workspace, access: WorkspaceAccess, body: SearchInput) -> Page[PassageLine]:
-    found = workspace.tools.test_knowledge(access.org_id, access.user_id, body.query)["results"]
+    found = workspace.tools.test_knowledge(access.org_id, body.query)["results"]
     items = [PassageLine(name=item["source_title"] or item["filename"], url=item["source_url"], page=item["page"],
                          score=item["score"], text=shorten(item["text"], LONG)) for item in found]
     return Page[PassageLine](items=items, total=len(items))
@@ -117,9 +117,7 @@ def search_knowledge(workspace: Workspace, access: WorkspaceAccess, body: Search
 
 def list_jobs(workspace: Workspace, access: WorkspaceAccess, body: JobsInput) -> Page[JobLine]:
     jobs = workspace.jobs.overview(access.org_id, body.limit)[:body.limit]
-    # A knowledge job is named after its source and an evaluation job after its document.
-    items = [JobLine(**{name: job[name] for name in JobLine.model_fields if name != "name"},
-                     name=job.get("title") or job.get("document_name")) for job in jobs]
+    items = [JobLine(**{name: job[name] for name in JobLine.model_fields if name != "name"}, name=job["title"]) for job in jobs]
     return Page[JobLine](items=items)
 
 
@@ -162,42 +160,33 @@ def get_assistant(workspace: Workspace, access: WorkspaceAccess, body: Assistant
 
 # Evaluations
 
-def report_line(run: dict) -> ReportLine:
-    summary = run["summary"] or {}
-    return ReportLine(
-        id=run["id"], document_id=run["document_id"], target=run["config"].get("target", "draft"), status=run["status"],
-        created_at=run["created_at"], questions=summary.get("total"), errors=summary.get("errors"),
-        scores={name: Score(**value) for name, value in (summary.get("metrics") or {}).items()})
+def report_line(run: Run) -> ReportLine:
+    return ReportLine(**run.model_dump(include=ReportLine.model_fields.keys()), questions=run.total)
 
 
-def list_evaluations(workspace: Workspace, access: WorkspaceAccess, body: EvaluationsInput) -> EvaluationsPage:
+def list_evaluations(workspace: Workspace, access: WorkspaceAccess, body: PageInput) -> EvaluationsPage:
     # One more than asked tells whether another page follows.
-    runs = workspace.evaluations.runs(access.org_id, body.document_id, body.limit + 1, body.offset)
-    asked = workspace.evaluations.questions(access.org_id, body.document_id, None, None, None, 1, 0)
+    runs = workspace.evaluations.runs(access.org_id, body.limit + 1, body.offset)
     more = len(runs) > body.limit
     return EvaluationsPage(
         items=[report_line(run) for run in runs[:body.limit]], offset=body.offset,
         next_offset=body.offset + body.limit if more else None,
-        questions=QuestionCounts(**asked["counts"]),
-        documents=[QuestionDocument(**item) for item in asked["documents"][:PageInput.model_fields["limit"].default]])
+        questions=workspace.evaluations.question_counts(access.org_id))
 
 
-def result_line(item: dict) -> ResultLine:
-    data = item["data"]
-    execution = data.get("execution") or {}
-    return ResultLine(
-        question=data["case"]["question"], expected=shorten(data["case"]["reference_answer"], LONG),
-        answer=shorten(execution["answer"], LONG) if execution else None, status=item["status"], error=data.get("error"),
-        sources=list(dict.fromkeys(source["filename"] for source in execution.get("citations", []))),
-        scores={name: ScoreLine(**value) for name, value in (data.get("metrics") or {}).items()})
+def answer_line(item: Result) -> AnswerLine:
+    tested = item.tested
+    return AnswerLine(
+        **item.model_dump(include={"question", "expects", "verdict", "reason", "cause"}),
+        good_answer=item.good_answer and shorten(item.good_answer, LONG), answer=tested and shorten(tested.answer, LONG),
+        sources=list(dict.fromkeys(source.title for source in tested.citations)) if tested else [])
 
 
 def get_evaluation(workspace: Workspace, access: WorkspaceAccess, body: EvaluationInput) -> EvaluationPage:
-    run = workspace.evaluations.run(access.org_id, body.evaluation_id)
-    found = workspace.evaluations.results(access.org_id, body.evaluation_id, body.limit + 1, body.offset)
-    return EvaluationPage(
-        report=report_line(run), items=[result_line(item) for item in found[:body.limit]], offset=body.offset,
-        next_offset=body.offset + body.limit if len(found) > body.limit else None)
+    report = report_line(workspace.evaluations.run(access.org_id, body.evaluation_id))
+    lines, position = page_of(body, workspace.evaluations.result_lines(access.org_id, body.evaluation_id))
+    results = workspace.evaluations.results(access.org_id, body.evaluation_id, [line.question_id for line in lines])
+    return EvaluationPage(report=report, items=[answer_line(item) for item in results], **position)
 
 
 READ_TOOLS = (
@@ -228,9 +217,10 @@ READ_TOOLS = (
               "The assistant's Draft settings and instructions, its published versions, and each channel with its status and the "
               "version it serves.", AssistantInput, get_assistant),
     AgentTool("list_evaluations", "evaluations.read",
-              "Evaluation reports with their scores, newest first, and how many test questions are pending or approved for each document.",
-              EvaluationsInput, list_evaluations),
+              "Evaluation reports, newest first, with how many answers passed and failed, and how many test questions are "
+              "pending or approved.", PageInput, list_evaluations),
     AgentTool("get_evaluation", "evaluations.read",
-              "One evaluation report: its scores and every question with the expected answer, the answer given and why it scored that way.",
+              "One evaluation report: every question with the good answer, the answer given, whether it passed, why, and the "
+              "likely cause of a failure.",
               EvaluationInput, get_evaluation),
 )
