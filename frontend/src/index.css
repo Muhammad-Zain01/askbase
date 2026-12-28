@@ -313,28 +313,32 @@
   }
 }
 
-/* A table (ui/table.tsx): its column names sit in a grey pill, rows have a hairline between them, and a row that opens
-   something is highlighted as one rounded block. */
+/* A table (ui/table.tsx): its column names sit in a grey bar, rows have a hairline between them as wide as their text, and a
+   row that opens something is highlighted as one block with the corners of the bar. */
 @layer components {
   .data-table {
     border-collapse: separate;
     border-spacing: 0;
 
     & thead th { background-color: var(--background); }
-    & thead th:first-child { border-radius: 999px 0 0 999px; }
-    & thead th:last-child { border-radius: 0 999px 999px 0; }
-    & thead th:only-child { border-radius: 999px; }
+    & thead th:first-child { border-radius: var(--r-md) 0 0 var(--r-md); }
+    & thead th:last-child { border-radius: 0 var(--r-md) var(--r-md) 0; }
+    & thead th:only-child { border-radius: var(--r-md); }
     & tbody td {
-      border-bottom: 1px solid var(--border);
-      transition: background-color 120ms, border-color 120ms;
+      --inset: calc(var(--pad) - 8px);
+      background: linear-gradient(var(--border), var(--border)) bottom / 100% 1px no-repeat;
+      transition: background-color 120ms;
+      &:first-child { background-position: right bottom; background-size: calc(100% - var(--inset)) 1px; }
+      &:last-child { background-position: left bottom; background-size: calc(100% - var(--inset)) 1px; }
+      &:only-child { background-position: bottom; background-size: calc(100% - 2 * var(--inset)) 1px; }
     }
-    & tbody tr:last-child td { border-color: transparent; }
+    & tbody tr:last-child td { background-image: none; }
     & tbody tr:is([data-opens]:hover, [data-opens]:focus-within, [data-selected]) td {
-      border-color: transparent;
+      background-image: none;
       background-color: var(--background);
-      &:first-child { border-radius: var(--r-lg) 0 0 var(--r-lg); }
-      &:last-child { border-radius: 0 var(--r-lg) var(--r-lg) 0; }
-      &:only-child { border-radius: var(--r-lg); }
+      &:first-child { border-radius: var(--r-md) 0 0 var(--r-md); }
+      &:last-child { border-radius: 0 var(--r-md) var(--r-md) 0; }
+      &:only-child { border-radius: var(--r-md); }
     }
     & tbody tr[data-selected] td { background-color: color-mix(in srgb, var(--primary) 6%, var(--surface)); }
   }

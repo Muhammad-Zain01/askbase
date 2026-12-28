@@ -3,11 +3,12 @@ import {Link} from 'react-router';
 import {channelPath} from '@/features/channels/channel-path';
 import type {ApiKey, KeyEntry, KeyPerson} from '@/lib/api';
 import {cn} from '@/lib/cn';
-import {formatDate, formatDateTime, formatRelative} from '@/lib/format';
+import {formatDate, formatDateTime} from '@/lib/format';
 import {Badge} from '@/ui/badge';
 import {Button} from '@/ui/button';
 import {Menu, MenuContent, MenuItem, MenuTrigger} from '@/ui/menu';
 import {coversRow, Table, TableBody, TableCell, TableHead, TableHeaderCell, TableRow} from '@/ui/table';
+import {TimeAgo} from '@/ui/time-ago';
 import {accessLabel} from './permissions';
 
 type AgentAccess = Extract<KeyEntry['access'], {kind: 'workspace'}>;
@@ -31,7 +32,7 @@ function Access({access}: {access: KeyEntry['access']}) {
 }
 
 export function LastUsed({at}: {at: string | null}) {
-  return at ? <time dateTime={at} title={formatDateTime(at)}>{formatRelative(at)}</time> : 'Never';
+  return at ? <TimeAgo at={at} /> : 'Never';
 }
 
 export function Expires({access}: {access: AgentAccess}) {

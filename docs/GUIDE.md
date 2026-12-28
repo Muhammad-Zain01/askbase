@@ -103,7 +103,7 @@ Do not track `dev` on a customer server. For release maintainers, see the
   When prices are unavailable, the card and the chart count recorded attempts. **Busiest operations** shows which work took the most attempts. Some cancelled
   requests can still cost money. Check the provider's records before retrying.
 - **Manage your sources.** Hover over, focus or tap the information icon next to **Knowledge** for indexing help and file limits. Search filenames and URLs on **Knowledge**, or filter the list to documents or websites. Select a website page to read its saved Markdown in a drawer. Choose **Full page** to expand it. You can also inspect file ingestion attempts and delete sources or individual website pages. Reuploading the same file reuses its document record.
-- **Control retrieval.** Owners and admins can open **Knowledge settings** beside **View jobs** and choose **Draft retrieval in Tools** to change what Draft chat can search. Turning it off keeps the index intact. You can still add sources. Use **Indexing settings** to change how documents are processed.
+- **Control retrieval.** Owners and admins can switch **Knowledge** on or off for Draft chat in **Tools**. Turning it off keeps the index intact. You can still add sources. Use **Settings → Indexing** to change how documents are processed.
 - **Chat with citations.** Try a greeting or ask what the assistant can do. Open a citation for its evidence or use **Inspect retrieval** on an indexed answer to review ranked passages.
 - **Choose a target.** Draft uses current settings. Latest follows the newest version. A numbered version keeps the same snapshot. Reopen a conversation to continue from its last saved choice. If a version is unavailable, select another target. Stop cancels a pending turn. If a connection drops, reopen the conversation before retrying.
 - **Inspect retrieval.** See which passages were retrieved, their ranks and similarity scores, what reached the model, and how long retrieval took. Similarity measures how closely a passage matches the search. Check the passage to assess the answer.
@@ -120,7 +120,7 @@ Do not track `dev` on a customer server. For release maintainers, see the
 ## Navigation
 
 Use the top bar to collapse the sidebar to its icons or expand it again, or open the navigation drawer on a phone.
-The sidebar groups pages under Workspace, Evaluations and Organization. Open your account at the end of the top bar to visit **My account**
+The sidebar groups pages under Workspace, Evaluations and Organization. Open your account at the bottom of the sidebar to visit **My account**
 (your profile, password and recent sign-ins, each in its own tab) or sign out. New installations open guided setup at `/setup`. After setup, private links
 take you to `/login` and return you to the requested page once you sign in. Choose **Create
 organization** in the sidebar to open the full-page wizard at `/organizations/new`.

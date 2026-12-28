@@ -5,14 +5,14 @@ import {cn} from '@/lib/cn';
  * up with the title. `stack` stacks the cells of each row on narrow screens; use data-label on values that need a
  * visible heading then. */
 export const Table = ({className, stack, ...props}: HTMLAttributes<HTMLTableElement> & {stack?: boolean}) => (
-  <div className="@container w-full overflow-x-auto p-2">
+  <div className="@container w-full overflow-x-auto px-2 pb-2">
     <table className={cn('data-table w-full text-left text-sm tabular-nums', stack && 'stack-table', className)} {...props} />
   </div>
 );
 
 /** Put on the link or button that names a row to make it cover the row. The row needs `opens` and `relative`, and any other
  * control in it `relative` too. */
-export const coversRow = 'outline-none after:absolute after:inset-0 after:rounded-lg focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-primary/55';
+export const coversRow = 'outline-none after:absolute after:inset-0 after:rounded-md focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-primary/55';
 
 export const TableHead = (props: HTMLAttributes<HTMLTableSectionElement>) => <thead {...props} />;
 export const TableBody = (props: HTMLAttributes<HTMLTableSectionElement>) => <tbody {...props} />;
@@ -25,4 +25,4 @@ const edges = 'first:pl-[calc(var(--pad)-8px)] last:pr-[calc(var(--pad)-8px)]';
 export const TableHeaderCell = ({className, ...props}: ThHTMLAttributes<HTMLTableCellElement>) => (
   <th className={cn('h-9 whitespace-nowrap px-3 text-xs font-medium text-muted', edges, className)} {...props} />
 );
-export const TableCell = ({className, ...props}: TdHTMLAttributes<HTMLTableCellElement>) => <td className={cn('h-14 px-3 py-2 align-middle', edges, className)} {...props} />;
+export const TableCell = ({className, ...props}: TdHTMLAttributes<HTMLTableCellElement>) => <td className={cn('h-15 px-3 py-2.5 align-middle', edges, className)} {...props} />;

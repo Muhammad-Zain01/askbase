@@ -27,7 +27,7 @@ export function TileHeader({title, count, info, description, actions}: {title: s
 }
 
 /** Search and filters above a table, on one line that wraps on a phone. */
-export const TileToolbar = ({children}: {children: ReactNode}) => <div className="flex flex-wrap items-center gap-2.5 pb-1">{children}</div>;
+export const TileToolbar = ({children}: {children: ReactNode}) => <div className="flex flex-wrap items-center gap-2.5 pb-3">{children}</div>;
 
 /** A table at the bottom of a tile. It reaches the edges of the tile, so its text lines up with the title. */
 export const TileTable = ({children}: {children: ReactNode}) => <div className="-mx-(--pad) -mb-(--pad)">{children}</div>;

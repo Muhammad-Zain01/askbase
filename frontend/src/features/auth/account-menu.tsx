@@ -3,33 +3,37 @@ import {Link} from 'react-router';
 import {APP_NAME} from '@/app/app-info';
 import {useRelease} from '@/features/release/release-context';
 import {errorMessage} from '@/lib/api';
+import {cn} from '@/lib/cn';
 import {Avatar} from '@/ui/avatar';
 import {Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger} from '@/ui/menu';
 import {toast} from '@/ui/toast';
 import {useAuth} from './auth-context';
 
-/** The signed-in person at the right of the top bar. On a phone only the initials show. */
-export function AccountMenu() {
+/** The signed-in person at the bottom of the sidebar and of the phone's navigation. Collapsed, only the initials show. */
+export function AccountMenu({collapsed = false, onNavigate}: {collapsed?: boolean; onNavigate?: () => void}) {
   const {user, signOut} = useAuth();
   const {current, update, open} = useRelease();
   return (
     <Menu>
-      <MenuTrigger aria-label="Account menu" className="pressable focus-ring flex min-w-0 items-center gap-2.5 rounded-full p-1 text-left hover:bg-fg/5 data-[state=open]:bg-primary/8 sm:pr-2.5">
-        <Avatar name={user.name} className="size-9" />
-        <span className="hidden max-w-48 truncate text-sm font-semibold sm:block">{user.name}</span>
-        <ChevronsUpDown className="hidden size-4 shrink-0 text-muted sm:block" aria-hidden />
+      <MenuTrigger aria-label="Account menu"
+        className={cn('pressable focus-ring flex h-10 w-full items-center gap-2.5 rounded-full bg-surface text-left text-sm font-medium hover:bg-primary/5 data-[state=open]:bg-primary/8', collapsed ? 'justify-center' : 'pr-2.5 pl-1.5')}>
+        <Avatar name={user.name} className="size-7" />
+        {collapsed ? null : <>
+          <span className="min-w-0 flex-1 truncate">{user.name}</span>
+          <ChevronsUpDown className="size-4 shrink-0 text-muted" aria-hidden />
+        </>}
       </MenuTrigger>
-      <MenuContent align="end" className="w-60">
+      <MenuContent side={collapsed ? 'right' : 'top'} align={collapsed ? 'end' : 'start'} className="w-(--radix-dropdown-menu-trigger-width) min-w-56">
         <MenuLabel className="truncate">{user.email}</MenuLabel>
         <MenuItem asChild>
-          <Link to="/account"><UserRound aria-hidden />My account</Link>
+          <Link to="/account" onClick={onNavigate}><UserRound aria-hidden />My account</Link>
         </MenuItem>
         <MenuItem onSelect={() => void signOut().catch((error: unknown) => toast.error(errorMessage(error)))}>
           <LogOut aria-hidden />Sign out
         </MenuItem>
         {current && <MenuSeparator />}
         {update && (
-          <MenuItem className="font-medium text-primary [&_svg]:text-primary" onSelect={open}>
+          <MenuItem className="font-medium text-primary [&_svg]:text-primary" onSelect={() => { onNavigate?.(); open(); }}>
             <ArrowUpCircle aria-hidden />Update to v{update.version}
           </MenuItem>
         )}

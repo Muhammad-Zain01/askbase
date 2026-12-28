@@ -85,8 +85,8 @@ See the [engineering checklist](PROCESS.md) for code review, testing and verific
   Setup pickers use the same icon tiles, labels and descriptions. Mobile navigation opens from the left.
 
 - The sidebar groups workspace tools, evaluations and organization management. It can be
-  collapsed to a narrow strip of icons with tooltips and opens as a drawer on small screens. A top bar holds the switch for the sidebar
-  and the account menu, with My account and Sign out. The current page has a bold name in the sidebar.
+  collapsed to a narrow strip of icons with tooltips and opens as a drawer on small screens. It ends with the account menu,
+  with My account and Sign out. A top bar holds the switch for the sidebar. The current page has a bold name in the sidebar.
   Every page except Chat fills the main panel with the same gutters, so its edges stay in place between pages.
 - Dashboard is home for every workspace member. The logo, root, successful setup and
   default sign-in lead to `/dashboard`. Preserve authorized deep links including queries
@@ -127,8 +127,7 @@ See the [engineering checklist](PROCESS.md) for code review, testing and verific
   uploads. Switching organizations clears the search and filters and returns from
   `/knowledge/sources/:sourceId` to the new organization's list. Setup and sign-in
   preserve the requested Knowledge address. Uploads continue during navigation
-  within the same organization. The Knowledge settings menu gives owners and admins
-  shortcuts to Tools and indexing settings. All members can add sources independently of the Draft retrieval switch.
+  within the same organization. All members can add sources independently of the Draft retrieval switch.
   Changing the switch preserves indexed data and never starts a rebuild.
 - Selecting a website page opens its saved content in a drawer. Readers can expand it
   to fill the screen and return to the drawer. On narrow screens it already takes the whole width.

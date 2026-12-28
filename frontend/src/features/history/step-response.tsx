@@ -1,9 +1,9 @@
-import {ChevronRight} from 'lucide-react';
 import type {ReactNode} from 'react';
 import {useOrgId} from '@/features/organizations/organization-context';
 import {getStepResponse, type Exchange, type StepResponse} from '@/lib/api';
 import {pluralize} from '@/lib/format';
 import {useResource} from '@/lib/use-resource';
+import {Accordion, AccordionItem} from '@/ui/accordion';
 import {Alert} from '@/ui/alert';
 import {Badge} from '@/ui/badge';
 import {pretty, results} from './step-text';
@@ -31,19 +31,11 @@ function Section({title, badge, children}: {title: string; badge?: ReactNode; ch
 /** The results as rows that open one by one. A single result is already open. */
 function Results({rows}: {rows: {source: string; text: string}[]}) {
   return (
-    <ul className="-mx-2.5 divide-y divide-border">
+    <Accordion>
       {rows.map((row, index) => (
-        <li key={index} className="py-1">
-          <details className="group" open={rows.length === 1}>
-            <summary className="focus-ring flex cursor-pointer list-none items-center gap-2 rounded-lg px-2.5 py-2.5 text-sm hover:bg-background [&::-webkit-details-marker]:hidden">
-              <ChevronRight className="size-4 shrink-0 text-muted transition-transform group-open:rotate-90" aria-hidden />
-              <span className="min-w-0 wrap-anywhere">{row.source}</span>
-            </summary>
-            <div className="px-2.5 pt-1 pb-2.5"><Block>{pretty(row.text)}</Block></div>
-          </details>
-        </li>
+        <AccordionItem key={index} title={row.source} open={rows.length === 1}><Block>{pretty(row.text)}</Block></AccordionItem>
       ))}
-    </ul>
+    </Accordion>
   );
 }
 

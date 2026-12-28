@@ -31,7 +31,7 @@ draft or any version. Visitor history can be promoted into evaluation questions.
 - Shared UI tokens live in `frontend/src/design/themes.ts` and `frontend/src/index.css`.
   Use `src/ui/` for controls, including `buttonVariants` for links styled as buttons.
   Use `Table stack` for dense tables that need to wrap on narrow screens. Sidebar groups
-  and page access are defined in `src/app/routes.ts`. The account menu is at the end of the top bar, on every screen size.
+  and page access are defined in `src/app/routes.ts`. The account menu is at the bottom of the sidebar, and of the navigation drawer on a phone.
   Follow the [design system](docs/DESIGN-SYSTEM.md).
 - Dashboard is the signed-in home. Keep `HOME_PATH` and route tests aligned. Use one
   `useDashboard` request per organization and period. Aggregate in `DashboardRepository`,

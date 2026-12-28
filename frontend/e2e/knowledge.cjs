@@ -9,8 +9,11 @@ module.exports = async function knowledge({page, origin, width, journey, passwor
   const dialog = page.getByRole('dialog');
   const search = page.getByRole('searchbox', {name: 'Search sources'});
   const link = name => page.getByRole('link', {name, exact: true}).press('Enter');
-  const settings = page.getByRole('button', {name: 'Knowledge settings'});
-  const shortcut = name => page.getByRole('menuitem', {name, exact: true});
+  const addSource = page.getByRole('button', {name: 'Add source', exact: true}).first();
+  const openJobs = async () => {
+    if (width === 360) await press(page, 'Open navigation');
+    await page.getByRole('link', {name: /^Jobs/}).press('Enter');
+  };
   const protectedReads = [];
   const bodies = [];
   page.on('request', request => {
@@ -24,7 +27,7 @@ module.exports = async function knowledge({page, origin, width, journey, passwor
   if (journey === 'E2-C') {
     const info = page.getByRole('button', {name: 'About Knowledge', exact: true});
     const tip = page.getByRole('tooltip');
-    await settings.waitFor();
+    await addSource.waitFor();
     assert.doesNotMatch(await page.locator('body').innerText(), /Indexed means|Draft chat retrieval|selectable text/i);
     if (width === 360) await info.tap();
     else await info.hover();
@@ -40,7 +43,7 @@ module.exports = async function knowledge({page, origin, width, journey, passwor
       await page.mouse.move(width - 20, 20, {steps: 12});
     }
     await tip.waitFor({state: 'hidden'});
-    await settings.focus();
+    await addSource.focus();
     await page.keyboard.press('Shift+Tab');
     assert.ok(await info.evaluate(node => node === document.activeElement));
     await tip.waitFor();
@@ -71,9 +74,6 @@ module.exports = async function knowledge({page, origin, width, journey, passwor
     assert.equal((await page.request.post(org + '/members', {data: {email, password}})).status(), 201);
     await signInAt(library, email);
     await visible(page, 'No sources yet');
-    assert.equal(await settings.count(), 0);
-    assert.equal(await page.getByRole('link', {name: 'Draft retrieval in Tools'}).count(), 0);
-    assert.equal(await page.getByRole('link', {name: 'Indexing settings'}).count(), 0);
     assert.deepEqual(protectedReads, []);
     const paused = Promise.withResolvers();
     const resume = Promise.withResolvers();
@@ -90,7 +90,7 @@ module.exports = async function knowledge({page, origin, width, journey, passwor
     await press(dialog, 'Continue');
     await press(dialog, 'Add sources');
     await paused.promise;
-    await link('View jobs');
+    await openJobs();
     await page.waitForURL(origin + '/jobs');
     if (width === 360) await press(page, 'Open navigation');
     await link('Knowledge 2 uploading');
@@ -142,12 +142,6 @@ module.exports = async function knowledge({page, origin, width, journey, passwor
     await visible(page, '2 sources');
     await page.getByRole('table', {name: 'Sources'}).getByText('Ready', {exact: true}).nth(1).waitFor();
     assert.deepEqual(protectedReads, []);
-    await settings.press('Enter');
-    await shortcut('Indexing settings').press('Enter');
-    await page.waitForURL(origin + '/settings#indexing');
-    await page.getByLabel('Chunk size', {exact: true}).waitFor();
-    await page.goBack();
-    await page.waitForURL(library);
     assert.equal((await page.request.post(org + '/versions', {data: {name: 'Version 1'}})).status(), 201);
     const get = async suffix => {
       const response = await page.request.get(org + suffix);
@@ -160,8 +154,7 @@ module.exports = async function knowledge({page, origin, width, journey, passwor
     for (const enabled of [false, true]) {
       const docs = await get('/documents');
       const jobs = await get('/jobs');
-      await settings.press('Enter');
-      await shortcut('Draft retrieval in Tools').press('Enter');
+      await page.goto(origin + '/tools');
       const toggle = page.getByRole('switch', {name: 'Knowledge retrieval in draft chat'});
       assert.equal(await toggle.getAttribute('aria-checked'), String(!enabled));
       const saved = page.waitForResponse(r => r.url() === org + '/tools/switch' && r.status() === 204);
@@ -195,7 +188,7 @@ module.exports = async function knowledge({page, origin, width, journey, passwor
   }
 
   async function jobsAndFilters(path) {
-    await link('View jobs');
+    await openJobs();
     await link('Website ingestion');
     await page.waitForURL(path);
     await page.goBack();
@@ -284,10 +277,7 @@ module.exports = async function knowledge({page, origin, width, journey, passwor
     await visible(page, 'Support Home');
     assert.equal(bodies.length, 0);
     await page.locator('a[href="/knowledge"]').last().press('Enter');
-    await settings.press('Enter');
-    await shortcut('Draft retrieval in Tools').waitFor();
-    await shortcut('Indexing settings').waitFor();
-    await page.keyboard.press('Escape');
+    await addSource.waitFor();
     assert.deepEqual(protectedReads, []);
     await press(page, siteName);
     await page.waitForURL(path);

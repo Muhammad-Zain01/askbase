@@ -34,6 +34,14 @@ it('lists what each version answers with, and nothing for a tool it does not hav
   expect(html.match(/up to \d web calls/g)).toHaveLength(1);
 });
 
+it('shows three tools and counts the rest, which stay readable', () => {
+  const tools = {knowledge: true, web: ['search_web' as const, 'search_news' as const, 'scraper' as const, 'map_site' as const], webCallLimit: 2, operations: []};
+  const html = render({versions: [version(1, {tools})]});
+  expect(html).toContain('>+2</span>');
+  expect(html).toMatch(/sr-only">[^<]+, [^<]+<\/span>/);
+  expect(render({versions: [version(1, {tools: {knowledge: false, web: [], webCallLimit: 2, operations: []}})]})).toContain('No tools');
+});
+
 it('hides version controls for members', () => {
   expect(render({versions: [newest, previous]})).not.toContain('Actions for ');
 });

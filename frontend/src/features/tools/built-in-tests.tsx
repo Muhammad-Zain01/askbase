@@ -7,10 +7,8 @@ import {Button} from '@/ui/button';
 import {Tile, TileHeader} from '@/ui/tile';
 import {Field, Input} from '@/ui/input';
 import {Select} from '@/ui/select';
+import {isPassage, PassageResults} from './passage-results';
 import {capabilities, testInput} from './web-tools';
-
-interface Passage {filename: string; page: number | null; score: number | null; text: string}
-const isPassage = (value: unknown): value is Passage => !!value && typeof value === 'object' && 'filename' in value && 'text' in value;
 
 /** One run at a time, keeping the last result or the safe error message. */
 function useRun() {
@@ -54,13 +52,7 @@ export function KnowledgeTest() {
       </form>
       {result && (
         <div className="mt-5 space-y-3 text-sm">
-          <p role="status" className="font-medium">{passages.length ? passages.length + ' passages' : 'No passages found.'}</p>
-          {passages.map((passage, index) => (
-            <div key={index} className="space-y-1 border-t border-border pt-3 first-of-type:border-0 first-of-type:pt-0">
-              <p className="text-xs text-muted tabular-nums">{passage.filename}{passage.page ? ' · page ' + passage.page : ''}{passage.score != null ? ' · score ' + passage.score.toFixed(3) : ''}</p>
-              <p className="text-xs break-words whitespace-pre-wrap">{passage.text}</p>
-            </div>
-          ))}
+          <PassageResults passages={passages} />
         </div>
       )}
     </Tile>

@@ -118,6 +118,8 @@ The current page in the sidebar is a `primary/12` pill with its name and icon in
 - A page with several forms shows **Save changes** in a tile only once something in it changed.
 - A tile with one field takes its title from the label of that field (`ChannelSection single`). Never show the same word twice.
 - `Stat`: a number of the period with its trend, on the Dashboard. The line runs from edge to edge.
+- `Accordion` with `AccordionItem` (`ui/accordion.tsx`): long texts as rows that open one by one, such as passages and tool results. Open the
+  first one, or the only one.
 - `FactTile`: one fact about the thing a page shows. Two to four in a `FactGrid`, `lead` on at most one. `note` is one quiet line below the value
   and `action` a small control that changes it.
 - Lay tiles out with container queries: the sidebar changes their width.
@@ -126,11 +128,12 @@ The current page in the sidebar is a `primary/12` pill with its name and icon in
 
 `Table` from `ui/table.tsx` is the only table. It sits in a `TileTable` at the bottom of a tile.
 
-- Column names sit in a grey pill, 36px high, in quiet text. Rows are 56px with a hairline between them. No outer border, no
-  stripes.
-- The first cell leads: a `RoundIcon` when rows differ in kind, the name in `font-medium`, and one quiet line under it for the
+- Column names sit in a grey bar, 36px high, in quiet text. Rows are 60px with a hairline between them that is as wide as the text. The
+  bar and the highlight of a row have the same corners. No outer border, no stripes.
+- The first cell leads: a `RoundIcon` when rows differ in kind or have a number, the name in `font-medium`, and one quiet line under it for the
   type or address. Do not give those their own columns.
-- Status is a `Badge` with `dot`. Numbers are right-aligned.
+- Status is a `Badge` with `dot`. Numbers are right-aligned. Show at most three tools as `Badge`s in a cell, then `+2`.
+- Say when with `TimeAgo` ("2 h ago", the exact time on hover). Use the exact time where people compare moments, such as sign-ins and jobs.
 - A row that opens something is highlighted as one rounded block on hover and focus (`onClick`, or `opens` when a control
   inside covers it). The name is a real button or link with `coversRow`, so it works from the keyboard.
 - Row actions go last: a `…` menu, or at most two ghost icons.
