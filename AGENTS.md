@@ -112,9 +112,9 @@ Docker app and API: `127.0.0.1:8000`. Development URLs: app `127.0.0.1:5173`, AP
    filters by it. Never read or write tenant data without an organization.
 2. **One Qdrant access layer.** Collection names are derived in one place. Do not
    build collection names or call Qdrant directly from services, routers or workers.
-3. **Versions are immutable.** A version is a required name (unique per organization), an optional
-   note, frozen settings and a knowledge snapshot. Only the name and note ever change
-   (`PATCH /versions/{number}`; `VersionRepository.describe` is the only update). Never modify a
+3. **A version's knowledge and settings are immutable.** A version is a required name (unique per organization), an optional
+   note, frozen settings, a knowledge snapshot and its tools. Only the name and note (`PATCH /versions/{number}`, `VersionRepository.describe`)
+   and the tools (`PUT /versions/{number}/tools`, `VersionRepository.replace_tools`) ever change. Never modify a
    snapshot collection (`org_<id>_s<N>`) after it is created: change the draft and publish. Publish
    copies the draft into snapshot N for version N; Save as new version creates a version that reads
    its source's snapshot with no Qdrant write and may override only instructions, chat model,
@@ -263,7 +263,7 @@ A wrong-kind browser id looks like an off channel. History keeps `visitor_exchan
 a queued or running evaluation) are never deleted or pruned. Keep answer settings and channel settings saved
 separately and never reset one on saving the other. Preview saved knowledge, settings, chosen tools, enabled followers, disabled followers
 and pins before creating a version. Reuse VersionDialog to publish the saved draft (name required) and let the
-server freeze the configuration; the Versions table row menu opens drawers for Rename and Save as new version and a modal for Delete. `/versions/:number` is `VersionPage`: it finds the version in the organization's own `useVersions` list, and removing a tool or `AddTool` there only prefills the Save as new version drawer (`selectionToSave` leaves frozen writes for a fresh choice). Never save tools onto an existing version. Keep the embedding model and chunking read-only when saving. Answer settings has a separate drawer opened by `/channels#answers` (Tools links to it). Each existing channel has its own page.
+server freeze the configuration; the Versions table row menu opens drawers for Rename and Save as new version and a modal for Delete. `/versions/:number` is `VersionPage`: it finds the version in the organization's own `useVersions` list, and removing a tool or `AddTool` there saves to the same version (`updateVersionTools`). Save as new version is for other answer settings, and `selectionToSave` leaves the source's writes for a fresh choice. Keep the embedding model and chunking read-only when saving. Answer settings has a separate drawer opened by `/channels#answers` (Tools links to it). Each existing channel has its own page.
 Web chat and Widget replies use light Markdown (`CHANNEL_FORMATTING`) and can carry a form (`FORM_CHANNELS` in `tools/prompts.py`). The model's
 reply only names a bound tool in `form`; `ToolRegistry.form` returns that tool's fields, built by `form_fields` in `tools/remote.py` from its
 saved parameters. Send labels, types and required flags only, never a tool name. `features/visitor/chat-form.tsx` submits an ordinary question
@@ -343,7 +343,7 @@ The Tools table controls workspace Draft chat. Owners and admins can switch know
 registered Python operations and individual remote operations on or off. A version freezes its own tools
 when it is made (`versions.tools`: `knowledge`, web capabilities, `web_call_limit` and reviewed remote
 operations with the definition reviewed then), validated by `VersionTools` in `schemas/web.py` and chosen
-through `ToolFreezer` (`services/version_tools.py`). They are never part of `PATCH /versions/{number}`;
+through `ToolFreezer` (`services/version_tools.py`). They are never part of `PATCH /versions/{number}`. `VersionService.change_tools` edits them in place: it keeps every tool that stays exactly as it was, and refuses a choice made from tools the version no longer has;
 Save as new version restores reads in the drawer and requires a fresh choice for
 each write (E3-G). A chosen operation adopts its reviewed new definition when it changes. The new version can
 change the web call limit, and the Tools switches never change a version. Every

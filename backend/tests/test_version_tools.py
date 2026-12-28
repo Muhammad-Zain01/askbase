@@ -367,13 +367,86 @@ class FrozenToolsTests(ToolVersionCase):
         self.ask()
         self.assertEqual(self.offered(), {"retrieve_knowledge", "search_web"})
 
-    def test_tools_are_frozen_with_the_row_and_never_patched(self):
+    def test_a_rename_never_changes_the_tools(self):
         self.upload()
         self.make("First", {"knowledge": True, "web": [], "operations": []})
         before = self.row(1)
         for body in ({"tools": {"knowledge": False}}, {"web": ["search_web"]}, {"name": "X", "tools": {}}):
             self.assertEqual(self.client.patch(f"{self.versions_url}/1", json=body).status_code, 422, body)
         self.assertEqual(self.row(1), before)
+
+    def change(self, number, tools, replaces=None, org_id=None):
+        """Sends the change as the page does: with the tools the version is listed with."""
+        if replaces is None:
+            replaces = next(item for item in self.listing() if item["number"] == number)["tools"]
+        replaces = {**replaces, "operations": [{"connector_id": item["connector_id"], "name": item["name"]}
+                                              for item in replaces["operations"]]}
+        url = f"{self.base_of(org_id or self.org_id)}/versions/{number}/tools"
+        return self.client.put(url, json={"tools": tools, "replaces": replaces})
+
+    def test_tools_are_added_and_removed_on_the_same_version_and_its_channel_uses_them_next(self):
+        self.upload()
+        self.web_tools()
+        item = self.connector()
+        self.make("One")
+        self.share(True)
+        before = self.row(1)[:-1]
+        lookup = {"connector_id": item["id"], "name": "lookup"}
+        changed = self.change(1, {"knowledge": True, "web": ["search_news"], "web_call_limit": 2, "operations": [lookup]})
+        self.assertEqual(changed.status_code, 200, changed.text)
+        self.assertEqual((changed.json()["number"], changed.json()["in_use"]), (1, True))
+        self.assertEqual(len(self.listing()), 1, "no new version is made")
+        self.assertEqual(self.stored(1)["operations"][0]["definition"]["request"]["url"], "https://orders.example.org/orders")
+        self.provider.scripts["How long?"] = [call("retrieve_knowledge", query="returns"), final("30 days [1]", [1])]
+        self.ask()
+        self.assertEqual(self.offered(), {"retrieve_knowledge", "search_news", item["tools"][0]["model_name"]})
+        self.assertEqual(self.change(1, {"knowledge": True, "web": [], "operations": []}).status_code, 200)
+        self.provider.scripts["How long?"] = [call("retrieve_knowledge", query="returns"), final("30 days [1]", [1])]
+        self.ask()
+        self.assertEqual(self.offered(), {"retrieve_knowledge"}, "a removed tool is gone from the next answer")
+        self.assertEqual(self.row(1)[:-1], before, "settings, snapshot, name and note stay")
+
+    def test_an_edit_keeps_every_other_tool_as_it_was(self):
+        self.upload()
+        self.web_tools()
+        item = self.connector()
+        lookup = {"connector_id": item["id"], "name": "lookup"}
+        self.make("One", {"knowledge": True, "web": ["search_news"], "operations": [lookup]})
+        frozen = self.stored(1)["operations"]
+        self.assertEqual(self.client.delete(f"{self.tools_url}/connectors/{item['id']}").status_code, 204)
+        self.assertEqual(self.client.patch(self.tools_url, json={"search_news": None}).status_code, 204)
+        kept = {"knowledge": False, "web": ["search_news"], "operations": [lookup]}
+        self.assertEqual(self.change(1, kept).status_code, 200)
+        self.assertEqual((self.stored(1)["knowledge"], self.stored(1)["operations"]), (False, frozen))
+        self.assertEqual(self.change(1, {"knowledge": False, "web": ["search_news"], "operations": []}).status_code, 200)
+        self.assertEqual(self.change(1, kept).status_code, 404, "a removed operation needs its connection to come back")
+
+    def test_an_old_page_cannot_bring_back_a_tool_that_was_removed(self):
+        self.upload()
+        item = self.connector()
+        lookup = {"connector_id": item["id"], "name": "lookup"}
+        seen = self.make("One", {"knowledge": True, "web": [], "operations": [lookup]})["tools"]
+        self.assertEqual(self.change(1, {"knowledge": True, "web": [], "operations": []}).status_code, 200)
+        before = self.stored(1)
+        self.assertEqual(self.change(1, {"knowledge": False, "web": [], "operations": [lookup]}, seen).status_code, 409)
+        self.assertEqual(self.stored(1), before)
+
+    def test_only_an_admin_of_the_organization_can_change_a_versions_tools(self):
+        self.upload()
+        mine = self.connector()
+        self.make("Mine")
+        other = self.create_org("Globex")
+        self.upload(org_id=other)
+        self.assertEqual(self.create("Theirs", org_id=other).status_code, 201)
+        plain = {"knowledge": True, "web": [], "web_call_limit": 3, "operations": []}
+        stolen = {**plain, "operations": [{"connector_id": mine["id"], "name": "lookup"}]}
+        self.assertEqual(self.change(1, stolen, plain, other).status_code, 404, "another organization's connection")
+        self.assertEqual(self.change(2, plain, plain).status_code, 404)
+        self.assertEqual(self.stored(1, other), DEFAULT_TOOLS)
+        with self.database() as db:
+            db.execute("update memberships set role = 'member' where org_id = %s", (self.org_id,))
+        self.assertEqual(self.change(1, {**plain, "knowledge": False}, plain).status_code, 403)
+        self.assertEqual(self.stored(1), DEFAULT_TOOLS)
 
     def test_a_choice_must_name_active_reviewed_tools(self):
         self.upload()
@@ -546,6 +619,11 @@ def test_an_unchanged_or_removed_operation_and_a_save_without_a_choice_keep_the_
     for tools in (freezer({"v": 1}, enabled=False), freezer({"v": 9}, gone=True)):
         assert tools.freeze("o", chosen(), SOURCE)["operations"][0]["definition"] == {"v": 1}
     assert freezer({"v": 2}).freeze("o", None, SOURCE)["operations"][0]["definition"] == {"v": 1}
+
+
+@pytest.mark.parametrize("state", [{}, {"changed": True}, {"enabled": False}, {"gone": True}])
+def test_editing_a_version_never_changes_an_operation_that_stays(state):
+    assert freezer({"v": 2}, **state).change("o", chosen(web=[]), SOURCE)["operations"] == SOURCE["operations"]
 
 
 def test_a_version_can_change_its_web_call_limit():

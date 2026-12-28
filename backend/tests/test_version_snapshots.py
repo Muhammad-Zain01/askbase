@@ -145,7 +145,7 @@ class RenameTests(SnapshotCase):
             with pytest.raises(ValueError):
                 repository.describe(self.org_id, 1, changes)
         public = {name for name in dir(VersionRepository) if not name.startswith("_")}
-        assert {name for name in public if "update" in name or "set_" in name} == set()
+        assert {name for name in public if "update" in name or "set_" in name or "replace" in name} == {"replace_tools"}
 
 
 class SaveAsNewVersionTests(SnapshotCase):

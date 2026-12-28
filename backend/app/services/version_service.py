@@ -8,7 +8,7 @@ from app.repositories.ingestion_job_repository import IngestionJobRepository
 from app.repositories.version_repository import VersionRepository
 from app.repositories.vector_repository import DRAFT, Knowledge, VectorRepository
 from app.schemas.channels import ServedChannel
-from app.schemas.version import OperationChoice, SaveOverrides, ToolChoice, VersionResponse, VersionToolsView
+from app.schemas.version import OperationChoice, SaveOverrides, ToolChoice, VersionResponse, VersionToolsView, chosen
 from app.schemas.settings import PipelineSettings
 from app.services.channel_service import ChannelService
 from app.services.settings_service import SettingsService
@@ -31,7 +31,7 @@ class Published:
 
 
 class VersionService:
-    """Versions: frozen settings over a knowledge snapshot, made by publishing the draft or by saving a version again. Which version a
+    """Versions: frozen settings and a choice of tools over a knowledge snapshot, made by publishing the draft or by saving a version again. Which version a
     channel serves is the channel's business; this service only protects versions that are in use."""
 
     def __init__(self, repository: VersionRepository, vectors: VectorRepository, settings: SettingsService,
@@ -99,7 +99,7 @@ class VersionService:
         return snapshot
 
     def tools(self, org_id: str, number: int) -> dict:
-        """The tools a version froze. Published turns on it bind these and nothing else."""
+        """The tools a version has now. Published turns on it bind these and nothing else."""
         return self.repository.get(org_id, number)["tools"]
 
     def snapshot_of_version(self, org_id: str, number: int) -> int | None:
@@ -207,6 +207,16 @@ class VersionService:
     def rename(self, org_id: str, number: int, changes: dict) -> VersionResponse:
         item = self.repository.describe(org_id, number, changes)
         return self.response(item, number in self.in_use(org_id))
+
+    def change_tools(self, org_id: str, number: int, tools: ToolChoice, replaces: ToolChoice) -> VersionResponse:
+        """Other tools for the same version. Its channels use them from their next answer: a turn reads them once, when
+        it begins. The lock keeps two changes, or a change and a save from this version, from crossing."""
+        with self.settings.publication_lock(org_id):
+            current = self.repository.get(org_id, number)["tools"]
+            if chosen(current) != chosen(replaces.model_dump()):
+                raise ServiceError(409, "Someone else changed this version's tools. Reload the page and try again.")
+            item = self.repository.replace_tools(org_id, number, self.freezer.change(org_id, tools, current))
+            return self.response(item, number in self.in_use(org_id))
 
     def delete(self, org_id: str, number: int) -> None:
         with self.settings.publication_lock(org_id):

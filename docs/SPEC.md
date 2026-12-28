@@ -40,7 +40,7 @@ See the [engineering checklist](PROCESS.md) for code review, testing and verific
    (Web chat, Widget, API, Vapi, Slack, Gmail, Telegram and WhatsApp, as many of each as the organization adds), each with its own
    name, on/off switch, version and instructions. It does not own knowledge.
 3. **Draft and versions.** Ingestion and experiments happen on the draft. Publishing creates
-   an immutable, named version over a new knowledge snapshot. Saving a version as a new version
+   a named version over a new, immutable knowledge snapshot. Saving a version as a new version
    makes another named version over the same snapshot with different answer settings. Each
    channel serves the latest version or one it is pinned to. Rolling back means pinning a
    channel to an earlier version.
@@ -69,7 +69,7 @@ See the [engineering checklist](PROCESS.md) for code review, testing and verific
 | User | A person with an account. Belongs to no organization until a membership says so. |
 | Membership | A user's role in one organization: owner, admin or member. |
 | Draft | The working knowledge base for an organization. Ingestion writes here. |
-| Version | A named, immutable record: frozen pipeline settings over one knowledge snapshot. Only its name and note can change. |
+| Version | A named record: frozen pipeline settings over one knowledge snapshot, and its own tools. Only its name, note and tools can change. |
 | Snapshot | An immutable copy of the draft's points and vectors, made by a Publish and numbered by the version it was published as. Versions saved from that version share it. |
 | Channel pin | A channel's `version_pin`: the version it serves, or empty to follow the latest version. PostgreSQL is the only source of truth for what is served. |
 | Assistant | The organization's single answering configuration. |
@@ -158,8 +158,8 @@ See the [engineering checklist](PROCESS.md) for code review, testing and verific
   channels that follow the latest version serve it at once, while pinned channels stay.
 - A version has a required name (1–80 characters, unique within the organization) and an optional note
   (up to 500 characters). `PATCH /api/v1/orgs/{org_id}/versions/{number}` accepts `name` and `note` only and
-  refuses every other field; nothing else about a saved version changes.
-- A version also freezes its tools (`versions.tools`): `{knowledge, web: [capability], web_call_limit, instructions?, operations:
+  refuses every other field. Its tools have their own route (below); settings, snapshot and counts never change.
+- A version has its own tools (`versions.tools`): `{knowledge, web: [capability], web_call_limit, instructions?, operations:
   [{connector_id, connector_name, kind, name, definition, instructions?}]}`, validated with the Tools page schemas. `POST` takes an
   optional `tools` choice (`{knowledge, web, web_call_limit, operations: [{connector_id, name}]}`). The server freezes it: a web
   capability needs an active verified provider now, an operation must be reviewed and on in Tools now (its
@@ -171,7 +171,12 @@ See the [engineering checklist](PROCESS.md) for code review, testing and verific
   answers use exactly these tools (the workspace's chat on a version too) and never the Tools switches, which
   only govern Draft chat. A frozen operation with a missing connector, operation or required credential is omitted.
   An operation whose live definition differs from the frozen definition is refused with a safe message before anything
-  is sent, and a published turn never edits the Tools page state. Evaluations bind retrieval
+  is sent, and a published turn never edits the Tools page state. `PUT /api/v1/orgs/{org_id}/versions/{number}/tools`
+  (owners and admins) changes the tools of the same version with `{tools, replaces}`, both in the shape above, under the publication
+  lock. `replaces` is the choice the person started from; when the version has other tools by then the answer is a 409, so an old page cannot bring back
+  a tool someone removed. Every tool that stays is kept exactly as it was, with its definition and guidance, even when it changed or was
+  removed in Tools; a tool that is added must be active and reviewed. Every channel on the version uses the new
+  tools from its next answer, and an answer already being written keeps the tools it began with. Evaluations bind retrieval
   only for every target, and the report records `tools: knowledge_only`. A frozen operation is a Custom API
   request, which may change data. A write operation is never checked beforehand in the
   version drawer, which shows each operation's method.
@@ -201,8 +206,7 @@ See the [engineering checklist](PROCESS.md) for code review, testing and verific
   Tools section: it lists the chosen tools only, knowledge at first. **Add tool** opens a drawer with the other active web
   capabilities and reviewed operations under each app's logo, each Custom API with its method, and adds several at once. Saving restores reads and requires a fresh choice for each write. The Versions
   table lists each version's tools. A version's name opens `/versions/{number}`, which shows its frozen settings, the
-  channels on it and its own tools, with the same way to remove one and **Add tool** for the rest. A different choice never edits the version: it opens the same drawer and
-  becomes a new version, whose page opens next. The drawer names each write of the source that still needs its
+  channels on it and its own tools, with the same way to remove one and **Add tool** for the rest. **Save** changes this version and names the live channel it affects, or how many. The Save as new version drawer names each write of the source that still needs its
   fresh choice and can move the channels pinned to the source to the new version. If a channel cannot move, the new
   version stays saved and the channel keeps its pin. Members see the page without controls or channels.
   A version response reports `in_use`. Chat requests and evaluation runs take a `target`: `draft`,
@@ -211,7 +215,7 @@ See the [engineering checklist](PROCESS.md) for code review, testing and verific
   it, and the turn records the version it answered from. Reading a version holds the version lock
   as a reader and deleting one holds it exclusively, so a read never meets a collection being
   removed; a turn whose version was deleted meanwhile is refused.
-- A run against a version does not lock the draft, because a version never changes.
+- A run against a version does not lock the draft, because the settings and knowledge it reads never change.
 
 ## Assistant and delivery
 

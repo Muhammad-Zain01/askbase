@@ -46,7 +46,7 @@ class ToolPolicy:
 
     @classmethod
     def frozen(cls, tools: dict) -> "ToolPolicy":
-        """A version's tools. They were validated when the version was made and never change afterwards."""
+        """A version's tools. They were validated when they were chosen."""
         tools = VersionTools.model_validate(tools)
         return cls(
             instructions=tools.instructions,

@@ -26,7 +26,7 @@ import {AddTool} from './add-tool-drawer';
 import {ChosenTools} from './version-tool-choices';
 import {selectionToSave, toolChoice, toolOptions, type ToolOptions, type ToolSelection} from './version-tools';
 
-export type VersionAction = {kind: 'publish'} | {kind: 'save'; version: Version; /** Tools already picked on the version's page. */ tools?: ToolSelection} | {kind: 'delete'; version: Version};
+export type VersionAction = {kind: 'publish'} | {kind: 'save'; version: Version} | {kind: 'delete'; version: Version};
 
 /**
  * Publish the draft, save a version again as a new one, or delete a version. Publish and Save as new version share
@@ -44,7 +44,7 @@ export function VersionDialog({action, onClose, onSuccess, tools, channels, assi
 }) {
   const orgId = useOrgId();
   const source = action.kind === 'save' ? action.version : undefined;
-  const [start] = useState(() => action.kind === 'save' ? selectionToSave(action.version, action.tools) : null);
+  const [start] = useState(() => action.kind === 'save' ? selectionToSave(action.version) : null);
   const [values, setValues] = useState<VersionFormValues>(() => ({...formFromVersion(source), ...(start && {tools: start.tools})}));
   const [move, setMove] = useState(false);
   const [busy, setBusy] = useState(false);

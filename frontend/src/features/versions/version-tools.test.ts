@@ -87,9 +87,12 @@ describe('the tools of a saved version', () => {
     expect(selectionToSave(source)).toEqual({tools: selectionFromVersion(source), confirm: [write]});
   });
 
-  it('keeps a write chosen on the page and never asks for one that was cleared', () => {
-    const added = operationKey('new', 'request', 'DELETE');
-    expect(selectionToSave(source, {...frozenSelection(source), operations: [added]})).toMatchObject({tools: {operations: [added]}, confirm: []});
+  it('keeps every tool it had, writes included, when one is removed on its page', () => {
+    const options = toolOptions(undefined, source);
+    const search = choices(options, frozenSelection(source)).find(({key}) => key === 'search_web')!;
+    expect(toolChoice(search.toggle(false), options)).toEqual({knowledge: true, web: ['scraper'], webCallLimit: 2, operations: [
+      {connectorId: 'read', name: 'request'}, {connectorId: 'write', name: 'request'},
+    ]});
   });
 
   it('notices a change whatever the order, and ignores the web limit without web tools', () => {

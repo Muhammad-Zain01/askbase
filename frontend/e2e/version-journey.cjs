@@ -233,25 +233,30 @@ async function versionsPage({page, origin, org, visible, press, checkLayout}) {
   const all = await (await page.request.get(org + '/versions')).json();
   assert.deepEqual(all.map(item => item.name), ['Short answers', 'Policy v1']);
 
-  // The version's page: another choice of tools is saved as a new version, and the version itself stays as it was.
+  // The version's page: another choice of tools changes this version, and no new one is made.
   await page.getByRole('link', {name: 'Policy v1', exact: true}).click();
   await page.waitForURL(origin + '/versions/1');
-  const save = page.getByRole('button', {name: 'Save as new version', exact: true});
+  const save = page.getByRole('button', {name: 'Save', exact: true});
   const knowledge = page.getByRole('button', {name: 'Remove Knowledge', exact: true});
   await page.getByRole('heading', {name: 'Policy v1', exact: true}).waitFor();
   await knowledge.waitFor();
   assert.equal(await save.count(), 0);
   await knowledge.click();
   await checkLayout(page);
+  const versions = async () => (await (await page.request.get(org + '/versions')).json()).map(item => [item.name, item.tools.knowledge]);
   await save.click();
-  await dialog.getByLabel('Version name').fill('No knowledge');
-  await press(dialog, 'Save as new version');
-  await page.waitForURL(origin + '/versions/3');
-  await page.getByRole('heading', {name: 'No knowledge', exact: true}).waitFor();
-  await page.getByRole('button', {name: 'Add tool', exact: true}).waitFor();
-  assert.equal(await knowledge.count(), 0);
-  const after = await (await page.request.get(org + '/versions')).json();
-  assert.deepEqual(after.map(item => item.tools.knowledge), [false, true, true]);
+  await save.waitFor({state: 'detached'});
+  assert.equal(page.url(), origin + '/versions/1');
+  assert.deepEqual(await versions(), [['Short answers', true], ['Policy v1', false]]);
+  await page.reload();
+  await visible(page, 'No tools');
+  await press(page, 'Add tool');
+  await dialog.getByRole('checkbox', {name: 'Knowledge'}).press('Space');
+  await press(dialog, 'Add tool');
+  await knowledge.waitFor();
+  await save.click();
+  await save.waitFor({state: 'detached'});
+  assert.deepEqual(await versions(), [['Short answers', true], ['Policy v1', true]]);
   await page.goto(origin + '/versions/99');
   await visible(page, 'Version not found');
 }

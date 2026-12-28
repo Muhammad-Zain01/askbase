@@ -4,7 +4,7 @@ from fastapi import APIRouter, Path
 
 from app.dependencies import ORG_PREFIX, AdminOrgId, OrgId
 from app.http_providers import VersionControllerDep
-from app.schemas.version import CreateVersion, VersionResponse, VersionUpdate
+from app.schemas.version import ChangeTools, CreateVersion, VersionResponse, VersionUpdate
 
 router = APIRouter(prefix=f"{ORG_PREFIX}/versions", tags=["Versions"])
 
@@ -23,6 +23,12 @@ def create_version(org_id: AdminOrgId, controller: VersionControllerDep, body: C
 def update_version(org_id: AdminOrgId, number: Annotated[int, Path(ge=1)], controller: VersionControllerDep,
                    body: VersionUpdate):
     return controller.update(org_id, number, body)
+
+
+@router.put("/{number}/tools", response_model=VersionResponse)
+def change_version_tools(org_id: AdminOrgId, number: Annotated[int, Path(ge=1)], controller: VersionControllerDep,
+                         body: ChangeTools):
+    return controller.change_tools(org_id, number, body)
 
 
 @router.delete("/{number}", status_code=204)
