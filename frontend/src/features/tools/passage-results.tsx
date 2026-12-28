@@ -6,7 +6,6 @@ import {Accordion, AccordionItem} from '@/ui/accordion';
 const FormattedText = lazy(() => import('@/features/sources/website-page-content'));
 
 export interface Passage {filename: string; source_title?: string | null; source_url?: string | null; page: number | null; score: number | null; text: string}
-export const isPassage = (value: unknown): value is Passage => !!value && typeof value === 'object' && 'filename' in value && 'text' in value;
 
 /** Websites and Markdown files are formatted. The text of a PDF, Word or text file keeps its own lines. */
 function PassageText({passage: {filename, source_url: url, text}}: {passage: Passage}) {

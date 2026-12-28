@@ -7,8 +7,10 @@ import {Button} from '@/ui/button';
 import {Tile, TileHeader} from '@/ui/tile';
 import {Field, Input} from '@/ui/input';
 import {Select} from '@/ui/select';
-import {isPassage, PassageResults} from './passage-results';
+import {PassageResults, type Passage} from './passage-results';
 import {capabilities, testInput} from './web-tools';
+
+const isPassage = (value: unknown): value is Passage => !!value && typeof value === 'object' && 'filename' in value && 'text' in value;
 
 /** One run at a time, keeping the last result or the safe error message. */
 function useRun() {
