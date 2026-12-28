@@ -195,7 +195,7 @@ export function AddChannelDrawer({channels, onAdded}: {
                   {group.kinds.map((option) => {
                     const {label, about} = CHANNEL_TYPES[option];
                     return (
-                      <li key={option}>
+                      <li key={option} className="grid">
                         <SheetChoice logo={<ChannelIcon kind={option} />} label={label} description={about} autoFocus={option === previous} onSelect={() => choose(option)} />
                       </li>
                     );

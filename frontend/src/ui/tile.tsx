@@ -21,7 +21,7 @@ export function TileHeader({title, count, info, description, actions}: {title: s
         </div>
         {description && <div className="text-xs text-muted">{description}</div>}
       </div>
-      {actions && <div className="flex max-w-full shrink-0 items-center gap-1.5">{actions}</div>}
+      {actions && <div className="flex max-w-full shrink-0 flex-wrap items-center gap-1.5">{actions}</div>}
     </div>
   );
 }

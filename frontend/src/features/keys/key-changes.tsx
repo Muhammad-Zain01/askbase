@@ -1,13 +1,10 @@
 import {History} from 'lucide-react';
-import {useOrgId} from '@/features/organizations/organization-context';
-import {listKeyChanges, type KeyChange, type KeyEntry} from '@/lib/api';
+import type {KeyChange} from '@/lib/api';
 import {formatDateTime} from '@/lib/format';
-import {useResource} from '@/lib/use-resource';
 import {Alert} from '@/ui/alert';
 import {Badge} from '@/ui/badge';
 import {Button} from '@/ui/button';
 import {EmptyState} from '@/ui/empty-state';
-import {Sheet, SheetContent} from '@/ui/sheet';
 import {Skeleton} from '@/ui/skeleton';
 
 /** The server returns this many of the newest changes. */
@@ -19,18 +16,6 @@ const TOOL_LABELS: Record<string, string> = {
 };
 
 /** What an agent changed with one key, newest first. */
-export function KeyChanges({apiKey, onClose}: {apiKey: KeyEntry; onClose: () => void}) {
-  const orgId = useOrgId();
-  const changes = useResource(`key-changes-${apiKey.id}`, (signal) => listKeyChanges(orgId, apiKey.id, signal));
-  return (
-    <Sheet open onOpenChange={(open) => { if (!open) onClose(); }}>
-      <SheetContent title="Changes" description={`What ${apiKey.name} changed in this organization.`}>
-        <ChangeList changes={changes.data} error={changes.error} onRetry={changes.reload} />
-      </SheetContent>
-    </Sheet>
-  );
-}
-
 export function ChangeList({changes, error, onRetry}: {changes?: KeyChange[]; error?: string; onRetry: () => void}) {
   if (!changes) {
     return error

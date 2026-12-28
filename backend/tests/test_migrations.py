@@ -419,11 +419,18 @@ def test_workspace_key_upgrade_keeps_channel_keys_and_the_downgrade_drops_only_w
             assert [item.status for item in keys.changes("a", "agent")] == ["started"]
             with pytest.raises(IntegrityError), engine.begin() as db:
                 db.exec_driver_sql("update key_actions set status = 'other'")
-            for permissions, expires in ((None, "9999"), ('["x"]', None)):
+            for expires in ("9999", None):
                 with pytest.raises(IntegrityError), engine.begin() as db:
-                    db.exec_driver_sql(agent, ("half", permissions, expires, "half"))
+                    db.exec_driver_sql(agent, ("half", None, expires, "half"))
             with pytest.raises(IntegrityError), engine.begin() as db:
                 db.exec_driver_sql("update api_keys set channel_id = null where id = 'old'")
+            with engine.begin() as db:
+                db.exec_driver_sql(agent, ("forever", '["dashboard.read"]', None, digest_of("forever")))
+            assert keys.authenticate_workspace("forever").org_id == "a"
+            migrate_to(engine, "pg_0026", downgrade=True)
+            assert keys.authenticate_workspace("forever").org_id == "a"
+            with pytest.raises(IntegrityError), engine.begin() as db:
+                db.exec_driver_sql(agent, ("undated", '["x"]', None, "undated"))
             migrate_to(engine, "pg_0024", downgrade=True)
             with engine.connect() as db:
                 assert "agent" not in db.exec_driver_sql("select id from api_keys").scalars().all()

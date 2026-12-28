@@ -87,7 +87,7 @@ class KeyService:
     def access(key: dict, now: str) -> ChannelAccess | AgentAccess:
         if key["kind"] == "channel":
             return ChannelAccess(channel_id=key["channel_id"], channel_name=key["channel_name"], channel_kind=key["channel_kind"])
-        status = "expired" if key["expires_at"] <= now else "active" if key["creator_allowed"] else "stopped"
+        status = "expired" if key["expires_at"] and key["expires_at"] <= now else "active" if key["creator_allowed"] else "stopped"
         return AgentAccess(permissions=known(key["permissions"]), expires_at=key["expires_at"], status=status)
 
     def changes(self, org_id: str, key_id: str) -> Sequence[KeyActionEntry]:
@@ -101,10 +101,11 @@ class KeyService:
         return self.issue(org_id, actor_id, name, KEY_PREFIX, channel_id=channel_id)
 
     def create_workspace(self, org_id: str, actor_id: str, body: WorkspaceKeyInput) -> ApiKeyCreated:
-        """The caller has checked that the actor owns the organization and has confirmed the password."""
-        expires = datetime.now(timezone.utc) + timedelta(days=body.expires_in_days)
+        """The caller has checked that the actor owns the organization."""
+        days = body.expires_in_days
+        expires = (datetime.now(timezone.utc) + timedelta(days=days)).isoformat() if days else None
         return self.issue(org_id, actor_id, body.name, WORKSPACE_PREFIX, kind="workspace",
-                          permissions=body.permissions, expires_at=expires.isoformat())
+                          permissions=body.permissions, expires_at=expires)
 
     def issue(self, org_id: str, actor_id: str, name: str, prefix: str, **access) -> ApiKeyCreated:
         key = new_secret(prefix)

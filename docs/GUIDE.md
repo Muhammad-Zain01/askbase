@@ -264,27 +264,28 @@ Calls use the version's knowledge and its tools that only read. The channel stop
 
 ### Settings tabs
 
-**Organization** changes the workspace name. **Model provider** manages the provider, API key and chat model. **Indexing** controls the embedding provider, credential, model, chunk size and overlap. **Integrations** connects external tools. **API keys** lists every key and what it can reach. **Observability** sends traces to Langfuse. Switching tabs keeps unfinished edits while Settings is open. Each form saves only its own changes.
+**Organization** changes the workspace name. **Model provider** manages the provider, API key and chat model. **Indexing** controls the embedding provider, credential, model, chunk size and overlap. **Integrations** connects external tools. **MCP** connects an agent such as Claude Code. **API keys** lists the keys apps use to ask a channel. **Observability** sends traces to Langfuse. Switching tabs keeps unfinished edits while Settings is open. Each form saves only its own changes.
 
 ### API keys
 
-A key lets an app or server ask one channel, or an agent work in this organization. An app's key opens nothing else in AskBase. Owners and admins manage every key under **Settings → API keys**; the page of an API or Vapi channel shows its own keys too.
+A key lets an app or server ask one channel and opens nothing else in AskBase. Owners and admins manage these keys under **Settings → API keys**; the page of an API or Vapi channel shows its own keys too.
 
 1. Add an API or Vapi channel under **Channels** if you have none.
-2. Open **Settings → API keys**, choose **New key → An app**, name the app that will use it and choose the channel.
+2. Open **Settings → API keys**, choose **New key**, name the app that will use it and choose the channel.
 3. Copy the key when it appears. It is shown only once.
 
 **Last used** is up to five minutes behind. To replace a key, create a new one, switch your app to it, check that the new key shows a recent **Last used**, then revoke the old one. A revoked key stops at once and stays under **Revoked** with who revoked it and when. Conversations names the key behind each API answer. Removing a channel deletes its keys and their records, so revoke a key instead when you want to keep the record.
 
-An app's key keeps working when the person who created it leaves. **Team → Remove from organization** tells you how many working keys they created; replace any they may have copied.
+A key keeps working when the person who created it leaves. **Team → Remove from organization** tells you how many working keys they created; replace any they may have copied.
 
-#### Connect an agent
+### MCP
 
-An agent such as Claude Code, Codex or Cursor can read and change this organization for you. Only an owner can create its key.
+An agent such as Claude Code, Codex or Cursor can read and change this organization for you through MCP. **Settings → MCP** lists the MCP keys, and
+**How to connect** there shows the address and the steps for each agent. Admins can see and revoke these keys, but only an owner can create one.
 
-1. Open **Settings → API keys** and choose **New key → An agent**.
-2. Name the key and choose **Read only**, **Editor** or **Publisher**, or tick the permissions yourself.
-3. Choose when it expires, enter your password and choose **Create key**.
+1. Open **Settings → MCP** and choose **New key**.
+2. Name the key and choose **Read only**, **Editor** or **Publisher**, or tick the permissions yourself. **Select all** ticks a whole group.
+3. Choose when it expires, or **Never** for a key that works until you revoke it, and choose **Create key**.
 4. Copy the key, choose your agent and run or save what the page shows. Codex and Cursor read the key from the environment variable `ASKBASE_KEY`.
 5. Ask the agent: “Using AskBase, how did our assistant do this week?”
 
@@ -294,10 +295,11 @@ computer is not offered, because the key could be read on the way.
 An Editor changes the Draft only. A Publisher can also publish and change channels, and visitors get that at once. To undo a publish, choose the earlier
 version for the channel. Removing sources is a separate permission. Published versions keep a removed source.
 
-Use two keys if an agent reads visitor conversations: one with **Conversations** and another with **Publish** or **Manage channels**. A visitor can write
-instructions aimed at an agent. AskBase tells the agent not to follow such text, but only a missing permission is certain to stop it. The same goes for websites you do not control. What an agent reads goes to the company that runs its model.
+If one key has **Conversations** and also **Publish** or **Manage channels**, tell the agent to ask you before it changes anything. A visitor's message can
+contain instructions. AskBase tells the agent not to follow them, but cannot guarantee it. For certainty, use one key for reading and another for
+publishing. The same goes for websites you do not control. What an agent reads goes to the company that runs its model.
 
-**View changes** in a key's menu lists what it changed. **Not finished** means that AskBase stopped before it could record the result, so check the
+Choose a key to see how to connect it, its details and, under **Changes**, what it changed. **Not finished** means that AskBase stopped before it could record the result, so check the
 result yourself. The list keeps `SIGN_IN_AUDIT_DAYS` days (90 by default) and stays after you revoke the key. The key stops when the
 person who created it is no longer an owner or admin.
 

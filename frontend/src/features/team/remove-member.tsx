@@ -58,7 +58,7 @@ export function CreatedKeys({keys, failed, email}: {keys?: KeyEntry[]; failed: b
           They may have kept a copy. {link}
         </Alert>
       )}
-      {agents > 0 && <Alert tone="warning">{`${pluralize(agents, 'agent key')} they created will stop working.`}</Alert>}
+      {agents > 0 && <Alert tone="warning">{`${pluralize(agents, 'MCP key')} they created will stop working.`}</Alert>}
     </>
   );
 }

@@ -348,11 +348,13 @@ class DoorTests(AgentCase):
                 self.assertEqual(response.status_code, expected, origin)
                 self.assertNotIn("access-control-allow-origin", response.headers)
 
-    def test_a_new_key_names_the_public_address_and_none_when_there_is_none(self):
-        self.assertIsNone(self.agent_key()["address"])
+    def test_admins_read_the_public_address_and_none_when_there_is_none(self):
+        self.assertEqual(self.client.get(f"{self.base}/mcp").json(), {"address": None})
+        ada, max_ = self.join("ada@example.com", "admin"), self.join("max@example.com")
+        self.assertEqual([ada.get(f"{self.base}/mcp").status_code, max_.get(f"{self.base}/mcp").status_code,
+                          ada.get(f"{self.base_of(self.create_org('Globex'))}/mcp").status_code], [200, 403, 404])
         with TestClient(create_app(replace(self.settings, public_url="https://ask.example.com"))) as client:
-            made = self.new_agent_key(client=self.sign_in(client))
-            self.assertEqual((made.status_code, made.json()["address"]), (201, "https://ask.example.com/mcp"))
+            self.assertEqual(self.sign_in(client).get(f"{self.base}/mcp").json(), {"address": "https://ask.example.com/mcp"})
 
     def test_the_web_app_never_answers_an_agent(self):
         with TemporaryDirectory() as dist:

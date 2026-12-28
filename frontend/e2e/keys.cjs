@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 
-/** API keys in Settings: create one for an app and one for an agent, use and revoke them. */
-module.exports = async function ({page, org, origin, password, press, visible, checkLayout, upload, failures}) {
+/** API keys and MCP in Settings: create a key for an app and one for an agent, use and revoke them. */
+module.exports = async function ({page, org, origin, press, visible, checkLayout, upload}) {
   const dialog = page.getByRole('dialog');
   const ask = key => page.request.post(origin + '/v1/chat/completions', {
     headers: {Authorization: `Bearer ${key}`}, data: {model: 'askbase', messages: [{role: 'user', content: 'How long are returns accepted?'}]},
@@ -13,9 +13,6 @@ module.exports = async function ({page, org, origin, password, press, visible, c
   const channels = await (await page.request.get(org + '/channels')).json();
   const api = channels.find(channel => channel.kind === 'api');
   await press(page, 'New key');
-  await visible(dialog, 'What will use this key?');
-  await checkLayout(page);
-  await dialog.getByRole('button', {name: /^An app/}).press('Enter');
   await dialog.getByLabel('Name', {exact: true}).fill('Website backend');
   await dialog.getByRole('combobox', {name: 'Channel'}).and(page.locator(':enabled')).waitFor();
   await checkLayout(page);
@@ -55,26 +52,39 @@ module.exports = async function ({page, org, origin, password, press, visible, c
   await visible(table, 'Website backend');
   assert.equal(await page.getByRole('button', {name: /Actions for key/}).count(), 0);
   await checkLayout(page);
-  await agentKey({page, org, origin, password, press, visible, checkLayout, dialog, table});
-  assert.deepEqual(failures.splice(0), ['console HTTP 403'], 'the wrong password');
+  await agentKey({page, org, origin, press, visible, checkLayout, dialog});
 };
 
-async function agentKey({page, org, origin, password, press, visible, checkLayout, dialog, table}) {
+async function agentKey({page, org, origin, press, visible, checkLayout, dialog}) {
+  const table = page.getByRole('table', {name: 'MCP keys'});
+  await page.getByRole('tab', {name: 'MCP'}).click();
+  await visible(page, 'No MCP keys');
+  // The address and the steps are there before a key is.
+  await press(page, 'How to connect');
+  assert.equal(await dialog.getByLabel('Address', {exact: true}).inputValue(), origin + '/mcp');
+  assert.ok((await dialog.getByLabel('Run this command', {exact: true}).inputValue()).includes('Bearer YOUR_KEY'));
+  await checkLayout(page);
+  await page.keyboard.press('Escape');
+  await dialog.waitFor({state: 'hidden'});
+  await checkLayout(page);
   await press(page, 'New key');
-  await dialog.getByRole('button', {name: /^An agent/}).press('Enter');
   const box = name => dialog.getByRole('checkbox', {name});
   for (const name of [/^Activity/, /^Knowledge/, /^Assistant/, /^Evaluations/]) assert.equal(await box(name).getAttribute('aria-checked'), 'true');
   for (const name of [/^Spend/, /^Conversations/]) assert.equal(await box(name).getAttribute('aria-checked'), 'false');
   await dialog.getByLabel('Name', {exact: true}).fill('Claude Code');
+  const ticked = name => dialog.getByRole('group', {name}).getByRole('checkbox', {checked: true}).count();
+  await dialog.getByRole('group', {name: 'Can change'}).getByRole('button', {name: 'Select all'}).click();
+  assert.deepEqual([await ticked('Can read'), await ticked('Can change')], [4, 6], 'one group at a time');
+  await dialog.getByRole('group', {name: 'Can read'}).getByRole('button', {name: 'Select all'}).click();
+  assert.equal(await ticked('Can read'), 6);
+  await checkLayout(page);
+  for (const name of ['Can read', 'Can change']) await dialog.getByRole('group', {name}).getByRole('button', {name: 'Clear all'}).click();
+  assert.equal(await ticked('Permissions'), 0);
+  assert.equal(await dialog.getByRole('button', {name: 'Create key'}).isDisabled(), true, 'a key needs a permission');
+  await dialog.getByRole('combobox', {name: 'Start from'}).click();
+  await page.getByRole('option', {name: 'Read only'}).click();
   await box(/^Evaluations/).press('Space');
   await checkLayout(page);
-  const secret = dialog.getByRole('textbox', {name: 'Your password'});
-  await secret.fill('not the password');
-  await press(dialog, 'Create key');
-  await visible(dialog, 'The current password is not correct.');
-  assert.equal(await secret.inputValue(), '', 'a refused password is not kept');
-  assert.equal(await dialog.getByLabel('Name', {exact: true}).inputValue(), 'Claude Code');
-  await secret.fill(password);
   await press(dialog, 'Create key');
   await visible(dialog, 'Copy your key now');
   const key = await dialog.getByLabel('Key', {exact: true}).inputValue();
@@ -89,7 +99,23 @@ async function agentKey({page, org, origin, password, press, visible, checkLayou
     assert.ok(text.includes(origin + '/mcp') && text.includes('ASKBASE_KEY') && !text.includes(key));
   }
   await press(dialog, 'Done');
-  await visible(table, 'Activity, Knowledge, Assistant');
+  await visible(table, '3 of 12 permissions');
+  // A click anywhere on the row opens the key: first how to connect, then what it may do.
+  await table.getByText('3 of 12 permissions').click({force: true});
+  await visible(dialog, 'Claude Code');
+  assert.ok((await dialog.getByLabel('Run this command', {exact: true}).inputValue()).includes('Bearer YOUR_KEY'));
+  await checkLayout(page);
+  await dialog.getByRole('radio', {name: 'Details'}).click();
+  await visible(dialog, 'Activity, Knowledge, Assistant');
+  await checkLayout(page);
+  await dialog.getByRole('radio', {name: 'Changes'}).click();
+  await visible(dialog, 'No changes');
+  await page.keyboard.press('Escape');
+  await dialog.waitFor({state: 'hidden'});
+  await page.getByRole('tab', {name: 'API keys'}).click();
+  await visible(page, 'No API keys');
+  await page.getByRole('tab', {name: 'MCP'}).click();
+  await table.waitFor();
   await checkLayout(page);
   assert.ok(!(await page.content()).includes(key), 'the key is shown once');
   const stranger = await page.context().browser().newContext();
@@ -105,13 +131,13 @@ async function agentKey({page, org, origin, password, press, visible, checkLayou
   await press(page, 'Actions for key Claude Code');
   await page.getByRole('menuitem', {name: 'Revoke key'}).press('Enter');
   await press(dialog, 'Revoke key');
-  await visible(page, 'No API keys');
+  await visible(page, 'No MCP keys');
   assert.equal((await connect()).status(), 401);
   await stranger.close();
 }
 
 /** An agent that may publish: what it changes is live at once and listed under its key. */
-module.exports.publisher = async function ({page, org, origin, password, press, visible, checkLayout, upload}) {
+module.exports.publisher = async function ({page, org, origin, press, visible, checkLayout, upload}) {
   const dialog = page.getByRole('dialog');
   await page.goto(origin + '/knowledge');
   await upload(page);
@@ -121,9 +147,8 @@ module.exports.publisher = async function ({page, org, origin, password, press, 
   const web = channels.find(channel => channel.kind === 'web');
   assert.equal((await page.request.patch(`${org}/channels/${web.id}`, {data: {enabled: true}})).status(), 200);
 
-  await page.goto(origin + '/settings#keys');
+  await page.goto(origin + '/settings#mcp');
   await press(page, 'New key');
-  await dialog.getByRole('button', {name: /^An agent/}).press('Enter');
   await dialog.getByLabel('Name', {exact: true}).fill('Release agent');
   const box = name => dialog.getByRole('checkbox', {name});
   const startFrom = async name => {
@@ -134,15 +159,15 @@ module.exports.publisher = async function ({page, org, origin, password, press, 
   assert.equal(await box(/^Publish/).getAttribute('aria-checked'), 'true');
   assert.equal(await box(/^Remove knowledge/).getAttribute('aria-checked'), 'false');
   await box(/^Conversations/).press('Space');
-  await visible(dialog, 'Use two keys for this');
   assert.equal((await dialog.getByRole('combobox', {name: 'Start from'}).innerText()).trim(), 'Custom');
-  await dialog.getByText('Use two keys for this').scrollIntoViewIfNeeded();
   const [list, panel] = [await dialog.getByRole('group', {name: 'Permissions'}).boundingBox(), await dialog.boundingBox()];
   assert.ok(list.x + list.width <= panel.x + panel.width, 'the list fits in the drawer');
   await checkLayout(page);
   await startFrom('Publisher');
-  assert.equal(await dialog.getByText('Use two keys for this').count(), 0);
-  await dialog.getByRole('textbox', {name: 'Your password'}).fill(password);
+  await dialog.getByRole('combobox', {name: 'Expires'}).click();
+  await page.getByRole('option', {name: 'Never'}).click();
+  await visible(dialog, 'It works until you revoke it.');
+  await checkLayout(page);
   await press(dialog, 'Create key');
   await visible(dialog, 'Copy your key now');
   const key = await dialog.getByLabel('Key', {exact: true}).inputValue();
@@ -168,9 +193,9 @@ module.exports.publisher = async function ({page, org, origin, password, press, 
   await page.goto(origin + '/versions/2');
   await visible(page, 'Shorter answers');
 
-  await page.goto(origin + '/settings#keys');
-  await press(page, 'Actions for key Release agent');
-  await page.getByRole('menuitem', {name: 'View changes'}).press('Enter');
+  await page.goto(origin + '/settings#mcp');
+  await press(page, 'Release agent');
+  await dialog.getByRole('radio', {name: 'Changes'}).click();
   const changes = dialog.getByRole('list', {name: 'Changes'}).getByRole('listitem');
   await changes.first().waitFor();
   const lines = await changes.allInnerTexts();
@@ -184,8 +209,9 @@ module.exports.publisher = async function ({page, org, origin, password, press, 
   await page.getByRole('menuitem', {name: 'Revoke key'}).press('Enter');
   await press(dialog, 'Revoke key');
   await page.getByRole('radio', {name: 'Revoked'}).click();
-  await press(page, 'Actions for key Release agent');
-  await page.getByRole('menuitem', {name: 'View changes'}).press('Enter');
+  await press(page, 'Release agent');
+  assert.equal(await dialog.getByRole('radio', {name: 'Connect'}).count(), 0, 'a revoked key connects nothing');
+  await dialog.getByRole('radio', {name: 'Changes'}).click();
   await changes.first().waitFor();
   assert.equal(await changes.count(), 3, 'a revoked key keeps its record');
   await checkLayout(page);

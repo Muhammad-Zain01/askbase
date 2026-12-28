@@ -41,7 +41,7 @@ class ApiKey(OrgOwned, Base):
     __table_args__ = (
         CheckConstraint(
             "(kind = 'channel' AND channel_id IS NOT NULL AND permissions IS NULL AND expires_at IS NULL) OR "
-            "(kind = 'workspace' AND channel_id IS NULL AND permissions IS NOT NULL AND expires_at IS NOT NULL)",
+            "(kind = 'workspace' AND channel_id IS NULL AND permissions IS NOT NULL)",
             name="ck_api_key_kind"),
     )
     id: Mapped[str] = mapped_column(Text, primary_key=True)

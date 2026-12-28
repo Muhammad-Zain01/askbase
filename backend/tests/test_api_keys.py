@@ -14,7 +14,7 @@ from app.schemas.keys import PERMISSIONS
 from app.services.key_service import WorkspaceAccess
 from app.core.errors import ServiceError
 from app.core.security import digest_of
-from tests.support import OWNER_EMAIL, PASSWORD
+from tests.support import OWNER_EMAIL
 from test_assistant import AssistantCase
 from test_auth import AuthCase
 
@@ -73,7 +73,7 @@ class KeyCase(AssistantCase, AuthCase):
         return (client or self.client).delete(f"{self.channel_url('api')}/keys/{key['id']}")
 
     def new_agent_key(self, client=None, org_id=None, **changes):
-        body = {"name": "Claude", "permissions": ["dashboard.read"], "expires_in_days": 30, "password": PASSWORD, **changes}
+        body = {"name": "Claude", "permissions": ["dashboard.read"], "expires_in_days": 30, **changes}
         return (client or self.client).post(f"{self.base_of(org_id or self.org_id)}/keys", json=body)
 
     def agent_key(self, **changes):
@@ -266,29 +266,32 @@ class WorkspaceKeyTests(KeyCase):
         self.assertEqual(access, WorkspaceAccess(self.org_id, made["id"], owner, frozenset({"dashboard.read", "knowledge.read"})))
         self.assertIsNotNone(self.listed()[0]["last_used_at"])
 
-    def test_only_an_owner_with_the_right_password_creates_one(self):
+    def test_only_an_owner_creates_one(self):
         ada, max_ = self.join("ada@example.com", "admin"), self.join("max@example.com")
         other = self.create_org("Globex")
         self.assertEqual([self.new_agent_key(client).status_code for client in (ada, max_, self.browser())], [403, 403, 401])
         self.assertEqual(self.new_agent_key(ada, org_id=other).status_code, 404)
-        wrong = self.new_agent_key(password="not the password")
-        self.assertEqual((wrong.status_code, wrong.json()["detail"]), (403, "The current password is not correct."))
         self.assertEqual((self.listed(), self.listed(other)), ([], []))
-
-    def test_repeated_wrong_passwords_are_refused_for_a_while(self):
-        attempts = [self.new_agent_key(password="wrong guess").status_code for _ in range(self.settings.login_rate_limit)]
-        self.assertEqual(set(attempts), {403})
-        self.assertEqual(self.new_agent_key().status_code, 429, "the right password waits too")
-        self.assertEqual(self.listed(), [])
 
     def test_a_key_needs_offered_permissions_and_an_allowed_expiry(self):
         for change in ({"permissions": []}, {"permissions": ["everything"]}, {"permissions": ["dashboard.read", "versions.delete"]},
-                       {"expires_in_days": 7}, {"expires_in_days": None}, {"name": "  "}, {"password": ""}, {"role": "owner"}):
+                       {"expires_in_days": 7}, {"expires_in_days": 0}, {"name": "  "}, {"role": "owner"}):
             with self.subTest(change=change):
                 refused = self.new_agent_key(**change)
                 self.assertEqual(refused.status_code, 422)
-                self.assertNotIn(PASSWORD, refused.text)
         self.assertEqual(self.listed(), [])
+
+    def test_a_key_without_an_expiry_works_until_it_is_revoked_and_only_when_asked_for(self):
+        forever = self.agent_key(expires_in_days=None)
+        (entry,) = self.listed()
+        self.assertEqual((entry["access"]["expires_at"], entry["access"]["status"]), (None, "active"))
+        self.assertEqual(self.services.keys.authenticate_workspace(forever["key"]).org_id, self.org_id)
+        self.assertEqual(self.client.delete(f"{self.base}/keys/{forever['id']}").status_code, 204)
+        self.assertRefused(forever["key"])
+        body = {"name": "Default", "permissions": ["dashboard.read"]}
+        self.assertEqual(self.client.post(f"{self.base}/keys", json=body).status_code, 201)
+        default = next(item for item in self.listed() if item["name"] == "Default")
+        self.assertIsNotNone(default["access"]["expires_at"])
 
     def test_neither_kind_of_key_opens_the_door_of_the_other(self):
         self.go_live()
@@ -358,13 +361,11 @@ class WorkspaceKeyTests(KeyCase):
         statements.clear()
         self.assertEqual((len(self.client.get(f"{self.base}/keys").json()), len(statements)), (52, 1))
 
-    def test_the_key_and_the_password_are_never_logged(self):
+    def test_the_key_is_never_logged(self):
         with self.assertLogs(level=logging.DEBUG) as logs:
             key = self.agent_key()["key"]
-            self.new_agent_key(password="wrong guess")
-            self.new_agent_key(password=PASSWORD, expires_in_days=1)
             self.services.keys.authenticate_workspace(key)
             self.assertRefused("abw_unknown-key")
         text = "".join(logs.output)
-        for secret in (key, PASSWORD, "wrong guess", "abw_unknown-key"):
+        for secret in (key, "abw_unknown-key"):
             self.assertNotIn(secret, text)

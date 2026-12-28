@@ -1,7 +1,7 @@
 from collections.abc import Sequence
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import exists, func, select, update
+from sqlalchemy import exists, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import aliased
@@ -241,7 +241,7 @@ class ApiKeyRepository(OrgRepository):
                 select(ApiKey.id, ApiKey.org_id, ApiKey.created_by, ApiKey.permissions, ApiKey.last_used_at)
                 .join(Membership, (Membership.org_id == ApiKey.org_id) & (Membership.user_id == ApiKey.created_by))
                 .where(ApiKey.digest == digest, ApiKey.kind == "workspace", ApiKey.revoked_at.is_(None),
-                       ApiKey.expires_at > utc_now(), Membership.role.in_(KEY_ROLES))).mappings().first()
+                       or_(ApiKey.expires_at.is_(None), ApiKey.expires_at > utc_now()), Membership.role.in_(KEY_ROLES))).mappings().first()
             return dict(found) if found else None
 
     def touch(self, org_id: str, key_id: str, last_used_at: str | None) -> None:

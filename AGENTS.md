@@ -229,7 +229,7 @@ or `ChannelPanel` with its own save, error and unsaved edits, so saving one neve
 Last activity uses the latest retained completed exchange. Slack, Gmail, Telegram and WhatsApp rotate write-only secrets through
 `PUT /channels/{channel_id}/credentials` after testing, preserving the channel and its cursor. It reads the channel from
 the organization's own `useChannels` list, so an unknown or another organization's id is "not found"; table links hand
-over their query string in router state so Back keeps the filters. Slack, Gmail, Telegram, WhatsApp and Vapi marks are local SVGs in `src/ui/icons/` in the vendors' own colours, the one place outside `themes.ts` with hex values. Draw a channel's icon with `ChannelIcon`; never tint a vendor's mark.
+over their query string in router state so Back keeps the filters. Slack, Gmail, Telegram, WhatsApp, Vapi, Claude, Codex and Cursor marks are local SVGs in `src/ui/icons/` in the vendors' own colours, the one place outside `themes.ts` with hex values. Draw a channel's icon with `ChannelIcon`; never tint a vendor's mark.
 Channels are rows with ids, as many of a kind (Web chat, Widget, API, Vapi,
 Slack, Gmail, Telegram, WhatsApp) as the organization adds: a `channels` row holds a name that is unique in the organization, `instructions`,
 `enabled` and `config`; `assistants` keeps answer settings only. Everything addresses a channel by its id, never by its kind.
@@ -250,14 +250,14 @@ Both use the same visitor UI and services. Keep new channels independent.
 The keyed response and OpenAI endpoints take the channel from a channel key, which belongs to one API or Vapi channel (`api_keys.channel_id`,
 cascade). `KeyService` (`services/key_service.py`) is the only code that creates, revokes or authenticates a key, and `key_for(kind)` in `http_providers.py`
 is the only way a route accepts one; `test_api_keys.py` reads every route from the app, so a new open or keyed route must be added to its lists on purpose. `KEYED` names the kinds that have keys.
-A row without `channel_id` is a workspace key for an agent (`abw_`, `permissions`, `expires_at`): only an owner creates one, with their password, and it stops when its creator is no longer an owner or admin.
+A row without `channel_id` is a workspace key for an agent (`abw_`, `permissions`, `expires_at`): only an owner creates one, and it stops when its creator is no longer an owner or admin.
 `KeyService.authenticate_workspace` checks it on every request, `WorkspaceKeyDep` is the only way in, and `POST /mcp` (`mcp_router.py`) is its only route. A channel key never opens it.
 `agent_access/` holds that door: `server.py` is the only code that knows the MCP SDK, `catalog.py` checks and runs every call, `read_tools.py` and `change_tools.py` list the tools. Each `AgentTool` names one permission from `schemas/keys.py`,
 a Pydantic input that refuses unknown fields and an output model of listed fields. A tool calls the same services and controllers as the dashboard, takes the organization from the key and never opens a database, Qdrant or HTTP connection itself.
 A tool that changes something names a `target` and needs a permission that does not end in `.read`; startup refuses anything else. `Catalog.change` writes `key_actions` "started" before the change and "done" or "failed" after it: no record, no change. Never put instructions, documents or questions in a record, log or trace.
 `VersionService.publish_for_agent` is the only way an agent publishes: it needs the exact list of channels that change and refuses a version with a tool that changes data. Never give an agent a tool that removes a version, channel, key or conversation, or that handles credentials, members or roles.
-Add a new permission to `KEY_PERMISSIONS` and `features/keys/permissions.ts` too, and never tick spend, conversations or removing for the person. Tests are `test_agent_access.py` and `test_agent_changes.py`. Browser journeys E3-L and E3-O cover it.
-Revoking keeps the row, sets `revoked_at` and `revoked_by`, and replaces the digest. `visitor_exchanges.key_id` has no foreign key and grants nothing. Settings → API keys and an API channel's page share `features/keys/`.
+Add a new permission to `KEY_PERMISSIONS` and `features/keys/permissions.ts` too, and keep spend, conversations and removing out of every starting point: only the person ticks them, one by one or with Select all. Tests are `test_agent_access.py` and `test_agent_changes.py`. Browser journeys E3-L and E3-O cover it.
+Revoking keeps the row, sets `revoked_at` and `revoked_by`, and replaces the digest. `visitor_exchanges.key_id` has no foreign key and grants nothing. `features/keys/` holds Settings → MCP (`mcp-access.tsx`: the workspace keys, called MCP keys on screen, with the address and steps in the How to connect drawer, `ConnectSteps`; a row opens `KeyDetails`), Settings → API keys (channel keys only) and an API channel's own list. Never mix the two kinds in one list. `GET /orgs/{org_id}/mcp` gives admins the public address.
 A wrong-kind browser id looks like an off channel. History keeps `visitor_exchanges.channel_kind` and
 `channel_id` (set null when the channel is removed). The usage ledger records the kind only, never a channel name or id. Versions in use (served or targeted by
 a queued or running evaluation) are never deleted or pruned. Keep answer settings and channel settings saved
@@ -328,7 +328,7 @@ fit to be read aloud; the saved one keeps its markers. History comes from `visit
 Calls have their own `ChatPool` (`VOICE_CONCURRENCY`, half per channel). `ToolPolicy.on_a_call` drops every tool that changes data and slow web tools for `VOICE_CHANNELS`; keep a new write or slow tool out of it.
 `tools/phone_prompt.md` is the phone prompt, at most 1,000 characters. Tests are `test_vapi.py` and `test_speech.py` and never reach Vapi. Browser journey E3-M covers it.
 
-Settings uses the shared tabs for Organization, Model provider, Indexing, Integrations, API keys and Observability. My account uses them for Profile, Password and Recent sign-ins.
+Settings uses the shared tabs for Organization, Model provider, Indexing, Integrations, MCP, API keys and Observability. My account uses them for Profile, Password and Recent sign-ins.
 Evaluations → Configuration (`/evaluations/settings`) uses them for Models, Scores and Limits: one form, saved together, that opens the tab with a mistake.
 Preserve independent drafts and the `/settings#integrations` link from Tools.
 

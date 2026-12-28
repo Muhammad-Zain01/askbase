@@ -17,7 +17,7 @@ ACCESS = "askbase.access"
 INSTRUCTIONS = (
     "AskBase is a question answering assistant built on an organization's own documents and websites. These tools work in one "
     "organization, the one the key belongs to, and only the tools the key allows are listed. When a tool you need is missing, say "
-    "that this key does not allow it and that an owner can create another key in AskBase under Settings, API keys. Knowledge "
+    "that this key does not allow it and that an owner can create another key in AskBase under Settings, MCP. Knowledge "
     "and instructions belong to a Draft that visitors do not see. Publishing makes a version of it, and each channel answers "
     "from the latest version or from one it is fixed to. Before you publish, change a channel or remove a source, tell the "
     "person you work for what will change and wait for their agreement, unless they already asked for exactly that. "

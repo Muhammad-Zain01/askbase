@@ -2,8 +2,7 @@ from typing import Annotated, Literal, get_args
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from app.core.security import PASSWORD_MAX
-from app.schemas.channels import ApiKeyCreated, ApiKeyInput, ApiKeyResponse, ChannelKind, KeyPerson
+from app.schemas.channels import ApiKeyInput, ApiKeyResponse, ChannelKind, KeyPerson
 
 # What a workspace key can be given: the one list. A name that is not here grants nothing, wherever it comes from.
 Permission = Literal[
@@ -27,7 +26,8 @@ class AgentAccess(BaseModel):
 
     kind: Literal["workspace"] = "workspace"
     permissions: list[Permission]
-    expires_at: str
+    # None means never.
+    expires_at: str | None
     # "stopped" means that the person who made it no longer manages the organization.
     status: Literal["active", "expired", "stopped"]
 
@@ -50,17 +50,16 @@ class KeyActionEntry(BaseModel):
     finished_at: str | None
 
 
-class WorkspaceKeyCreated(ApiKeyCreated):
-    # Where the agent connects. None while ASKBASE_PUBLIC_URL is not set: then only the browser knows how the site is opened.
+class McpAddress(BaseModel):
+    # Where an agent connects. None while ASKBASE_PUBLIC_URL is not set: then only the browser knows how the site is opened.
     address: str | None
 
 
 class WorkspaceKeyInput(ApiKeyInput):
     model_config = ConfigDict(extra="forbid")
     permissions: list[Permission] = Field(min_length=1, max_length=len(PERMISSIONS))
-    expires_in_days: Literal[30, 90, 365] = 90
-    # The owner's own password, so a stolen browser session cannot make a lasting key.
-    password: str = Field(min_length=1, max_length=PASSWORD_MAX, repr=False)
+    # None means never. It must be asked for: a request that leaves it out gets 90 days.
+    expires_in_days: Literal[30, 90, 365] | None = 90
 
     @field_validator("permissions")
     @classmethod

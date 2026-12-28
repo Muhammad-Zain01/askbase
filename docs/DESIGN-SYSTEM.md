@@ -98,7 +98,7 @@ apps `AppLogo`: the same 36px circle with the vendor's own mark, never tinted.
 
 36px high, `sm` 32px in tiles and toolbars, `xs` 28px in rows. An icon-only button has an `aria-label`.
 
-`Segmented` picks one of two to four choices: a grey pill with the choice filled. Give it `count` to show how many each
+`Segmented` picks one of two to four choices: a grey pill with the choice filled. Give it `mark` for a brand's logo and `count` to show how many each
 holds. Directly on a grey panel add `bg-surface`. In a toolbar use `SearchInput` and `Select pill`. Form fields keep
 `rounded-lg`. Tabs of a page are pills on the panel, the open one white.
 The current page in the sidebar is a `primary/12` pill with its name and icon in `primary`. Always use `ui/checkbox.tsx`, `ui/select.tsx` and `ui/menu.tsx`, never native ones.

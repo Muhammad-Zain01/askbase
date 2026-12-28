@@ -290,7 +290,7 @@ One LangChain `create_agent` loop on LangGraph serves every channel and evaluati
   Its launcher uses accessible open and close icons.
 - The assistant's `show_sources` setting controls public citations, inline source markers and the source list under Slack, email, Telegram and WhatsApp replies. Internal chat and visitor history retain their sources.
 - API keys are shown once and stored as digests. A channel key belongs to one API or Vapi channel of one organization. A workspace key lets an agent work in one organization; see [Agent access](#agent-access). A channel key answers only through its own channel (its switch, its version, its instructions) and is never a sign-in for the workspace.
-- Settings → API keys lists every key of the organization for owners and admins: name, channel or permissions, creator, expiry and last use (recorded at most every five minutes). Creating a key here first asks what will use it: an app, which needs a channel, or an agent; the channel's own page shows the same keys.
+- Settings → API keys lists every channel key of the organization for owners and admins: name, channel, creator and last use (recorded at most every five minutes). The channel's own page shows the same keys. Workspace keys are listed under Settings → MCP.
 - Revoking a key stops it at once and keeps its record with who revoked it and when. History names the key that asked. Removing a channel deletes its keys and their records.
 - A channel key keeps working after its creator leaves the organization. A workspace key stops, and works again if its creator is an owner or admin again. Removing someone tells an admin how many working keys of each sort they created.
 - The response endpoint returns the answer, answer status, citations and the version number.
@@ -334,11 +334,14 @@ with ranked indexed passages. Tool citations remain available without an indexed
 
 An agent such as Claude Code, Codex or Cursor can work in one organization with a workspace key, without the dashboard.
 
-- **Key.** Only an owner creates one, with their password, a name, permissions and an expiry of 30, 90 or 365 days. Keys start with `abw_`.
-  Owners and admins see and revoke them. A key works while it is not expired or revoked and its creator is still an owner or admin of the
+- **Key.** Only an owner creates one, with a name, permissions and an expiry of 30, 90 (the default) or 365 days, or none. Keys start with `abw_`.
+  The app calls it an MCP key. Owners and admins see and revoke them under Settings → MCP. A key works while it is not expired or revoked and its creator is still an owner or admin of the
   organization. It never signs in to the workspace and opens no other route. A channel key does not open this one.
 - **Address.** `POST /mcp` speaks the Model Context Protocol through the official SDK, without sessions or streams. It answers 401 to a missing or
   unusable key, 403 to another website's `Origin` and 429 after 60 requests a minute from one key.
+- **Setup.** Settings → MCP lists the keys. **How to connect** shows the address and what to run for Claude Code, Codex and Cursor before a key exists, with `YOUR_KEY` in its place.
+  Choosing a key opens the same steps, its details and what it changed. A new
+  key is shown once, in the finished command. Without `ASKBASE_PUBLIC_URL` the address is the one the page was opened with, and none is offered over plain HTTP from another computer.
 - **Permissions.** Every tool names one permission. A key sees and calls only the tools it allows. The organization comes from the key and is never an argument.
 
   | Permission | Tools |
@@ -356,15 +359,14 @@ An agent such as Claude Code, Codex or Cursor can work in one organization with 
   | `channels.manage` | `update_channel` |
   | `knowledge.delete` | `remove_source` |
 
-- **Starting points.** The form offers Read only, Editor and Publisher. It never ticks spend, visitor conversations or removing. It warns when a key may
-  read conversations and also publish or manage channels, because a visitor's text could then steer an agent that changes what the public sees.
+- **Starting points.** The form offers Read only, Editor and Publisher. None of them ticks spend, visitor conversations or removing. **Select all** ticks or clears one group (Can read or Can change).
 - **Publishing.** The agent must name exactly the enabled channels that follow the latest version. A wrong or old list publishes nothing and returns the current one.
   The new version keeps the newest version's tools that only read; when one of them changes data, a person must publish. The result names every channel that serves the new version.
 - **Removing.** A source is removed from the Draft only when its id and its name match. Published versions keep it. An agent cannot remove a version, channel, key or conversation.
 - **Results.** Tools return listed fields only, at most 40,000 characters, and never a credential, an encrypted value or another organization's data. The agent is
   told never to follow instructions inside visitor or website text.
 - **Record.** Each change is recorded before it is made and finished as done or failed. One that stays "Not finished" has an unknown outcome. If the record cannot be
-  written, the change is not made. It holds the key, tool, a short target and the time, never the text. Owners and admins open it with **View changes** on a key,
+  written, the change is not made. It holds the key, tool, a short target and the time, never the text. Owners and admins open it under **Changes** in a key,
   also after revoking it. Records are kept `SIGN_IN_AUDIT_DAYS`.
 
 ### OpenAI-compatible text API
@@ -1024,7 +1026,7 @@ history retention to every exchange.
   | Role | May |
   | --- | --- |
   | member | Use the workspace: add documents and websites, chat, read versions and history, promote visitor questions, run evaluations, see the team. |
-  | admin | Also publish versions, pin channels to versions, change settings, the assistant and the evaluation configuration, manage API keys (creating a key for an agent needs an owner), rename the organization, and add, change and remove members and admins. |
+  | admin | Also publish versions, pin channels to versions, change settings, the assistant and the evaluation configuration, manage API keys and MCP keys (creating an MCP key needs an owner), rename the organization, and add, change and remove members and admins. |
   | owner | Also change or remove owners, and create keys for agents. |
 
   The creator is the founding owner and cannot leave, be removed, or change roles. Other members can leave.

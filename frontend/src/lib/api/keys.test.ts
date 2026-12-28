@@ -1,5 +1,5 @@
 import {afterEach, expect, it, vi} from 'vitest';
-import {createApiKey, createWorkspaceKey, listKeys, revokeApiKey} from './keys';
+import {createApiKey, createWorkspaceKey, getMcpAddress, listKeys, revokeApiKey} from './keys';
 
 const row = {id: 'k1', name: 'Server', prefix: 'ab_12345678', created_at: 't', created_by: {email: 'o@example.com', member: false}, last_used_at: null};
 const respond = (status: number, body?: unknown) => {
@@ -33,12 +33,17 @@ it('reads, creates and revokes a key for an agent', async () => {
   const access = {kind: 'workspace', permissions: ['dashboard.read'], expires_at: 'e', status: 'expired'};
   respond(200, [{...row, access, revoked_at: null, revoked_by: null}]);
   expect((await listKeys('org-1'))[0]!.access).toEqual({kind: 'workspace', permissions: ['dashboard.read'], expiresAt: 'e', status: 'expired'});
-  let fetch = respond(201, {...row, key: 'abw_secret', address: 'https://ask.example.com/mcp'});
-  expect(await createWorkspaceKey('org-1', {name: 'Claude', permissions: ['dashboard.read'], days: 30, password: 'pw'}))
-    .toMatchObject({key: 'abw_secret', address: 'https://ask.example.com/mcp'});
+  let fetch = respond(201, {...row, key: 'abw_secret'});
+  expect((await createWorkspaceKey('org-1', {name: 'Claude', permissions: ['dashboard.read'], days: 30})).key).toBe('abw_secret');
   expect(fetch.mock.calls[0]![0]).toBe('/api/v1/orgs/org-1/keys');
-  expect(JSON.parse(fetch.mock.calls[0]![1].body)).toEqual({name: 'Claude', permissions: ['dashboard.read'], expires_in_days: 30, password: 'pw'});
+  expect(JSON.parse(fetch.mock.calls[0]![1].body)).toEqual({name: 'Claude', permissions: ['dashboard.read'], expires_in_days: 30});
+  fetch = respond(201, {...row, key: 'abw_secret'});
+  await createWorkspaceKey('org-1', {name: 'Claude', permissions: ['dashboard.read'], days: null});
+  expect(JSON.parse(fetch.mock.calls[0]![1].body).expires_in_days).toBeNull();
   fetch = respond(204);
   await revokeApiKey('org-1', null, 'k1');
   expect(fetch.mock.calls[0]![0]).toBe('/api/v1/orgs/org-1/keys/k1');
+  fetch = respond(200, {address: null});
+  expect(await getMcpAddress('org-1')).toEqual({address: null});
+  expect(fetch.mock.calls[0]![0]).toBe('/api/v1/orgs/org-1/mcp');
 });
