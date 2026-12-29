@@ -1,10 +1,11 @@
 import {useState} from 'react';
 import {Link, useSearchParams} from 'react-router';
 import {Check, CircleHelp, TrendingDown, TrendingUp, X} from 'lucide-react';
-import {compareResults, earlierRuns, type Change} from '@/features/evaluations/compare';
+import {compareResults, earlierRuns, lastOfSame, type Change} from '@/features/evaluations/compare';
 import {JobBanner} from '@/features/evaluations/job-banner';
 import {isJobActive} from '@/features/evaluations/jobs';
 import {RUN_STATUS} from '@/features/evaluations/labels';
+import {failedFirst, filterOptions, filterResults, nothingFailed, type ResultFilter} from '@/features/evaluations/report-filter';
 import {ResultDrawer} from '@/features/evaluations/result-drawer';
 import {ResultsTable} from '@/features/evaluations/results-table';
 import {withParams} from '@/features/evaluations/url-state';
@@ -26,8 +27,6 @@ import {FactGrid, FactTile, Tile, TileTable, TileToolbar} from '@/ui/tile';
 import {BackLink} from '../shell/back-link';
 import {PageHeader} from '../shell/page-header';
 import {ScrollPage} from '../shell/scroll-page';
-
-type Filter = 'all' | 'failed';
 
 const sameJudge = (one: Run, other: Run) => one.judge.provider === other.judge.provider && one.judge.model === other.judge.model;
 
@@ -54,16 +53,20 @@ export function EvaluationReportPage({runId}: {runId: string}) {
   const results = useResults(runId, run.data?.status);
   const runs = useRuns();
   const jobs = useJobs();
-  const job = (jobs.data ?? []).filter(isEvaluationJob).find((item) => item.target_id === runId && item.status !== 'completed');
-  const [filter, setFilter] = useState<Filter>('all');
+  const job = (jobs.data ?? []).filter(isEvaluationJob).find((item) => item.target_id === runId);
+  // Finished, unless a service outage left questions open.
+  const open = run.data && (run.data.status !== 'completed' ? job?.status !== 'completed' : job?.status === 'completed' && run.data.ask_again > 0);
+  const [filter, setFilter] = useState<ResultFilter>('all');
   const [chosen, setChosen] = useState('');
   const comparable = run.data && !isJobActive(run.data) ? earlierRuns(runs.data ?? [], run.data) : [];
-  const earlier = comparable.find((item) => item.id === chosen) ?? comparable[0];
+  const earlier = comparable.find((item) => item.id === chosen) ?? (run.data && lastOfSame(comparable, run.data));
   const before = useResults(earlier?.id ?? '', earlier?.status);
-  const all = results.data ?? [];
+  const all = failedFirst(results.data ?? []);
   const changes = compareResults(all, before.data ?? []);
-  const failed = all.filter((result) => result.verdict === 'failed');
-  const shown = filter === 'all' ? all : failed;
+  const options = filterOptions(all);
+  // A reason disappears when its last question passes.
+  const active = options.some((option) => option.value === filter) ? filter : 'all';
+  const shown = filterResults(all, active);
 
   return (
     <ScrollPage>
@@ -84,7 +87,7 @@ export function EvaluationReportPage({runId}: {runId: string}) {
           {run.error}
         </Alert>
       ) : null}
-      {job && run.data?.status !== 'completed' ? <JobBanner job={job} onRetried={run.reload} /> : null}
+      {job && open ? <JobBanner job={job} askAgain={run.data?.ask_again} onRetried={run.reload} /> : null}
       {run.data ? <Facts run={run.data} changes={earlier && before.data ? [...changes.values()] : undefined} /> : null}
       {run.data && earlier && !sameJudge(run.data, earlier) ? (
         <Alert tone="info">The earlier run was checked by {modelName(earlier.judge.model)}. Some changes can come from that.</Alert>
@@ -94,16 +97,15 @@ export function EvaluationReportPage({runId}: {runId: string}) {
       {all.length ? (
         <Tile>
           <TileToolbar>
-            <Segmented<Filter> aria-label="Show results" value={filter} onValueChange={setFilter}
-              options={[{value: 'all', label: 'All', count: all.length}, {value: 'failed', label: 'Failed', count: failed.length}]} />
-            {earlier ? (
-              <Select pill aria-label="Compared with" prefix="vs" value={earlier.id} onValueChange={setChosen}
+            <Segmented<ResultFilter> aria-label="Show results" value={active} onValueChange={setFilter} options={options} />
+            {comparable.length ? (
+              <Select pill aria-label="Compared with" prefix="vs" placeholder="Choose a report" value={earlier?.id ?? ''} onValueChange={setChosen}
                 options={comparable.map((item) => ({value: item.id, label: `${targetLabel(item.target)} · ${formatDateTime(item.created_at)}`}))} />
             ) : null}
           </TileToolbar>
           {shown.length ? (
             <TileTable><ResultsTable results={shown} changes={changes} selectedId={questionId} onOpen={(result) => setParams(withParams(params, {question: result.question_id}))} /></TileTable>
-          ) : <EmptyState icon={<Check aria-hidden />} title="Nothing failed" />}
+          ) : <EmptyState icon={<Check aria-hidden />} title={nothingFailed(all)} />}
         </Tile>
       ) : null}
       {questionId ? <ResultDrawer key={questionId} runId={runId} questionId={questionId} onClose={() => setParams(withParams(params, {question: undefined}), {replace: true})} /> : null}

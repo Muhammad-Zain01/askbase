@@ -119,12 +119,13 @@ class RunTests(EvaluationHarness):
             "target": "draft", "status": "completed", "total": 3, "passed": 2, "failed": 1, "not_graded": 0}
         assert report["judge"] == self.client.get(f"{self.url}/settings").json()
         lines = self.results(report["id"])
-        assert [(line["question_id"], line["verdict"], line["cause"]) for line in lines] == [
-            (good["id"], "passed", None), (wrong["id"], "failed", "wrong"), (missing["id"], "passed", None)]
-        assert set(lines[0]) == {"question_id", "question", "fingerprint", "verdict", "cause"}
+        assert [(line["question_id"], line["verdict"], line["summary"], line["problems"]) for line in lines] == [
+            (good["id"], "passed", "", []), (wrong["id"], "failed", "It does not say: 14 days", ["missed"]), (missing["id"], "passed", "", [])]
+        assert set(lines[0]) == {"question_id", "question", "fingerprint", "verdict", "summary", "problems"}
 
         result = self.result(report["id"], wrong["id"])
-        assert (result["good_answer"], result["reason"]) == ("14 days.", "It does not say: 14 days.")
+        assert (result["good_answer"], result["cause"]) == ("14 days.", "wrong")
+        assert result["gap"] == {"right": [], "missed": ["14 days"], "wrong": [], "made_up": []}
         tested = result["tested"]
         assert (tested["answer"], tested["searched"]) == ("30 days. [1]", True)
         assert [passage["text"] for passage in tested["passages"]] == ["Returns are accepted within 30 days."]
@@ -162,14 +163,25 @@ class RunTests(EvaluationHarness):
         for target, status in (("latest", 409), ("v4", 404), ("soon", 422)):
             assert self.client.post(f"{self.url}/runs", json={"target": target}).status_code == status
 
-    def test_an_empty_draft_is_not_tested(self):
-        self.add()
+    def test_an_empty_draft_is_tested_and_continues(self):
+        self.add("Hello", "Hello")
+        self.add("Hi", "Hello")
         document, = self.client.get(f"{self.base}/documents").json()
         self.client.delete(f"{self.base}/documents/{document['id']}").raise_for_status()
-        started = self.start()
+        started = self.stopped_run()
+        assert (self.job(started)["status"], self.repo.saved_run(self.org_id, started["run_id"])["draft_hash"]) == ("failed", "empty")
+        self.retry(started).raise_for_status()
         self.work()
-        assert "no knowledge to test" in self.job(started)["error"]
-        assert self.judged() == 0
+        assert (self.report(started)["status"], self.report(started)["not_graded"]) == ("completed", 0)
+        stopped = self.stopped_run()
+        self.upload()
+        assert "The Draft changed" in self.retry(stopped).json()["detail"]
+
+    def stopped_run(self):
+        started = self.start()
+        with patch.object(self.service.model, "judge", side_effect=provider_error(401)):
+            self.work()
+        return started
 
     def test_a_run_keeps_the_settings_it_was_made_with(self):
         self.add()
@@ -263,7 +275,7 @@ class RunTests(EvaluationHarness):
             done = len(self.results(started["run_id"]))
             for item in questions[done:count]:
                 self.repo.save_result(self.org_id, started["job_id"], started["run_id"], item["id"],
-                                      {"verdict": "passed", "reason": "Fine.", "cause": None, "data": {"tested": None}})
+                                      {"verdict": "passed", "summary": "", "cause": None, "data": {"tested": None}})
 
         def count(path, rows):
             statements.clear()
@@ -307,7 +319,7 @@ class FailureTests(EvaluationHarness):
             report = self.evaluate()
         assert (report["status"], report["passed"], report["failed"], report["not_graded"]) == ("completed", 2, 0, 1)
         result = self.result(report["id"], self.questions[1]["id"])
-        assert (result["verdict"], result["reason"]) == ("not_graded", "The evaluation model returned an invalid reply.")
+        assert (result["verdict"], result["summary"]) == ("not_graded", "The evaluation model returned an invalid reply.")
         assert result["tested"]["answer"] == "30 days. [1]"
 
     def test_a_question_without_an_answer_is_not_graded(self):
@@ -315,7 +327,7 @@ class FailureTests(EvaluationHarness):
             report = self.evaluate()
         result = self.result(report["id"], self.questions[1]["id"])
         assert (report["passed"], result["verdict"], result["tested"]) == (2, "not_graded", None)
-        assert "timed out" in result["reason"]
+        assert "timed out" in result["summary"]
 
     def test_an_outage_stops_the_job_and_a_retry_asks_only_the_rest(self):
         for name, error, words in (("judge", provider_error(401), "rejected the API key"),

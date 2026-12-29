@@ -14,6 +14,7 @@ from app.core.errors import ServiceError
 from app.tools import monid as agent
 from app.tools.apps import monid
 from app.tools.apps.errors import Notice
+from app.tools.practice import ToolTest
 from app.tools.private_text import copied
 from app.tools.runtime import MAX_GUIDANCE_BYTES
 from monid_fixture import KEY, REVIEWS, STOCK, FakeMonid, card, price, refusal
@@ -615,9 +616,9 @@ class AudienceTests(MonidCase):
         self.provider.requests.clear()
         from app.core.target import Target
         settings = self.services.versions.pipeline(self.org_id, Target.draft())
-        self.services.agent.evaluate(self.org_id, Target.draft(), QUESTION, settings)
+        self.services.agent.evaluate(self.org_id, Target.draft(), QUESTION, settings, ToolTest())
         assert self.offered() == {"retrieve_knowledge"} and "onid" not in self.prompt()
-        for turn in ({"user_id": None}, {"user_id": self.owner_id(), "evaluation": True}):
+        for turn in ({"user_id": None}, {"user_id": self.owner_id(), "testing": ToolTest()}):
             assert not self.group(**turn).operations
         assert len(self.group(user_id=self.owner_id()).operations) == 3
 

@@ -24,7 +24,7 @@ INTERRUPTED = "Interrupted by a worker restart. Retry to continue. Finished work
 
 def asked(question: Question) -> dict:
     """What a run copies of a question. The fingerprint is the same only while everything asked is the same."""
-    content = {name: getattr(question, name) for name in ("question", "expects", "good_answer", "bad_answer")}
+    content = {name: getattr(question, name) for name in ("question", "expects", "good_answer", "bad_answer", "expected_tool")}
     fingerprint = hashlib.sha256(json.dumps(list(content.values()), ensure_ascii=False).encode()).hexdigest()[:16]
     return {"id": question.id, "fingerprint": fingerprint, **content}
 
@@ -87,6 +87,10 @@ class EvaluationRepository(OrgRepository):
         settle(item)
         session.add(item)
         return item
+
+    def question(self, org_id: str, question_id: str) -> dict:
+        with self.read() as session:
+            return row(self.require_question(session, org_id, question_id))
 
     def edit_question(self, org_id: str, question_id: str, values: dict) -> dict:
         with self.write(org_id) as session:
@@ -163,7 +167,8 @@ class EvaluationRepository(OrgRepository):
 
         return (select(Run.id, Run.target, Run.status, Run.created_at, Run.config["judge"].label("judge"),
                        func.json_array_length(Run.questions).label("total"),
-                       *map(verdicts, ("passed", "failed", "not_graded")))
+                       *map(verdicts, ("passed", "failed", "not_graded")),
+                       func.count(Result.id).filter(Result.ask_again).label("ask_again"))
                 .outerjoin(Result, (Result.run_id == Run.id) & (Result.org_id == org_id))
                 .where(Run.org_id == org_id).group_by(Run.id))
 
@@ -205,10 +210,11 @@ class EvaluationRepository(OrgRepository):
         with self.read() as session:
             questions = self.require_run(session, org_id, run_id).questions
             graded = {item.question_id: item for item in session.execute(
-                select(Result.question_id, Result.verdict, Result.cause).where(
+                select(Result.question_id, Result.verdict, Result.summary, Result.problems).where(
                     Result.org_id == org_id, Result.run_id == run_id))}
         return [{"question_id": item["id"], "question": item["question"], "fingerprint": item["fingerprint"],
-                 "verdict": graded[item["id"]].verdict, "cause": graded[item["id"]].cause}
+                 "verdict": graded[item["id"]].verdict, "summary": graded[item["id"]].summary,
+                 "problems": graded[item["id"]].problems}
                 for item in questions if item["id"] in graded]
 
     def results(self, org_id: str, run_id: str, question_ids: list[str]) -> list[dict]:
@@ -217,8 +223,8 @@ class EvaluationRepository(OrgRepository):
             questions = {item["id"]: item for item in self.require_run(session, org_id, run_id).questions}
             found = {item.question_id: item for item in session.scalars(select(Result).where(
                 Result.org_id == org_id, Result.run_id == run_id, Result.question_id.in_(question_ids)))}
-        return [{**questions[key], "question_id": key, "verdict": found[key].verdict, "reason": found[key].reason,
-                 "cause": found[key].cause, **found[key].data} for key in question_ids if key in found]
+        return [{**questions[key], "question_id": key, "verdict": found[key].verdict, "summary": found[key].summary,
+                 "problems": found[key].problems, "cause": found[key].cause, **found[key].data} for key in question_ids if key in found]
 
     def save_result(self, org_id: str, job_id: str, run_id: str, question_id: str, values: dict) -> None:
         """A result and the job's progress are saved together, so a retry never asks a finished question again."""
@@ -301,6 +307,12 @@ class EvaluationRepository(OrgRepository):
     def retry(self, org_id: str, job_id: str) -> None:
         with self.write(org_id) as session:
             job = self.require_job(session, org_id, job_id)
-            if job.status != "failed":
+            again = 0
+            if job.kind == "evaluate" and job.status not in ACTIVE:
+                # A question that met a service outage counts as not asked.
+                again = session.execute(delete(Result).where(
+                    Result.org_id == org_id, Result.run_id == job.target_id, Result.ask_again)).rowcount
+                job.completed -= again
+            if job.status != "failed" and not again:
                 raise ServiceError(409, "Only failed jobs can be retried.")
             self._move(session, job, "queued")

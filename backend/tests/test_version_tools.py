@@ -1,4 +1,4 @@
-"""Published answers use their version's frozen tools. Evaluations read the knowledge only."""
+"""Published answers and evaluations use their version's frozen tools."""
 from contextlib import nullcontext
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -12,6 +12,7 @@ from app.models.usage import UsageAttempt
 from app.schemas.version import ToolChoice
 from app.services.agent_service import CHANGE_UNCONFIRMED
 from app.services.tool_service import SCRAPERS
+from app.tools.practice import ToolTest
 from api_fixture import KEY, TOKEN, FakeApi
 from support import call, chat_frames, chat_result, final
 from test_version_snapshots import SnapshotCase
@@ -131,9 +132,11 @@ class FrozenWriteTests(ToolVersionCase):
         from app.core.target import Target
         agent = self.services.agent
         target = Target.of_version(1)
-        agent.evaluate(self.org_id, target, "How long?", agent.versions.pipeline(self.org_id, target))
-        self.assertEqual(self.offered(), {"retrieve_knowledge"})
-        self.assertEqual(self.api.methods, ["POST"], "evaluation cannot repeat the frozen write")
+        agent.evaluate(self.org_id, target, "How long?", agent.versions.pipeline(self.org_id, target), ToolTest())
+        self.assertEqual(self.offered(), {"retrieve_knowledge", name})
+        self.provider.scripts[self.question] = [call(name, number=42, title="Gate code 1234"), final("Added [1]", [1])] * 2
+        agent.evaluate(self.org_id, target, self.question, agent.versions.pipeline(self.org_id, target), ToolTest())
+        self.assertEqual(self.api.methods, ["POST"], "a test without settings cannot repeat the frozen write")
         self.api.default = httpx.Response(503)
         unknown = self.web(question=self.question)
         self.assertEqual(chat_result(unknown)["answer"], CHANGE_UNCONFIRMED)
@@ -337,23 +340,23 @@ class FrozenToolsTests(ToolVersionCase):
         live = self.client.get(self.tools_url).json()["connectors"][0]
         self.assertFalse(live["tools"][0]["changed"], "a published turn leaves the Tools page as it is")
 
-    def test_an_evaluation_makes_no_web_or_custom_api_call(self):
+    def test_an_evaluation_has_the_tools_of_its_version(self):
         self.upload()
         self.web_tools()
         item = self.connector()
         self.make("Everything", {"knowledge": True, "web": ["search_web", "search_news"],
                                  "operations": [{"connector_id": item["id"], "name": "lookup"}]})
+        for change in ({"search_web": None}, {"scraper": "contextdev"}):
+            self.assertEqual(self.client.patch(self.tools_url, json=change).status_code, 204)
         agent = self.services.agent
         from app.core.target import Target
         self.sent.clear()
         settings = agent.versions.pipeline(self.org_id, Target.of_version(1))
         with self.search() as send:
-            agent.evaluate(self.org_id, Target.of_version(1), "How long?", settings)
-        self.assertEqual(self.offered(), {"retrieve_knowledge"})
+            agent.evaluate(self.org_id, Target.of_version(1), "How long?", settings, ToolTest())
+        self.assertEqual(self.offered(), {"retrieve_knowledge", "search_news", item["tools"][0]["model_name"]})
         send.assert_not_called()
         self.assertFalse(self.sent)
-        self.assertEqual(agent.evaluation_conditions(self.org_id, Target.of_version(1), agent.versions.pipeline(
-            self.org_id, Target.of_version(1)))["tools"], "knowledge_only")
 
     def test_draft_switches_never_change_a_version_and_a_version_ignores_them(self):
         self.upload()
@@ -548,7 +551,7 @@ def caller(**turn_fields):
 
     service = ToolService.__new__(ToolService)
     service.members, service.channels = MagicMock(), MagicMock()
-    turn = SimpleNamespace(org_id="o", user_id=None, channel_id=None, evaluation=False, **turn_fields)
+    turn = SimpleNamespace(org_id="o", user_id=None, channel_id=None, evaluation=False, testing=None, **turn_fields)
     return service, turn
 
 

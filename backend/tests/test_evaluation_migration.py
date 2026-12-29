@@ -1,12 +1,13 @@
-"""The update to questions with good answers, on a populated 0.4.0 database with two organizations."""
+"""The updates to questions with good answers and to the agent's own tools, on populated databases of two organizations."""
 import json
 
 import pytest
 from sqlalchemy import inspect
 
-from tests.postgres import migrate, migrate_to, test_schema as isolated_schema
+from app.models import Base
+from tests.postgres import migrate_to, test_schema as isolated_schema
 
-BEFORE = "pg_0027"
+BEFORE, QUESTIONS, TOOLS = "pg_0027", "pg_0028", "pg_0029"
 PROFILE = {"embedding_profile": {"provider": "openrouter"}}
 QUOTE = {"text": "Returns are accepted within 30 days.", "page": 2, "chunk": 1, "relevance": 2}
 TABLES = {"evaluation_questions", "evaluation_runs", "evaluation_results", "evaluation_jobs", "evaluation_settings"}
@@ -48,7 +49,7 @@ def test_questions_links_and_the_judge_are_kept_and_nothing_else():
         migrate_to(engine, BEFORE)
         with engine.begin() as db:
             populate(db)
-        migrate(engine)
+        migrate_to(engine, QUESTIONS)
         with engine.connect() as db:
             query = db.exec_driver_sql
             assert {name for name in inspect(db).get_table_names() if name.startswith("evaluation_")} == TABLES
@@ -83,7 +84,7 @@ def test_a_website_page_is_a_source_by_its_title_or_address():
                 db.exec_driver_sql("insert into website_pages (id,org_id,source_id,url,title,status,chunks) "
                                    "values (%s,'a','site',%s,%s,'ready',1)", (name, f"https://a.example/{name}", title))
                 db.exec_driver_sql("update evaluation_datasets set document_id = %s where name = %s", (name, name))
-        migrate(engine)
+        migrate_to(engine, QUESTIONS)
         with engine.connect() as db:
             names = {key: sources[0]["filename"] for key, sources in db.exec_driver_sql(
                 "select id, sources from evaluation_questions where sources::text <> '[]'")}
@@ -100,7 +101,7 @@ def test_an_active_job_stops_the_update_and_nothing_changes(status):
         with engine.begin() as db:
             populate(db, job=status)
         with pytest.raises(RuntimeError, match="Nothing was changed"):
-            migrate(engine)
+            migrate_to(engine, QUESTIONS)
         with engine.connect() as db:
             query = db.exec_driver_sql
             assert query("select version_num from alembic_version").scalar() == BEFORE
@@ -117,7 +118,7 @@ def test_going_back_needs_no_questions_and_restores_the_old_tables():
                        for name in inspect(db).get_table_names()}
         with engine.begin() as db:
             populate(db)
-        migrate(engine)
+        migrate_to(engine, QUESTIONS)
         with pytest.raises(RuntimeError, match="backup"):
             migrate_to(engine, BEFORE, downgrade=True)
         with engine.begin() as db:
@@ -130,4 +131,90 @@ def test_going_back_needs_no_questions_and_restores_the_old_tables():
                 name: sorted(columns) for name, columns in earlier.items()}
             values = db.exec_driver_sql("select values from evaluation_settings where org_id = 'a'").scalar()
             assert (values["judge_provider"], values["judge_model"], values["generator_model"]) == ("openai", "openai/judge-a", "openai/judge-a")
-        migrate(engine)
+        migrate_to(engine, QUESTIONS)
+
+
+# From knowledge only to the agent's own tools.
+
+def saved_questions(db):
+    return db.exec_driver_sql("select id, org_id, question, expects, good_answer, sources::text, origin, status, created_at "
+                              "from evaluation_questions order by id").all()
+
+
+def add_reports(db, *, job="completed"):
+    run = db.exec_driver_sql
+    for org in "ab":
+        run("insert into evaluation_runs (id,org_id,target,status,config,questions,created_at) "
+            "values (%s,%s,'draft','completed','{}','[]','t')", (f"{org}-report", org))
+        run("insert into evaluation_results (id,org_id,run_id,question_id,verdict,reason,data) "
+            "values (%s,%s,%s,'q','passed','r','{}')", (f"{org}-graded", org, f"{org}-report"))
+        for kind, target, status in (("evaluate", f"{org}-report", job), ("generate", None, "completed")):
+            run("insert into evaluation_jobs (id,org_id,kind,target_id,title,status,completed,total,attempts,created_at) "
+                "values (%s,%s,%s,%s,'T',%s,1,1,1,'t')", (f"{org}-{kind}", org, kind, target, status))
+
+
+def prepare(engine, **options):
+    """Both organizations with questions and a report, before the update to tools. Returns the questions."""
+    migrate_to(engine, BEFORE)
+    with engine.begin() as db:
+        populate(db)
+    migrate_to(engine, QUESTIONS)
+    with engine.begin() as db:
+        add_reports(db, **options)
+        return saved_questions(db)
+
+
+def test_every_question_is_kept_and_old_reports_go():
+    with isolated_schema(initialize=False) as engine:
+        before = prepare(engine)
+        assert len(before) == 10
+        migrate_to(engine, TOOLS)
+        with engine.connect() as db:
+            query = db.exec_driver_sql
+            assert saved_questions(db) == before
+            assert query("select count(*) from evaluation_questions where expected_tool is not null").scalar() == 0
+            assert query("select id from evaluation_jobs order by id").scalars().all() == ["a-generate", "b-generate"]
+            for table in ("evaluation_runs", "evaluation_results", "evaluation_tools", "evaluation_writes"):
+                assert query(f"select count(*) from {table}").scalar() == 0
+            assert query("select count(*) from evaluation_settings").scalar() == 2
+
+
+@pytest.mark.parametrize("status", ["queued", "running"])
+def test_a_waiting_evaluation_stops_the_update_to_tools(status):
+    with isolated_schema(initialize=False) as engine:
+        before = prepare(engine, job=status)
+        with pytest.raises(RuntimeError, match="Nothing was changed"):
+            migrate_to(engine, TOOLS)
+        with engine.connect() as db:
+            query = db.exec_driver_sql
+            assert query("select version_num from alembic_version").scalar() == QUESTIONS
+            assert saved_questions(db) == before
+            assert query("select count(*) from evaluation_results").scalar() == 2
+
+
+def test_going_back_from_tools_needs_questions_without_an_expected_tool():
+    with isolated_schema(initialize=False) as engine:
+        before = prepare(engine)
+        with engine.connect() as db:
+            earlier = {name: [column["name"] for column in inspect(db).get_columns(name)] for name in TABLES}
+        migrate_to(engine, TOOLS)
+        with engine.begin() as db:
+            db.exec_driver_sql("update evaluation_questions set expected_tool = '{\"key\": \"web.search_web\"}' where id = 'a-approved'")
+        with pytest.raises(RuntimeError, match="expected tool"):
+            migrate_to(engine, QUESTIONS, downgrade=True)
+        with engine.begin() as db:
+            db.exec_driver_sql("update evaluation_questions set expected_tool = null")
+        migrate_to(engine, QUESTIONS, downgrade=True)
+        with engine.connect() as db:
+            assert {name: [column["name"] for column in inspect(db).get_columns(name)] for name in TABLES} == earlier
+            assert not {"evaluation_tools", "evaluation_writes"} & set(inspect(db).get_table_names())
+            assert saved_questions(db) == before
+        migrate_to(engine, TOOLS)
+
+
+def test_the_models_and_the_database_agree():
+    with isolated_schema() as engine, engine.connect() as db:
+        for table in Base.metadata.sorted_tables:
+            if table.name.startswith("evaluation_"):
+                saved = {column["name"]: column["nullable"] for column in inspect(db).get_columns(table.name)}
+                assert saved == {column.name: column.nullable for column in table.columns}, table.name

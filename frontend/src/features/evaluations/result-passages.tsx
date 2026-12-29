@@ -30,7 +30,7 @@ function PassageList({passages, cited, says}: PassageListProps) {
 }
 
 /** What the assistant read, and what it missed that explains a failed answer. Each passage is shown once. */
-export function ResultPassages({tested, behind}: {tested: NonNullable<Result['tested']>; behind: Result['cause_passages']}) {
+export function ResultPassages({tested, behind}: {tested: Pick<NonNullable<Result['tested']>, 'passages' | 'citations'>; behind: Result['cause_passages']}) {
   const cited = new Set(tested.citations.map((citation) => citation.id));
   const says = new Map(behind.map((passage) => [passage.id, passage.agrees]));
   const read = new Set(tested.passages.map((passage) => passage.id));
@@ -39,7 +39,7 @@ export function ResultPassages({tested, behind}: {tested: NonNullable<Result['te
     <>
       <Section title="Passages the assistant read">
         {tested.passages.length ? <PassageList passages={tested.passages} cited={cited} says={says} />
-          : <p className="text-sm text-muted">{tested.searched ? 'The search found nothing.' : 'The assistant did not search.'}</p>}
+          : <p className="text-sm text-muted">The search found nothing.</p>}
       </Section>
       {missed.length ? <Section title="Passages it missed"><PassageList passages={missed} cited={cited} says={says} /></Section> : null}
     </>

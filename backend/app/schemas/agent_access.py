@@ -9,7 +9,9 @@ from typing import Generic, Literal, Self, TypeVar
 from pydantic import BaseModel, ConfigDict, Field, field_serializer, model_validator
 
 from app.schemas.channels import MAX_INSTRUCTIONS, ChannelKind, ChannelStatus
-from app.schemas.evaluation import AnswerText, Cause, Expects, QuestionCounts, QuestionText, ResultVerdict, RunStatus
+from app.schemas.evaluation import (
+    AnswerText, Cause, DetailText, Expects, Gap, QuestionCounts, QuestionText, ResultVerdict, RunStatus, ToolMode,
+)
 from app.schemas.history import AnswerStatus
 from app.schemas.version import NAME_MAX, NOTE_MAX
 
@@ -281,13 +283,23 @@ class EvaluationInput(PageInput):
     evaluation_id: str = Field(min_length=1, max_length=64)
 
 
+class ToolLine(Shown):
+    tool: str
+    mode: ToolMode = Field(description="real: it was sent. Anything else was practice, and nothing left AskBase.")
+    worked: bool
+
+
 class AnswerLine(Shown):
     question: str
     expects: Expects
     good_answer: str | None
     answer: str | None
     verdict: ResultVerdict
-    reason: str
+    summary: str = Field(description="What went wrong, or why it could not be graded.")
+    gap: Gap | None = Field(description="The answer beside the good answer. made_up is a warning and does not fail it.")
+    tool_problems: list[str] = Field(description="What was wrong with the tool that the question expects.")
+    warnings: list[str]
+    tools: list[ToolLine] = Field(description="The tools the assistant used, in order.")
     cause: Cause | None
     sources: list[str]
 
@@ -335,6 +347,10 @@ class TestQuestionInput(Input):
     question: QuestionText = Field(description="It must make sense without an earlier message.")
     good_answer: AnswerText | None = Field(default=None, description="What a good answer says. Without one a person has to write it.")
     not_covered: bool = Field(default=False, description="True when the assistant should say that it does not know this.")
+    expected_tool: str | None = Field(default=None, min_length=1, max_length=200, description=(
+        "The name of the tool a correct reply uses, as the Tools page shows it, such as Create a person."))
+    expected_details: dict[str, DetailText] = Field(default_factory=dict, max_length=30, description=(
+        "With expected_tool: the values it must send by parameter name, such as {\"email\": \"sara@example.com\"}. Others are not checked."))
 
 
 class SuggestedQuestion(Changed):

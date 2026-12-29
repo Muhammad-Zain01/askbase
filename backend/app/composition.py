@@ -36,6 +36,7 @@ from app.repositories.conversation_repository import ConversationRepository
 from app.repositories.dashboard_repository import DashboardRepository
 from app.repositories.document_repository import DocumentRepository
 from app.repositories.evaluation_repository import EvaluationRepository
+from app.repositories.evaluation_tool_repository import EvaluationToolRepository
 from app.repositories.key_action_repository import KeyActionRepository
 from app.repositories.ingestion_job_repository import IngestionJobRepository
 from app.repositories.observability_repository import ObservabilityRepository
@@ -59,6 +60,7 @@ from app.services.dashboard_service import DashboardService
 from app.services.document_service import DocumentService
 from app.services.evaluation_model import EvaluationModel
 from app.services.evaluation_service import EvaluationService
+from app.services.evaluation_tools import EvaluationTools
 from app.services.history_service import HistoryService
 from app.services.ingestion_jobs_service import IngestionJobsService
 from app.services.ingestion_service import IngestionService
@@ -208,7 +210,8 @@ def shared_services(config: Settings) -> Generator[Services, None, None]:
             sources=sources,
             ingestion_jobs=IngestionJobsService(jobs, ingestion, sources, partial(publish_ingestion, queue), usage),
             evaluations=EvaluationService(EvaluationRepository(engine), agent, EvaluationModel(providers), records,
-                                          partial(publish_evaluation, queue), usage),
+                                          partial(publish_evaluation, queue), usage,
+                                          EvaluationTools(EvaluationToolRepository(engine), tools)),
             members=members,
             observability=observability,
             tracing=tracing,

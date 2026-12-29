@@ -3,12 +3,12 @@ from typing import Annotated
 from fastapi import APIRouter, Query
 
 from app.core.target import Target
-from app.dependencies import ORG_PREFIX, AdminOrgId, OrgId
+from app.dependencies import ORG_PREFIX, AdminOrgId, MemberAccess, OrgId
 from app.http_providers import EvaluationsDep
 from app.repositories.evaluation_repository import MAX_QUESTIONS
 from app.schemas.evaluation import (
     DraftedGoodAnswer, EvaluationModelChoice, GenerateInput, GenerationStarted, Job, Question, QuestionInput,
-    QuestionPage, QuestionStatus, QuestionToAnswer, Result, ResultLine, Run, RunCreate, RunStarted,
+    QuestionPage, QuestionStatus, QuestionToAnswer, Result, ResultLine, Run, RunCreate, RunStarted, ToolSetting, ToolSettingChange,
 )
 
 router = APIRouter(prefix=f"{ORG_PREFIX}/evaluations", tags=["Evaluations"])
@@ -92,3 +92,13 @@ def settings(org_id: OrgId, evaluations: EvaluationsDep) -> EvaluationModelChoic
 @router.patch("/settings")
 def save_settings(org_id: AdminOrgId, body: EvaluationModelChoice, evaluations: EvaluationsDep) -> EvaluationModelChoice:
     return evaluations.save_settings(org_id, body)
+
+
+@router.get("/tools")
+def tools(access: MemberAccess, evaluations: EvaluationsDep, target: str | None = None) -> list[ToolSetting]:
+    return evaluations.tool_settings(access.org_id, access.user["id"], Target.parse(target) if target else None)
+
+
+@router.put("/tools/{key}")
+def save_tool(org_id: AdminOrgId, key: str, body: ToolSettingChange, evaluations: EvaluationsDep) -> ToolSetting:
+    return evaluations.save_tool_setting(org_id, key, body)

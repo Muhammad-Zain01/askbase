@@ -175,8 +175,8 @@ See the [engineering checklist](PROCESS.md) for code review, testing and verific
   lock. `replaces` is the choice the person started from; when the version has other tools by then the answer is a 409, so an old page cannot bring back
   a tool someone removed. Every tool that stays is kept exactly as it was, with its definition and guidance, even when it changed or was
   removed in Tools; a tool that is added must be active and reviewed. Every channel on the version uses the new
-  tools from its next answer, and an answer already being written keeps the tools it began with. Evaluations bind retrieval
-  only for every target, and the report records `tools: knowledge_only`. A frozen operation is a Custom API
+  tools from its next answer, and an answer already being written keeps the tools it began with. An evaluation of the version
+  uses the same tools, see [Evaluations](#evaluations). A frozen operation is a Custom API
   request, which may change data. A write operation is never checked beforehand in the
   version drawer, which shows each operation's method.
 - A version retention limit keeps the last N versions (default 5, `VERSION_RETENTION`; shared snapshots do not count
@@ -388,7 +388,7 @@ Embeddings, generation and grading are internal operations with no standalone in
 
 ### Shared tool execution
 
-The server binds the signed-in member, organization and target. The per-turn registry provides the callable schemas, instructions and trusted follow-up context to the same agent. Indexed knowledge is on by default. One tool policy decides what a turn binds: workspace Draft chat follows the Tools switches, a published answer uses only its version's frozen tools, and an evaluation uses indexed knowledge only. Python operations are available in workspace Draft chat only. Each operation has a unique ID and model-facing name. Draft operations bind a connection, typed input schema, access check, execution handler, evidence kind and budget categories.
+The server binds the signed-in member, organization and target. The per-turn registry provides the callable schemas, instructions and trusted follow-up context to the same agent. Indexed knowledge is on by default. One tool policy decides what a turn binds: workspace Draft chat follows the Tools switches, a published answer uses only its version's frozen tools, and an evaluation uses the tools of the Draft or version it tests. Python operations are available in workspace Draft chat only. Each operation has a unique ID and model-facing name. Draft operations bind a connection, typed input schema, access check, execution handler, evidence kind and budget categories.
 
 Validate a parallel batch before any handler runs. Unknown operations, invalid arguments, repeated requests, revoked access and exceeded limits block dispatch. After an exceeded limit the model writes the reply without tools, from the evidence it has or to ask for a smaller request. Check membership and assignments again at execution. Each operation consumes one global call and only its declared category budgets. Reserve space for parallel results and distinguish evidence by operation and source identity. Only web evidence can authorize follow-up page reads. Display approved activity labels independently of citations. Test adapters exist only in `backend/tests/tool_adapters.py`.
 
@@ -399,14 +399,14 @@ pause web chat while retaining the selected import reader, and opt into each Pyt
 Registered Python operations appear automatically. Switches affect the next
 message, including follow-ups. Disabled tools leave the prompt and callable list. Check access before
 execution, including after a model request is already in flight. These switches never change what a
-version may use, and evaluations stay knowledge-only.
+version may use. An evaluation of the Draft follows them, and what a call really does there is a separate setting.
 
 Owners and admins may add up to 400 characters of model instructions to knowledge retrieval, each web
 capability and each Python or connector operation. Clearing the text restores the base description. Bind the text
 only on the tool declaration offered to the model. It cannot enable a tool, bypass review or change the input schema.
 Publishing freezes the instructions for selected tools. Saving a version again retains guidance for unchanged tools,
-including an absent override. New or re-reviewed definitions use the current Draft guidance. Evaluations use the standard retrieval
-description and never inherit chat tool guidance.
+including an absent override. New or re-reviewed definitions use the current Draft guidance. An evaluation uses the guidance of
+what it tests.
 
 Settings → Integrations connects external apps, including Twenty with its own tools. Tools → Add tool connects those apps and Custom APIs. Both are trusted, organization-wide services.
 Use public HTTPS endpoints. A Custom API authenticates with secret headers only. Pin a checked address for TLS and refuse
@@ -471,7 +471,7 @@ Browser chats stream tool lifecycle events while the answer is prepared. Only th
 
 Admins and owners manage web service keys under Settings → Integrations. Connect and test are separate from enabling a tool. Firecrawl and Context.dev each offer six web tools, and Context.dev also looks up companies. An app shows only the tools it offers, and assigning it another is refused. A connection test can try any of them. Page reading verifies a connection for activation. Other tests check for usable results within saved limits. A failed test leaves existing assignments intact. Changing the test input clears feedback. Tools shows one card for knowledge retrieval, each connected app, each Python tool and each Custom API operation. An app's card shows how many of its tools are on, or a badge when it needs attention, and opens its page, where each tool has its own switch. The other tools are switched on their card. The menu of a card removes a Custom API or disconnects an app, after asking. Knowledge retrieval can only be switched off. With ten or more, a search box filters the cards and finds an app by the tools on its page; an app's page has its own from ten tools. An app that is not connected is not listed there. The Add tool drawer lists every app under External tools with its status, then Custom API. A connected app opens its page. An app that is not connected is connected in the same drawer, and Custom API opens its form there. Back discards the form and returns focus to the choice. Each tool has its own page, opened from its card: `/tools/knowledge-retrieval`, `/tools/apps/:app` and `/tools/custom-api/:id`. The former `/tools/web-search` address redirects. An unknown address, or another organization's connection, is not found. An app's page has its tools with their request limits, a manual test and the model instructions, and opens the same connection drawer. Settings → Integrations lists external apps only, grouped by category, each with its logo, a one-line description and a status once connected. Connect and Manage open a drawer there for the key, allowed websites, the test and disconnecting. Custom APIs are listed in Tools only. Each web capability is served by one app at a time. Turning it on in another app moves only that capability, and the switch says which app it replaces. The other capabilities keep the app they have, so two admins can change different ones at once. Each app keeps its own request limits and remembers the tools it served last. Only verified connections can be activated. Turning off page reading asks first, because single-page imports use it too. The server builds the prompt and callable tools from the saved settings on every message, including follow-ups. Turning tools off keeps the connection. Draft chat can use every web tool that is on. No switch pauses them together. Admins can set workspace and visitor visibility independently in Activity settings. Public activity is hidden by default. If enabled it contains generic labels and status only. Workspace activity defaults on. Removing a key immediately removes its selection.
 
-Draft chat offers optional web search, news search, page reads, site maps, crawls and research through Firecrawl or Context.dev. The agent can start with any enabled tool without a preliminary knowledge search. Topic searches use terms from the current message. Site tools require a user-supplied HTTPS URL. Page reads can also open results supplied to the model in this turn or the most recent web results in saved draft history for that conversation. Company lookup sends one website domain that the user wrote in the current message, never one taken from an email address, a result or history. It returns the company's description, industry, size, city and links, and leaves out its email address, phone number and street. With Allowed websites on, the domain must be listed. Without a domain the assistant asks for it. Only the page reader can also serve single-page ingestion. A version can freeze web capabilities and reviewed Custom API operations when it is published or saved; its published answers then use those tools, and no others. Evaluations never call web or Custom API tools, whatever the version froze.
+Draft chat offers optional web search, news search, page reads, site maps, crawls and research through Firecrawl or Context.dev. The agent can start with any enabled tool without a preliminary knowledge search. Topic searches use terms from the current message. Site tools require a user-supplied HTTPS URL. Page reads can also open results supplied to the model in this turn or the most recent web results in saved draft history for that conversation. Company lookup sends one website domain that the user wrote in the current message, never one taken from an email address, a result or history. It returns the company's description, industry, size, city and links, and leaves out its email address, phone number and street. With Allowed websites on, the domain must be listed. Without a domain the assistant asks for it. Only the page reader can also serve single-page ingestion. A version can freeze web capabilities and reviewed Custom API operations when it is published or saved; its published answers then use those tools, and no others. An evaluation uses the web tools of what it tests, under its own limits and [test settings](#evaluations).
 
 A turn allows one to four web calls (default three) within the overall four-call limit (eight while [Monid](#monid) is on), including at most one crawl or research operation. Each organization has 20 web attempts per minute across tests, chat and ingestion. Limits apply before scheduling parallel calls. General search, news and research each allow 1–5 results. Maps allow 1–10 links and crawls 1–3 pages with depth 1–2. Firecrawl Agent allows a 1–50 credit cap. Defaults are the upper bounds except depth, which defaults to one. The backend enforces result limits even if the provider returns extra rows. Changing limits invalidates stale in-flight checks before a paid operation or job poll.
 
@@ -922,13 +922,39 @@ Indexing, embeddings, question generation, grading and visitor ratings are not t
 - **Draft from documents** drafts a good answer with its sources for a person to check, or says that the documents do not answer the
   question. It saves nothing.
 - A **run** tests the Draft or one version. It freezes the questions, the settings and the target (`draft` or `v<N>`,
-  never `latest`), and asks each question through the same agent as chat with the knowledge only. A run against a version never
-  takes the draft lock.
-- One model judges each answer against the good answer, and the bad one if there is one. It gives a reason, then `passed` or `failed`.
-  Other wording and extra true facts pass. A missing or different fact fails. When the judge fails, the result is
-  `not_graded` and says nothing about the assistant.
-- A failed answer to a question that expects one gets a **likely cause**. AskBase searches the tested knowledge with the good answer, one
-  model call reads which passages state it and which say something else, and code decides:
+  never `latest`), and asks each question through the same agent as chat. A run against a version never takes the draft lock. An empty
+  Draft can be tested too.
+- **Tools in a run** are those of the target. The Draft has what a member has in Draft chat, a version what a visitor gets. Knowledge is
+  searched only while it is on. Monid and Python operations are never used.
+- **What a call does** is one setting per tool (`evaluation_tools`), under **Configuration**. Members read it, owners and admins change it:
+
+  | Setting | The agent's call |
+  | --- | --- |
+  | Real | Is sent, as in chat |
+  | Practice: works | Is not sent. The agent reads the reply of a success |
+  | Practice: fails | Is not sent. The agent reads that the service is down |
+  | Practice: my reply | Is not sent. The agent reads the saved text |
+
+  A tool that only reads starts on Real and has no "works". A tool that changes data starts on Practice: works, and one that deletes can
+  never be Real. In Practice no request leaves the server and no key is decrypted: one check answers the call before the
+  key is read, a second one refuses the request right before it would leave. Real for a changing tool needs a confirmation, and goes back to
+  Practice when its key, address or definition changes, also during a run. Each question with a real change is recorded in
+  `evaluation_writes` before the change leaves, and is never asked again.
+- The run drawer names every tool on Real that changes data. An agent with a workspace key cannot start such a run (409).
+- Real calls of tests have their own rate limit (`evaluation_tools`), so they never use up what visitors may ask of a service.
+- A question can name an **expected tool** and the details it must send. The tool has to be used and accepted, with those details. A second
+  changing tool, or the same change twice, is wrong. Text ignores case and extra spaces, numbers compare as numbers. A tool
+  that is gone stays on the question as "No longer available" and fails it.
+- One model compares each answer with the good answer, and the bad one if there is one. It also gets the passages and tool replies the
+  agent had. It lists what was right, missed, wrong and made up. **Code decides**: anything missed or wrong, a problem with the
+  expected tool, or a reply that AskBase had to replace fails the question (`problems`). The good answer outranks every document. Made up
+  facts, documents that disagree with the good answer, and a changing tool the question does not expect are warnings.
+- A replaced reply is judged on the model's own words, and the report shows both texts. An honest "I don't know" passes when that is expected.
+- `not_graded` means that the test did not work and says nothing about the assistant: the judge failed, or the service of a tool on Real was
+  down. Continue asks the questions that met such an outage again. Three in a row stop the run.
+- **How to fix it** is shown for a missed or wrong fact when the knowledge was searched, or when it was on and no tool was used. AskBase
+  searches the tested knowledge with the good answer, one model call reads which passages state it and which say something else, and code
+  decides:
 
   | Cause | Means |
   | --- | --- |
@@ -939,10 +965,11 @@ Indexing, embeddings, question generation, grading and visitor ratings are not t
   | `missing` | The documents do not say it |
 
   The report shows the passages behind the cause. A failed answer stays failed when no cause can be found.
-- A report is compared with an earlier finished run, the previous one by default. A question **broke** when it passed before and
+- A report lists failed questions first, each with one line on what happened, and filters them by problem.
+- A report is compared with an earlier finished run, by default the last one of the same Draft or version. A question **broke** when it passed before and
   fails now, and is **fixed** the other way round. Only questions that are identical and graded in both runs count. The report says
   when the two runs were judged by different models.
-- One provider and model, chosen under **Configuration**, writes questions, drafts answers and judges.
+- One provider and model, also chosen under **Configuration**, writes questions, drafts answers and judges.
 - There is one evaluation engine. Nothing else grades answers.
 - Visitor messages carry their version number so history can be filtered by version.
 
@@ -1086,4 +1113,4 @@ The API and worker share one service factory. A single Celery worker owns recove
 
 Version readers share a short version lock that deleting a version holds exclusively. Draft readers can share an evaluation snapshot and fail promptly during a rebuild. Browser turns have a bounded pool. Workspace messages serialize by organization and conversation across processes sharing the data directory.
 
-A result and the job’s progress are saved together, so a retry asks only the questions that have no result. It must match the recorded conditions: prompts, settings, budgets and, for the Draft, a hash of its passages. An outage of the provider stops a run; any other error is about one question. A frozen version can be evaluated after its draft document is removed.
+A result and the job’s progress are saved together, so a retry asks only the questions that have no result. It must match the recorded conditions: prompts, settings, tools with their test settings, budgets and, for the Draft, a hash of its passages. An outage of the model provider stops a run; any other error is about one question. A frozen version can be evaluated after its draft document is removed.

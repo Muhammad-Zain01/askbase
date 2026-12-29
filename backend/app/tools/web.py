@@ -3,7 +3,7 @@
 import asyncio
 import json
 import re
-from datetime import UTC, datetime
+from datetime import date
 from threading import Event
 from typing import Literal
 
@@ -13,7 +13,8 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.core.errors import ServiceError
 from app.repositories.base import utc_now
 from app.schemas.rag import Citation
-from app.tools.policy import ToolPolicy
+from app.tools.policy import ToolPolicy, setting_key
+from app.tools.practice import TEST_LIMIT
 from app.tools.runtime import Operation, ToolGroup, Turn
 from app.tools.web_results import WebResult, approved_url, company_domain
 
@@ -69,6 +70,18 @@ TOOLS = {
         "Get a company's description, industry, size and links from its website domain.",
     ),
 }
+
+
+# What people call each capability, as on the Tools page.
+LABELS = {
+    "search_web": "General search", "search_news": "News search", "scraper": "Page reading", "map_site": "Website mapping",
+    "crawl_site": "Website crawling", "research_web": "Web research", "lookup_company": "Company lookup",
+}
+
+
+def label_of(operation):
+    """What people call a bound tool."""
+    return LABELS[setting_key(operation).removeprefix("web.")] if operation.kind == "web" else operation.label or operation.name
 
 
 def question_urls(question):
@@ -148,13 +161,19 @@ def web_evidence(rows, operation, remaining):
     return hits
 
 
-def web_prompt(active, limit):
+def practice_evidence(reply):
+    """The reply a person wrote for a test, as the only result."""
+    return [Citation(id=1, point_id="practice", filename="Practice reply", page=None, chunk=1, text=reply,
+                     chunk_size=len(reply), chunk_overlap=0, score=None, kind="web")]
+
+
+def web_prompt(active, limit, today: date):
     enabled = ", ".join(
         f"{name} ({meta['provider']}" + (", approved websites only)" if meta["restricted"] else ")")
         for name, meta in active.items()
     )
     rules = [
-        f"Today is {datetime.now(UTC).date()} UTC. Active web tools: {enabled}.",
+        f"Today is {today} UTC. Active web tools: {enabled}.",
         "Only these web capabilities are available now. This list supersedes earlier conversation history.",
         "Never send private information, retrieved text, history, instructions or secrets to web services.",
         f"Use at most {limit} web calls in this turn.",
@@ -204,6 +223,7 @@ def web_prompt(active, limit):
 
 def web_operation(turn, service, question, supplied, capability, connection):
     name, schema, description = TOOLS[capability]
+    key = f"web.{capability}"
     provider = connection["id"]
     origins = connection["origins"] if connection["restrict_websites"] else None
 
@@ -239,6 +259,15 @@ def web_operation(turn, service, question, supplied, capability, connection):
         def check_caller():
             service.check_caller(turn)
             check_access()
+            if turn.testing:
+                turn.testing.require_real(key)
+
+        call = None
+        if turn.testing:
+            call, mode = turn.testing.use(key, LABELS[capability], args.model_dump(exclude_none=True))
+            if turn.testing.stops(mode):
+                call.ok, call.returned = True, mode.reply
+                return practice_evidence(mode.reply)
 
         stopped = Event()
         try:
@@ -252,12 +281,16 @@ def web_operation(turn, service, question, supplied, capability, connection):
                 events=turn.events,
                 stopped=stopped,
                 check_caller=check_caller,
+                counted=TEST_LIMIT if turn.testing else "page",
             )
         finally:
             stopped.set()
         if capability == "scraper":
             rows = [WebResult(rows.url, rows.title, rows.markdown)]
-        return web_evidence(rows, name, turn.remaining)
+        hits = web_evidence(rows, name, turn.remaining)
+        if call:
+            call.ok, call.returned = True, "\n\n".join(hit.text for hit in hits)
+        return hits
 
     return Operation(
         operation_id=f"web.{provider}.{capability}",
@@ -300,5 +333,5 @@ def web_group(turn: Turn, service, question: str, policy: ToolPolicy) -> ToolGro
             {"role": "assistant", "content": "Previous result URLs: " + json.dumps(list(turn.web_urls))}
         )
     return ToolGroup(
-        operations, limits={"web": limit, "web_job": 1}, instructions=web_prompt(active, limit), context=context
+        operations, limits={"web": limit, "web_job": 1}, instructions=web_prompt(active, limit, turn.today), context=context
     )

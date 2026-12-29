@@ -5,7 +5,7 @@ from unittest.mock import patch
 from sqlalchemy import Engine, text
 
 from app.services.evaluation_prompts import DRAFT_ANSWER, JUDGE, READ_PASSAGES, WRITE_QUESTIONS
-from support import AppTestCase, agent_message
+from support import AppTestCase, agent_message, call, final
 
 QUESTION = "How long are returns accepted?"
 
@@ -24,6 +24,11 @@ def says(reply: dict) -> dict:
     return {"role": "assistant", "content": json.dumps(reply)}
 
 
+def judgement(**found) -> dict:
+    """A reply of the judge that found nothing but this."""
+    return {**dict.fromkeys(("right", "missed", "wrong", "made_up"), []), "sources_disagree": False, "summary": "As expected", **found}
+
+
 def judge_reply(body: dict) -> dict | None:
     """What the judge says, or None when the request is not for the judge. It passes an answer that holds the good one."""
     asked = asked_of(body, JUDGE)
@@ -31,8 +36,8 @@ def judge_reply(body: dict) -> dict | None:
         return None
     expected = "No evidence" if asked["expects"] == "not_covered" else asked["good_answer"].rstrip(".")
     passed = expected in asked["new_answer"]
-    return says({"reason": "It gives the expected facts." if passed else f"It does not say: {expected}.",
-                 "verdict": "passed" if passed else "failed"})
+    return says(judgement(right=[expected]) if passed else judgement(
+        **{"wrong" if asked["expects"] == "not_covered" else "missed": [expected]}, summary=f"It does not say: {expected}"))
 
 
 def topic_of(passage: dict) -> str:
@@ -152,3 +157,30 @@ def check_evaluation(engine: Engine) -> None:
         assert results == [[("failed", "answer"), ("failed", "wrong"), ("passed", "")],
                            [("failed", "answer"), ("passed", ""), ("passed", "")]]
         assert set(db.execute(text("select status from evaluation_jobs")).scalars()) == {"completed"}
+
+
+def add_lead(body: dict) -> dict:
+    """An assistant that forgets the email address until its instructions ask for it, and the judge."""
+    if reply := judge_reply(body):
+        return reply
+    if body["messages"][-1]["role"] == "tool":
+        return final("Ana Lee was added.", [], "conversation")
+    tool, = body["tools"]
+    email = {"email": "ana@example.org"} if "Always send the email" in str(body["messages"][0]["content"]) else {}
+    return call(tool["function"]["name"], name="Ana Lee", **email)
+
+
+def check_tool_evaluation(engine: Engine, requests: list) -> None:
+    """The first run misses a detail and the second passes. Both practise: the model read the person's reply, and no
+    change was recorded."""
+    with engine.connect() as db:
+        results = db.execute(text("select r.verdict, r.problems, r.data from evaluation_results r"
+                                  " join evaluation_runs e on e.id = r.run_id order by e.created_at")).all()
+        assert [(row.verdict, row.problems) for row in results] == [("failed", ["tool"]), ("passed", [])]
+        calls = [call for row in results for call in row.data["tested"]["tools"]]
+        assert [(call["mode"], call["sent"]) for call in calls] == [
+            ("reply", {"name": "Ana Lee"}), ("reply", {"name": "Ana Lee", "email": "ana@example.org"})]
+        assert db.execute(text("select count(*) from evaluation_writes")).scalar() == 0
+    read = [str(message["content"]) for _, body in requests for message in body.get("messages", []) if message["role"] == "tool"]
+    assert len(read) == 2 and all("Lead 7 was added." in reply for reply in read)
+    assert "fixture-lead-key" not in str(requests)

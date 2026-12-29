@@ -8,7 +8,7 @@ from pydantic import ValidationError
 
 from app.core.errors import ServiceError
 from app.repositories.provider_repository import ProviderRepository
-from app.schemas.evaluation import AskedQuestion
+from app.schemas.evaluation import AskedQuestion, TestedAnswer
 from app.schemas.model_roles import ChatModel
 from app.schemas.rag import StoredPassage
 from app.schemas.usage import Operation
@@ -65,8 +65,13 @@ class EvaluationModel:
         data = {"question": question, "passages": numbered(passages)}
         return self._ask(org_id, model, "generate", DRAFT_ANSWER, data, DraftedAnswer)
 
-    def judge(self, org_id: str, model: ChatModel, asked: AskedQuestion, answer: str) -> Judgement:
-        data = {**asked.model_dump(exclude_none=True), "new_answer": answer}
+    def judge(self, org_id: str, model: ChatModel, asked: AskedQuestion, tested: TestedAnswer) -> Judgement:
+        """Compares the model's own words, with everything it could have them from. The tool check is not its work."""
+        data = {**asked.model_dump(include={"question", "expects", "good_answer", "bad_answer"}, exclude_none=True),
+                "new_answer": tested.original or tested.answer,
+                "documents": [passage.text for passage in tested.passages],
+                "tools": [{"tool": call.label, "sent": call.sent, "worked": call.ok, "returned": call.returned}
+                          for call in tested.tools if call.key != "knowledge"]}
         return self._ask(org_id, model, "judge", JUDGE, data, Judgement)
 
     def read_passages(self, org_id: str, model: ChatModel, asked: AskedQuestion,

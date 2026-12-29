@@ -49,7 +49,6 @@ const ExchangeSchema = z
     steps: z.array(StepSchema),
     feedback: z.enum(['up', 'down']).nullable(),
     evaluation_question_id: z.string().nullable(),
-    used_other_tools: z.boolean(),
     follow_up: z.boolean(),
     delivery_failed: z.boolean().optional(),
     delivery_reason: z.string().nullish(),
@@ -75,8 +74,6 @@ const ExchangeSchema = z
     feedback: row.feedback,
     /** The evaluation question made from this one, while it exists. */
     evaluationQuestionId: row.evaluation_question_id,
-    /** More than the documents was behind the answer. A test reads the documents only. */
-    usedOtherTools: row.used_other_tools,
     /** It continued an earlier question. A test asks one question by itself. */
     followUp: row.follow_up,
     /** The reply may not have reached the person. `deliveryReason` says why, to owners and admins only. */

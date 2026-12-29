@@ -23,6 +23,11 @@ describe('describeJob', () => {
       title: 'The evaluation stopped', detail: 'The OpenRouter account has insufficient credits.', progress: null});
     expect(describeJob(job({kind: 'generate', status: 'failed'})).title).toBe('Question generation stopped');
   });
+
+  it('offers a finished run again after a service outage', () => {
+    expect(describeJob(job({status: 'completed', completed: 4}), 1)).toEqual({
+      title: '1 question could not be graded', detail: 'A service did not work. Continue asks again.', progress: null});
+  });
 });
 
 describe('isJobActive', () => {

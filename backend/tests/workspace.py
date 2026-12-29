@@ -36,7 +36,7 @@ from dashboard_fixture import check_dashboard, dashboard_fixture
 from dispatch_fixture import (
     ControlledProvider, PausedAnswer, check_offers, observe_cancellation, observe_dispatch, race_scripts,
 )
-from evaluation_fixture import check_evaluation, evaluator_or_answer
+from evaluation_fixture import add_lead, check_evaluation, check_tool_evaluation, evaluator_or_answer
 from knowledge_fixture import check_knowledge, website
 from langfuse_fixture import check_langfuse, langfuse
 from monid_fixture import check_monid, monid_answer, simulated_monid
@@ -103,6 +103,7 @@ CASES = {
     "E3-N": Expected(embeddings=1, ingestion=1),
     "E3-O": Expected(embeddings=1, ingestion=1),
     "E8-A": Expected(embeddings=15, chat=28, streams=2, ingestion=3, evaluation=3),
+    "E8-B": Expected(chat=6, evaluation=2),
 }
 FRONTEND = Path(__file__).resolve().parents[2] / "frontend"
 
@@ -208,6 +209,8 @@ def model(case: str):
             provider.structured = write_note
         if case == "E3-J":
             provider.structured = monid_answer
+        if case == "E8-B":
+            provider.structured = add_lead
         if case == "E5-B":
             provider.chat_usage = {"prompt_tokens": 50, "completion_tokens": 10, "total_tokens": 60, "cost": 0.003}
         provider.fail_embedding = case == "E0-D"
@@ -401,6 +404,8 @@ def run(case: str, width: int) -> None:
                     "SELECT encrypted_key FROM provider_credentials").scalars())
         elif case == "E8-A":
             check_evaluation(engine)
+        elif case == "E8-B":
+            check_tool_evaluation(engine, provider.requests)
         elif case.startswith("E5-"):
             check_usage(engine, case)
         elif case.startswith("E1-"):

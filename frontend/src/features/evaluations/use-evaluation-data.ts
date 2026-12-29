@@ -39,3 +39,9 @@ export function useEvaluationModel() {
   const orgId = useOrgId();
   return useResource('evaluation-model', (signal) => api.getEvaluationModel(orgId, signal));
 }
+
+/** What tests do with every tool, or with the tools of one target. */
+export function useToolSettings(target?: string) {
+  const orgId = useOrgId();
+  return useResource(`evaluation-tools:${target ?? ''}`, (signal) => api.listToolSettings(orgId, target, signal));
+}

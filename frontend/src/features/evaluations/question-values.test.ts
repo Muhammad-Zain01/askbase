@@ -1,6 +1,6 @@
 import {describe, expect, it} from 'vitest';
 import type {QuestionValues} from './question-fields';
-import {canApprove, parseCount, questionBody, withDraft} from './question-values';
+import {canApprove, expectedToolBody, parseCount, questionBody, withDraft} from './question-values';
 
 const sources = [{filename: 'policy.md', page: 2, quote: '30 days'}];
 const values = (changes: Partial<QuestionValues>): QuestionValues => ({question: 'Q?', expects: 'answer', good_answer: 'A.', sources, ...changes});
@@ -10,6 +10,14 @@ describe('questionBody', () => {
     expect(questionBody(values({question: ' Q? ', good_answer: ' A. '}))).toEqual({question: 'Q?', expects: 'answer', good_answer: 'A.', sources});
     expect(questionBody(values({good_answer: ' '})).good_answer).toBeNull();
     expect(questionBody(values({expects: 'not_covered'}))).toEqual({question: 'Q?', expects: 'not_covered', good_answer: null, sources: []});
+  });
+});
+
+describe('expectedToolBody', () => {
+  it('sends only the filled details, and never the name of the tool', () => {
+    expect(expectedToolBody({key: 'k', label: 'Create a person', details: {email: ' sara@example.com ', firstName: ' '}})).toEqual({
+      key: 'k', details: {email: 'sara@example.com'}});
+    expect(expectedToolBody(null)).toBeNull();
   });
 });
 

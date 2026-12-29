@@ -122,7 +122,8 @@ async function evaluate(page) {
   await visible(page, '1 of 1');
   await checkLayout(page);
   await press(page, 'How long are returns accepted?');
-  await visible(dialog, 'It gives the expected facts.');
+  await visible(dialog, 'Did right');
+  await dialog.locator('summary', {hasText: 'Show sources'}).press('Enter');
   await dialog.getByText('Returns are accepted within 30 days.').waitFor();
   await press(dialog, 'Close');
   await page.goto(origin + '/jobs');
@@ -391,6 +392,8 @@ async function main() {
       await require('./roles.cjs')({page, origin, press, setup, checkLayout, failures});
     } else if (journey === 'E8-A') {
       await require('./evaluation.cjs')({page, origin, press, visible, setup, checkLayout, upload});
+    } else if (journey === 'E8-B') {
+      await require('./tool-evaluation.cjs')({page, origin, press, visible, setup, checkLayout});
     } else if (journey.startsWith('E5-')) {
       await require('./usage.cjs')({page, origin, width, journey, password, press, visible, setup, checkLayout, upload, failures});
     } else if (journey.startsWith('E4-')) {

@@ -52,7 +52,6 @@ export function PromoteForm({exchange, onDone}: {exchange: Exchange; onDone: () 
       <QuestionField values={values} onChange={setValues} />
       {exchange.followUp ? <Alert tone="info">This was a follow-up. Word the question so it makes sense by itself.</Alert> : null}
       <Section title="Answer"><p className="whitespace-pre-wrap text-sm">{withoutMarkers(exchange.answer)}</p></Section>
-      {exchange.usedOtherTools ? <Alert tone="info">This answer used other tools. The test uses your documents only.</Alert> : null}
       <Field label="Was this a good answer?">
         {() => <Segmented aria-label="Was this a good answer?" value={rating} onValueChange={setRating} options={RATINGS} />}
       </Field>

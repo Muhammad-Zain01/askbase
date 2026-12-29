@@ -130,9 +130,10 @@ class ConnectorTests(ConnectorCase):
         assert name not in str(self.provider.requests[-1][1]["tools"])
         assert len(self.sent) == 2
 
-    def test_local_switches_persist_and_do_not_change_other_tenants_or_evaluations(self):
+    def test_local_switches_persist_and_do_not_change_other_tenants(self):
         self.enterContext(day_tool())
         from app.core.target import Target
+        from app.tools.practice import ToolTest
         from app.tools.registry import ToolRegistry
         from app.tools.runtime import Turn
 
@@ -165,8 +166,11 @@ class ConnectorTests(ConnectorCase):
             agent.versions.pipeline(self.org_id, target),
             None,
             agent.retrieval,
-            evaluation=True,
+            testing=ToolTest(),
         )
+        assert switch("test.days", True) == 204
+        assert not ToolRegistry(turn, agent.tools, "").operations  # Knowledge is off, and tests leave Python tools out.
+        assert switch("knowledge", True) == 204
         assert list(ToolRegistry(turn, agent.tools, "").operations) == ["retrieve_knowledge"]
 
     def test_production_registers_no_python_tools_and_ignores_a_stored_switch_for_a_removed_one(self):

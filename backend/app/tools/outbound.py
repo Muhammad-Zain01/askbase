@@ -16,6 +16,8 @@ from app.services.usage_service import measure_async
 from app.services.website_crawler import public_addresses
 from app.tools.local_services import local_address
 
+UNREACHABLE = "Could not use this service. Check the endpoint, permissions and response format."
+
 # The SDK logs session IDs and malformed replies. HTTPX logs URL query values.
 _private = ContextVar("private_tool_io", default=False)
 for _name in (None, "client", "httpx"):
@@ -151,8 +153,6 @@ async def outbound(
         raise
     except (httpx.HTTPError, OSError, ValueError, RuntimeError, ExceptionGroup):
         # SDK task groups may bundle upstream errors and request bodies in exceptions.
-        raise ServiceError(
-            502, "Could not use this service. Check the endpoint, permissions and response format."
-        ) from None
+        raise ServiceError(502, UNREACHABLE) from None
     finally:
         _private.reset(marker)

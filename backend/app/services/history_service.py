@@ -21,12 +21,6 @@ from app.services.version_service import VersionService
 MARKER = re.compile(r"[ \t]*\[\d{1,3}\](?!\()")
 
 
-def used_other_tools(exchange: dict) -> bool:
-    """Whether anything but the knowledge was behind an answer."""
-    return (any(step["name"] != "retrieve_knowledge" for step in exchange["steps"])
-            or any(source.get("kind", "indexed") != "indexed" for source in exchange["sources"]))
-
-
 def test_question(exchange: dict, body: PromoteInput) -> NewQuestion:
     """The evaluation question a person makes of an exchange, with the assistant's own answer as good or as bad."""
     answer = MARKER.sub("", exchange["answer"]).strip()
@@ -63,7 +57,7 @@ class HistoryService:
         visible = self.tools.activity_visible(org_id)
         hidden = {**({} if visible else {"steps": []}), **({} if admin else {"delivery_reason": None})}
         return [ExchangeResponse(**{**item, **hidden}, unanswered=item["status"] == "no_answer",
-                                 used_other_tools=used_other_tools(item), follow_up=item["previous_exchange_id"] is not None)
+                                 follow_up=item["previous_exchange_id"] is not None)
                 for item in items]
 
     def list(self, org_id: str, *, status, feedback, version, limit: int, offset: int, admin: bool = False) -> ExchangePage:

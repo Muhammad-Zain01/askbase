@@ -15,7 +15,7 @@ import {AddTool} from './add-tool-drawer';
 import {ChosenTools} from './version-tool-choices';
 import {frozenSelection, sameSelection, toolChoice, toolOptions, toolSummary, type ToolSelection} from './version-tools';
 
-const INFO = 'What published answers on this version may use. Evaluations read the knowledge only.';
+const INFO = 'What published answers on this version and evaluations of this version may use.';
 
 /** The version's tools as members see them: a list, with nothing to change. */
 export function VersionToolList({version}: {version: Version}) {

@@ -9,7 +9,7 @@ vi.mock('@/features/organizations/organization-context', () => ({useOrgId: () =>
 const exchange: Exchange = {
   id: 'exchange-1', conversationId: 'conversation-1', channelKind: 'web', channelId: 'channel-1', channelName: 'Web chat', keyName: null,
   version: 2, question: 'And in Spain?', answer: 'It takes 3 days. [1]', status: 'answered', unanswered: false, sources: [], steps: [],
-  feedback: null, evaluationQuestionId: null, usedOtherTools: false, followUp: false, deliveryFailed: false, deliveryReason: null,
+  feedback: null, evaluationQuestionId: null, followUp: false, deliveryFailed: false, deliveryReason: null,
   createdAt: '2026-12-11T09:35:00Z',
 };
 const show = (changes: Partial<Exchange> = {}) =>
@@ -25,10 +25,9 @@ describe('Use as a test', () => {
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Add question/);
   });
 
-  it('says what the test will miss only when it will', () => {
-    expect(show()).not.toMatch(/follow-up|other tools/);
+  it('says that a follow-up must make sense by itself', () => {
+    expect(show()).not.toContain('follow-up');
     expect(show({followUp: true})).toContain('makes sense by itself');
-    expect(show({usedOtherTools: true})).toContain('The test uses your documents only.');
   });
 
   it('leads to the question once it is added', () => {

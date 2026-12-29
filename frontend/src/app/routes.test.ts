@@ -31,7 +31,7 @@ describe('sidebar groups', () => {
     expect(visible).toHaveLength(allowed.length);
     expect(visible).toEqual(expect.arrayContaining(allowed));
     if (!admin) expect(visible.map(r => r.path)).toEqual([
-      '/dashboard', '/knowledge', '/chat', '/versions', '/visitors', '/jobs', '/evaluations/questions', '/evaluations/reports', '/team',
+      '/dashboard', '/knowledge', '/chat', '/versions', '/visitors', '/jobs', '/evaluations/questions', '/evaluations/reports', '/evaluations/settings', '/team',
     ]);
   });
 });

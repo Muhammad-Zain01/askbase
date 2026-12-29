@@ -361,6 +361,37 @@ class EvaluationTests(ChangeCase):
             self.assertEqual(db.execute("select origin, status, expects, count(*) from evaluation_questions group by 1, 2, 3 order by 1, 3").fetchall(),
                              [("agent", "pending", "answer", 1), ("agent", "pending", "not_covered", 1), ("written", "approved", "answer", 1)])
 
+    def test_a_suggested_question_can_name_a_tool(self):
+        self.prepare()
+        orders = self.connector()
+        key = self.agent_key(permissions=["evaluations.run"])["key"]
+        question = {"question": "Where is order 42?", "good_answer": "It is open."}
+        self.read(key, "suggest_test_question", **question, expected_tool="orders", expected_details={"number": "42"})
+        saved = self.client.get(f"{self.base}/evaluations/questions", params={"status": "pending"}).json()["items"][0]
+        self.assertEqual(saved["expected_tool"], {"key": f"api.{orders['id']}.lookup", "label": "Orders", "details": {"number": "42"}})
+        for wrong, reason in (({"expected_tool": "Delete everything"}, "no tool with exactly this name"),
+                              ({"expected_details": {"number": "42"}}, "Name the tool"),
+                              ({"expected_tool": "Orders", "expected_details": {"colour": "red"}}, "no such detail")):
+            self.assertIn(reason, self.refused(key, "suggest_test_question", **question, **wrong))
+
+    def test_a_key_cannot_start_an_evaluation_that_changes_real_data(self):
+        self.prepare()
+        made = self.client.post(self.tools_url + "/connectors", json={
+            "kind": "api", "name": "Notes", "url": "https://notes.example.org/notes", "method": "POST", "shared": True,
+            "description": "Add a note", "fields": ["status"], "parameters": {"title": "string"}, "body": ["title"], "headers": {}})
+        self.assertEqual(made.status_code, 201, made.text)
+        item = made.json()["connector"]
+        self.client.patch(f"{self.tools_url}/connectors/{item['id']}", json={
+            "name": "request", "revision": item["revision"], "enabled": True}).raise_for_status()
+        key = self.agent_key(permissions=["evaluations.run"])["key"]
+        self.read(key, "run_evaluation")
+        self.client.put(f"{self.base}/evaluations/tools/api.{item['id']}.request",
+                        json={"mode": "real", "confirmed": True}).raise_for_status()
+        self.assertEqual(self.refused(key, "run_evaluation"),
+                         "Notes is on Real and changes data in tests. Only a person can start this evaluation, in AskBase.")
+        self.read(key, "run_evaluation", target="v1")  # The version has no such tool.
+        self.assertEqual(self.jobs.call_count, 2)
+
     def test_a_key_starts_ten_evaluations_a_day(self):
         self.prepare()
         key, other = self.agent_key(permissions=["evaluations.run"]), self.agent_key(permissions=["evaluations.run"])

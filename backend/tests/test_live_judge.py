@@ -1,4 +1,4 @@
-"""Explicit opt-in only: about 20 paid calls. The key comes from the caller's shell and is never printed."""
+"""Explicit opt-in only: about 30 paid calls. The key comes from the caller's shell and is never printed."""
 import os
 from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import Mock
@@ -6,12 +6,14 @@ from unittest.mock import Mock
 import pytest
 
 from app.core.providers import PROVIDERS
+from app.schemas.evaluation import ToolCheck
 from app.schemas.model_roles import ChatModel
 from app.services.evaluation_model import EvaluationModel
+from app.services.evaluation_verdict import grade
 from app.services.usage_service import UsageRecorder
 from judge_examples import EXAMPLES
 
-REQUIRED = 18
+REQUIRED = 28
 
 
 def live_judge():
@@ -32,14 +34,16 @@ def test_the_judge_agrees_with_a_person():
 
     def judge(example):
         with recorder.scope("live", "evaluation"):
-            return evaluation.judge("live", model, example.asked, example.answer)
+            found = evaluation.judge("live", model, example.asked, example.tested)
+        return grade(example.asked, example.tested, found, ToolCheck(), [])
 
     with ThreadPoolExecutor(max_workers=4) as pool:
-        judgements = list(pool.map(judge, EXAMPLES))
-    wrong = [(example, judgement) for example, judgement in zip(EXAMPLES, judgements, strict=True)
-             if judgement.verdict != example.verdict]
-    for example, judgement in zip(EXAMPLES, judgements, strict=True):
-        print(f"{example.verdict:6} {judgement.verdict:6} {example.name}: {judgement.reason}")
+        results = list(pool.map(judge, EXAMPLES))
+    wrong = [example for example, result in zip(EXAMPLES, results, strict=True) if result.verdict != example.verdict]
+    for example, result in zip(EXAMPLES, results, strict=True):
+        print(f"{example.verdict:6} {result.verdict:6} {example.name}: {result.summary} {result.gap}")
 
     assert len(EXAMPLES) - len(wrong) >= REQUIRED
-    assert not [example.name for example, _ in wrong if example.wrong_number]
+    assert not [example.name for example in wrong if example.wrong_number]
+    assert not [example.name for example, result in zip(EXAMPLES, results, strict=True)
+                if example.made_up is not None and bool(result.gap.made_up) != example.made_up]

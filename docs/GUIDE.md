@@ -108,7 +108,7 @@ Do not track `dev` on a customer server. For release maintainers, see the
 - **Choose a target.** Draft uses current settings. Latest follows the newest version. A numbered version keeps the same snapshot. Reopen a conversation to continue from its last saved choice. If a version is unavailable, select another target. Stop cancels a pending turn. If a connection drops, reopen the conversation before retrying.
 - **Inspect retrieval.** See which passages were retrieved, their ranks and similarity scores, what reached the model, and how long retrieval took. Similarity measures how closely a passage matches the search. Check the passage to assess the answer.
 - **Track background work.** The Jobs page shows progress, errors, and retry options for file ingestion, website discovery and indexing, question generation, and evaluation runs.
-- **Evaluate the answers.** Collect test questions: generate them from your documents, write your own, or take them from conversations. Approve the ones you trust and run them against the Draft or a version. The report says which answers passed, why the others failed, the likely cause and where to fix it. Run the same questions again to see what broke and what was fixed.
+- **Evaluate the answers.** Collect test questions: generate them from your documents, write your own, or take them from conversations. Approve the ones you trust and run them against the Draft or a version. The report says which answers passed, what the others missed, got wrong or made up, which tools were used, and how to fix it. Run the same questions again to see what broke and what was fixed.
 - **Work in organizations.** Each organization has its own sources, documents, conversations, evaluations and settings, and cannot see another organization's data. Switch or create organizations from the sidebar and rename them in Settings.
 - **Publish versions.** Ingestion works on a draft. Choose **Publish version**, enter a name (required, unique in the organization) and an optional note, and check the saved settings, knowledge, tools and channel list before confirming. Channels that follow the latest version serve it at once. A version’s knowledge and answer settings never change. Open its menu and choose **Rename** to edit its name and note. To try other instructions, a different chat model or another number of passages without copying the knowledge again, choose **Save as new version**; the embedding model and chunking are shown read-only because they belong to the saved knowledge, and changing them needs a new Publish. Choose a version’s name to open its page, with its settings, the channels on it and its tools. Remove tools there or choose **Add tool**, then **Save**. This changes the same version, and its channels use the new tools from their next answer. **Save as new version** asks you to select tools that change data again. Tick **Move pinned channels to the new version** to take along the channels pinned to the one you started from. A saved version becomes the latest, so channels that follow the latest version move to it while pinned channels stay. Owners and admins can use a version’s menu to permanently delete it unless a channel selects it (even while off) or a queued or running evaluation uses it. The saved passages are removed only when no other version still reads them. To roll back, change a channel's version on the Channels page. Chat and evaluations can target the draft or any version.
 - **Offer the assistant in channels.** Each organization has one assistant: instructions, model and passages per search, set under **Channels → Answer settings**. Turn on **Web chat** (a hosted chat link), **Widget** (embedded website chat) and **API** (an API-key protected response endpoint) separately, and add as many of each, and of Slack, Gmail, Telegram and WhatsApp, as you need. Each answers from the version it serves (the latest unless you pin it), under the name and instructions you give it. Choose whether to show citations in **Answer settings**.
@@ -308,7 +308,7 @@ person who created it is no longer an owner or admin.
 Owners and admins manage **Draft chat** switches on **Tools**. Each switch applies to the current
 organization and takes effect on the next message. Pausing web tools keeps the configured single-page
 import reader. These switches affect Draft chat only. A published version answers with its own tools (knowledge by default; web capabilities and reviewed Custom API operations only
-if you added them with **Add tool**), and evaluations always read indexed knowledge. Change them later on the version’s own page. **Save as new version**
+if you added them with **Add tool**). An evaluation uses the tools of the Draft or version it tests. Change a version’s tools later on the version’s own page. **Save as new version**
 restores the source version’s reads. Add each write again if the new version should be allowed to change data. Python operations registered
 in code appear here, and new ones start off.
 
@@ -411,9 +411,24 @@ Save the connection and test a public page that matches your settings. A success
 
 **Tools** shows each connected app as one card with the number of tools that are on. Select it to open its page, where each tool has its own switch. Each web tool is served by one app at a time: turning it on in one app replaces the other for that tool only, and the switch says so first. **Turn on the usual tools** in the menu at the top of that page turns on the ones it served last, or search and page reading for a new app. Each app keeps its own limits. General search, news and research can each return 1–5 results. Mapping allows 1–10 links and crawling allows 1–3 pages at a link depth of 1 or 2. Firecrawl research also has a per-request credit cap of 1–50, initially 50. Reducing it may stop a job before completion.
 
-Each turn allows four tool calls overall (eight while Monid is on), including up to three web calls by default. Only web operations count toward the web limit. AskBase checks the entire group of parallel calls before starting any of them. Set **Web calls per turn** from one to four. A turn can include one crawl or research request, which can cost several credits. Web tools follow these settings in workspace Draft chat; a version uses only the web capabilities and call limit it froze, and evaluations never use them. **Activity settings** controls who sees tool activity in chat and in Conversations.
+Each turn allows four tool calls overall (eight while Monid is on), including up to three web calls by default. Only web operations count toward the web limit. AskBase checks the entire group of parallel calls before starting any of them. Set **Web calls per turn** from one to four. A turn can include one crawl or research request, which can cost several credits. Web tools follow these settings in workspace Draft chat; a version uses only the web capabilities and call limit it froze, and an evaluation uses those of the Draft or version it tests. **Activity settings** controls who sees tool activity in chat and in Conversations.
 
 A search box appears on **Tools** or on an app's page once there are ten tools or more. An app's page also has its request limits, a test, model instructions and **Manage connection**. Changes apply to the next Draft message, even in an existing conversation. Draft chat can use every tool that is on. Turning off **Page reading** asks first, because single-page imports use it too. Changing a key or its website settings turns off that app's tools until you test it and select them again.
+
+#### Tools in evaluations
+
+An evaluation uses the same tools as the Draft or version it tests. **Evaluations → Configuration** decides what happens to each call:
+
+- **Real** sends it. This is the start value of a tool that only reads. A web tool on Real is paid.
+- **Practice: works** sends nothing and tells the agent that it worked. This is the start value of a tool that changes data.
+- **Practice: fails** sends nothing and tells the agent that the service is down, so you can see what it tells a customer.
+- **Practice: my reply** sends nothing and gives the agent the text you write.
+
+A tool that deletes is never Real. If you set another changing tool to **Real**, every run adds or changes real records, so AskBase asks you to
+confirm it and names it again before each run. Changing the key or the tool puts it back on Practice.
+
+In a question you can choose an **Expected tool** and fill in the details it should send. Leave a detail empty if any wording is fine. The
+report shows what the agent sent beside what you expected.
 
 To keep a page, choose **Knowledge → Add source → Web pages** and opt into the provider for a single page. Publish the indexed draft when ready. The default website reader works without an integration.
 
@@ -421,7 +436,7 @@ To keep a page, choose **Knowledge → Add source → Web pages** and opt into t
 
 1. **Ingest.** FastAPI saves the input and queues a job in Redis. A Celery worker extracts text, splits it into chunks with LangChain, and stores embeddings and source metadata in Qdrant.
 2. **Answer.** One LangChain agent runs on LangGraph. It can greet you directly, search for evidence, and refine the search before answering with citations. Choose a model that supports tools and JSON output.
-3. **Evaluate.** Celery runs approved questions through the same retrieval and answer pipeline. A model compares each answer with the good answer you approved, and AskBase saves the report and its inputs.
+3. **Evaluate.** Celery asks the approved questions through the same agent, with its own tools. Tools that change data are practised until you choose otherwise. A model compares each answer with the good answer you approved, and AskBase saves the report and its inputs.
 
 | Component | Where to look |
 | --- | --- |
@@ -603,7 +618,7 @@ switch, or `E1-D` for empty and populated activity.
 For Knowledge select `E2-A` for uploads, jobs and filters, `E2-B` for the saved page reader, `E2-C` for Draft
 retrieval, or `E2-D` for organization isolation. For Channels and Tools select `E3-A` for answer settings,
 `E3-B` for tool switches and racing turns, `E3-C` for web and connector setup, `E3-D` for roles and key scope,
-`E3-E` for Slack, `E3-F` for Gmail, `E3-I` for Telegram, `E3-J` for Monid, `E3-K` for Langfuse, `E3-L` for API keys, `E3-M` for Vapi, `E3-N` for WhatsApp or `E3-O` for an agent that publishes. Choose `E8-A` for evaluations: generated questions, a visitor’s answer as a test, two runs, the likely causes and the comparison. Choose `E3-G` to publish a Custom API write, rotate credentials, save a
+`E3-E` for Slack, `E3-F` for Gmail, `E3-I` for Telegram, `E3-J` for Monid, `E3-K` for Langfuse, `E3-L` for API keys, `E3-M` for Vapi, `E3-N` for WhatsApp or `E3-O` for an agent that publishes. Choose `E8-A` for evaluations: generated questions, a visitor’s answer as a test, two runs, how to fix the failures and the comparison. Choose `E8-B` for tools in evaluations: a tool on Practice, a question that expects it, a run that fails, a fix and a run that passes. Choose `E3-G` to publish a Custom API write, rotate credentials, save a
 read-only version and check channel pins, filters and organization isolation. Choose `E3-H` for Slack, Gmail, Telegram and WhatsApp
 delivery through the worker and the Conversations page. These journeys use local fakes for external services.
 Use `E4-A` for a first turn without files, `E4-B` for the inspector and activity

@@ -13,7 +13,7 @@ describe('questionState', () => {
 
 describe('runSummary', () => {
   const run = (status: Run['status']): Run => ({
-    id: 'r', target: 'draft', status, created_at: 't', judge: {provider: 'openai', model: 'm'}, total: 20, passed: 4, failed: 1, not_graded: 1,
+    id: 'r', target: 'draft', status, created_at: 't', judge: {provider: 'openai', model: 'm'}, total: 20, passed: 4, failed: 1, not_graded: 1, ask_again: 0,
   });
 
   it('counts what was tested while a run is going, and what passed once it ended', () => {

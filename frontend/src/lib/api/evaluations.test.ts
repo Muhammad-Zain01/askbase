@@ -22,7 +22,7 @@ describe('evaluation API contracts', () => {
   });
 
   it('saves the whole question', async () => {
-    const body = {question: 'Q?', expects: 'answer', good_answer: 'A.', sources: [], status: 'approved'} as const;
+    const body = {question: 'Q?', expects: 'answer', good_answer: 'A.', expected_tool: null, sources: [], status: 'approved'} as const;
     const fetch = respond(200, {...body, id: 'q 1', bad_answer: null, origin: 'written', created_at: 't'});
     await expect(saveQuestion('org-1', 'q 1', {...body, sources: []})).resolves.toMatchObject({status: 'approved'});
     expect(fetch.mock.calls[0]![0]).toBe(`${BASE}/questions/q%201`);
@@ -45,8 +45,8 @@ describe('evaluation API contracts', () => {
   });
 
   it('reads a result that could not be tested', async () => {
-    respond(200, {question_id: 'q', question: 'Q?', expects: 'answer', good_answer: 'A.', bad_answer: null, verdict: 'not_graded',
-      reason: 'The provider timed out.', cause: null, cause_passages: [], fingerprint: 'f', tested: null});
+    respond(200, {question_id: 'q', question: 'Q?', expects: 'answer', good_answer: 'A.', bad_answer: null, expected_tool: null, verdict: 'not_graded',
+      summary: 'The provider timed out.', problems: [], gap: null, tool_check: {problems: [], details: []}, warnings: [], cause: null, cause_passages: [], fingerprint: 'f', tested: null});
     await expect(getResult('org-1', 'r', 'q')).resolves.toMatchObject({verdict: 'not_graded', tested: null});
   });
 

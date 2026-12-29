@@ -47,7 +47,7 @@ const VersionSchema = z
       topK: row.settings.top_k,
       instructions: row.settings.instructions,
     },
-    /** What this version's published answers may use. Evaluations read the knowledge only. */
+    /** What this version's published answers and evaluations may use. */
     tools: {
       knowledge: row.tools.knowledge,
       web: row.tools.web as WebTool[],

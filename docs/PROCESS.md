@@ -318,7 +318,7 @@ changes apply to every version.
 | Tenant data or permissions | Use two organizations with distinct data. Prove authorized access succeeds and foreign reads, writes and retries fail without side effects. |
 | Schema or indexing | Test fresh creation and upgrade from a populated database. Verify preserved data, rebuild failure and retry. |
 | Publishing or retrieval | Use real Qdrant. Check visitor reads during publication, interrupted copies, pins, retention and correct source attribution. |
-| Chat, tools or evaluation | Verify tool choice, revocation, parallel limits, citations, cancellation and saved history. Check that evaluations use retrieval only and public chat obeys the served version’s tool selection and budgets. Verify report totals across page boundaries. |
+| Chat, tools or evaluation | Verify tool choice, revocation, parallel limits, citations, cancellation and saved history. Check that evaluations use the tools of what they test, that nothing leaves the server and no key is decrypted in Practice, and that public chat obeys the served version’s tool selection and budgets. Verify report totals across page boundaries. |
 | Jobs or locking | Set `TEST_WORKER_REDIS_URL` to a separate disposable broker. Exercise concurrent organizations, same-organization serialization, duplicate delivery, shutdown and restart with a real worker. |
 | UI or browser flows | Complete the changed journey in a browser at desktop and narrow widths. Check keyboard access, focus, errors, retry, reload and browser console output. |
 | Installer or deployment | Run shell syntax checks and `docker compose config -q`. Exercise setup and restart in an isolated checkout with its own Compose project, ports, data and volumes. Preserve existing installations and backups. |

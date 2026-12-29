@@ -201,7 +201,7 @@ function SaveFields({source, values, errors, change}: {
 
 /**
  * What this version's published answers may use. The choice is frozen with the version, so changing Tools later never
- * changes it. Evaluations read the knowledge only, whatever is chosen here.
+ * changes it. Evaluations of the version use the same tools.
  */
 function ToolFields({options, loading, defaultLimit, tools, onChange}: {
   options: ToolOptions;

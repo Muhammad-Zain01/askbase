@@ -3,6 +3,7 @@
 import json
 from collections.abc import Awaitable, Callable, Hashable
 from dataclasses import dataclass, field
+from datetime import UTC, date, datetime
 
 from pydantic import BaseModel
 
@@ -13,6 +14,7 @@ from app.schemas.rag import Citation, EvidenceKind, FormField, PendingDelete, Pe
 from app.schemas.settings import PipelineSettings
 from app.schemas.web import MAX_CALLS
 from app.services.retrieval_service import RetrievalService
+from app.tools.practice import ToolTest
 
 # A byte ceiling conservatively bounds tokens without downloading a tokenizer on first use.
 MAX_EVIDENCE_BYTES = 8000
@@ -83,7 +85,8 @@ class Turn:
     version: int | None
     retrieval: RetrievalService
     events: Events | None = None
-    evaluation: bool = False
+    # Which tools of an evaluation really run, and what the agent tried. Empty in every other turn.
+    testing: ToolTest | None = None
     user_id: str | None = None
     # The usage channel of a visitor turn. It picks the server's formatting line for that channel's prompt.
     channel: str | None = None
@@ -116,6 +119,13 @@ class Turn:
     evidence: dict[tuple[str, str], Citation] = field(default_factory=dict)
     trace: RetrievalTrace = field(default_factory=lambda: RetrievalTrace(latency_ms=0, passages=[]))
     remaining: int = MAX_EVIDENCE_BYTES
+
+    # The date the model is told. A check that must give the same result tomorrow uses a fixed one.
+    today: date = field(default_factory=lambda: datetime.now(UTC).date())
+
+    @property
+    def evaluation(self) -> bool:
+        return self.testing is not None
 
     @property
     def workspace_draft(self) -> bool:

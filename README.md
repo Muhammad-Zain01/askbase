@@ -57,7 +57,8 @@ Draft chat follows those switches. A published version uses only the web and API
 ### 🧪 Built-in evaluations
 
 - Generate test questions from your documents, take them from real conversations, or write your own.
-- See which answers passed, why the others failed and where to fix them.
+- See which answers passed, what the others missed or got wrong, and how to fix them.
+- Test the agent with its own tools. Practice mode sends nothing, so your CRM stays clean.
 - Run the same questions again and see what broke and what was fixed, before visitors see a change.
 
 ### 🚢 And everything around it

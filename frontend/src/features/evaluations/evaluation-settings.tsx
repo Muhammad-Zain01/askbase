@@ -12,8 +12,8 @@ import {Select} from '@/ui/select';
 import {Tile, TileFooter, TileHeader} from '@/ui/tile';
 import {toast} from '@/ui/toast';
 
-/** The one model that writes and checks answers. Only providers with a saved key are offered. */
-export function EvaluationSettings({saved, onSave}: {saved: EvaluationModel; onSave: (choice: EvaluationModel) => Promise<void>}) {
+/** The one model that writes and checks answers. Only providers with a saved key are offered. Members read it. */
+export function EvaluationSettings({saved, editable, onSave}: {saved: EvaluationModel; editable: boolean; onSave: (choice: EvaluationModel) => Promise<void>}) {
   const options = useResource('setup-options', getSetupOptions);
   const {state} = useAppSettings();
   const keys = state.status === 'loaded' ? state.settings.credentials : [];
@@ -44,7 +44,7 @@ export function EvaluationSettings({saved, onSave}: {saved: EvaluationModel; onS
         <div className="divide-y divide-border">
           <SettingsRow label="Provider">
             {(props) => (
-              <Select {...props} value={choice.provider} options={providers.map(({id, name}) => ({value: id, label: name}))}
+              <Select {...props} value={choice.provider} disabled={!editable} options={providers.map(({id, name}) => ({value: id, label: name}))}
                 onValueChange={(id) => {
                   const next = providers.find((provider) => provider.id === id);
                   if (next?.chat_models[0]) setChoice({provider: next.id, model: next.chat_models[0]});
@@ -53,13 +53,13 @@ export function EvaluationSettings({saved, onSave}: {saved: EvaluationModel; onS
           </SettingsRow>
           <SettingsRow label="Model">
             {(props) => (
-              <Select {...props} value={choice.model} onValueChange={(model) => setChoice({...choice, model})}
+              <Select {...props} value={choice.model} disabled={!editable} onValueChange={(model) => setChoice({...choice, model})}
                 options={modelChoiceOptions(choice.model, providers.find(({id}) => id === choice.provider)?.chat_models ?? [])} />
             )}
           </SettingsRow>
         </div>
         {error ? <Alert tone="danger">{error}</Alert> : null}
-        <TileFooter><Button type="submit" loading={saving} disabled={!changed}>Save</Button></TileFooter>
+        {editable ? <TileFooter><Button type="submit" loading={saving} disabled={!changed}>Save</Button></TileFooter> : null}
       </Tile>
     </form>
   );

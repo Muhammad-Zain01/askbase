@@ -1,5 +1,6 @@
 import asyncio
 import json
+from threading import Event
 from urllib.parse import urlsplit
 from uuid import uuid4
 
@@ -27,6 +28,7 @@ from app.tools.remote_schema import input_model
 from app.tools.knowledge import DESCRIPTION as KNOWLEDGE_DESCRIPTION
 from app.tools.web import TOOLS as WEB_TOOLS
 from app.tools.policy import KNOWLEDGE_ONLY, VOICE_CHANNELS, RemoteChoice, ToolPolicy
+from app.tools.practice import TEST_LIMIT
 from app.tools.runtime import MAX_CALLS, Turn
 from app.tools.scrapers import ContextDev, Firecrawl
 
@@ -62,7 +64,7 @@ class ToolService:
     def check_caller(self, turn):
         """Who is asking, checked again before every tool call. A signed-in member must still belong to the
         organization. A visitor turn is identified by its channel, which must still exist, belong to the organization
-        and be on. An evaluation reads the knowledge only. A turn with none of these is refused."""
+        and be on. An evaluation has no caller: the worker runs it. A turn with none of these is refused."""
         if turn.user_id:
             self.check_member(turn)
         elif turn.channel_id:
@@ -73,15 +75,34 @@ class ToolService:
 
     def policy_for(self, turn) -> ToolPolicy:
         """The one decision about what a turn may use. The workspace Draft follows the Tools page switches, a version
-        uses its frozen tools, and an evaluation reads the knowledge only, whatever its target's tools are."""
-        if turn.evaluation:
-            return KNOWLEDGE_ONLY
-        if turn.workspace_draft:
-            return self.draft_policy(turn.org_id)
-        if turn.target.kind == "version":
+        uses its frozen tools, and an evaluation the tools of the Draft or version it tests."""
+        if turn.workspace_draft or (turn.evaluation and turn.target.kind == "draft"):
+            policy = self.draft_policy(turn.org_id)
+        elif turn.target.kind == "version":
             policy = ToolPolicy.frozen(self.retrieval.versions.tools(turn.org_id, turn.target.version))
-            return policy.on_a_call() if turn.channel in VOICE_CHANNELS else policy
-        return KNOWLEDGE_ONLY
+        else:
+            return KNOWLEDGE_ONLY
+        if turn.evaluation:
+            return policy.in_a_test()
+        return policy.on_a_call() if turn.channel in VOICE_CHANNELS else policy
+
+    def definitions(self, org_id, policy: ToolPolicy, keys) -> list:
+        """What was approved of these remote operations, and what their connections hold now."""
+        live = {item.id: item.definitions for item in self.connectors.catalog(org_id)}
+        return [(choice.operation_id, choice.revision, choice.definition, live[choice.connector_id].get(choice.name))
+                for choice in policy.remote if choice.operation_id in keys]
+
+    def web_setup(self, org_id, keys) -> list:
+        """The limits and allowed websites of the services behind these web tools."""
+        catalog = self.web_catalog(org_id)
+        providers = {catalog[key.removeprefix("web.")] for key in keys if key.startswith("web.")}
+        return [(item["id"], item["limits"], item["restrict_websites"], item["origins"])
+                for item in catalog["integrations"] if item["id"] in providers]
+
+    def wait_for_room(self, org_id, stop: Event) -> None:
+        """Waits until one more question of an evaluation can make all its real calls within the limit of tests."""
+        while (used := self.limiter.used(TEST_LIMIT, org_id)) and used + MAX_CALLS > self.limiter.limit and not stop.wait(1):
+            pass
 
     def draft_policy(self, org_id) -> ToolPolicy:
         settings = self.repository.policy(org_id)
@@ -138,6 +159,13 @@ class ToolService:
             ):
                 raise ServiceError(404, "Tool not found.")
         self.repository.instruct(org_id, change.name, change.text)
+
+    def saved_secrets(self, org_id) -> list[str]:
+        """Every secret of the organization's connections, to refuse a text that holds one."""
+        headers = [json.loads(self.providers.decrypt(item.encrypted_headers))
+                   for item in self.connectors.catalog(org_id) if item.encrypted_headers]
+        return [*(secret for item in headers for secret in remote.credentials(item)),
+                *(self.providers.decrypt(key) for key in self.repository.encrypted_keys(org_id))]
 
     def instruct_remote(self, org_id, identifier, change):
         item = self.connectors.get(org_id, identifier)
@@ -420,7 +448,9 @@ class ToolService:
     def scrape(self, org_id, name, url, events=None):
         return self.execute(org_id, name, "scraper", url, events=events)
 
-    def execute(self, org_id, name, capability, value, *, freshness=None, events=None, stopped=None, check_caller=None):
+    def execute(self, org_id, name, capability, value, *, freshness=None, events=None, stopped=None, check_caller=None,
+                counted="page"):
+        """`counted` is the limit this call counts under."""
         if capability not in WEB_FIELDS:
             raise ServiceError(422, "Unknown web tool.")
         adapter = self.provider(name)
@@ -428,7 +458,7 @@ class ToolService:
             return self.repository.credentials(org_id, name, capability=capability, with_limits=True)
 
         encrypted, origins, limits = snapshot()
-        self.limiter.hit("page", org_id)
+        self.limiter.hit(counted, org_id)
 
         def check_access():
             # Stop or a changed connection during DNS, robots or page checks must prevent a paid call.

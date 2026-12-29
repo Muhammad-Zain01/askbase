@@ -90,7 +90,9 @@ class AgentCase(KeyCase):
                     "good_answer": f"{word} expected", "bad_answer": None, "fingerprint": HIDDEN}
         citation = {"id": 1, "document_id": HIDDEN, "filename": f"{HIDDEN}.md", "source_title": f"{word} page", "page": None, "chunk": 1, "chunk_size": 800,
                     "chunk_overlap": 100, "text": HIDDEN, "score": 0.5}
-        tested = {"answer": f"{word} test answer", "citations": [citation], "passages": [citation], "searched": True, "latency_ms": 5}
+        tested = {"answer": f"{word} test answer", "citations": [citation], "passages": [citation], "searched": True,
+                  "tools": [{"key": "web.search_web", "label": "Web search", "mode": "real", "sent": {"query": HIDDEN}, "ok": True, "returned": HIDDEN}]}
+        gap = {"right": [], "missed": [f"{word} fact"], "wrong": [], "made_up": []}
         config = {"judge": {"provider": "openrouter", "model": f"{word}/judge"}, "private": HIDDEN}
         steps = [{"name": "search_web", "label": HIDDEN, "status": "failed", "response": HIDDEN, "reply": {"status": 402, "text": HIDDEN}}]
         source = {"kind": "indexed", "document_id": None, "filename": f"{word}.md", "source_title": None, "source_url": None,
@@ -116,9 +118,9 @@ class AgentCase(KeyCase):
                 db.execute("insert into evaluation_runs (id,org_id,target,status,config,questions,draft_hash,created_at) "
                            "values (%s,%s,'v1','completed',%s,%s,%s,%s)",
                            (f"{tag}-run", org_id, json.dumps(config), json.dumps([question]), HIDDEN, NOW))
-                db.execute("insert into evaluation_results (id,org_id,run_id,question_id,verdict,reason,cause,data) "
+                db.execute("insert into evaluation_results (id,org_id,run_id,question_id,verdict,summary,cause,data) "
                            "values (%s,%s,%s,%s,'failed',%s,'search',%s)",
-                           (f"{tag}-result", org_id, f"{tag}-run", question["id"], f"{word} reason", json.dumps({"tested": tested})))
+                           (f"{tag}-result", org_id, f"{tag}-run", question["id"], f"{word} summary", json.dumps({"tested": tested, "gap": gap})))
                 db.execute("insert into ingestion_jobs (id,org_id,kind,target_id,title,status,completed,total,attempts,created_at,finished_at,details) "
                            "values (%s,%s,'ingest_website',%s,%s,'completed',1,1,1,%s,%s,%s)",
                            (f"{tag}-job", org_id, f"{tag}-site", f"https://{tag}.example/", NOW, NOW, json.dumps({"private": HIDDEN})))
@@ -207,7 +209,9 @@ class ProtocolTests(AgentCase):
         self.assertEqual(report["report"]["id"], "acme-run")
         self.assertEqual(report["items"], [{
             "question": "acme test question", "expects": "answer", "good_answer": "acme expected", "answer": "acme test answer",
-            "verdict": "failed", "reason": "acme reason", "cause": "search", "sources": ["acme page"]}])
+            "verdict": "failed", "summary": "acme summary", "cause": "search", "sources": ["acme page"],
+            "gap": {"right": [], "missed": ["acme fact"], "wrong": [], "made_up": []}, "tool_problems": [], "warnings": [],
+            "tools": [{"tool": "Web search", "mode": "real", "worked": True}]}])
 
     def test_long_instructions_are_shortened_in_the_list_and_whole_when_asked_for(self):
         self.client.patch(self.assistant_url, json={"instructions": "a" * 2000})

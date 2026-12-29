@@ -41,7 +41,7 @@ export function KnowledgeRetrievalPage() {
                           }} />
                         {catalog.knowledge_enabled ? 'On' : 'Off'}
                       </label>
-                      <p className="text-xs text-muted">The model decides when to search and supplies a standalone query. Evaluations keep the standard retrieval instructions.</p>
+                      <p className="text-xs text-muted">The model decides when to search and supplies a standalone query.</p>
                       <ModelInstructions name="knowledge" label="Knowledge retrieval" saved={catalog.instructions?.knowledge}
                         description={catalog.descriptions?.knowledge ?? 'Search the indexed passages.'} reload={reload} />
                       {error && <Alert tone="danger">{error}</Alert>}
@@ -50,7 +50,7 @@ export function KnowledgeRetrievalPage() {
                   <Tile aria-label="Published answers">
                     <TileHeader title="Published answers" />
                     <div className="space-y-2 text-sm text-muted">
-                      <p>Each version chooses its own tools when it is published or saved. Knowledge is on by default and evaluations always use it.</p>
+                      <p>Each version chooses its own tools when it is published or saved. Knowledge is on by default.</p>
                       <p>Passages per search, instructions and the answer model are in <Link to="/channels#answers" className="text-link">Answer settings</Link>.</p>
                     </div>
                   </Tile>

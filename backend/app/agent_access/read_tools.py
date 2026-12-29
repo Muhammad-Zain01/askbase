@@ -7,8 +7,8 @@ from app.core.errors import ServiceError
 from app.schemas.agent_access import (
     LONG, SHORT, AnswerLine, AssistantInput, AssistantView, ChannelLine, ConversationInput, ConversationLine, ConversationsInput,
     ConversationTurn, DashboardView, DraftView, EvaluationInput, EvaluationPage, EvaluationsPage, JobLine,
-    JobsInput, Page, PageInput, PassageLine, Period, ReportLine, SearchInput, SourceLine, SourcesInput, SpendLine, SpendView, VersionLine, VisitorQuestionLine,
-    VisitorQuestionsInput, shorten,
+    JobsInput, Page, PageInput, PassageLine, Period, ReportLine, SearchInput, SourceLine, SourcesInput, SpendLine, SpendView, ToolLine, VersionLine,
+    VisitorQuestionLine, VisitorQuestionsInput, shorten,
 )
 from app.schemas.channels import ChannelResponse
 from app.schemas.dashboard import UsageBucket
@@ -177,7 +177,9 @@ def list_evaluations(workspace: Workspace, access: WorkspaceAccess, body: PageIn
 def answer_line(item: Result) -> AnswerLine:
     tested = item.tested
     return AnswerLine(
-        **item.model_dump(include={"question", "expects", "verdict", "reason", "cause"}),
+        **item.model_dump(include={"question", "expects", "verdict", "summary", "gap", "warnings", "cause"}),
+        tool_problems=item.tool_check.problems,
+        tools=[ToolLine(tool=call.label, mode=call.mode, worked=call.ok) for call in tested.tools] if tested else [],
         good_answer=item.good_answer and shorten(item.good_answer, LONG), answer=tested and shorten(tested.answer, LONG),
         sources=list(dict.fromkeys(source.title for source in tested.citations)) if tested else [])
 
@@ -220,7 +222,7 @@ READ_TOOLS = (
               "Evaluation reports, newest first, with how many answers passed and failed, and how many test questions are "
               "pending or approved.", PageInput, list_evaluations),
     AgentTool("get_evaluation", "evaluations.read",
-              "One evaluation report: every question with the good answer, the answer given, whether it passed, why, and the "
-              "likely cause of a failure.",
+              "One evaluation report: every question with the good answer, the answer given, whether it passed, what was "
+              "missed, wrong or made up, the tools used, and what in the documents explains a failure.",
               EvaluationInput, get_evaluation),
 )

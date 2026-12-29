@@ -411,16 +411,11 @@ class PromotionTests(HistoryCase):
         self.assertEqual(self.promote(exchange).status_code, 422)
         self.assertEqual(self.questions(), [])
 
-    def test_what_an_evaluation_will_miss_is_said_even_when_activity_is_hidden(self):
+    def test_a_follow_up_is_marked_because_a_test_asks_one_question(self):
         self.go_live()
         first = self.ask()
         followed = self.ask(previous_exchange_id=first["id"])
-        with self.database() as db:
-            db.execute("update visitor_exchanges set steps = %s where id = %s",
-                       ('[{"name": "find_people", "status": "complete"}]', first["id"]))
-        self.client.patch(f"{self.base}/tools/activity", json={"workspace_activity": False})
-        notes = {item["id"]: (item["used_other_tools"], item["follow_up"]) for item in self.history()["items"]}
-        self.assertEqual(notes, {first["id"]: (True, False), followed["id"]: (False, True)})
+        self.assertEqual({item["id"]: item["follow_up"] for item in self.history()["items"]}, {first["id"]: False, followed["id"]: True})
 
     def test_blank_long_and_unknown_values_are_refused(self):
         self.go_live()

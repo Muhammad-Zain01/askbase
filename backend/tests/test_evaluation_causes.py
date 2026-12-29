@@ -34,7 +34,6 @@ class CauseTests(EvaluationHarness):
         report = self.evaluate()
         assert (report["failed"], report["not_graded"]) == (1, 0), report
         result = self.result(report["id"], self.question["id"])
-        assert self.results(report["id"])[0]["cause"] == result["cause"]
         return result["cause"], sorted((passage["text"], passage["agrees"]) for passage in result["cause_passages"])
 
     def readings(self):

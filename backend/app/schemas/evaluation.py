@@ -11,14 +11,19 @@ from app.schemas.settings import PipelineSettings
 Expects = Literal["answer", "not_covered"]
 QuestionStatus = Literal["pending", "approved"]
 Origin = Literal["generated", "conversation", "written", "agent"]
-Verdict = Literal["passed", "failed"]
 # "not_graded" is about the test and says nothing about the assistant.
 ResultVerdict = Literal["passed", "failed", "not_graded"]
+# What a test does with a call of a tool: send it, or stop it and give the agent a practice reply.
+ToolMode = Literal["real", "works", "fails", "reply"]
+# Why an answer failed. "replaced": AskBase could not show the model's reply, so customers would see another text.
+Problem = Literal["missed", "wrong", "tool", "replaced"]
 Cause = Literal["answer", "search", "conflict", "wrong", "missing"]
 RunStatus = Literal["queued", "running", "completed", "failed"]
 
 MAX_ANSWER = 8000
+MAX_TOOL_REPLY_BYTES = 8000
 QuestionText = Annotated[str, Field(min_length=1, max_length=1000)]
+DetailText = Annotated[str, Field(min_length=1, max_length=1000)]
 AnswerText = Annotated[str, Field(min_length=1, max_length=MAX_ANSWER)]
 
 
@@ -36,6 +41,18 @@ class Source(Body):
     quote: str = Field(min_length=1, max_length=16000)
 
 
+class ToolExpectation(Body):
+    """The tool a correct reply uses, and the details it must send. Only the details given here are checked."""
+
+    key: str = Field(min_length=1, max_length=200)
+    details: dict[str, DetailText] = Field(default_factory=dict, max_length=30)
+
+
+class ExpectedTool(ToolExpectation):
+    # A copy, so a question still says what it expected once the tool is gone.
+    label: str
+
+
 class AskedQuestion(BaseModel):
     """A question and what a person expects from the assistant."""
 
@@ -43,12 +60,14 @@ class AskedQuestion(BaseModel):
     expects: Expects
     good_answer: AnswerText | None = None
     bad_answer: AnswerText | None = None
+    expected_tool: ExpectedTool | None = None
 
 
 class QuestionInput(Body):
     question: QuestionText
     expects: Expects = "answer"
     good_answer: AnswerText | None = None
+    expected_tool: ToolExpectation | None = None
     sources: list[Source] = Field(default_factory=list, max_length=30)
     status: QuestionStatus = "pending"
 
@@ -118,10 +137,20 @@ class RunQuestion(AskedQuestion):
     fingerprint: str
 
 
+class RunTool(BaseModel):
+    """A tool the agent has in a run, and what the run does with its calls."""
+
+    key: str
+    label: str
+    changes_data: bool
+    mode: ToolMode
+
+
 class RunConfig(BaseModel):
     """What shapes a report, frozen when the run is made."""
 
     judge: ChatModel
+    tools: list[RunTool]
     settings: PipelineSettings
     # Hashes and limits that must still hold when a stopped run continues.
     conditions: dict[str, str | int]
@@ -137,6 +166,26 @@ class Run(BaseModel):
     passed: int
     failed: int
     not_graded: int
+    # How many of those a service outage caused. Continue asks them again.
+    ask_again: int
+
+
+class ToolUse(BaseModel):
+    """One call the agent made in a test, as the report shows it."""
+
+    key: str
+    label: str
+    mode: ToolMode
+    sent: dict
+    # The call was accepted, so the tool answered it.
+    ok: bool = False
+    # What the agent read: the answer of the tool, or why the call was refused before it was made.
+    returned: str | None = None
+
+    @property
+    def accepted(self) -> bool:
+        """Whether the agent did its part. On "Practice: fails" the call was told to fail."""
+        return self.ok or (self.mode == "fails" and self.returned is None)
 
 
 class TestedAnswer(BaseModel):
@@ -144,11 +193,14 @@ class TestedAnswer(BaseModel):
 
     __test__ = False  # Not a pytest class.
 
+    # What customers would see.
     answer: str
+    # The model's own words, when AskBase replaced them.
+    original: str | None = None
     citations: list[Citation]
     passages: list[Citation]
     searched: bool
-    latency_ms: int
+    tools: list[ToolUse]
 
 
 class CausePassage(Citation):
@@ -162,9 +214,40 @@ class LikelyCause(BaseModel):
     passages: list[CausePassage]
 
 
+class Gap(BaseModel):
+    """The answer beside the good answer, in short items."""
+
+    right: list[str]
+    missed: list[str]
+    wrong: list[str]
+    # Said without any source. A warning: it does not fail the answer.
+    made_up: list[str]
+
+
+class DetailCheck(BaseModel):
+    label: str
+    expected: str
+    # None when the agent left it out.
+    sent: str | None
+    ok: bool
+
+
+class ToolCheck(BaseModel):
+    """What the agent did with the expected tool. Both are empty for a question that names none."""
+
+    problems: list[str] = []
+    details: list[DetailCheck] = []
+
+
 class Graded(BaseModel):
     verdict: ResultVerdict
-    reason: str
+    # One line: what went wrong, or why it could not be graded. Empty when it passed.
+    summary: str
+    problems: list[Problem] = []
+    ask_again: bool = False
+    gap: Gap | None = None
+    tool_check: ToolCheck = ToolCheck()
+    warnings: list[str] = []
     cause: Cause | None = None
     cause_passages: list[CausePassage] = []
     # None when the assistant gave no answer.
@@ -176,7 +259,8 @@ class ResultLine(BaseModel):
     question: str
     fingerprint: str
     verdict: ResultVerdict
-    cause: Cause | None
+    summary: str
+    problems: list[Problem]
 
 
 class Result(ResultLine, AskedQuestion, Graded):
@@ -196,6 +280,50 @@ class Job(BaseModel):
     error: str | None
     created_at: str
     finished_at: str | None
+
+
+# Tools in tests
+
+class ToolField(BaseModel):
+    """A detail that the agent fills in."""
+
+    name: str
+    label: str
+
+
+class ToolSetting(BaseModel):
+    """What tests do with one tool of the agent."""
+
+    key: str
+    label: str
+    # The application the tool belongs to. None for the knowledge.
+    app: str | None
+    changes_data: bool
+    # Empty for a tool that tests never use.
+    choices: list[ToolMode]
+    mode: ToolMode | None
+    reply: str | None = None
+    # A person chose Real, and the key, the address or the tool changed since.
+    reset: bool = False
+    # What a question can expect it to send.
+    fields: list[ToolField] = []
+
+
+class ToolSettingChange(Body):
+    mode: ToolMode
+    reply: str | None = None
+    # A person read that every run changes real records.
+    confirmed: bool = False
+
+    @model_validator(mode="after")
+    def reply_belongs_to_its_mode(self):
+        if self.mode != "reply":
+            self.reply = None
+        elif not self.reply:
+            raise ValueError("Write the reply the agent should get.")
+        elif len(self.reply.encode()) > MAX_TOOL_REPLY_BYTES:
+            raise ValueError(f"Use at most {MAX_TOOL_REPLY_BYTES:,} bytes for the reply.")
+        return self
 
 
 # Settings

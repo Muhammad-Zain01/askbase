@@ -136,6 +136,9 @@ async function causes({page, press, visible}) {
   assert.equal(await page.getByText('Broke', {exact: true}).count(), 0);
   await press(page, RETURNS);
   await visible(dialog, 'Your documents say something else.');
+  await visible(dialog, 'Missed');
+  assert.ok(await dialog.evaluate(panel => panel.scrollWidth <= panel.clientWidth));
+  await dialog.locator('summary', {hasText: 'Show sources'}).press('Enter');
   await visible(dialog, 'Says something else');
   await dialog.getByRole('link', {name: 'Open Knowledge'}).waitFor();
   await press(dialog, 'Close');
@@ -165,8 +168,9 @@ async function compare({page, press, visible}) {
   const row = name => page.getByRole('row').filter({hasText: name});
   await visible(row(RETURNS), 'Fixed');
   assert.equal(await row(SHIPPING).getByText(/Fixed|Broke/).count(), 0);
-  await page.getByRole('radio', {name: /^Failed/}).press('Enter');
+  await visible(page.getByRole('table'), 'It does not say: Shipping costs 5 dollars');
+  await page.getByRole('radio', {name: /^Missed something ?1$/}).press('Enter');
   assert.equal(await row(RETURNS).count(), 0);
   await press(page, SHIPPING);
-  await visible(dialog, 'Likely cause');
+  await visible(dialog, 'How to fix it');
 }

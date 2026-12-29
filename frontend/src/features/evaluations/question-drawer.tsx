@@ -6,8 +6,9 @@ import {Alert} from '@/ui/alert';
 import {Button} from '@/ui/button';
 import {Sheet, SheetContent} from '@/ui/sheet';
 import {DeleteEvaluationDialog} from './delete-evaluation-dialog';
+import {ExpectedToolFields} from './expected-tool';
 import {ExpectedFields, QuestionField, type QuestionValues} from './question-fields';
-import {canApprove, questionBody} from './question-values';
+import {canApprove, expectedToolBody, questionBody} from './question-values';
 import {Section} from './section';
 
 const NEW: QuestionValues = {question: '', expects: 'answer', good_answer: '', sources: []};
@@ -21,18 +22,21 @@ export function QuestionDrawer({question, onSave, onDelete, onClose}: {
   onClose: () => void;
 }) {
   const saved: QuestionValues = question ? {...question, good_answer: question.good_answer ?? ''} : NEW;
+  const savedTool = question?.expected_tool ?? null;
   const [values, setValues] = useState(saved);
+  const [tool, setTool] = useState(savedTool);
   const [saving, setSaving] = useState<QuestionStatus | null>(null);
   const [error, setError] = useState('');
   const [deleting, setDeleting] = useState(false);
   const approved = question?.status === 'approved';
-  const changed = JSON.stringify(questionBody(values)) !== JSON.stringify(questionBody(saved));
+  const body = {...questionBody(values), expected_tool: expectedToolBody(tool)};
+  const changed = JSON.stringify(body) !== JSON.stringify({...questionBody(saved), expected_tool: expectedToolBody(savedTool)});
 
   const save = async (status: QuestionStatus) => {
     setSaving(status);
     setError('');
     try {
-      await onSave({...questionBody(values), status});
+      await onSave({...body, status});
     } catch (caught) {
       setError(errorMessage(caught));
       setSaving(null);
@@ -63,6 +67,7 @@ export function QuestionDrawer({question, onSave, onDelete, onClose}: {
         <div className="space-y-5">
           <QuestionField values={values} onChange={setValues} />
           <ExpectedFields values={values} onChange={setValues} />
+          <ExpectedToolFields value={tool} onChange={setTool} />
           {question?.bad_answer ? <Section title="Bad answer"><p className="whitespace-pre-wrap text-sm">{question.bad_answer}</p></Section> : null}
           {error ? <Alert tone="danger">{error}</Alert> : null}
         </div>

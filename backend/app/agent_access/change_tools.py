@@ -13,7 +13,7 @@ from app.schemas.agent_access import (
 )
 from app.schemas.assistant import AssistantUpdate
 from app.schemas.channels import ChannelUpdate, ChannelVersion
-from app.schemas.evaluation import QuestionInput
+from app.schemas.evaluation import QuestionInput, ToolExpectation
 from app.schemas.source import AddWebsites
 from app.schemas.source import WebsiteInput as SourceInput
 from app.services.document_service import TEXT_TYPES
@@ -105,14 +105,19 @@ def update_channel(workspace: Workspace, access: WorkspaceAccess, body: ChannelI
 # Evaluations
 
 def suggest_test_question(workspace: Workspace, access: WorkspaceAccess, body: TestQuestionInput) -> SuggestedQuestion:
+    if body.expected_details and body.expected_tool is None:
+        raise ServiceError(422, "Name the tool that sends these details in expected_tool.")
+    expected = body.expected_tool and ToolExpectation(
+        key=workspace.evaluations.tools.named(access.org_id, body.expected_tool), details=body.expected_details)
     # Always pending: the person who approves it checks the good answer.
     saved = workspace.evaluations.add_question(access.org_id, QuestionInput(
-        question=body.question, good_answer=body.good_answer, expects="not_covered" if body.not_covered else "answer"), "agent")
+        question=body.question, good_answer=body.good_answer, expects="not_covered" if body.not_covered else "answer",
+        expected_tool=expected), "agent")
     return SuggestedQuestion(id=saved.id, status=saved.status, target=SUGGESTED)
 
 
 def run_evaluation(workspace: Workspace, access: WorkspaceAccess, body: RunEvaluationInput) -> StartedEvaluation:
-    started = workspace.evaluations.create_run(access.org_id, Target.parse(body.target))
+    started = workspace.evaluations.create_run(access.org_id, Target.parse(body.target), by_agent=True)
     return StartedEvaluation(evaluation_id=started.run_id, target=workspace.evaluations.run(access.org_id, started.run_id).target)
 
 

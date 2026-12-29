@@ -7,11 +7,16 @@ import {json, orgBase, request, requestNoContent} from './http';
 const ExpectsSchema = z.enum(['answer', 'not_covered']);
 export type Expects = z.infer<typeof ExpectsSchema>;
 
+/** The tool a correct reply uses, with the details it must send by name. */
+const ExpectedToolSchema = z.object({key: z.string(), label: z.string(), details: z.record(z.string(), z.string())});
+export type ExpectedTool = z.infer<typeof ExpectedToolSchema>;
+
 const AskedQuestionSchema = z.object({
   question: z.string(),
   expects: ExpectsSchema,
   good_answer: z.string().nullable(),
   bad_answer: z.string().nullable(),
+  expected_tool: ExpectedToolSchema.nullable(),
 });
 
 const SourceSchema = z.object({filename: z.string(), page: z.number().nullable(), quote: z.string()});
@@ -28,7 +33,10 @@ const QuestionSchema = AskedQuestionSchema.extend({
   created_at: z.string(),
 });
 export type Question = z.infer<typeof QuestionSchema>;
-export type QuestionInput = Pick<Question, 'question' | 'expects' | 'good_answer' | 'sources' | 'status'>;
+export type QuestionInput = Pick<Question, 'question' | 'expects' | 'good_answer' | 'sources' | 'status'> & {
+  /** The server adds the name of the tool. */
+  expected_tool: Pick<ExpectedTool, 'key' | 'details'> | null;
+};
 
 const DraftSchema = z.object({good_answer: z.string().nullable(), sources: z.array(SourceSchema)});
 
@@ -48,6 +56,8 @@ const RunSchema = z.object({
   passed: z.number(),
   failed: z.number(),
   not_graded: z.number(),
+  /** How many of those met a service that was down. Continue asks them again. */
+  ask_again: z.number(),
 });
 export type Run = z.infer<typeof RunSchema>;
 
@@ -58,12 +68,19 @@ export type Verdict = z.infer<typeof VerdictSchema>;
 const CauseSchema = z.enum(['answer', 'search', 'conflict', 'wrong', 'missing']);
 export type Cause = z.infer<typeof CauseSchema>;
 
+/** Why an answer failed. "replaced": AskBase could not show the model's reply. */
+const ProblemSchema = z.enum(['missed', 'wrong', 'tool', 'replaced']);
+export type Problem = z.infer<typeof ProblemSchema>;
+
 const ResultLineSchema = z.object({
   question_id: z.string(),
   question: z.string(),
   /** The same in two runs only when the question and what it expects are the same. */
   fingerprint: z.string(),
   verdict: VerdictSchema,
+  /** One line on what went wrong. Empty when it passed. */
+  summary: z.string(),
+  problems: z.array(ProblemSchema),
 });
 export type ResultLine = z.infer<typeof ResultLineSchema>;
 
@@ -72,17 +89,39 @@ const PassageSchema = z.object({
 });
 export type Passage = z.infer<typeof PassageSchema>;
 
+/** What a test does with a call of a tool: send it, or stop it and give the agent a practice reply. */
+const ToolModeSchema = z.enum(['real', 'works', 'fails', 'reply']);
+export type ToolMode = z.infer<typeof ToolModeSchema>;
+
+/** One call the agent made. `returned` is what it read. */
+const ToolUseSchema = z.object({
+  key: z.string(), label: z.string(), mode: ToolModeSchema, sent: z.record(z.string(), z.unknown()), ok: z.boolean(), returned: z.string().nullable(),
+});
+export type ToolUse = z.infer<typeof ToolUseSchema>;
+
 const ResultSchema = AskedQuestionSchema.extend({
   question_id: z.string(),
   verdict: VerdictSchema,
-  reason: z.string(),
+  summary: z.string(),
+  problems: z.array(ProblemSchema),
+  /** Null when it was not graded. */
+  gap: z.object({right: z.array(z.string()), missed: z.array(z.string()), wrong: z.array(z.string()), made_up: z.array(z.string())}).nullable(),
+  tool_check: z.object({
+    problems: z.array(z.string()),
+    details: z.array(z.object({label: z.string(), expected: z.string(), /** Null when it was left out. */ sent: z.string().nullable(), ok: z.boolean()})),
+  }),
+  warnings: z.array(z.string()),
   /** Null when it passed, or when no cause was found. */
   cause: CauseSchema.nullable(),
   /** What the documents say about the good answer: the passages that state it and those that say something else. */
   cause_passages: z.array(PassageSchema.extend({agrees: z.boolean()})),
   /** Null when the question could not be asked. */
   tested: z.object({
+    /** What customers would see. */
     answer: z.string(),
+    /** The model's own words, when AskBase replaced them. */
+    original: z.string().nullable(),
+    tools: z.array(ToolUseSchema),
     citations: z.array(PassageSchema),
     passages: z.array(PassageSchema),
     searched: z.boolean(),
@@ -108,6 +147,23 @@ export type EvaluationJob = z.infer<typeof JobSchema>;
 
 const ModelSchema = z.object({provider: ProviderIdSchema, model: z.string()});
 export type EvaluationModel = z.infer<typeof ModelSchema>;
+
+const ToolSettingSchema = z.object({
+  key: z.string(),
+  label: z.string(),
+  app: z.string().nullable(),
+  changes_data: z.boolean(),
+  /** Empty for a tool that tests never use. */
+  choices: z.array(ToolModeSchema),
+  mode: ToolModeSchema.nullable(),
+  reply: z.string().nullable(),
+  /** It was on Real until its key, address or definition changed. */
+  reset: z.boolean(),
+  /** The details a question can expect. */
+  fields: z.array(z.object({name: z.string(), label: z.string()})),
+});
+export type ToolSetting = z.infer<typeof ToolSettingSchema>;
+export interface ToolSettingChange {mode: ToolMode; reply?: string; confirmed?: boolean}
 
 /** The most questions an organization can have, so one request always lists them all. */
 const MAX_QUESTIONS = 500;
@@ -160,3 +216,10 @@ export const getEvaluationModel = (orgId: string, signal?: AbortSignal) => reque
 
 export const saveEvaluationModel = (orgId: string, choice: EvaluationModel) =>
   request(`${base(orgId)}/settings`, json('PATCH', choice), ModelSchema);
+
+/** Every tool, or only those that the Draft or one version gives the agent. */
+export const listToolSettings = (orgId: string, target?: string, signal?: AbortSignal) =>
+  request(`${base(orgId)}/tools${target ? `?target=${encodeURIComponent(target)}` : ''}`, {}, z.array(ToolSettingSchema), signal);
+
+export const saveToolSetting = (orgId: string, key: string, change: ToolSettingChange) =>
+  request(`${base(orgId)}/tools/${encodeURIComponent(key)}`, json('PUT', change), ToolSettingSchema);

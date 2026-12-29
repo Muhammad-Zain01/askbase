@@ -1,4 +1,5 @@
 import type {EvaluationJob} from '@/lib/api/evaluations';
+import {pluralize} from '@/lib/format';
 
 export interface JobView {
   title: string;
@@ -10,9 +11,12 @@ export interface JobView {
 
 export const isJobActive = (job: Pick<EvaluationJob, 'status'>) => job.status === 'queued' || job.status === 'running';
 
-/** What to tell the person about an evaluation job that is not finished. */
-export function describeJob(job: EvaluationJob): JobView {
+/** What to tell the person about a job that is not finished, or that finished with questions a service outage left open. */
+export function describeJob(job: EvaluationJob, askAgain = 0): JobView {
   const generating = job.kind === 'generate';
+  if (job.status === 'completed') {
+    return {title: `${pluralize(askAgain, 'question')} could not be graded`, detail: 'A service did not work. Continue asks again.', progress: null};
+  }
   if (job.status === 'failed') {
     return {title: generating ? 'Question generation stopped' : 'The evaluation stopped', detail: job.error ?? 'Something went wrong.', progress: null};
   }

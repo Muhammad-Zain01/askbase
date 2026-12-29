@@ -83,8 +83,7 @@ class ExchangeResponse(BaseModel):
     delivery_reason: str | None = None
     # The evaluation question this exchange was turned into, while that question exists.
     evaluation_question_id: str | None
-    # What an evaluation of this question will miss: it reads the knowledge only, and asks one question by itself.
-    used_other_tools: bool
+    # An evaluation asks one question by itself, so it misses what came before.
     follow_up: bool
     created_at: str
 

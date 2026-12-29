@@ -5,7 +5,7 @@ const row = {
   id: 'x1', conversation_id: 'c 1', channel_kind: 'slack', channel_id: 's1', channel_name: 'Support', version: 2, question: 'How long?', answer: '30 days. [1]', status: 'answered', unanswered: false,
   sources: [{document_id: 'd1', filename: 'policy.md', source_title: null, source_url: null, page: null, chunk: 1, step: 0}],
   steps: [{name: 'retrieve_knowledge', label: null, provider: null, status: 'complete', count: 6, elapsed: null}],
-  feedback: 'down', evaluation_question_id: null, used_other_tools: false, follow_up: true, created_at: 't',
+  feedback: 'down', evaluation_question_id: null, follow_up: true, created_at: 't',
 };
 const respond = (status: number, body: unknown) => vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify(body), {status}));
 
@@ -21,7 +21,7 @@ describe('visitor history', () => {
     expect(page.versions).toEqual([2, 1]);
     expect(page.items[0]!.steps).toEqual([{name: 'retrieve_knowledge', input: {}, status: 'complete', count: 6}]);
     expect(page.items[0]!.sources[0]!.step).toBe(0);
-    expect(page.items[0]).toMatchObject({id: 'x1', channelKind: 'slack', channelId: 's1', channelName: 'Support', version: 2, feedback: 'down', evaluationQuestionId: null, usedOtherTools: false, followUp: true,
+    expect(page.items[0]).toMatchObject({id: 'x1', channelKind: 'slack', channelId: 's1', channelName: 'Support', version: 2, feedback: 'down', evaluationQuestionId: null, followUp: true,
   deliveryFailed: false,
   deliveryReason: null, createdAt: 't', unanswered: false});
   });

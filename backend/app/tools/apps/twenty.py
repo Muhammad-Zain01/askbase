@@ -147,6 +147,11 @@ def choice(value: str) -> str:
     return re.sub(r"[\s-]+", "_", value.strip()).upper()
 
 
+def as_sent(name: str, value: str) -> str:
+    """A value in the form the CRM gets."""
+    return choice(value) if name in CHOICES else value
+
+
 def day(value: str) -> date | None:
     try:
         return date.fromisoformat(value)
@@ -461,7 +466,31 @@ async def run(definition: dict, args: dict, send: Send) -> dict:
             return {"confirm": {"id": row["id"], "record": identity(target, row)}}
         values = {key: value for key, value in args.items() if key != "record"}
         await send("PATCH", f"/rest/{target}/{row['id']}", body=merged(target, values, row))
-        return {"updated": singular, "record": identity(target, row), "new_values": values}
+        return accepted(singular, args, identity(target, row))
     # Any accepted answer is a success. Only what the user gave is repeated, so a reply cannot add to it.
     await send("POST", f"/rest/{target}", body=composed(target, args))
-    return {"created": singular, **args}
+    return accepted(singular, args)
+
+
+def accepted(singular: str, args: dict, record: dict | None = None) -> dict:
+    """What the assistant reads after a change. `record` is the one that was updated."""
+    if record is None:
+        return {"created": singular, **args}
+    return {"updated": singular, "record": record, "new_values": {key: value for key, value in args.items() if key != "record"}}
+
+
+def practised(definition: dict, args: dict) -> dict:
+    """What `run` returns for a change that works, for a test that sends nothing. No record is looked up, so the one to
+    change is shown as the user named it."""
+    target, action, *_ = OPERATIONS[definition["operation"]]
+    singular, fields = OBJECTS[target]
+    if action == "create":
+        return accepted(singular, args)
+    record = args["record"]
+    if target == "people":
+        named_by = "email" if "@" in record else "name"
+    else:
+        named_by = "domain" if target == "companies" and "." in record and " " not in record else fields[0]
+    if action == "delete":
+        return {"confirm": {"id": "", "record": {named_by: record}}}
+    return accepted(singular, args, {named_by: record})

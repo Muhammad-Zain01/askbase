@@ -17,7 +17,7 @@ const exchange: Exchange = {
   sources: [{document_id: 'doc-1', filename: 'policy.md', source_title: 'Trial policy', source_url: null, page: null, chunk: 1}],
   steps: [],
   feedback: 'down',
-  evaluationQuestionId: null, usedOtherTools: false, followUp: false,
+  evaluationQuestionId: null, followUp: false,
   deliveryFailed: false,
   deliveryReason: null,
   createdAt: '2026-12-11T09:35:00Z',
