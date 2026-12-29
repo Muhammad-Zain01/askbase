@@ -12,7 +12,7 @@ from app.repositories.provider_repository import ProviderRepository
 from app.schemas.evaluation import RunTool
 from app.tools import remote
 from app.tools.apps import twenty
-from app.tools.apps.errors import Notice
+from app.tools.apps.errors import Notice, is_down
 from app.tools.policy import RemoteChoice
 from app.tools.practice import ToolTest
 from app.tools.runtime import Turn
@@ -138,6 +138,18 @@ class PracticeTests(PracticeCase):
         assert turn.confirmation.record == {"name": "Ann Example"}
         assert (turn.confirmation.record_id, turn.confirmation.user_id) == ("", "")
         assert not self.crm.deleted
+
+    def test_a_second_delete_of_one_batch_is_refused_and_is_no_outage(self):
+        item = self.connect()
+        self.turn_on("delete_person")
+        op = self.operation(self.turn(), item["id"], "delete_person")
+        first, second = (op.schema.model_validate({"record": record}) for record in ("Ann Example", "sara@example.com"))
+        for parsed in (first, second):
+            op.identity(parsed)  # A batch is checked before any of its calls runs, so both pass.
+        asyncio.run(op.execute(first))
+        with pytest.raises(ServiceError, match="one record") as refused:
+            asyncio.run(op.execute(second))
+        assert not is_down(refused.value)
 
     def test_no_custom_api_change_leaves_and_no_key_is_read(self):
         for method in ("POST", "PUT", "PATCH", "DELETE"):

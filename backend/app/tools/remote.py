@@ -21,7 +21,7 @@ from app.schemas.connectors import ConnectorView, RemoteTool
 from app.schemas.rag import Citation, FormField, PendingDelete
 from app.tools import api_request
 from app.tools.apps import APPS, app_of
-from app.tools.apps.errors import Refused, Unrecognized
+from app.tools.apps.errors import Declined, Refused, Unrecognized
 from app.tools.outbound import Attempt, ResponseBudget, outbound
 from app.tools.practice import TEST_LIMIT
 from app.tools.runtime import Operation, ToolGroup
@@ -490,7 +490,8 @@ def remote_operation(turn, service, item, choice, question):
         if waiting := definition.get("confirm") and isinstance(selected, dict) and selected.get("confirm"):
             # Another delete in the same batch may have been first.
             if turn.confirmation:
-                raise ServiceError(502, "Only one record can be deleted at a time. Nothing was deleted.")
+                # Not a plain failure: an evaluation would take that for a service that is down.
+                raise Declined("Only one record can be deleted at a time. Nothing was deleted.")
             turn.confirmation = PendingDelete(
                 label=definition["label"], app=item.name, record=waiting["record"], record_id=waiting["id"],
                 expires_at=(datetime.now(timezone.utc) + CONFIRM_FOR).isoformat(), user_id=turn.user_id or "",
