@@ -65,12 +65,8 @@ function progressOf(job: BackgroundJob): {summary: string; percent: number | nul
     const stage = job.stage ? `${STAGE[job.stage]} · ` : '';
     return {summary: `${stage}${job.completed} of ${pluralize(job.total, unit)}`, percent};
   }
-  if (job.kind === 'generate') {
-    if (job.status === 'running') return {summary: 'Generating questions…', percent: null};
-    return job.status === 'completed' ? {summary: `${pluralize(job.completed, 'question')} generated`, percent: null} : null;
-  }
   if (job.total <= 0 || (job.completed === 0 && job.status !== 'running')) return null;
-  return {summary: `${job.completed} of ${pluralize(job.total, 'question')}`, percent};
+  return {summary: `${job.completed} of ${pluralize(job.total, job.kind === 'generate' ? 'document' : 'question')}`, percent};
 }
 
 function JobProgress({job}: {job: BackgroundJob}) {
@@ -98,9 +94,7 @@ function jobLink(job: BackgroundJob) {
     if (!job.target_available || job.kind === 'discover_website' || job.kind === 'reindex_draft') return null;
     return job.kind === 'ingest_file' ? '/knowledge' : `/knowledge/sources/${encodeURIComponent(job.target_id)}`;
   }
-  if (job.kind === 'evaluate') return `/evaluations/reports/${encodeURIComponent(job.target_id)}`;
-  const query = job.document_id ? `?${new URLSearchParams({document: job.document_id})}` : '';
-  return `/evaluations/questions${query}`;
+  return job.target_id ? `/evaluations/reports/${encodeURIComponent(job.target_id)}` : '/evaluations/questions';
 }
 
 const STATUS_OPTIONS: {value: JobStatusFilter; label: string}[] = [
@@ -183,8 +177,7 @@ export function JobsPage() {
               <TableBody>
                 {shown.map((job) => {
                   const link = jobLink(job);
-                  const target = isEvaluationJob(job) ? job.document_name : job.title;
-                  const duration = formatDuration(job.created_at, job.finished_at ?? null);
+                  const duration = formatDuration(job.created_at, job.finished_at);
                   const Icon = ICON[job.kind];
                   const failure = job.status === 'failed' ? (job.error ?? 'The job failed.') : null;
                   return (
@@ -195,7 +188,7 @@ export function JobsPage() {
                         <div className="min-w-0">
                         {link ? <Link to={link} className="focus-ring rounded-sm font-medium hover:text-primary">{LABEL[job.kind]}</Link> :
                           <span className="font-medium">{LABEL[job.kind]}</span>}
-                        {target ? <p className="truncate text-2xs text-muted" title={target}>{target}</p> : null}
+                        <p className="truncate text-2xs text-muted" title={job.title}>{job.title}</p>
                         {failure ? (
                           <Tooltip label={<span className="block max-w-80 whitespace-normal wrap-anywhere">{failure}</span>}>
                             <p tabIndex={0} className="focus-ring truncate rounded-sm text-xs text-danger">{failure}</p>

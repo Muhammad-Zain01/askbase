@@ -1,11 +1,12 @@
 import {ExternalLink, FileText, Globe, MoreHorizontal, Trash2} from 'lucide-react';
 import {isWebsiteActive} from '@/lib/api/sources';
-import {formatBytes, formatDateTime, pluralize} from '@/lib/format';
+import {formatBytes, pluralize} from '@/lib/format';
 import {Badge} from '@/ui/badge';
 import {Button} from '@/ui/button';
 import {Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger} from '@/ui/menu';
 import {RoundIcon} from '@/ui/round-icon';
 import {Table, TableBody, TableCell, TableHead, TableHeaderCell, TableRow} from '@/ui/table';
+import {TimeAgo} from '@/ui/time-ago';
 import {Tooltip} from '@/ui/tooltip';
 import {DOCUMENT_STATUS} from '@/features/documents/document-status';
 import {WEBSITE_MODE, WEBSITE_STATUS} from './source-status';
@@ -85,7 +86,7 @@ export function SourcesTable({
               </TableCell>
               <TableCell className="whitespace-nowrap text-right tabular-nums">{indexed}</TableCell>
               <TableCell className="hidden whitespace-nowrap text-xs tabular-nums text-muted @3xl:table-cell">
-                {formatDateTime(website ? row.value.created_at : row.value.createdAt)}
+                <TimeAgo at={website ? row.value.created_at : row.value.createdAt} />
               </TableCell>
               <TableCell>
                 <Menu>

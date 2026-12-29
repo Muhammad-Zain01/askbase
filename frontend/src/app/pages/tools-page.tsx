@@ -38,7 +38,7 @@ export function ToolsPage() {
     <ScrollPage>
       <PageHeader
         title="Tools"
-        info="Choose what draft chat can use. Open an app to switch its own tools. A version uses the tools chosen when it was published; evaluations read the knowledge only."
+        info="Choose what draft chat can use. Open an app to switch its own tools. A version uses the tools chosen when it was published. Evaluations use the tools of what they test."
         actions={
           data && (
             <>

@@ -6,7 +6,6 @@ from app.core.ids import new_id
 from app.models.assistant import Assistant
 from app.models.auth import Membership, User
 from app.schemas.model_roles import EmbeddingProfile
-from app.schemas.evaluation import EvaluationDefaults
 from app.models.evaluation import EvaluationSettings
 from app.models.usage import UsageCoverage
 from app.models.organization import Organization, OrganizationSettings
@@ -69,11 +68,10 @@ class OrganizationRepository(OrgRepository):
             ProviderRepository.store(session, org_id, settings["embedding_provider"], embedding_key, settings["embedding_slot"])
         settings["embedding_profile"] = EmbeddingProfile.resolve(
             settings["embedding_provider"], settings["embedding_model"]).model_dump()
-        writer = settings["provider"]
-        if "generator" not in PROVIDERS[writer].roles:
-            writer = settings["embedding_provider"]
-        evaluation = EvaluationDefaults.initial(writer)
-        session.add_all([EvaluationSettings(org_id=org_id, values=evaluation.model_dump()),
+        evaluator = settings["provider"]
+        if "evaluation" not in PROVIDERS[evaluator].roles:
+            evaluator = settings["embedding_provider"]
+        session.add_all([EvaluationSettings(org_id=org_id, provider=evaluator, model=PROVIDERS[evaluator].default_model),
                          UsageCoverage(org_id=org_id, started_at=func.now()),
                          OrganizationSettings(org_id=org_id, updated_at=now, **settings),
                          Assistant(org_id=org_id, chat_model=None, updated_at=now, **assistant),

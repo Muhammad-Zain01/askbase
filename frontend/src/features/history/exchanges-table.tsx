@@ -45,7 +45,7 @@ export function ExchangesTable({items, stale}: {items: Exchange[]; stale: boolea
                       {item.feedback === 'up' ? <ThumbsUp className="size-3.5" aria-label={FEEDBACK_LABEL.up} /> : <ThumbsDown className="size-3.5" aria-label={FEEDBACK_LABEL.down} />}
                     </span>
                   ) : null}
-                  {item.promotedCaseId ? <Badge tone="outline">Test</Badge> : null}
+                  {item.evaluationQuestionId ? <Badge tone="outline">Test</Badge> : null}
                 </span>
               </TableCell>
               <TableCell className="hidden text-right text-xs text-muted sm:table-cell">#{item.version}</TableCell>

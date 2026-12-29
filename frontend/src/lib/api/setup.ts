@@ -7,7 +7,7 @@ export type ProviderId = z.infer<typeof ProviderIdSchema>;
 const ProviderOptionSchema = z.object({
   id: ProviderIdSchema,
   name: z.string(),
-  roles: z.array(z.enum(['chat', 'embedding', 'generator', 'judge'])),
+  roles: z.array(z.enum(['chat', 'embedding', 'evaluation'])),
   chat_models: z.tuple([z.string()], z.string()),
 });
 
@@ -21,7 +21,7 @@ const SetupOptionsSchema = z.object({
 export type SetupOptions = z.infer<typeof SetupOptionsSchema>;
 
 export function needsEvaluationKey(options: SetupOptions, id: ProviderId) {
-  return !options.providers.find((item) => item.id === id)?.roles.includes('generator');
+  return !options.providers.find((item) => item.id === id)?.roles.includes('evaluation');
 }
 
 export interface OrganizationSetup {

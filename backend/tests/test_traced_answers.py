@@ -21,10 +21,9 @@ from recovery_fixture import QUESTION, final
 from support import REDIS_URL, chat_frames, chat_result
 from telegram_fixture import TOKEN, FakeTelegram
 from test_answer_resume import ResumeCase, dies_at_model_call
-from test_evaluations import EvaluationHarness
+from evaluation_fixture import EvaluationHarness
 from test_push_resume import PushCase, PushTests
 from test_worker_recovery import BROKER, KilledWorkerCase
-from tests.version_names import named
 
 QUESTION_30 = "How long are returns accepted?"
 
@@ -149,14 +148,11 @@ class EvaluationTraceTests(Traced, EvaluationHarness):
     def test_each_question_of_a_run_is_one_trace(self):
         self.start_langfuse()
         self.trace_to()
-        dataset = self.generate()["dataset_id"]
-        self.approve(dataset)
-        run = self.run_dataset(dataset)
-        with patch.object(self.service.adapter, "score", return_value={}):
-            self.service.process(self.claim())
+        self.add()
+        run = self.evaluate()
         self.settle()
         root = self.root()
-        self.assertEqual(root.attributes["session.id"], run["run_id"])
+        self.assertEqual(root.attributes["session.id"], run["id"])
         self.assertEqual({k: v for k, v in self.facts(root).items() if k != "outcome"}, {"channel": "evaluation", "version": "draft"})
 
 

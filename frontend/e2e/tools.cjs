@@ -97,7 +97,8 @@ module.exports = async function tools({page, origin, org, journey, press, visibl
     await page.goto(origin + '/tools');
     await page.getByRole('listitem').filter({hasText: 'Firecrawl'}).getByText('1 on', {exact: true}).waitFor();
     await page.getByRole('link', {name: 'Firecrawl', exact: true}).press('Enter');
-    await page.waitForURL(origin + '/tools/apps/firecrawl');
+    // The card that was just left has a menu with the same name.
+    await page.getByRole('heading', {name: 'Firecrawl', level: 1}).waitFor();
     await row('Firecrawl');
     await page.getByRole('menuitem', {name: 'Turn off all its tools'}).press('Enter');
     const removed = page.waitForResponse(r => r.url() === endpoint && r.request().method() === 'PATCH');
@@ -153,7 +154,8 @@ module.exports = async function tools({page, origin, org, journey, press, visibl
   }
 
   await page.goto(origin + '/tools');
-  await control('Knowledge retrieval').waitFor();
+  // A pointer must reach the switch, not the link that covers its card. A key press would not notice.
+  await control('Knowledge retrieval').click({trial: true});
   if (journey === 'E3-B') await toggleRecovery();
   else {
     await press(page, 'Activity settings');

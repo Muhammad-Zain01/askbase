@@ -6,7 +6,7 @@ import type {Channel, Version} from '@/lib/api';
 import {pluralize} from '@/lib/format';
 import {FactGrid, FactTile, Tile, TileHeader} from '@/ui/tile';
 
-/** Everything a version froze apart from its tools, and the channels that answer from it. */
+/** What never changes about a version, and the channels that answer from it. */
 export function VersionDetails({version, channels}: {version: Version; /** Left out for members, who cannot list channels. */ channels?: Channel[]}) {
   const {settings} = version;
   const serving = channels?.filter((channel) => channel.version === version.number);
@@ -34,7 +34,7 @@ export function VersionDetails({version, channels}: {version: Version; /** Left 
         )}
       </FactGrid>
       <Tile>
-        <TileHeader title="Details" info="These settings and the saved knowledge never change. Only the name and note can." />
+        <TileHeader title="Details" info="These settings and the saved knowledge never change. The name, note and tools can." />
         <dl className="grid gap-x-8 gap-y-5 sm:grid-cols-2">
           <Fact label="Embedding model"><code className="font-mono text-xs">{settings.embeddingModel}</code></Fact>
           <Fact label="Passage size">{pluralize(settings.chunkSize, 'character')}, {settings.chunkOverlap.toLocaleString('en-US')} overlap</Fact>

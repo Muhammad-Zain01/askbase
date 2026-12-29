@@ -18,6 +18,7 @@ from app.services.website_crawler import (
     WebsiteCrawler,
     fetch,
 )
+from app.tools.apps.errors import Declined
 from app.tools.web_results import (
     approved_url, company_domain, company_profile, crawl_results, public_result_url, results,
 )
@@ -30,6 +31,12 @@ def check_page(url, origins):
     if response.url != url or response.status != 200:
         raise ServiceError(422, "Use a direct, publicly readable page URL.")
     return url
+
+
+def failed(error: Exception, detail: str) -> ServiceError:
+    """A service that answers with a 4xx status works, and could not do this one request."""
+    refused = isinstance(error, httpx.HTTPStatusError) and error.response.status_code < 500
+    return Declined(detail) if refused else ServiceError(502, detail)
 
 
 class Scraper:
@@ -51,7 +58,7 @@ class Scraper:
             title = title.strip()[:200] if isinstance(title, str) else ""
             return ScrapedPage(url, title or urlsplit(url).hostname, markdown.strip(), [])
         except (KeyError, TypeError, AttributeError, ValueError, httpx.HTTPError) as exc:
-            raise ServiceError(502, "Could not read the page from the web service.") from exc
+            raise failed(exc, "Could not read the page from the web service.") from exc
 
     def request(self, key, url):
         return self.send(key, self.endpoint, json=self.payload(url))
@@ -64,7 +71,7 @@ class Scraper:
         try:
             return self.execute(key, operation, value, origins, check, freshness, limits)
         except (KeyError, TypeError, AttributeError, ValueError, httpx.HTTPError) as exc:
-            raise ServiceError(502, f"{self.name} could not complete this web request.") from exc
+            raise failed(exc, f"{self.name} could not complete this web request.") from exc
 
     def send(self, key, endpoint, *, operation: Operation = "scraper", method="POST", timeout=20, **options):
         with measure(self.provider, operation) as dispatch:
@@ -115,7 +122,7 @@ class Firecrawl(Scraper):
         data = payload["data"]
         meta = data["metadata"]
         if payload["success"] is not True or meta.get("statusCode", 200) != 200:
-            raise ServiceError(502, "Firecrawl could not read that page.")
+            raise Declined("Firecrawl could not read that page.")
         return meta["url"], meta.get("title"), data["markdown"]
 
     def execute(self, key, operation, value, origins, check, freshness, limits):
@@ -194,7 +201,7 @@ class ContextDev(Scraper):
     def extract(self, payload):
         markdown = payload["markdown"]
         if markdown["success"] is not True:
-            raise ServiceError(502, "Context.dev could not read that page.")
+            raise Declined("Context.dev could not read that page.")
         return payload["url"], (payload.get("metadata") or {}).get("title"), markdown["data"]
 
     def execute(self, key, operation, value, origins, check, freshness, limits):
@@ -225,7 +232,7 @@ class ContextDev(Scraper):
             except httpx.HTTPStatusError as exc:
                 status = exc.response.status_code
                 if status in (400, 422):
-                    raise ServiceError(502, f"Context.dev rejected the news search request (HTTP {status}).") from exc
+                    raise Declined(f"Context.dev rejected the news search request (HTTP {status}).") from exc
                 raise
             return results(payload["data"], origins, limit=limits.news_results)
         if operation == "map_site":
@@ -253,7 +260,7 @@ class ContextDev(Scraper):
                 data = self.send(key, base + "/brand", operation=operation, json=body, timeout=40)
             except httpx.HTTPStatusError as exc:
                 if exc.response.status_code == 400:
-                    raise ServiceError(502, "Context.dev found no company for this domain.") from exc
+                    raise Declined("Context.dev found no company for this domain.") from exc
                 raise
             return company_profile(data["brand"], domain, data.get("partial") is True)
         raise ServiceError(422, "Unknown web tool.")

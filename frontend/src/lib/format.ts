@@ -52,7 +52,9 @@ export function formatRelative(iso: string, now: number = Date.now()): string {
   const days = Math.floor(hours / 24);
   if (days === 1) return 'Yesterday';
   if (days < 7) return `${days} days ago`;
-  return new Intl.DateTimeFormat('en-US', {month: 'short', day: 'numeric'}).format(new Date(time));
+  const then = new Date(time);
+  const year = then.getFullYear() === new Date(now).getFullYear() ? undefined : 'numeric';
+  return new Intl.DateTimeFormat('en-US', {month: 'short', day: 'numeric', year}).format(then);
 }
 
 /** 75000 -> '1m 15s', 42000 -> '42s'. A negative or unreadable time shows as '0s'. */

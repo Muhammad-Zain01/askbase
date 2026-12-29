@@ -44,6 +44,10 @@ export function appStatus(catalog: ToolCatalog, app: App): {label: string; tone:
   return item.verified ? {label: 'Connected', tone: 'success'} : {label: 'Needs test', tone: 'warning'};
 }
 
+/** What disconnecting an app does. */
+export const disconnectText = (app: App) =>
+  `This removes the saved key. ${app.keyOnly ? 'Draft chat stops' : 'Draft chat and saved versions stop'} using its tools.`;
+
 /** Which records a key can read, as a sentence. */
 export function reachText(reach: Reach): string {
   const list = (can: boolean) => Object.keys(reach).filter((name) => reach[name] === can);

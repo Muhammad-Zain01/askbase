@@ -6,6 +6,7 @@ import httpx
 
 from app.core.target import Target
 from app.services.tool_service import SCRAPERS
+from app.tools.practice import ToolTest
 from support import AppTestCase, call, chat_frames, chat_result, final
 from test_sources import fixture_fetch
 
@@ -102,9 +103,9 @@ class WebAgentTests(AppTestCase):
         self.client.post(other + "/chat", json={"question": "Hi"})
         assert len(self.provider.requests[-1][1]["tools"]) == 1
         agent = self.services.agent
-        settings = agent.versions.pipeline(self.org_id, Target.draft()).model_dump()
-        agent.evaluate(self.org_id, Target.draft(), "Hi", settings)
-        assert len(self.provider.requests[-1][1]["tools"]) == 1
+        settings = agent.versions.pipeline(self.org_id, Target.draft())
+        agent.evaluate(self.org_id, Target.draft(), "Hi", settings, ToolTest())
+        assert {t["function"]["name"] for t in self.provider.requests[-1][1]["tools"]} == tools
         self.news.assert_not_called()
         self.read.assert_not_called()
 

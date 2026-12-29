@@ -166,34 +166,3 @@ class IsolationTests(AppTestCase):
         self.assertEqual(self.client.get(f"{theirs}/discoveries/{discovery_id}").status_code, 404)
         self.assertEqual([j["title"] for j in self.client.get(f"{self.other}/jobs").json()], ["warranty.md"])
         self.assertEqual(self.client.post(f"{self.other}/jobs/{discovery_id}/retry").status_code, 404)
-
-    def test_evaluations_are_scoped_to_the_organization(self):
-        service = self.services.evaluations
-        # This test claims its own job. Do not also enqueue it for an independent worker.
-        publish = self.enterContext(patch.object(service, "publish"))
-        document = self.client.get(f"{self.base}/documents").json()[0]
-        evaluations = f"{self.base}/evaluations"
-        ids = self.client.post(f"{evaluations}/datasets", json={"document_id": document["id"]}).json()
-        candidate = [dict(question="How long?", reference_answer="30 days.", kind="answer", review_status="pending",
-                          evidence=[dict(text="Returns are accepted within 30 days.", page=None, chunk=1)])]
-        job = service.repository.claim(self.org_id, ids["job_id"])
-        with patch.object(service.adapter, "generate", return_value=candidate):
-            service.process(job)
-        case = self.client.get(f"{evaluations}/datasets/{ids['dataset_id']}/cases").json()[0]
-        theirs = f"{self.other}/evaluations"
-        self.assertEqual(self.client.get(f"{theirs}/datasets").json(), [])
-        self.assertEqual(self.client.get(f"{theirs}/datasets/{ids['dataset_id']}").status_code, 404)
-        self.assertEqual(self.client.get(f"{theirs}/datasets/{ids['dataset_id']}/cases").status_code, 404)
-        self.assertEqual(self.client.get(f"{theirs}/cases").json()["total"], 0)
-        self.assertEqual(self.client.delete(f"{theirs}/cases/{case['id']}").status_code, 404)
-        body = {k: v for k, v in case.items() if k not in ("id", "dataset_id", "org_id")}
-        self.assertEqual(self.client.patch(f"{theirs}/cases/{case['id']}", json=body).status_code, 404)
-        self.assertEqual(self.client.post(f"{theirs}/datasets", json={"document_id": document["id"]}).status_code, 404)
-        self.assertEqual(self.client.post(f"{theirs}/runs", json={"dataset_id": ids["dataset_id"]}).status_code, 404)
-        self.assertEqual(self.client.get(f"{theirs}/jobs/{ids['job_id']}").status_code, 404)
-        self.assertEqual(self.client.post(f"{self.other}/jobs/{ids['job_id']}/retry").status_code, 404)
-        self.assertEqual(self.client.get(f"{theirs}/index?document_id={document['id']}").status_code, 404)
-        self.assertEqual(self.client.get(f"{theirs}/passages?document_id={document['id']}").status_code, 404)
-        self.client.patch(f"{theirs}/settings", json={**self.client.get(f"{theirs}/settings").json(), "question_count": 3})
-        self.assertEqual(self.client.get(f"{evaluations}/settings").json()["question_count"], 25)
-        publish.assert_called_once_with(self.org_id, ids["job_id"])

@@ -1,5 +1,5 @@
 from app.core.target import Target
-from app.schemas.version import CreateVersion, VersionUpdate
+from app.schemas.version import ChangeTools, CreateVersion, VersionUpdate
 from app.services.version_service import VersionService
 
 
@@ -16,6 +16,9 @@ class VersionController:
 
     def update(self, org_id, number, body: VersionUpdate):
         return self.service.rename(org_id, number, body.changes())
+
+    def change_tools(self, org_id, number, body: ChangeTools):
+        return self.service.change_tools(org_id, number, body.tools, body.replaces)
 
     def delete(self, org_id, number):
         self.service.delete(org_id, number)

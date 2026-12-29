@@ -93,7 +93,7 @@ export function IndexingFields({options, values, rows, onChange, errors, credent
         ]} onValueChange={(key) => onChange({embeddingSlot: key === 'primary' ? 'primary' : 'embedding', embeddingApiKey: ''})} />}
       </Item>}
       {!shared && <Item label={separateVendor ? 'Embedding and evaluation API key' : 'Embedding API key'} optional={Boolean(separate)} error={errors?.embeddingApiKey}
-        hint={separateVendor ? 'This provider will also receive evaluation questions, passages and answers for generation and grading.' : separate ? `Replacing this key affects ${separate.roles.join(', ') || 'saved configurations'}.` : undefined}>
+        hint={separateVendor ? 'This provider also receives evaluation questions, answers and passages.' : separate ? `Replacing this key affects ${separate.roles.join(', ') || 'saved configurations'}.` : undefined}>
         {(props) => <Input {...props} type="password" autoComplete="off" maxLength={1024} value={values.embeddingApiKey}
           onChange={(event) => onChange({embeddingApiKey: event.target.value})} />}
       </Item>}

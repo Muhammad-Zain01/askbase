@@ -2,11 +2,11 @@ import {Ellipsis, Repeat, Settings2, Trash2} from 'lucide-react';
 import {Link, useNavigate} from 'react-router';
 import type {Channel} from '@/lib/api';
 import {cn} from '@/lib/cn';
-import {formatDateTime} from '@/lib/format';
 import {Badge} from '@/ui/badge';
 import {Button} from '@/ui/button';
 import {Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger} from '@/ui/menu';
 import {coversRow, Table, TableBody, TableCell, TableHead, TableHeaderCell, TableRow} from '@/ui/table';
+import {TimeAgo} from '@/ui/time-ago';
 import {Tooltip} from '@/ui/tooltip';
 import {channelPath} from './channel-path';
 import {ChannelIcon} from './channel-icon';
@@ -75,7 +75,7 @@ export function ChannelsTable({channels, search, pending, onToggle, onChangeVers
                 )}
               </TableCell>
               <TableCell className="hidden whitespace-nowrap text-xs text-muted tabular-nums @4xl:table-cell">
-                {channel.lastActivityAt ? formatDateTime(channel.lastActivityAt) : '–'}
+                {channel.lastActivityAt ? <TimeAgo at={channel.lastActivityAt} /> : '–'}
               </TableCell>
               <TableCell>
                 <ChannelSwitch channel={channel} pending={pending} onToggle={onToggle} />

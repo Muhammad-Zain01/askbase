@@ -1,8 +1,9 @@
 from uuid import uuid4
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
 from app.core.errors import ServiceError
+from app.models.evaluation import EvaluationTool
 from app.models.tools import DraftConnector, with_instruction
 from app.repositories.base import OrgRepository
 
@@ -144,4 +145,8 @@ class ConnectorRepository(OrgRepository):
 
     def remove(self, org_id, identifier):
         with self.write(org_id) as db:
-            db.delete(self._get(db, org_id, identifier))
+            item = self._get(db, org_id, identifier)
+            # What tests did with its tools. A practice reply can hold customer data.
+            db.execute(delete(EvaluationTool).where(
+                EvaluationTool.org_id == org_id, EvaluationTool.key.startswith(f"{item.kind}.{item.id}.", autoescape=True)))
+            db.delete(item)

@@ -37,6 +37,7 @@ def maintain(services: Services, stopped: Event) -> None:
                 try:
                     services.usage.repository.maintain(org_id, datetime.now(timezone.utc))
                     services.checkpoints.purge(org_id)
+                    services.key_actions.purge(org_id)
                 except SQLAlchemyError:
                     logging.warning("Cleanup failed for an organization. Will retry.")
         except SQLAlchemyError:

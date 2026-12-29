@@ -13,6 +13,10 @@ def own_loopback_origin(request: Request, origin: str) -> bool:
     return origin == own and urlsplit(own).hostname in LOOPBACK
 
 
+def own_origin(request: Request, origin: str, public_url: str) -> bool:
+    return bool(public_url) and origin == public_url or own_loopback_origin(request, origin)
+
+
 def install_origin_guard(app, public_url: str):
     """On a published instance, refuses writes whose Origin is another website. The public address and the
     installation's own loopback address are both this site. The session cookie is SameSite=Lax as well, so this is a
@@ -24,7 +28,7 @@ def install_origin_guard(app, public_url: str):
     async def guard(request: Request, call_next):
         origin = request.headers.get("origin")
         if (request.url.path.startswith("/api/") and request.method not in ("GET", "HEAD", "OPTIONS")
-                and origin and origin != public_url and not own_loopback_origin(request, origin)
+                and origin and not own_origin(request, origin, public_url)
                 and not request.url.path.startswith("/api/v1/public/")
                 and request.url.path != "/api/v1/responses" and not request.url.path.startswith("/api/v1/responses/")):
             return JSONResponse(status_code=403, content={"detail": "This origin cannot call AskBase."})

@@ -94,7 +94,7 @@ class OrganizationSetup(BaseModel):
         SettingsUpdate(**self.model_dump(exclude_unset=True))
         self.embedding_provider = self.embedding_provider or self.provider
         SettingsUpdate.embedding_supported(self.embedding_provider)
-        if "generator" not in PROVIDERS[self.provider].roles:
+        if "evaluation" not in PROVIDERS[self.provider].roles:
             if self.embedding_slot != "primary" or not self.embedding_api_key:
                 raise ValueError("Set a separate provider key for embeddings and evaluations.")
         elif self.embedding_slot == "primary" and self.embedding_provider != self.provider:

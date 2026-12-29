@@ -3,8 +3,8 @@ import hashlib
 import json
 import logging
 import re
+from datetime import date
 from functools import partial
-from time import perf_counter
 from typing import Literal
 
 from langchain.agents import create_agent
@@ -20,6 +20,7 @@ from app.core.errors import TIMEOUT, TURN_SECONDS, ServiceError
 from app.core.target import Target
 from app.services.retrieval_service import RetrievalService
 from app.repositories.checkpoint_repository import CheckpointRepository
+from app.schemas.evaluation import TestedAnswer
 from app.schemas.rag import ChatRequest, ChatResponse, Citation, ModelAnswer, Person
 from app.schemas.settings import PipelineSettings
 from app.services.answer_tracing import UNTRACED, AnswerTracing, Trace
@@ -33,6 +34,8 @@ from app.tools.prompts import (
 )
 from app.services.model_service import ModelService
 from app.services.tool_service import ToolService
+from app.tools.policy import setting_key
+from app.tools.practice import ToolTest
 from app.tools.registry import ToolRegistry
 from app.tools.runtime import MAX_CALLS, MAX_EVIDENCE_BYTES, BudgetExceeded, Turn
 
@@ -40,6 +43,10 @@ logger = logging.getLogger(__name__)
 
 NO_ANSWER = "I couldn't find enough information in the available sources to answer."
 CHANGE_UNCONFIRMED = "The change may already have been made. Check the service before you try again."
+
+
+def digest(text: str) -> str:
+    return hashlib.sha256(text.encode()).hexdigest()
 
 
 class AgentService:
@@ -68,21 +75,27 @@ class AgentService:
             prompt += "\n\n" + FORM_INSTRUCTION.format(names=", ".join(forms))
         return prompt + registry.prompt()
 
-    def evaluation_conditions(self, org_id, target, pipeline):
-        turn = Turn(org_id, target, pipeline, target.version, None, self.retrieval, evaluation=True)
-        prompt = self.system_prompt(ToolRegistry(turn, self.tools, ""))
-        return {
-            "prompt_hash": hashlib.sha256(prompt.encode()).hexdigest(),
-            "ranking": "first_knowledge_query",
-            # Whatever tools a version froze, an evaluation reads its indexed knowledge and nothing else.
-            "tools": "knowledge_only",
+    def evaluation_setup(self, org_id: str, target: Target, pipeline: PipelineSettings) -> tuple[list[str], dict[str, str | int]]:
+        """The tools an evaluation of this target gives the agent, by the key of their setting, and what must stay the
+        same while it runs."""
+        # A fixed date, or a run could not continue after midnight.
+        turn = Turn(org_id, target, pipeline, target.version, self.retrieval, testing=ToolTest(), today=date.min)
+        registry = ToolRegistry(turn, self.tools, "")
+        keys = [setting_key(operation) for operation in registry.operations.values()]
+        tools = [(operation.name, operation.operation_id, operation.description, operation.schema.model_json_schema(),
+                  registry.policy.guidance(operation)) for operation in registry.operations.values()]
+        used = [tools, registry.limits, self.tools.definitions(org_id, registry.policy, keys), self.tools.web_setup(org_id, keys)]
+        return keys, {
+            "prompt_hash": digest(self.system_prompt(registry)),
+            "tools_hash": digest(json.dumps(used, sort_keys=True)),
             "evidence_bytes": MAX_EVIDENCE_BYTES,
             "max_calls": MAX_CALLS,
         }
 
     async def run(self, request: ChatRequest, turn: Turn, trace: Trace = UNTRACED):
         """One turn. Once a write has been sent, whatever goes wrong afterwards is reported as a possible change: the
-        user must not read a failure or "no answer" and ask for the same change again."""
+        user must not read a failure or "no answer" and ask for the same change again. An evaluation has no such user
+        and needs the failure itself."""
         unconfirmed = ChatResponse(answer=CHANGE_UNCONFIRMED, status="conversation")
         if turn.delivery_id:
             # What an attempt cut off by a crash already sent.
@@ -93,7 +106,7 @@ class AgentService:
         try:
             response, usage = await self.answer_turn(request, turn, trace)
         except Exception as error:
-            if not turn.write_sent:
+            if turn.evaluation or not turn.write_sent:
                 raise
             logger.warning("A turn failed after a change was sent (%s)", type(error).__name__)
             return unconfirmed, None
@@ -157,6 +170,8 @@ class AgentService:
                 usage[field] = sum((m.usage_metadata.get(group) or {}).get(source, 0) for m in replies)
         acted = turn.confirmation is not None or (turn.write_sent and not turn.writes_unknown)
         response = self.answer_response(output, list(turn.evidence.values()), acted=acted)
+        if turn.testing:
+            turn.testing.reply = output.answer
         # The form belongs to the model's own words, whether or not they also answer from the knowledge.
         if response.answer == output.answer and not turn.write_sent:
             response.form = registry.form(output.form)
@@ -219,7 +234,7 @@ class AgentService:
         with self.tracing.answer(org_id, channel=channel or "workspace", version=target.version,
                                  conversation=conversation_id) as trace:
             pipeline = self.versions.pipeline(org_id, target)
-            turn = Turn(org_id, target, pipeline, target.version, None, self.retrieval, events, user_id=user_id,
+            turn = Turn(org_id, target, pipeline, target.version, self.retrieval, events, user_id=user_id,
                         channel=channel, channel_id=channel_id, channel_instructions=instructions, person=person,
                         show_sources=show_sources, can_confirm=can_confirm, delivery_id=delivery_id, seconds=seconds,
                         said=tuple(m.content for m in request.history if m.role == "user"),
@@ -268,31 +283,14 @@ class AgentService:
             return ChatResponse(answer=NO_ANSWER, status="no_answer")
         return ChatResponse(answer=output.answer, status=status, citations=[by_id[i] for i in cited])
 
-    def evaluate(self, org_id, target, question, settings, document_id=None, *, run_id=None):
-        started = perf_counter()
-        pipeline = PipelineSettings.model_validate(settings)
-        turn = Turn(
-            org_id, target, pipeline, target.version, document_id, self.retrieval, evaluation=True
-        )
+    def evaluate(self, org_id: str, target: Target, question: str, pipeline: PipelineSettings, testing: ToolTest, *,
+                 run_id: str | None = None) -> TestedAnswer:
+        """One question answered as in chat, with the tools of what is tested. `testing` says which of them really run."""
+        turn = Turn(org_id, target, pipeline, target.version, self.retrieval, testing=testing)
         with (self.tracing.answer(org_id, channel="evaluation", version=target.version, conversation=run_id) as trace,
               self.usage.within(org_id, "evaluation")):
-            response, usage = asyncio.run(self.run(ChatRequest(question=question), turn, trace))
+            response, _ = asyncio.run(self.run(ChatRequest(question=question), turn, trace))
             trace.finish(self.outcome(response), question, response.answer)
-        return {
-            "kind": {
-                "no_answer": "insufficient_information",
-                "answered": "answer",
-                "conversation": "conversation",
-            }[response.status],
-            "model": pipeline.chat_model,
-            "usage": usage,
-            "answer": response.answer,
-            "citations": [c.model_dump() for c in response.citations],
-            # First planned indexed query in provider rank order, before evidence allocation.
-            "ranked_passages": [
-                p.model_dump(include={"document_id", "chunk", "page", "rank", "score"})
-                for p in turn.trace.passages if p.search == 1 and p.kind == "indexed"
-            ],
-            "retrieved_contexts": [c.model_dump() for c in turn.evidence.values()],
-            "latency_ms": round((perf_counter() - started) * 1000),
-        }
+        return TestedAnswer(answer=response.answer, original=None if testing.reply == response.answer else testing.reply,
+                            citations=response.citations, searched=turn.searched, tools=testing.calls,
+                            passages=[passage for passage in turn.evidence.values() if passage.kind == "indexed"])

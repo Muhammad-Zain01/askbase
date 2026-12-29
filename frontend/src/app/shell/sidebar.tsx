@@ -1,4 +1,5 @@
 import {Link} from 'react-router';
+import {AccountMenu} from '@/features/auth/account-menu';
 import {useIsAdmin} from '@/features/organizations/organization-context';
 import {OrganizationSwitcher} from '@/features/organizations/organization-switcher';
 import {UpdateNotice} from '@/features/release/update-notice';
@@ -9,7 +10,7 @@ import {BrandMark} from './brand';
 import {SidebarLink} from './nav-link';
 import {APP_NAME} from '../app-info';
 
-/** The organization, the pages and the update card. `collapsed` keeps the icons only. */
+/** The organization, the pages, the update card and the account. `collapsed` keeps the icons only. */
 export function Navigation({collapsed = false, onNavigate}: {collapsed?: boolean; onNavigate?: () => void}) {
   const {activeCount} = useJobs();
   const isAdmin = useIsAdmin();
@@ -27,6 +28,7 @@ export function Navigation({collapsed = false, onNavigate}: {collapsed?: boolean
         ))}
       </nav>
       <UpdateNotice collapsed={collapsed} onNavigate={onNavigate} />
+      <div className="shrink-0 px-3.5 pb-3.5"><AccountMenu collapsed={collapsed} onNavigate={onNavigate} /></div>
     </>
   );
 }

@@ -27,7 +27,7 @@ export function DeleteEvaluationDialog({kind, label, onDelete, onClose}: {
     <ConfirmSheet
       title={`Delete this ${kind}?`}
       description={kind === 'question'
-        ? 'This removes the question from future evaluations. Existing runs keep their copy.'
+        ? 'This removes the question from future evaluations. Past reports keep their copy.'
         : 'This permanently deletes the report and its saved results.'}
       action={`Delete ${kind}`}
       busy={deleting}

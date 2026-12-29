@@ -21,8 +21,9 @@ from app.schemas.connectors import ConnectorView, RemoteTool
 from app.schemas.rag import Citation, FormField, PendingDelete
 from app.tools import api_request
 from app.tools.apps import APPS, app_of
-from app.tools.apps.errors import Refused, Unrecognized
+from app.tools.apps.errors import Declined, Refused, Unrecognized
 from app.tools.outbound import Attempt, ResponseBudget, outbound
+from app.tools.practice import TEST_LIMIT
 from app.tools.runtime import Operation, ToolGroup
 from app.tools.stated import stated
 
@@ -70,22 +71,24 @@ def words(name):
     return re.sub(r"(?<=[a-z0-9])(?=[A-Z])|[._]+", " ", name).strip().lower().capitalize()
 
 
+def field_labels(parameters) -> dict[str, str]:
+    """What people call each saved parameter. A yes or no is not a value a person writes, so it is left out."""
+    keys = [key for key, value in parameters["properties"].items() if value["type"] != "boolean"]
+    short = {key: words(key.rsplit(".", 1)[-1]) for key in keys}
+    uses = Counter(short.values())
+    labels = {key: label if uses[label] == 1 else words(key) for key, label in short.items()}
+    return labels if len(set(labels.values())) == len(keys) else {key: key for key in keys}
+
+
 def form_fields(parameters) -> list[FormField] | None:
     """The saved parameters as a form. One value is quicker to type, and a yes or no is not a value the user states, so
     a tool with a single field or a required true or false has none."""
     required = parameters.get("required", [])
     kinds = {key: value["type"] for key, value in parameters["properties"].items()}
-    if any(kinds[key] == "boolean" for key in required):
+    labels = field_labels(parameters)
+    if any(kinds[key] == "boolean" for key in required) or len(labels) < 2:
         return None
-    keys = [key for key, kind in kinds.items() if kind != "boolean"]
-    if len(keys) < 2:
-        return None
-    short = {key: words(key.rsplit(".", 1)[-1]) for key in keys}
-    uses = Counter(short.values())
-    labels = {key: label if uses[label] == 1 else words(key) for key, label in short.items()}
-    if len(set(labels.values())) < len(keys):
-        labels = {key: key for key in keys}
-    return [FormField(label=labels[key], type=kinds[key], required=key in required) for key in keys]
+    return [FormField(label=label, type=kinds[key], required=key in required) for key, label in labels.items()]
 
 
 def given(args, names=None) -> dict:
@@ -175,8 +178,7 @@ async def api_call(definition, headers, args, check, changed=None, begin=None):
                         keep_reply(response, credentials(headers))
                         if 400 <= response.status_code < 500:
                             # The status only: a service's own error text never reaches the model.
-                            raise ServiceError(502, f"The service refused the request (HTTP {response.status_code}). "
-                                                    "A value may be invalid or the record may already exist.")
+                            raise Refused(response.status_code)
                         response.raise_for_status()
                         return selected_fields(response, definition["fields"], credentials(headers))
                 url, params = same_origin(url, response.headers.get("location")), None
@@ -345,8 +347,11 @@ def available(turn, definition):
     So it does for an app's `optional` tool. The app's other tools serve signed-in members only, and a `draft` one serves
     the workspace Draft chat and nothing else."""
     audience = definition.get("audience")
-    member = bool(turn.user_id) and not (turn.events and turn.events.public)
-    if definition.get("confirm") and not turn.can_confirm:
+    # A test of the Draft uses what its owner has in Draft chat. A test of a version uses what a visitor has. A delete
+    # needs no button in a test, because it never leaves one.
+    draft_test = bool(turn.testing) and turn.target.kind == "draft"
+    member = draft_test or (bool(turn.user_id) and not (turn.events and turn.events.public))
+    if definition.get("confirm") and not (turn.can_confirm or draft_test):
         return False
     if audience == "draft":
         return turn.workspace_draft
@@ -357,11 +362,13 @@ def remote_operation(turn, service, item, choice, question):
     """`choice` is the Tools page's current approval for Draft chat, or the definition a version froze. The model sees
     the choice's definition, and a call is refused unless the connector still matches it."""
     name = choice.name
+    operation_id = f"{item.kind}.{item.id}.{name}"
     app = app_of(item.definitions[name])
     definition = choice.definition if choice.definition is not None else item.definitions[name]
     # LangChain silently drops a dotted name from the schema the model reads, so the model is given an underscore.
     schema, names = model_schema(definition["parameters"])
     write = definition["request"]["method"] != "GET"
+    label = definition.get("label") or item.name
     # Each is matched on its own, so no value can be put together from two of them.
     sources = [question, *(turn.person.model_dump(exclude_none=True).values() if turn.person else ())]
 
@@ -408,20 +415,28 @@ def remote_operation(turn, service, item, choice, question):
         # What is sent, so an optional value left out and one sent empty are the same call.
         return json.dumps(given(args, names), sort_keys=True)
 
-    async def execute(args):
-        service.limiter.hit("connectors", turn.org_id)
+    def practise(mode, params):
+        """What the agent gets for a call that stays here. A change counts as made, so the reply is checked as in chat."""
+        turn.write_sent = turn.write_sent or (write and not definition.get("confirm"))
+        if mode.name == "reply":
+            return mode.reply
+        return app.practised(definition, params) if app else {"status": 200}
+
+    async def send(live, params):
+        if turn.testing:
+            service.limiter.hit(TEST_LIMIT, turn.org_id)
         # Rotation leaves a reviewed definition valid. Resolve its credentials now,
         # then fail closed if they change again during DNS or redirects.
-        live = check()
         if not credentials_available(live, definition):
             raise ServiceError(409, "The connection needs credentials.")
 
         def before_send():
             current = check()
+            if turn.testing:
+                turn.testing.require_real(operation_id)
             if current.encrypted_headers != live.encrypted_headers:
                 raise ServiceError(409, "The connection credentials changed. Try again.")
 
-        params = given(args, names)
         headers = json.loads(service.providers.decrypt(live.encrypted_headers)) if live.encrypted_headers else {}
         if set(headers) != set(definition["request"]["headers"]):
             raise ServiceError(409, "The connection needs credentials.")
@@ -437,6 +452,8 @@ def remote_operation(turn, service, item, choice, question):
 
         def begin():
             nonlocal record
+            if turn.testing:
+                turn.testing.before_change(operation_id)
             if not turn.delivery_id or record:
                 return
             key = hashlib.sha256(json.dumps([item.id, name, params], sort_keys=True).encode()).hexdigest()
@@ -459,17 +476,31 @@ def remote_operation(turn, service, item, choice, question):
             raise
         turn.writes_unknown -= sent
         settle(made=True)
-        if waiting := definition.get("confirm") and selected.get("confirm"):
+        return selected
+
+    async def execute(args):
+        if not turn.testing:
+            service.limiter.hit("connectors", turn.org_id)
+        live = check()
+        params = given(args, names)
+        call = None
+        if turn.testing:
+            call, mode = turn.testing.use(operation_id, label, params)
+        selected = practise(mode, params) if call and turn.testing.stops(mode) else await send(live, params)
+        if waiting := definition.get("confirm") and isinstance(selected, dict) and selected.get("confirm"):
             # Another delete in the same batch may have been first.
             if turn.confirmation:
-                raise ServiceError(502, "Only one record can be deleted at a time. Nothing was deleted.")
+                # Not a plain failure: an evaluation would take that for a service that is down.
+                raise Declined("Only one record can be deleted at a time. Nothing was deleted.")
             turn.confirmation = PendingDelete(
                 label=definition["label"], app=item.name, record=waiting["record"], record_id=waiting["id"],
-                expires_at=(datetime.now(timezone.utc) + CONFIRM_FOR).isoformat(), user_id=turn.user_id,
+                expires_at=(datetime.now(timezone.utc) + CONFIRM_FOR).isoformat(), user_id=turn.user_id or "",
                 connector_id=item.id, operation=name, revision=choice.revision, definition=choice.definition)
             selected = {"record": waiting["record"], "deleted": False,
                         "note": "Nothing is deleted yet. Ask the user to check this record on the card below and press Delete."}
-        text = json.dumps(selected, ensure_ascii=False)
+        text = selected if isinstance(selected, str) else json.dumps(selected, ensure_ascii=False)
+        if call:
+            call.ok, call.returned = True, text
         if not write:
             # A write was already made: a check that fails now must not report it as failed.
             check()
@@ -492,11 +523,11 @@ def remote_operation(turn, service, item, choice, question):
         ]
 
     return Operation(
-        operation_id=f"{item.kind}.{item.id}.{name}",
+        operation_id=operation_id,
         name=model_name(item, name),
         schema=input_model(schema),
         # A Custom API has one operation with a generic name, so people see the connection's own.
-        label=definition.get("label") or item.name,
+        label=label,
         provider=item.name,
         connection_id=item.id,
         kind="tool",

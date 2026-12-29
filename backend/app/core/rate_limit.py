@@ -28,5 +28,12 @@ class RateLimiter:
         if count > (self.limit if limit is None else limit):
             raise ServiceError(429, self.message)
 
+    def used(self, scope: str, caller: str) -> int:
+        """How many hits the present window already has."""
+        try:
+            return int(self.redis.get(f"askbase:rate:{scope}:{caller}") or 0)
+        except RedisError as exc:
+            raise ServiceError(503, "Rate limiting is unavailable. Try again shortly.") from exc
+
     def close(self) -> None:
         self.redis.close()

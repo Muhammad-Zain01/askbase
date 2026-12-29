@@ -82,8 +82,7 @@ def check_assistant(engine: Engine, case: str, requests: list) -> None:
             rows = db.execute(text("select role from messages where org_id = :org"), {"org": org})
             assert sorted(rows.scalars()) == ["assistant", "user"]
         if case == "E3-D":
-            result = db.execute(text("select data from evaluation_results where org_id = :org"), {"org": org}).scalar_one()
-            assert result["metrics"]["expected_behavior"]["value"] == 1
+            assert db.execute(text("select verdict from evaluation_results where org_id = :org"), {"org": org}).scalar_one() == "passed"
             assert db.execute(text("select count(*) from visitor_exchanges where org_id = :org"), {"org": org}).scalar_one() == 3
         if case == "E3-C":
             web = db.execute(text("""
@@ -102,6 +101,13 @@ def check_assistant(engine: Engine, case: str, requests: list) -> None:
         assert version["instructions"] == "" and version["top_k"] == 5
         prompts = [body["messages"][0]["content"] for path, body in requests if path.endswith("/chat/completions")]
         assert len(prompts) == 2 and all(saved.instructions in prompt for prompt in prompts)
+    elif case == "E3-O":
+        assert saved == ("Answer in one sentence.", 5, True, True)
+        assert sorted(version["instructions"] for version in versions) == ["", "Answer in one sentence."]
+        with engine.connect() as db:
+            changes = db.execute(text("select tool, target, status from key_actions order by created_at")).all()
+        assert changes == [("publish_draft", "Shorter answers", "failed"), ("update_instructions", "Draft", "done"),
+                           ("publish_draft", "v2: Shorter answers", "done")]
     elif case in ("E3-D", "E3-L", "E3-M"):
         assert saved == ("", 5, True, True) and len(versions) == 1
     else:

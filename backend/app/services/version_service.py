@@ -1,10 +1,14 @@
+from collections.abc import Sequence
+from dataclasses import dataclass
+
 from app.core.errors import ServiceError
 from app.core.providers import accepts_chat_model
 from app.core.target import Target
 from app.repositories.ingestion_job_repository import IngestionJobRepository
 from app.repositories.version_repository import VersionRepository
 from app.repositories.vector_repository import DRAFT, Knowledge, VectorRepository
-from app.schemas.version import SaveOverrides, ToolChoice, VersionResponse, VersionToolsView
+from app.schemas.channels import ServedChannel
+from app.schemas.version import OperationChoice, SaveOverrides, ToolChoice, VersionResponse, VersionToolsView, chosen
 from app.schemas.settings import PipelineSettings
 from app.services.channel_service import ChannelService
 from app.services.settings_service import SettingsService
@@ -15,8 +19,19 @@ DRAFT_BUSY = "Indexing or an evaluation is using the draft. Publish when it fini
 DRAFT_STALE = "The draft is being indexed again after a settings change. Publish when that job has finished."
 
 
+@dataclass(frozen=True, slots=True)
+class Published:
+    """What an agent's publish did."""
+
+    version: VersionResponse
+    # The channels that are on and answer from the new version now.
+    serving: Sequence[ServedChannel]
+    # Older versions that made room for it.
+    removed: Sequence[int]
+
+
 class VersionService:
-    """Versions: frozen settings over a knowledge snapshot, made by publishing the draft or by saving a version again. Which version a
+    """Versions: frozen settings and a choice of tools over a knowledge snapshot, made by publishing the draft or by saving a version again. Which version a
     channel serves is the channel's business; this service only protects versions that are in use."""
 
     def __init__(self, repository: VersionRepository, vectors: VectorRepository, settings: SettingsService,
@@ -84,7 +99,7 @@ class VersionService:
         return snapshot
 
     def tools(self, org_id: str, number: int) -> dict:
-        """The tools a version froze. Published turns on it bind these and nothing else."""
+        """The tools a version has now. Published turns on it bind these and nothing else."""
         return self.repository.get(org_id, number)["tools"]
 
     def snapshot_of_version(self, org_id: str, number: int) -> int | None:
@@ -104,6 +119,34 @@ class VersionService:
             self.prune(org_id)
             in_use = self.in_use(org_id)
         return self.response(item, item["number"] in in_use)
+
+    def publish_for_agent(self, org_id: str, name: str, note: str | None, channel_ids: Sequence[str]) -> Published:
+        """Publishes the Draft with nobody there to look at the preview. The agent must name the channels whose answers
+        change, and visitors keep the tools that read. A tool that changes data needs a person's fresh choice, so with one
+        in the newest version nothing is published."""
+        with self.settings.publication_lock(org_id):
+            following = [item for item in self.channels.serving(org_id) if not item.pinned]
+            if {item.id for item in following} != set(channel_ids):
+                names = ", ".join(f"{item.name} ({item.id})" for item in following) or "none"
+                raise ServiceError(409, "Nothing was published. These channels are on and would answer from the new version: "
+                                        f"{names}. Send exactly their ids as channel_ids.")
+            versions = self.list(org_id)
+            tools = self._reading_tools(versions[0]) if versions else None
+            version = self.create(org_id, name, Target.draft(), note, tools=tools)
+            kept = {item["number"] for item in self.repository.list(org_id)}
+            return Published(
+                version=version, serving=[item for item in self.channels.serving(org_id) if item.version == version.number],
+                removed=[item.number for item in versions if item.number not in kept])
+
+    @staticmethod
+    def _reading_tools(newest: VersionResponse) -> ToolChoice:
+        writing = [f"{item.connector_name}: {item.label or item.name}" for item in newest.tools.operations if item.method != "GET"]
+        if writing:
+            raise ServiceError(409, f"Nothing was published. Version {newest.number} has tools that can change data "
+                                    f"({', '.join(writing)}), so a person must publish in AskBase and choose them again.")
+        return ToolChoice(
+            knowledge=newest.tools.knowledge, web=newest.tools.web, web_call_limit=newest.tools.web_call_limit,
+            operations=[OperationChoice(connector_id=item.connector_id, name=item.name) for item in newest.tools.operations])
 
     def _from_version(self, org_id: str, name: str, note: str | None, number: int,
                       overrides: SaveOverrides | None, tools: ToolChoice | None) -> dict:
@@ -164,6 +207,16 @@ class VersionService:
     def rename(self, org_id: str, number: int, changes: dict) -> VersionResponse:
         item = self.repository.describe(org_id, number, changes)
         return self.response(item, number in self.in_use(org_id))
+
+    def change_tools(self, org_id: str, number: int, tools: ToolChoice, replaces: ToolChoice) -> VersionResponse:
+        """Other tools for the same version. Its channels use them from their next answer: a turn reads them once, when
+        it begins. The lock keeps two changes, or a change and a save from this version, from crossing."""
+        with self.settings.publication_lock(org_id):
+            current = self.repository.get(org_id, number)["tools"]
+            if chosen(current) != chosen(replaces.model_dump()):
+                raise ServiceError(409, "Someone else changed this version's tools. Reload the page and try again.")
+            item = self.repository.replace_tools(org_id, number, self.freezer.change(org_id, tools, current))
+            return self.response(item, number in self.in_use(org_id))
 
     def delete(self, org_id: str, number: int) -> None:
         with self.settings.publication_lock(org_id):

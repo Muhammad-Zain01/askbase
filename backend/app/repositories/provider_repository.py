@@ -59,13 +59,11 @@ class ProviderRepository(OrgRepository):
             usage = {(provider, slot): set() for provider, slot in session.execute(
                 select(ProviderCredential.provider, ProviderCredential.slot)
                 .where(ProviderCredential.org_id == org_id).order_by(ProviderCredential.provider, ProviderCredential.slot))}
-            defaults = session.get(EvaluationSettings, org_id).values
+            evaluator = session.get(EvaluationSettings, org_id).provider
             usage[settings["provider"], "primary"].add("answers")
             usage[settings["embedding_provider"], settings["embedding_slot"]].add("embeddings")
-            for role in ("generator", "judge"):
-                pair = (defaults[role + "_provider"], "primary")
-                if pair in usage:
-                    usage[pair].add(role)
+            if (evaluator, "primary") in usage:
+                usage[evaluator, "primary"].add("evaluations")
             snapshot = Version.settings
             for answer, embedding, slot in session.execute(select(
                     snapshot["provider"].as_string(), snapshot["embedding_profile"]["provider"].as_string(),

@@ -1,7 +1,6 @@
 import {useState} from 'react';
 import {Menu, PanelLeft} from 'lucide-react';
 import {Outlet} from 'react-router';
-import {AccountMenu} from '@/features/auth/account-menu';
 import {ReleaseProvider} from '@/features/release/release-provider';
 import {Button} from '@/ui/button';
 import {Sheet, SheetContent, SheetTrigger} from '@/ui/sheet';
@@ -30,14 +29,13 @@ export function AppShell() {
       <div className="flex h-full gap-3 bg-desk p-2 md:p-3">
         <Sidebar collapsed={!expanded} />
         <div className="flex min-w-0 flex-1 flex-col gap-2 md:gap-3">
-          <header className="flex h-14 shrink-0 items-center justify-between gap-3 rounded-2xl bg-background px-3.5 md:h-16 md:pr-5">
+          <header className="flex h-14 shrink-0 items-center rounded-2xl bg-background px-3.5 md:h-16">
             <MobileNavigation />
             <Button variant="outline" size="icon" className="hidden md:inline-flex"
               aria-label={expanded ? 'Collapse sidebar' : 'Expand sidebar'} aria-expanded={expanded} aria-controls="sidebar"
               onClick={() => setExpanded(!expanded)}>
               <PanelLeft aria-hidden />
             </Button>
-            <AccountMenu />
           </header>
           <main className="min-h-0 flex-1 overflow-hidden rounded-2xl bg-background">
             <Outlet />

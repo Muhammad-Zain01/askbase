@@ -1,290 +1,225 @@
 import {z} from 'zod';
-import {ProviderIdSchema, type ProviderId} from './setup';
+import {ProviderIdSchema} from './setup';
 import {json, orgBase, request, requestNoContent} from './http';
 
-// Evaluation data is stored by the backend as snapshots (a run keeps its own copy of the questions, settings and
-// results), so these schemas keep the backend's snake_case names instead of converting them.
+// A report keeps its own copy of the questions and settings, so these schemas keep the backend's snake_case names.
 
-export const METRICS = ['context_precision', 'context_recall', 'faithfulness', 'factual_correctness'] as const;
-export type MetricId = (typeof METRICS)[number];
+const ExpectsSchema = z.enum(['answer', 'not_covered']);
+export type Expects = z.infer<typeof ExpectsSchema>;
 
-const ConfigSchema = z.object({
-  generator_provider: ProviderIdSchema,
-  judge_provider: ProviderIdSchema,
-  generator_model: z.string(),
-  judge_model: z.string(),
-  question_count: z.number(),
-  metrics: z.array(z.enum(METRICS)),
-  timeout: z.number(),
-  retries: z.number(),
-  concurrency: z.number(),
-});
-export type EvalSettings = z.infer<typeof ConfigSchema>;
+/** The tool a correct reply uses, with the details it must send by name. */
+const ExpectedToolSchema = z.object({key: z.string(), label: z.string(), details: z.record(z.string(), z.string())});
+export type ExpectedTool = z.infer<typeof ExpectedToolSchema>;
 
-const EvidenceSchema = z.object({
-  text: z.string(), page: z.number().nullable(), chunk: z.number().nullable(),
-  relevance: z.union([z.literal(1), z.literal(2)]).nullable().optional(),
-});
-export type Evidence = z.infer<typeof EvidenceSchema>;
-
-export const CaseSchema = z.object({
-  id: z.string(),
-  dataset_id: z.string(),
+const AskedQuestionSchema = z.object({
   question: z.string(),
-  reference_answer: z.string(),
-  evidence: z.array(EvidenceSchema),
-  kind: z.enum(['answer', 'greeting', 'unanswerable']),
-  review_status: z.enum(['pending', 'approved', 'rejected']),
+  expects: ExpectsSchema,
+  good_answer: z.string().nullable(),
+  bad_answer: z.string().nullable(),
+  expected_tool: ExpectedToolSchema.nullable(),
 });
-export type EvalCase = z.infer<typeof CaseSchema>;
-export type CaseKind = EvalCase['kind'];
-export type ReviewStatus = EvalCase['review_status'];
-export type CaseInput = Omit<EvalCase, 'id' | 'dataset_id'>;
 
-/** One saved chunk of the document. A dataset keeps the chunks it was generated from, so quotes can be checked later. */
-const PassageSchema = z.object({
-  filename: z.string().optional(),
-  page: z.number().nullable(),
-  chunk: z.number(),
-  text: z.string(),
-  chunk_size: z.number().nullable().optional(),
-  chunk_overlap: z.number().nullable().optional(),
-});
-export type Passage = z.infer<typeof PassageSchema>;
+const SourceSchema = z.object({filename: z.string(), page: z.number().nullable(), quote: z.string()});
+export type Source = z.infer<typeof SourceSchema>;
 
-const UsageSchema = z.record(z.string(), z.number());
-const SourceSchema = z.object({
-  filename: z.string(),
-  content_hash: z.string(),
-  generation_usage: UsageSchema.nullable().optional(),
-  generation_latency_ms: z.number().optional(),
-});
-const DatasetSchema = z.object({
+const QuestionStatusSchema = z.enum(['pending', 'approved']);
+export type QuestionStatus = z.infer<typeof QuestionStatusSchema>;
+
+const QuestionSchema = AskedQuestionSchema.extend({
   id: z.string(),
-  document_id: z.string(),
-  name: z.string(),
-  revision: z.number(),
-  status: z.enum(['queued', 'running', 'ready', 'failed']),
+  sources: z.array(SourceSchema),
+  origin: z.enum(['generated', 'conversation', 'written', 'agent']),
+  status: QuestionStatusSchema,
   created_at: z.string(),
-  source: SourceSchema,
-  config: ConfigSchema.partial({generator_provider: true, judge_provider: true}),
 });
-/** With the document text its questions were made from. */
-const DatasetDetailSchema = DatasetSchema.extend({source: SourceSchema.extend({passages: z.array(PassageSchema).default([])})});
+export type Question = z.infer<typeof QuestionSchema>;
+export type QuestionInput = Pick<Question, 'question' | 'expects' | 'good_answer' | 'sources' | 'status'> & {
+  /** The server adds the name of the tool. */
+  expected_tool: Pick<ExpectedTool, 'key' | 'details'> | null;
+};
 
-const AggregateSchema = z.object({mean: z.number().nullable(), scored: z.number(), errors: z.number(), not_applicable: z.number()});
-export type MetricAggregate = z.infer<typeof AggregateSchema>;
+const DraftSchema = z.object({good_answer: z.string().nullable(), sources: z.array(SourceSchema)});
 
-/** Everything that shaped a run's scores, frozen when it was queued. */
-const RunConfigSchema = z.object({
-    judge_provider: ProviderIdSchema,
-    generators: z.array(z.object({provider: ProviderIdSchema, model: z.string()})),
-    ranking: z.string().optional(),
-    tools: z.string().optional(),
-    evidence_bytes: z.number().optional(),
-    max_calls: z.number().optional(),
-    judge_model: z.string(),
-    metrics: z.array(z.string()),
-    timeout: z.number(),
-    retries: z.number(),
-    judge_max_tokens: z.number(),
-    ragas_version: z.string(),
-    prompt_hash: z.string(),
-    /** A hash of the approved questions, so runs can tell whether they asked the same ones. */
-    dataset_fingerprint: z.string(),
-    /** What the run tested: `draft` or a version such as `v2`. */
-    target: z.string(),
-    /** What the tested target answered with, frozen when the run started. */
-    rag: z.object({
-      provider: ProviderIdSchema,
-      embedding_profile: z.object({provider: ProviderIdSchema}),
-      chat_model: z.string(),
-      embedding_model: z.string(),
-      chunk_size: z.number(),
-      chunk_overlap: z.number(),
-      top_k: z.number(),
-      instructions: z.string(),
-    }),
-  });
-export type RunConfig = z.infer<typeof RunConfigSchema>;
-
-const CorpusEntrySchema = z.object({
-  document_id: z.string().nullable(),
-  index_version: z.string().nullable(),
-  chunk_size: z.number(),
-  chunk_overlap: z.number(),
+const QuestionPageSchema = z.object({
+  items: z.array(QuestionSchema),
+  total: z.number(),
+  counts: z.object({pending: z.number(), approved: z.number()}),
 });
 
 const RunSchema = z.object({
   id: z.string(),
-  document_id: z.string(),
-  dataset_id: z.string(),
-  revision: z.number(),
-  scope: z.enum(['library', 'document']),
-  status: z.enum(['queued', 'running', 'completed', 'completed_with_errors', 'failed']),
+  target: z.string(),
+  status: z.enum(['queued', 'running', 'completed', 'failed']),
   created_at: z.string(),
-  config: RunConfigSchema,
-  /** The chunks the run searched. Only on a run's own page, not in lists. */
-  corpus: z.array(CorpusEntrySchema).optional(),
-  /** The approved questions the run asked. Only on a run's own page. */
-  cases: z.array(CaseSchema.omit({review_status: true}).extend({review_status: z.string()})).optional(),
-  summary: z.object({
-    metrics: z.record(z.string(), AggregateSchema).optional(),
-    total: z.number().optional(),
-    errors: z.number().optional(),
-  }),
+  judge: z.object({provider: ProviderIdSchema, model: z.string()}),
+  total: z.number(),
+  passed: z.number(),
+  failed: z.number(),
+  not_graded: z.number(),
+  /** How many of those met a service that was down. Continue asks them again. */
+  ask_again: z.number(),
 });
-export type EvalRun = z.infer<typeof RunSchema>;
+export type Run = z.infer<typeof RunSchema>;
+
+const VerdictSchema = z.enum(['passed', 'failed', 'not_graded']);
+export type Verdict = z.infer<typeof VerdictSchema>;
+
+/** Why an answer probably failed. See docs/SPEC.md for what each one means. */
+const CauseSchema = z.enum(['answer', 'search', 'conflict', 'wrong', 'missing']);
+export type Cause = z.infer<typeof CauseSchema>;
+
+/** Why an answer failed. "replaced": AskBase could not show the model's reply. */
+const ProblemSchema = z.enum(['missed', 'wrong', 'tool', 'replaced']);
+export type Problem = z.infer<typeof ProblemSchema>;
+
+const ResultLineSchema = z.object({
+  question_id: z.string(),
+  question: z.string(),
+  /** The same in two runs only when the question and what it expects are the same. */
+  fingerprint: z.string(),
+  verdict: VerdictSchema,
+  /** One line on what went wrong. Empty when it passed. */
+  summary: z.string(),
+  problems: z.array(ProblemSchema),
+});
+export type ResultLine = z.infer<typeof ResultLineSchema>;
+
+const PassageSchema = z.object({
+  id: z.number(), filename: z.string(), source_title: z.string().nullish(), source_url: z.string().nullish(), page: z.number().nullable(), text: z.string(),
+});
+export type Passage = z.infer<typeof PassageSchema>;
+
+/** What a test does with a call of a tool: send it, or stop it and give the agent a practice reply. */
+const ToolModeSchema = z.enum(['real', 'works', 'fails', 'reply']);
+export type ToolMode = z.infer<typeof ToolModeSchema>;
+
+/** One call the agent made. `returned` is what it read. */
+const ToolUseSchema = z.object({
+  key: z.string(), label: z.string(), mode: ToolModeSchema, sent: z.record(z.string(), z.unknown()), ok: z.boolean(), returned: z.string().nullable(),
+});
+export type ToolUse = z.infer<typeof ToolUseSchema>;
+
+const ResultSchema = AskedQuestionSchema.extend({
+  question_id: z.string(),
+  verdict: VerdictSchema,
+  summary: z.string(),
+  problems: z.array(ProblemSchema),
+  /** Null when it was not graded. */
+  gap: z.object({right: z.array(z.string()), missed: z.array(z.string()), wrong: z.array(z.string()), made_up: z.array(z.string())}).nullable(),
+  tool_check: z.object({
+    problems: z.array(z.string()),
+    details: z.array(z.object({label: z.string(), expected: z.string(), /** Null when it was left out. */ sent: z.string().nullable(), ok: z.boolean()})),
+  }),
+  warnings: z.array(z.string()),
+  /** Null when it passed, or when no cause was found. */
+  cause: CauseSchema.nullable(),
+  /** What the documents say about the good answer: the passages that state it and those that say something else. */
+  cause_passages: z.array(PassageSchema.extend({agrees: z.boolean()})),
+  /** Null when the question could not be asked. */
+  tested: z.object({
+    /** What customers would see. */
+    answer: z.string(),
+    /** The model's own words, when AskBase replaced them. */
+    original: z.string().nullable(),
+    tools: z.array(ToolUseSchema),
+    citations: z.array(PassageSchema),
+    passages: z.array(PassageSchema),
+    searched: z.boolean(),
+  }).nullable(),
+});
+export type Result = z.infer<typeof ResultSchema>;
 
 export const JobSchema = z.object({
   id: z.string(),
   kind: z.enum(['generate', 'evaluate']),
-  target_id: z.string(),
+  /** The report of an evaluation. */
+  target_id: z.string().nullable(),
+  title: z.string(),
   status: z.enum(['queued', 'running', 'completed', 'failed']),
   completed: z.number(),
   total: z.number(),
   attempts: z.number(),
   error: z.string().nullable(),
   created_at: z.string(),
-  finished_at: z.string().nullable().optional(),
+  finished_at: z.string().nullable(),
 });
-export type EvalJob = z.infer<typeof JobSchema>;
-export const JobOverviewSchema = JobSchema.extend({document_id: z.string().nullable(), document_name: z.string().nullable()});
-export type EvalJobOverview = z.infer<typeof JobOverviewSchema>;
+export type EvaluationJob = z.infer<typeof JobSchema>;
 
-const MetricResultSchema = z.object({
-  value: z.number().nullable(),
-  status: z.enum(['scored', 'error', 'not_applicable']),
-  reason: z.string().nullable(),
-  /** The kind of failure, when the judge failed. */
-  error_type: z.string().optional(),
-  cutoff: z.number().int().positive().optional(),
-  verdicts: z.array(z.object({
-    statement: z.string(), supported: z.boolean(), reason: z.string(),
-    comparison: z.enum(['reference_to_passages', 'answer_to_passages', 'answer_to_reference', 'reference_to_answer', 'passage_relevance']),
-  })).optional(),
+const ModelSchema = z.object({provider: ProviderIdSchema, model: z.string()});
+export type EvaluationModel = z.infer<typeof ModelSchema>;
+
+const ToolSettingSchema = z.object({
+  key: z.string(),
+  label: z.string(),
+  app: z.string().nullable(),
+  changes_data: z.boolean(),
+  /** Empty for a tool that tests never use. */
+  choices: z.array(ToolModeSchema),
+  mode: ToolModeSchema.nullable(),
+  reply: z.string().nullable(),
+  /** It was on Real until its key, address or definition changed. */
+  reset: z.boolean(),
+  /** The details a question can expect. */
+  fields: z.array(z.object({name: z.string(), label: z.string()})),
 });
-export type MetricResult = z.infer<typeof MetricResultSchema>;
+export type ToolSetting = z.infer<typeof ToolSettingSchema>;
+export interface ToolSettingChange {mode: ToolMode; reply?: string; confirmed?: boolean}
 
-const RetrievedPassageSchema = z.object({
-  id: z.number(),
-  text: z.string(),
-  filename: z.string(),
-  score: z.number(),
-  page: z.number().nullable(),
-  chunk: z.number().optional(),
-  document_id: z.string().nullable().optional(),
-});
-export type RetrievedPassage = z.infer<typeof RetrievedPassageSchema>;
-
-const ExecutionSchema = z.object({
-  answer: z.string(),
-  /** What the assistant decided to do: answer, chat, or say the documents do not cover it. */
-  kind: z.enum(['answer', 'conversation', 'insufficient_information']).optional(),
-  model: z.string(),
-  latency_ms: z.number(),
-  usage: z.record(z.string(), z.unknown()).nullable(),
-  citations: z.array(z.object({id: z.number(), text: z.string(), filename: z.string()})),
-  retrieved_contexts: z.array(RetrievedPassageSchema),
-});
-export type Execution = z.infer<typeof ExecutionSchema>;
-
-export const ResultSchema = z.object({
-  id: z.string(),
-  run_id: z.string(),
-  case_id: z.string(),
-  status: z.string(),
-  data: z.object({
-    judge_usage: UsageSchema.nullable().optional(),
-    judge_latency_ms: z.number().optional(),
-    case: CaseSchema.omit({review_status: true}).extend({review_status: z.string()}),
-    error: z.string().optional(),
-    error_type: z.string().optional(),
-    execution: ExecutionSchema.optional(),
-    metrics: z.record(z.string(), MetricResultSchema).optional(),
-  }),
-});
-export type EvalResult = z.infer<typeof ResultSchema>;
-
-const IndexInfoSchema = z.object({
-  document_id: z.string(),
-  chunks: z.number(),
-  chunk_settings: z.array(z.object({chunk_size: z.number(), chunk_overlap: z.number(), chunks: z.number()})),
-});
-export type IndexInfo = z.infer<typeof IndexInfoSchema>;
-
-/** A question as listed on the Questions page: the case, plus the document it belongs to. */
-export const QuestionSchema = CaseSchema.extend({
-  document_id: z.string(),
-  document_name: z.string().nullable(),
-  dataset_created_at: z.string(),
-});
-export type EvalQuestion = z.infer<typeof QuestionSchema>;
-
-const QuestionListSchema = z.object({
-  items: z.array(QuestionSchema),
-  /** How many questions match the filters, across all pages. */
-  total: z.number(),
-  /** Questions in each review state, for the chosen document (or all documents). */
-  counts: z.object({pending: z.number(), approved: z.number(), rejected: z.number()}),
-  /** Every document that has questions, with how many are approved. Never narrowed by the filters. */
-  documents: z.array(z.object({document_id: z.string(), document_name: z.string().nullable(), total: z.number(), approved: z.number()})),
-});
-export type QuestionList = z.infer<typeof QuestionListSchema>;
-
-export interface QuestionFilters {
-  documentId: string;
-  status: ReviewStatus | '';
-  search: string;
-  limit: number;
-}
+/** The most questions an organization can have, so one request always lists them all. */
+const MAX_QUESTIONS = 500;
 
 const base = (orgId: string) => `${orgBase(orgId)}/evaluations`;
-const documentQuery = (id: string) => (id ? `?document_id=${encodeURIComponent(id)}` : '');
-const path = (id: string) => encodeURIComponent(id);
+const questionPath = (orgId: string, id: string) => `${base(orgId)}/questions/${encodeURIComponent(id)}`;
+const runPath = (orgId: string, id: string) => `${base(orgId)}/runs/${encodeURIComponent(id)}`;
 
-export const getDataset = (orgId: string, id: string, signal?: AbortSignal) => request(`${base(orgId)}/datasets/${path(id)}`, {}, DatasetDetailSchema, signal);
+export interface QuestionFilters {status: QuestionStatus | ''; search: string}
+
 export function listQuestions(orgId: string, filters: QuestionFilters, signal?: AbortSignal) {
-  const query = new URLSearchParams({limit: String(filters.limit)});
-  if (filters.documentId) query.set('document_id', filters.documentId);
-  if (filters.status) query.set('review_status', filters.status);
-  if (filters.search.trim()) query.set('q', filters.search.trim());
-  return request(`${base(orgId)}/cases?${query}`, {}, QuestionListSchema, signal);
+  const query = new URLSearchParams({limit: String(MAX_QUESTIONS)});
+  if (filters.status) query.set('status', filters.status);
+  if (filters.search) query.set('q', filters.search);
+  return request(`${base(orgId)}/questions?${query}`, {}, QuestionPageSchema, signal);
 }
-/** The document text a hand-written question is checked against. */
-export const getPassages = (orgId: string, documentId: string, signal?: AbortSignal) =>
-  request(`${base(orgId)}/passages?document_id=${encodeURIComponent(documentId)}`, {}, z.array(PassageSchema), signal);
-export const addQuestion = (orgId: string, documentId: string, body: CaseInput) => request(`${base(orgId)}/cases`, json('POST', {...body, document_id: documentId}), CaseSchema);
-export const deleteQuestion = (orgId: string, id: string) => requestNoContent(`${base(orgId)}/cases/${path(id)}`, {method: 'DELETE'});
-export const listRuns = (orgId: string, documentId = '', signal?: AbortSignal) => request(`${base(orgId)}/runs${documentQuery(documentId)}`, {}, z.array(RunSchema), signal);
-export const getRun = (orgId: string, id: string, signal?: AbortSignal) => request(`${base(orgId)}/runs/${path(id)}`, {}, RunSchema, signal);
-export const deleteReport = (orgId: string, id: string) => requestNoContent(`${base(orgId)}/runs/${path(id)}`, {method: 'DELETE'});
-export async function listResults(orgId: string, runId: string, signal?: AbortSignal) {
-  const rows: EvalResult[] = [];
-  const limit = 100;
-  for (;;) {
-    const query = new URLSearchParams({limit: String(limit), offset: String(rows.length)});
-    const page = await request(`${base(orgId)}/runs/${path(runId)}/results?${query}`, {}, z.array(ResultSchema), signal);
-    rows.push(...page);
-    if (page.length < limit) return rows;
-  }
-}
-export const getIndexInfo = (orgId: string, documentId: string, signal?: AbortSignal) =>
-  request(`${base(orgId)}/index?document_id=${encodeURIComponent(documentId)}`, {}, IndexInfoSchema, signal);
-export const getEvalSettings = (orgId: string, signal?: AbortSignal) => request(`${base(orgId)}/settings`, {}, ConfigSchema, signal);
-export const saveEvalSettings = (orgId: string, body: EvalSettings) => request(`${base(orgId)}/settings`, json('PATCH', body), ConfigSchema);
-export const generateDataset = (orgId: string, document_id: string, question_count: number, generator_model?: string, generator_provider?: ProviderId) =>
-  request(`${base(orgId)}/datasets`, json('POST', {document_id, question_count, generator_provider, ...(generator_model ? {generator_model} : {})}), z.object({dataset_id: z.string(), job_id: z.string()}));
-/** Runs the approved questions of one document (across all its question sets), or of one set. */
-export const startRun = (orgId: string, questions: {documentId: string} | {datasetId: string}, scope: EvalRun['scope'], target = 'draft') =>
-  request(
-    `${base(orgId)}/runs`,
-    json('POST', {...('documentId' in questions ? {document_id: questions.documentId} : {dataset_id: questions.datasetId}), scope, target}),
-    z.object({run_id: z.string(), job_id: z.string()}),
-  );
-export const saveCase = (orgId: string, item: EvalCase) => {
-  const {id, dataset_id: _datasetId, ...body} = item;
-  return request(`${base(orgId)}/cases/${path(id)}`, json('PATCH', body), CaseSchema);
-};
-export const getJob = (orgId: string, id: string, signal?: AbortSignal) =>
-  request(`${base(orgId)}/jobs/${path(id)}`, {}, JobSchema, signal);
+
+export const addQuestion = (orgId: string, question: QuestionInput) =>
+  request(`${base(orgId)}/questions`, json('POST', question), QuestionSchema);
+
+export const saveQuestion = (orgId: string, id: string, question: QuestionInput) =>
+  request(questionPath(orgId, id), json('PATCH', question), QuestionSchema);
+
+export const deleteQuestion = (orgId: string, id: string) => requestNoContent(questionPath(orgId, id), {method: 'DELETE'});
+
+/** Starts a job that writes questions from documents. They wait for review. */
+export const generateQuestions = (orgId: string, documentIds: string[], count: number) =>
+  request(`${base(orgId)}/questions/generate`, json('POST', {document_ids: documentIds, count}), z.object({job_id: z.string()}));
+
+/** A good answer from the Draft with its sources, or none when the documents do not cover the question. Saves nothing. */
+export const draftAnswer = (orgId: string, question: string) =>
+  request(`${base(orgId)}/draft-answer`, json('POST', {question}), DraftSchema);
+
+export const listRuns = (orgId: string, signal?: AbortSignal) => request(`${base(orgId)}/runs`, {}, z.array(RunSchema), signal);
+
+export const getRun = (orgId: string, id: string, signal?: AbortSignal) => request(runPath(orgId, id), {}, RunSchema, signal);
+
+export const startRun = (orgId: string, target: string) =>
+  request(`${base(orgId)}/runs`, json('POST', {target}), z.object({run_id: z.string(), job_id: z.string()}));
+
+export const deleteRun = (orgId: string, id: string) => requestNoContent(runPath(orgId, id), {method: 'DELETE'});
+
+export const listResults = (orgId: string, runId: string, signal?: AbortSignal) =>
+  request(`${runPath(orgId, runId)}/results`, {}, z.array(ResultLineSchema), signal);
+
+export const getResult = (orgId: string, runId: string, questionId: string, signal?: AbortSignal) =>
+  request(`${runPath(orgId, runId)}/results/${encodeURIComponent(questionId)}`, {}, ResultSchema, signal);
+
+export const getEvaluationModel = (orgId: string, signal?: AbortSignal) => request(`${base(orgId)}/settings`, {}, ModelSchema, signal);
+
+export const saveEvaluationModel = (orgId: string, choice: EvaluationModel) =>
+  request(`${base(orgId)}/settings`, json('PATCH', choice), ModelSchema);
+
+/** Every tool, or only those that the Draft or one version gives the agent. */
+export const listToolSettings = (orgId: string, target?: string, signal?: AbortSignal) =>
+  request(`${base(orgId)}/tools${target ? `?target=${encodeURIComponent(target)}` : ''}`, {}, z.array(ToolSettingSchema), signal);
+
+export const saveToolSetting = (orgId: string, key: string, change: ToolSettingChange) =>
+  request(`${base(orgId)}/tools/${encodeURIComponent(key)}`, json('PUT', change), ToolSettingSchema);

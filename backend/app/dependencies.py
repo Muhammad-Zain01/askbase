@@ -48,6 +48,7 @@ def access_with(minimum: str):
 
 MemberAccess = Annotated[Access, Depends(access_with("member"))]
 AdminAccess = Annotated[Access, Depends(access_with("admin"))]
+OwnerAccess = Annotated[Access, Depends(access_with("owner"))]
 
 
 def member_org(access: MemberAccess) -> str:

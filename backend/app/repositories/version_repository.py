@@ -33,9 +33,9 @@ class VersionRepository(OrgRepository):
     def evaluating(self, org_id: str) -> set[int]:
         """The versions that queued or running evaluations target."""
         with self.read() as session:
-            targets = session.scalars(select(EvaluationRun.config["target"].as_string()).where(
+            targets = session.scalars(select(EvaluationRun.target).where(
                 EvaluationRun.org_id == org_id, EvaluationRun.status.in_(("queued", "running"))))
-            return {int(target[1:]) for target in targets if target and target[0] == "v" and target[1:].isdigit()}
+            return {int(target[1:]) for target in targets if target.startswith("v")}
 
     def snapshot_of(self, org_id: str, number: int) -> int | None:
         """The knowledge snapshot a version reads, or None once the version is gone. This is the only place a version
@@ -63,9 +63,9 @@ class VersionRepository(OrgRepository):
             return row(item)
 
     def describe(self, org_id: str, number: int, changes: dict) -> dict:
-        """The only change a saved version accepts: its name and note. Settings, snapshot and counts are frozen."""
+        """A version's name and note. Settings, snapshot and counts are frozen."""
         if not changes or set(changes) - {"name", "note"}:
-            raise ValueError("A version's name and note are the only things that can change.")
+            raise ValueError("Only a version's name and note can change here.")
         with self.write(org_id) as session:
             item = session.scalar(select(Version).where(Version.org_id == org_id, Version.number == number))
             if item is None:
@@ -74,6 +74,16 @@ class VersionRepository(OrgRepository):
                 self.require_free_name(session, org_id, changes["name"])
             for key, value in changes.items():
                 setattr(item, key, value)
+            session.flush()
+            return row(item)
+
+    def replace_tools(self, org_id: str, number: int, tools: dict) -> dict:
+        """The version's tools, already validated by `ToolFreezer`."""
+        with self.write(org_id) as session:
+            item = session.scalar(select(Version).where(Version.org_id == org_id, Version.number == number))
+            if item is None:
+                raise ServiceError(404, "Version not found.")
+            item.tools = tools
             session.flush()
             return row(item)
 

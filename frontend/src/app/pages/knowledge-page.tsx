@@ -1,18 +1,16 @@
 import {useState} from 'react';
-import {ListTodo, Plus, Settings2} from 'lucide-react';
-import {Link, useNavigate} from 'react-router';
+import {Plus} from 'lucide-react';
+import {useNavigate} from 'react-router';
 import {useDocuments} from '@/features/documents/documents-context';
 import {FILE_RULES_SUMMARY} from '@/features/ingestion/file-rules';
 import {useIngestion} from '@/features/ingestion/ingestion-context';
 import {UploadList} from '@/features/ingestion/upload-list';
 import {useJobs} from '@/features/jobs/jobs-context';
-import {useIsAdmin, useOrgId} from '@/features/organizations/organization-context';
+import {useOrgId} from '@/features/organizations/organization-context';
 import {AddSourceDrawer} from '@/features/sources/add-source-drawer';
 import {SourcesCard} from '@/features/sources/sources-card';
 import {addWebsites} from '@/lib/api/sources';
 import {Button} from '@/ui/button';
-import {buttonVariants} from '@/ui/button-variants';
-import {Menu, MenuContent, MenuItem, MenuTrigger} from '@/ui/menu';
 import {Tile, TileHeader} from '@/ui/tile';
 import {toast} from '@/ui/toast';
 import {PageHeader} from '../shell/page-header';
@@ -20,7 +18,6 @@ import {ScrollPage} from '../shell/scroll-page';
 
 export function KnowledgePage() {
   const orgId = useOrgId();
-  const isAdmin = useIsAdmin();
   const {items, summary, addFiles, retry, remove, clearFinished} = useIngestion();
   const {websites} = useDocuments();
   const {reload: reloadJobs} = useJobs();
@@ -48,25 +45,9 @@ export function KnowledgePage() {
           </dl>
         }
         actions={
-          <>
-            {isAdmin && (
-              <Menu>
-                <MenuTrigger asChild>
-                  <Button variant="outline" size="icon" aria-label="Knowledge settings"><Settings2 aria-hidden /></Button>
-                </MenuTrigger>
-                <MenuContent>
-                  <MenuItem asChild><Link to="/tools">Draft retrieval in Tools</Link></MenuItem>
-                  <MenuItem asChild><Link to="/settings#indexing">Indexing settings</Link></MenuItem>
-                </MenuContent>
-              </Menu>
-            )}
-            <Link to="/jobs" className={buttonVariants({variant: 'outline'})}>
-              <ListTodo aria-hidden /> View jobs
-            </Link>
-            <Button onClick={() => setAdding(true)}>
-              <Plus aria-hidden /> Add source
-            </Button>
-          </>
+          <Button onClick={() => setAdding(true)}>
+            <Plus aria-hidden /> Add source
+          </Button>
         }
       />
       <SourcesCard onAdd={() => setAdding(true)} />

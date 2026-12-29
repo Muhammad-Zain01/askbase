@@ -64,7 +64,8 @@ class StepTests(ToolVersionCase, AuthCase):
         self.assertEqual([(s["kind"], s["step"]) for s in item["sources"]], [("indexed", 0), ("tool", 1)])
         self.assertTrue(all(step["elapsed"] >= 0 for step in item["steps"]))
         # What the visitor typed is in the question only.
-        self.assertNotIn("ada", json.dumps([item["steps"], item["sources"]]).casefold())
+        for typed in ("Ada", "ada@example.com"):  # Spelled as typed: an id in hex can hold "ada" by chance.
+            self.assertNotIn(typed, json.dumps([item["steps"], item["sources"]]))
         transcript = self.client.get(f"{self.base}/visitors/conversations/{item['conversation_id']}").json()
         self.assertEqual(transcript["exchanges"][0]["steps"], item["steps"])
         # Visitor activity is off: the team's record never reaches the visitor.

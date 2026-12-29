@@ -61,6 +61,7 @@ describe('formatRelative', () => {
     expect(formatRelative(ago(26 * 3_600_000), now)).toBe('Yesterday');
     expect(formatRelative(ago(4 * 86_400_000), now)).toBe('4 days ago');
     expect(formatRelative('2026-11-20T12:00:00Z', now)).toBe('Nov 20');
+    expect(formatRelative('2025-11-20T12:00:00Z', now)).toBe('Nov 20, 2025');
   });
 });
 

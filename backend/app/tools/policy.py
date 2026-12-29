@@ -1,7 +1,7 @@
 """Which tools one answering turn may use. Every turn gets exactly one policy and the registry binds from it.
 
 The workspace Draft follows the Tools page switches, which stay authoritative and are rechecked at dispatch. A turn
-on a version uses that version's frozen tools. Everything else, evaluations included, reads the knowledge only.
+on a version uses that version's frozen tools. An evaluation uses the tools of what it tests.
 """
 from dataclasses import dataclass, field, replace
 
@@ -12,6 +12,17 @@ from app.tools.runtime import Operation
 # Channels where the answer is spoken, and the web capabilities quick enough for one.
 VOICE_CHANNELS = ("vapi",)
 QUICK_WEB = frozenset({"scraper", "search_web", "search_news"})
+# Apps that evaluations leave out. Like Python operations, Monid works in Draft chat only, and each run costs money.
+NOT_TESTED = ("monid",)
+
+
+def setting_key(operation: Operation) -> str:
+    """What a tool's guidance and its test setting are saved under. It stays the same across web providers."""
+    if operation.kind == "indexed":
+        return "knowledge"
+    if operation.kind == "web":
+        return "web." + operation.operation_id.rsplit(".", 1)[-1]
+    return operation.operation_id
 
 
 @dataclass(frozen=True)
@@ -46,7 +57,7 @@ class ToolPolicy:
 
     @classmethod
     def frozen(cls, tools: dict) -> "ToolPolicy":
-        """A version's tools. They were validated when the version was made and never change afterwards."""
+        """A version's tools. They were validated when they were chosen."""
         tools = VersionTools.model_validate(tools)
         return cls(
             instructions=tools.instructions,
@@ -62,16 +73,17 @@ class ToolPolicy:
         return replace(self, web=self.web & QUICK_WEB, remote=tuple(
             choice for choice in self.remote if choice.definition and choice.definition["request"]["method"] == "GET"))
 
+    def in_a_test(self) -> "ToolPolicy":
+        """What an evaluation may use of these."""
+        return replace(self, python=frozenset(), remote=tuple(choice for choice in self.remote if choice.kind not in NOT_TESTED))
+
     def guidance(self, operation: Operation) -> str:
-        if operation.kind == "indexed":
-            key = "knowledge"
-        elif operation.kind == "web":
-            key = "web." + operation.operation_id.rsplit(".", 1)[-1]
-        else:
+        key = setting_key(operation)
+        if operation.kind == "tool":
             for choice in self.remote:
-                if choice.operation_id == operation.operation_id:
+                if choice.operation_id == key:
                     return choice.instructions
-            key = "python." + operation.operation_id
+            key = "python." + key
         return self.instructions.get(key, "")
 
     def allows(self, operation: Operation) -> bool:

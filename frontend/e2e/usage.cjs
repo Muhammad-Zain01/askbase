@@ -144,7 +144,7 @@ module.exports = async function usage(context) {
 
 async function workload({page, origin, setup, upload, visible, checkLayout}) {
   await setup(page, '/knowledge');
-  const file = await upload(page);
+  await upload(page);
   await visible(page, 'Ready');
   const api = page.request;
   const [{id}] = await (await api.get(origin + '/api/v1/orgs')).json();
@@ -175,32 +175,23 @@ async function workload({page, origin, setup, upload, visible, checkLayout}) {
   const {key} = await post((await channelUrl(api, org, 'api')) + '/keys', {name: 'fixture'});
   const reply = await api.post(origin + '/api/v1/responses', {headers: {Authorization: 'Bearer ' + key}, data: {question}});
   assert.equal((await reply.json()).answer, '30 days. [1]');
-  const settings = await get(evaluations + '/settings');
-  assert.ok((await api.patch(evaluations + '/settings', {data: {...settings, metrics: ['context_precision'], retries: 0}})).ok());
-  const {dataset_id} = await post(evaluations + '/datasets', {document_id: file.document_id, question_count: 1});
+  await post(evaluations + '/questions', {question, good_answer: '30 days.', status: 'approved'});
+  const {run_id} = await post(evaluations + '/runs', {});
   await completed(4);
-  const [candidate] = await get(evaluations + '/datasets/' + dataset_id + '/cases');
-  assert.equal(candidate.review_status, 'pending');
-  const {reference_answer, evidence, kind} = candidate;
-  assert.ok((await api.patch(evaluations + '/cases/' + candidate.id, {
-    data: {question, reference_answer, evidence, kind, review_status: 'approved'},
-  })).ok());
-  const {run_id} = await post(evaluations + '/runs', {dataset_id, scope: 'document'});
-  await completed(5);
   const [result] = await get(evaluations + '/runs/' + run_id + '/results');
-  assert.equal(result.status, 'completed');
+  assert.equal(result.verdict, 'passed');
   const requests = [];
   page.on('request', req => {
     const url = new URL(req.url());
     if (url.pathname.endsWith('/dashboard/usage')) requests.push(url.searchParams.get('days'));
   });
   await page.goto(origin + '/dashboard');
-  await spend(page, '0.039 credits');
-  await spend(page, '0.11 USD');
+  await spend(page, '0.033 credits');
+  await spend(page, '0.09 USD');
   await page.getByRole('radio', {checked: true}).press('ArrowRight');
-  await spend(page, '0.039 credits');
+  await spend(page, '0.033 credits');
   await breakdown(page, checkLayout);
   await page.reload();
-  await spend(page, '0.11 USD');
+  await spend(page, '0.09 USD');
   assert.deepEqual(requests, ['7', '30', '7']);
 }

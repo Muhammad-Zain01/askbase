@@ -24,9 +24,11 @@ module.exports = async function dashboard({page, origin, width, journey, passwor
   }
 
   async function account() {
-    const trigger = page.locator('header').getByRole('button', {name: 'Account menu'});
+    if (width === 360) await press(page, 'Open navigation');
+    const trigger = page.getByRole('button', {name: 'Account menu'});
+    await trigger.waitFor();
     const box = await trigger.boundingBox();
-    assert.ok(box.y + box.height < 80 && box.x > page.viewportSize().width / 2, 'The account menu sits at the end of the top bar');
+    assert.ok(box.y + box.height > page.viewportSize().height - 60, 'The account menu sits at the bottom of the sidebar');
     await press(page, 'Account menu');
   }
 
@@ -92,7 +94,7 @@ module.exports = async function dashboard({page, origin, width, journey, passwor
     await login();
     await page.waitForURL(deep);
     // Wait for the protected query to complete before revoking its session.
-    await visible(page, 'No questions match');
+    await visible(page, 'No questions yet');
     await logout();
     await page.goto(origin);
     await login('former@example.org');

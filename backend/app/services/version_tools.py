@@ -1,4 +1,4 @@
-"""What a new version freezes as its tools. Chosen once, when the version is made, and never changed afterwards."""
+"""What a version has as its tools: chosen when it is made or later on its page, each frozen as it was reviewed then."""
 from copy import deepcopy
 
 from app.core.errors import ServiceError
@@ -14,7 +14,12 @@ class ToolFreezer:
         self.tools = tools
         self.connectors = connectors
 
-    def freeze(self, org_id: str, choice: ToolChoice | None, source: dict | None = None) -> dict:
+    def change(self, org_id: str, choice: ToolChoice, current: dict) -> dict:
+        """The tools of a version that is being edited. What stays is kept exactly as it was, so adding one tool never
+        changes what another one sends. To take a changed definition, remove the operation and add it again."""
+        return self.freeze(org_id, choice, current, adopt=False)
+
+    def freeze(self, org_id: str, choice: ToolChoice | None, source: dict | None = None, *, adopt: bool = True) -> dict:
         """Validated like the Tools page. Without a choice a new version reads the knowledge only and a version saved
         from another keeps that version's tools. A chosen capability the source had is kept, and so is a chosen
         operation that is unchanged or gone from Tools. A changed operation is frozen as it is now, and like anything
@@ -41,7 +46,7 @@ class ToolFreezer:
             frozen = kept.get((item.connector_id, item.name))
             connector = live.get(item.connector_id)
             current = connector.definitions.get(item.name) if connector else None
-            if frozen and current in (None, frozen["definition"]):
+            if frozen and (not adopt or current in (None, frozen["definition"])):
                 return frozen
             if connector is None:
                 raise ServiceError(404, "Connection not found.")

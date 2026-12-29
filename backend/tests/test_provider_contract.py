@@ -77,11 +77,8 @@ class ProviderContractTests(AssistantCase):
                     assert chat_result(response)["status"] == ("no_answer" if mode == "empty" else "answered")
                 else:
                     assert chat_frames(response)[-1]["type"] == "run.failed"
-            for role in ("generator", "judge"):
-                path = self.base + "/evaluations/settings"
-                settings = self.client.get(path).json()
-                settings.update({role + "_provider": name, role + "_model": NATIVE_MODELS[name]})
-                assert self.client.patch(path, json=settings).status_code == 422
+            assert self.client.patch(self.base + "/evaluations/settings", json={
+                "provider": name, "model": NATIVE_MODELS[name]}).status_code == 422
             assert self.client.patch(self.base + "/settings", json={
                 "embedding_provider": name, "embedding_slot": "primary"}).status_code == 422
         with self.database() as db:
@@ -97,7 +94,7 @@ class ProviderContractTests(AssistantCase):
             org = self.create_org(provider, **settings, embedding_provider="openai", embedding_slot="primary",
                                   embedding_api_key="independent")
             base = self.base_of(org)
-            assert self.client.get(base + "/evaluations/settings").json()["judge_provider"] == "openai"
+            assert self.client.get(base + "/evaluations/settings").json()["provider"] == "openai"
             assert self.client.get(base + "/settings").json()["provider"] == provider
             assert self.upload(org_id=org).status_code == 202
             assert self.provider.credentials[-1] == "Bearer independent"

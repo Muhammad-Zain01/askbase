@@ -48,7 +48,7 @@ def switch(access: AdminAccess, body: DraftSwitch, tools: ToolsDep):
 
 @router.post("/tools/knowledge/test", response_model=ToolOutput)
 def test_knowledge(access: AdminAccess, body: KnowledgeTest, tools: ToolsDep):
-    return tools.test_knowledge(access.org_id, access.user["id"], body.query)
+    return tools.test_knowledge(access.org_id, body.query)
 
 
 @router.post("/tools/web/test", response_model=ToolOutput)

@@ -208,25 +208,20 @@ run_worker(Settings(database_url=os.environ["DATABASE_URL"], data_dir=Path(sys.a
         jobs = self.services.ingestion_jobs
         job, = jobs.repository.queued_ids(self.org_id)
         jobs.execute(self.org_id, job)
-        from tests.usage_fixture import structured_reply
-        self.provider.structured = structured_reply
+        from evaluation_fixture import judge_reply
+        self.provider.structured = judge_reply
         self.addCleanup(delattr, self.provider, "structured")
-        defaults = self.base + "/evaluations/settings"
-        grading = dict(self.client.get(defaults).json(), judge_provider="openai",
-                       judge_model="openai/gpt-5-mini", metrics=["context_precision"], retries=0)
-        assert self.client.patch(defaults, json=grading).status_code == 200
-        document = self.upload(execute=False).json()["document_id"]
+        judge = {"provider": "openai", "model": "openai/gpt-5-mini"}
+        assert self.client.patch(self.base + "/evaluations/settings", json=judge).status_code == 200
+        self.upload(execute=False)
         config = replace(self.settings, redis_url=BROKER)
         url = f"http://127.0.0.1:{self.provider.server_port}/api/v1"
         queue = self.enterContext(closing(create_celery(BROKER)))
         self.enterContext(patch.object(self.services.evaluations, "publish", partial(publish_evaluation, queue)))
         with running_worker(config, url, "E7-OpenAI"):
             wait_for(lambda: self.client.get(self.base + "/documents").json()[0]["status"] == "ready")
-            cases = self.base + "/evaluations/cases"
-            assert self.client.post(cases, json=dict(
-                document_id=document, question="How long?", reference_answer="30 days.", kind="answer",
-                evidence=[dict(text="Returns are accepted within 30 days.", page=None, chunk=1)],
-                review_status="approved")).status_code == 201
+            assert self.client.post(self.base + "/evaluations/questions", json={
+                "question": "How long?", "good_answer": "30 days.", "status": "approved"}).status_code == 201
             assert self.provider.requests[0][1]["model"] == "text-embedding-3-small"
             for index, name in enumerate(("openai", "anthropic", "gemini"), start=1):
                 if name != "openai":
@@ -235,15 +230,15 @@ run_worker(Settings(database_url=os.environ["DATABASE_URL"], data_dir=Path(sys.a
                     }).status_code == 200
                 assert self.client.post(self.base + "/versions", json=named()).json()["number"] == index
                 runs = self.base + "/evaluations/runs"
-                queued = self.client.post(runs, json={"target": "latest", "document_id": document}).json()
+                queued = self.client.post(runs, json={"target": "latest"}).json()
                 run = runs + "/" + queued["run_id"]
                 wait_for(lambda: self.client.get(run).json()["status"] in ("completed", "failed"))
                 report = self.client.get(run).json()
-                assert report["status"] == "completed"
-                assert report["config"]["rag"]["provider"] == name
-                assert report["config"]["judge_provider"] == "openai"
+                assert (report["status"], report["passed"], report["judge"]) == ("completed", 1, judge)
+                settings = self.services.evaluations.repository.saved_run(self.org_id, report["id"])["config"]["settings"]
+                assert settings["provider"] == name
                 assert self.provider.requests[-1][1]["model"] == "gpt-5-mini"
-                assert report["config"]["rag"]["embedding_profile"]["provider"] == "openai"
+                assert settings["embedding_profile"]["provider"] == "openai"
         assert [name for name, _ in self.provider.native_requests] == ["anthropic"] * 2 + ["gemini"] * 2
 
     def test_interrupted_rebuild_resumes_only_latest_profile_while_live_answers(self):

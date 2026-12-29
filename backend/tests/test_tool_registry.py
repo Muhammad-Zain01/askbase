@@ -12,6 +12,7 @@ from app.core.target import Target
 from app.schemas.rag import ChatRequest, Citation
 from app.services.tool_service import SCRAPERS
 from app.tools import registry
+from app.tools.practice import ToolTest
 from app.tools.runtime import MAX_EVIDENCE_BYTES, MAX_GUIDANCE_BYTES, Turn
 from langchain_core.tools import ToolException
 from support import AppTestCase, call, chat_frames, chat_result, final
@@ -46,21 +47,20 @@ class RegistryTests(AppTestCase):
             Target.draft(),
             self.agent.versions.pipeline(self.org_id, Target.draft()),
             None,
-            None,
             self.agent.retrieval,
             user_id=self.user_id,
             **options,
         )
 
     def test_a_failed_search_goes_to_the_model_in_chat_and_fails_an_evaluation_case(self):
-        settings = self.agent.versions.pipeline(self.org_id, Target.draft()).model_dump()
+        settings = self.agent.versions.pipeline(self.org_id, Target.draft())
         failing = patch.object(self.agent.retrieval, "search", side_effect=ServiceError(502, "Invalid embedding batch."))
         steps = (call("retrieve_knowledge", query="coverage"), final("The search did not work.", [], "conversation"))
         with failing:
             assert chat_result(self.ask("What is covered?", *steps))["answer"] == "The search did not work."
             self.provider.scripts["What is covered?"] = steps
             with self.agent.usage.scope(self.org_id, "evaluation"), self.assertRaisesRegex(ServiceError, "Invalid embedding batch"):
-                self.agent.evaluate(self.org_id, Target.draft(), "What is covered?", settings)
+                self.agent.evaluate(self.org_id, Target.draft(), "What is covered?", settings, ToolTest())
 
     def test_instructions_follow_only_authorized_declarations(self):
         path = self.base + "/tools/instructions"
@@ -76,9 +76,9 @@ class RegistryTests(AppTestCase):
         assert "Find return policies." in tools["retrieve_knowledge"]
         assert "Use a ticket number." in tools["lookup_ticket"]
         assert "ticket number." not in tools["retrieve_knowledge"]
-        evaluation = registry.ToolRegistry(replace(self.turn(), evaluation=True), self.agent.tools, "")
+        evaluation = registry.ToolRegistry(replace(self.turn(), testing=ToolTest()), self.agent.tools, "")
         assert [tool.name for tool in evaluation.tools()] == ["retrieve_knowledge"]
-        assert "Find return policies." not in evaluation.tools()[0].description
+        assert "Find return policies." in evaluation.tools()[0].description
         assert self.client.patch(self.base + "/tools/switch", json=dict(name="knowledge", enabled=False)).status_code == 204
         self.ask("Hello", final("Hello", [], "conversation"))
         assert "Find return policies." not in json.dumps(self.provider.requests[-1][1])
@@ -118,7 +118,7 @@ class RegistryTests(AppTestCase):
         # Versions 1 and 2 need not exist here: only what their frozen tools allow is under test.
         self.enterContext(patch.object(self.agent.versions, "tools", return_value=DEFAULT_TOOLS))
         for scoped in (
-            replace(turn, evaluation=True),
+            replace(turn, testing=ToolTest()),
             replace(turn, target=Target.of_version(1)),
             replace(turn, target=Target.of_version(2)),
             replace(turn, events=Events(lambda _: None, visible=True, public=True)),

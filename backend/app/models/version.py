@@ -5,10 +5,10 @@ from app.db.base import Base, OrgOwned
 
 
 class Version(OrgOwned, Base):
-    """What visitors and evaluations read: a frozen set of settings and tools over one knowledge snapshot. The snapshot is the
+    """What visitors and evaluations read: frozen settings and a choice of tools over one knowledge snapshot. The snapshot is the
     Qdrant collection made when a Publish copied the draft, named by that version's number. Saving a version as a
-    new version shares its snapshot, so several rows can point at one collection. Only `name` and `note` ever
-    change after a row is made."""
+    new version shares its snapshot, so several rows can point at one collection. Only `name`, `note` and
+    `tools` ever change after a row is made."""
 
     __tablename__ = "versions"
     __table_args__ = (
@@ -21,7 +21,7 @@ class Version(OrgOwned, Base):
     number: Mapped[int] = mapped_column(Integer)
     snapshot: Mapped[int] = mapped_column(Integer)
     settings: Mapped[dict] = mapped_column(JSON)
-    # What published answers may use besides the knowledge: frozen with the version, like its settings.
+    # What published answers may use, each tool as it was reviewed when it was chosen.
     tools: Mapped[dict] = mapped_column(JSON)
     point_count: Mapped[int] = mapped_column(Integer)
     created_at: Mapped[str] = mapped_column(Text)

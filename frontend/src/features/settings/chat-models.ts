@@ -24,12 +24,13 @@ const CHAT_MODELS: readonly ChatModelChoice[] = [
 /** The select's value for "use the default model" (a select option cannot have an empty value). */
 export const DEFAULT_MODEL_VALUE = 'default';
 
-const nameOf = (id: string) => CHAT_MODELS.find((model) => model.id === id)?.name ?? id;
+/** A model's own name, or its id when it is not a known one. */
+export const modelName = (id: string) => CHAT_MODELS.find((model) => model.id === id)?.name ?? id;
 
 /** Options for choosing any one model (not "the default"): the known models grouped by provider, plus the current one if it is not listed. */
 export function modelChoiceOptions(current: string, modelIds: string[]): SelectOption[] {
   const options: SelectOption[] = modelIds.map((id) => ({
-    value: id, label: nameOf(id), detail: id, group: CHAT_MODELS.find((model) => model.id === id)?.provider,
+    value: id, label: modelName(id), detail: id, group: CHAT_MODELS.find((model) => model.id === id)?.provider,
   }));
   if (current && !modelIds.includes(current)) options.unshift({value: current, label: current, group: 'Current'});
   return options;

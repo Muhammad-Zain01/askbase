@@ -38,6 +38,10 @@ class ToolRepository(OrgRepository):
                 for c in db.scalars(select(ToolConnection).where(ToolConnection.org_id == org_id))
             }
 
+    def encrypted_keys(self, org_id) -> list[str]:
+        with self.read() as db:
+            return list(db.scalars(select(ToolConnection.encrypted_key).where(ToolConnection.org_id == org_id)))
+
     @staticmethod
     def remember_capabilities(item, connection):
         enabled = [key for key in WEB_FIELDS if getattr(item, key) == connection.provider]

@@ -38,7 +38,7 @@ const VersionSchema = z
     passageCount: row.point_count,
     /** True while a channel serves it or a queued or running evaluation targets it: it cannot be deleted. */
     inUse: row.in_use,
-    /** What the version answers with, frozen when it was published. */
+    /** What the version answers with. It never changes. */
     settings: {
       chatModel: row.settings.chat_model,
       embeddingModel: row.settings.embedding_model,
@@ -47,7 +47,7 @@ const VersionSchema = z
       topK: row.settings.top_k,
       instructions: row.settings.instructions,
     },
-    /** What this version's published answers may use, frozen when it was made. Evaluations read the knowledge only. */
+    /** What this version's published answers and evaluations may use. */
     tools: {
       knowledge: row.tools.knowledge,
       web: row.tools.web as WebTool[],
@@ -105,7 +105,11 @@ export const saveVersionAs = (orgId: string, from: number, {name, note}: Version
   return create(orgId, {name: name.trim(), note: note?.trim() || undefined, from_version: from, settings: changed ? settings : undefined, tools: toolBody(tools)});
 };
 
-/** Renames a version or changes its note. A `null` note clears it. Nothing else about a version can change. */
+/** Changes the tools of a version in place. Sends the tools it had when the page loaded, so a stale page cannot bring back one that was removed. */
+export const updateVersionTools = (orgId: string, version: Version, tools: VersionToolChoice) =>
+  request(`${base(orgId)}/${version.number}/tools`, json('PUT', {tools: toolBody(tools), replaces: toolBody(version.tools)}), VersionSchema);
+
+/** Renames a version or changes its note. A `null` note clears it. */
 export const updateVersion = (orgId: string, number: number, changes: {name?: string; note?: string | null}) =>
   request(`${base(orgId)}/${number}`, json('PATCH', {name: changes.name?.trim(), note: typeof changes.note === 'string' ? changes.note.trim() || null : changes.note}), VersionSchema);
 

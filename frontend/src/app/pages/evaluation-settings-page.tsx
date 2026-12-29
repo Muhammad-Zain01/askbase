@@ -1,44 +1,51 @@
+import type {ReactNode} from 'react';
 import {EvaluationSettings} from '@/features/evaluations/evaluation-settings';
-import {useEvalSettings} from '@/features/evaluations/use-evaluation-data';
-import {saveEvalSettings} from '@/lib/api/evaluations';
+import {ToolSettings} from '@/features/evaluations/tool-settings';
+import {useEvaluationModel, useToolSettings} from '@/features/evaluations/use-evaluation-data';
+import {useIsAdmin, useOrgId} from '@/features/organizations/organization-context';
+import {saveEvaluationModel, saveToolSetting} from '@/lib/api/evaluations';
+import type {Resource} from '@/lib/use-resource';
 import {Alert} from '@/ui/alert';
 import {Button} from '@/ui/button';
 import {Skeleton} from '@/ui/skeleton';
 import {PageHeader} from '../shell/page-header';
 import {ScrollPage} from '../shell/scroll-page';
-import {useOrgId} from '@/features/organizations/organization-context';
 
 export function EvaluationSettingsPage() {
   const orgId = useOrgId();
-  const settings = useEvalSettings();
+  const isAdmin = useIsAdmin();
+  const model = useEvaluationModel();
+  const tools = useToolSettings();
   return (
     <ScrollPage>
-      <PageHeader title="Configuration" info="Choose models, scores and limits for new question sets and reports." />
-      {settings.loading ? <Skeleton className="h-64 rounded-xl" role="status" aria-label="Loading configuration" /> : null}
-      {settings.error && !settings.data ? (
-        <Alert
-          tone="danger"
-          title="Could not load the configuration"
-          action={
-            <Button size="sm" variant="outline" onClick={settings.reload}>
-              Try again
-            </Button>
-          }
-        >
-          {settings.error}
-        </Alert>
-      ) : null}
-      {settings.data ? (
-        <EvaluationSettings
-          // Starts over from the saved values after each save.
-          key={JSON.stringify(settings.data)}
-          saved={settings.data}
-          onSave={async (values) => {
-            await saveEvalSettings(orgId, values);
-            settings.reload();
-          }}
-        />
-      ) : null}
+      <PageHeader title="Configuration" />
+      <Loaded resource={model} name="the model">
+        {(saved) => (
+          <EvaluationSettings
+            // Starts over from the saved values after each save.
+            key={JSON.stringify(saved)}
+            saved={saved}
+            editable={isAdmin}
+            onSave={async (choice) => {
+              await saveEvaluationModel(orgId, choice);
+              model.reload();
+            }}
+          />
+        )}
+      </Loaded>
+      <Loaded resource={tools} name="the tools">
+        {(loaded) => <ToolSettings loaded={loaded} editable={isAdmin} onSave={(key, change) => saveToolSetting(orgId, key, change)} />}
+      </Loaded>
     </ScrollPage>
+  );
+}
+
+function Loaded<T>({resource, name, children}: {resource: Resource<T>; name: string; children: (data: T) => ReactNode}) {
+  if (resource.data !== undefined) return children(resource.data);
+  if (!resource.error) return <Skeleton className="h-44 rounded-xl" role="status" aria-label={`Loading ${name}`} />;
+  return (
+    <Alert tone="danger" title={`Could not load ${name}`} action={<Button size="sm" variant="outline" onClick={resource.reload}>Try again</Button>}>
+      {resource.error}
+    </Alert>
   );
 }

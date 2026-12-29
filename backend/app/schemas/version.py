@@ -35,7 +35,7 @@ class OperationChoice(BaseModel):
 
 
 class ToolChoice(BaseModel):
-    """What the version's published answers may use. Everything is frozen when the version is made: web capabilities
+    """What the version's published answers may use. A tool is frozen when it is chosen: web capabilities
     need an active verified provider and operations must be reviewed and on in Tools. Leaving it out keeps the
     knowledge only, or a source version's tools."""
 
@@ -51,6 +51,15 @@ class ToolChoice(BaseModel):
         if len(set(self.web)) != len(self.web) or len({(i.connector_id, i.name) for i in self.operations}) != len(self.operations):
             raise ValueError("Choose each tool once.")
         return self
+
+
+class ChangeTools(BaseModel):
+    """Other tools for a version that exists. `replaces` is the choice the person started from, so an old page cannot
+    bring back a tool that someone else removed."""
+
+    model_config = ConfigDict(extra="forbid")
+    tools: ToolChoice
+    replaces: ToolChoice
 
 
 class CreateVersion(BaseModel):
@@ -76,7 +85,7 @@ class CreateVersion(BaseModel):
 
 
 class VersionUpdate(BaseModel):
-    """The only change a saved version accepts. Leaving a field out keeps it; `note: null` clears the note."""
+    """A version's name and note. Leaving a field out keeps it; `note: null` clears the note."""
 
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     name: str | None = Field(default=None, min_length=1, max_length=NAME_MAX)
@@ -96,6 +105,12 @@ class VersionUpdate(BaseModel):
 
     def changes(self) -> dict:
         return {key: getattr(self, key) for key in ("name", "note") if key in self.model_fields_set}
+
+
+def chosen(tools: dict) -> tuple:
+    """Which tools a stored version has, to compare with what a person started from."""
+    return (tools["knowledge"], set(tools["web"]), tools["web_call_limit"],
+            {(item["connector_id"], item["name"]) for item in tools["operations"]})
 
 
 class VersionOperation(BaseModel):
@@ -137,6 +152,6 @@ class VersionResponse(BaseModel):
     point_count: int
     # True while a channel serves the version or a queued or running evaluation targets it: it cannot be deleted.
     in_use: bool
-    # What the version answers with: frozen when it was made.
+    # What the version answers with. The settings are frozen when it is made.
     settings: PipelineSettings
     tools: VersionToolsView

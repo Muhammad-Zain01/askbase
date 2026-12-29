@@ -213,9 +213,9 @@ module.exports = async function publishedTools({page, org, origin, api, width, p
   assert.equal(await table.locator('tbody tr').count(), 1);
   if (width === 1440) {
     assert.equal(Math.round((await table.locator('thead tr').boundingBox()).height), 36);
-    assert.equal(Math.round((await table.locator('tbody tr').boundingBox()).height), 56);
+    assert.equal(Math.round((await table.locator('tbody tr').boundingBox()).height), 60);
   } else {
-    assert.ok((await table.locator('tbody tr').boundingBox()).height > 56);
+    assert.ok((await table.locator('tbody tr').boundingBox()).height > 60);
   }
   const actions = page.getByRole('button', {name: 'Actions for Operations'});
   await actions.press('Enter');

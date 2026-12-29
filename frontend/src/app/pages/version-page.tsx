@@ -26,9 +26,8 @@ import {PageHeader} from '../shell/page-header';
 import {ScrollPage} from '../shell/scroll-page';
 
 /**
- * One version: what it froze, and its tools. Nothing here edits the version except its name and note. Another choice of
- * tools goes through the save drawer into a new version, whose page opens next. The version comes from the
- * organization's own list, so a number that is not in it is not found.
+ * One version: its fixed settings and knowledge, and its tools. Only the name, note and tools can be edited here. The version
+ * comes from the organization's own list, so a number that is not in it is not found.
  */
 export function VersionPage() {
   const {number} = useParams();
@@ -70,7 +69,7 @@ export function VersionPage() {
           />
           <VersionDetails version={version} channels={channels.data} />
           {isAdmin
-            ? <VersionToolsCard key={version.number} version={version} catalog={catalog} onSave={(tools) => setAction({kind: 'save', version, tools})} />
+            ? <VersionToolsCard key={`${version.number} ${JSON.stringify(version.tools)}`} version={version} catalog={catalog} channels={channels.data} onSaved={versions.reload} />
             : <VersionToolList version={version} />}
           {isAdmin && action ? (
             <VersionDialog action={action} tools={catalog} channels={channels.data} onClose={() => setAction(null)}

@@ -81,7 +81,7 @@ class ChannelService:
 
     def keys_by_channel(self, org_id: str) -> dict[str, Sequence[dict]]:
         grouped: dict[str, list] = {}
-        for key in self.keys.list(org_id, active=True):
+        for key in self.keys.list(org_id, of_channels=True):
             grouped.setdefault(key["channel_id"], []).append(key)
         return grouped
 

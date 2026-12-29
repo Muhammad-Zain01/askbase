@@ -57,7 +57,6 @@ jobs:
       TEST_QDRANT_URL: http://127.0.0.1:16333
       TEST_REDIS_URL: redis://127.0.0.1:16379/15
       TEST_WORKER_REDIS_URL: redis://127.0.0.1:16380/2
-      RAGAS_DO_NOT_TRACK: 'true'
       ASKBASE_TEST_FRONTEND: ${{ github.workspace }}/frontend/dist
     steps:
       - name: Check prerequisite

@@ -34,7 +34,8 @@ class VisitorExchange(OrgOwned, Base):
     steps: Mapped[list] = mapped_column(JSON, server_default="[]")
     feedback: Mapped[str | None] = mapped_column(Text)
     # The evaluation question made from this exchange. Deleting that question makes the exchange available again.
-    promoted_case_id: Mapped[str | None] = mapped_column(Text, ForeignKey("evaluation_cases.id", ondelete="SET NULL"))
+    evaluation_question_id: Mapped[str | None] = mapped_column(
+        Text, ForeignKey("evaluation_questions.id", ondelete="SET NULL"))
     # The door the question came through, kept after the channel is removed, and the channel while it exists.
     channel_kind: Mapped[str] = mapped_column(Text)
     channel_id: Mapped[str | None] = mapped_column(Text, ForeignKey("channels.id", ondelete="SET NULL"), index=True)

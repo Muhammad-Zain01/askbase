@@ -1,253 +1,114 @@
 import {useState} from 'react';
-import {Link, useNavigate, useSearchParams} from 'react-router';
-import {CircleCheck, RotateCw, Trash2} from 'lucide-react';
-import {useDocuments} from '@/features/documents/documents-context';
-import {CompareSection} from '@/features/evaluations/compare-section';
-import {DeleteEvaluationDialog} from '@/features/evaluations/delete-evaluation-dialog';
+import {Link, useSearchParams} from 'react-router';
+import {Check, CircleHelp, TrendingDown, TrendingUp, X} from 'lucide-react';
+import {compareResults, earlierRuns, lastOfSame, type Change} from '@/features/evaluations/compare';
 import {JobBanner} from '@/features/evaluations/job-banner';
-import {useJobs} from '@/features/jobs/jobs-context';
-import {MetricBreakdown} from '@/features/evaluations/metric-breakdown';
-import {behaviorChecks, filterResults, isRunActive, resultOutcome, type ResultFilter} from '@/features/evaluations/report';
+import {isJobActive} from '@/features/evaluations/jobs';
+import {RUN_STATUS} from '@/features/evaluations/labels';
+import {failedFirst, filterOptions, filterResults, nothingFailed, type ResultFilter} from '@/features/evaluations/report-filter';
 import {ResultDrawer} from '@/features/evaluations/result-drawer';
 import {ResultsTable} from '@/features/evaluations/results-table';
-import {RunConditions, RunConditionsStrip} from '@/features/evaluations/run-conditions';
-import {diagnose, summarizeRun} from '@/features/evaluations/scores';
-import {ScoreSummary} from '@/features/evaluations/score-summary';
-import {RUN_STATUS} from '@/features/evaluations/status';
-import {useResults, useRuns, useRunDetail} from '@/features/evaluations/use-evaluation-data';
 import {withParams} from '@/features/evaluations/url-state';
-import {errorMessage} from '@/lib/api/http';
-import * as api from '@/lib/api/evaluations';
-import {isEvaluationJob, retryBackgroundJob} from '@/lib/api/jobs';
-import {formatDateTime, pluralize} from '@/lib/format';
+import {useResults, useRun, useRuns} from '@/features/evaluations/use-evaluation-data';
+import {useJobs} from '@/features/jobs/jobs-context';
+import {modelName} from '@/features/settings/chat-models';
+import {targetLabel} from '@/features/versions/target';
+import type {Run} from '@/lib/api/evaluations';
+import {isEvaluationJob} from '@/lib/api/jobs';
+import {formatDateTime} from '@/lib/format';
 import {Alert} from '@/ui/alert';
 import {Badge} from '@/ui/badge';
-import {Button} from '@/ui/button';
-import {Tile, TileHeader, TileToolbar} from '@/ui/tile';
 import {buttonVariants} from '@/ui/button-variants';
 import {EmptyState} from '@/ui/empty-state';
 import {Segmented} from '@/ui/segmented';
+import {Select} from '@/ui/select';
 import {Skeleton} from '@/ui/skeleton';
-import {TabPanel, Tabs} from '@/ui/tabs';
-import {toast} from '@/ui/toast';
+import {FactGrid, FactTile, Tile, TileTable, TileToolbar} from '@/ui/tile';
 import {BackLink} from '../shell/back-link';
 import {PageHeader} from '../shell/page-header';
 import {ScrollPage} from '../shell/scroll-page';
-import {useOrgId} from '@/features/organizations/organization-context';
+
+const sameJudge = (one: Run, other: Run) => one.judge.provider === other.judge.provider && one.judge.model === other.judge.model;
+
+function Facts({run, changes}: {run: Run; /** Missing when there is no earlier run. */ changes?: Change[]}) {
+  return (
+    <FactGrid>
+      <FactTile lead icon={<Check />} label="Passed">{run.passed} of {run.total}</FactTile>
+      <FactTile icon={<X />} label="Failed">{run.failed}</FactTile>
+      {run.not_graded ? <FactTile icon={<CircleHelp />} label="Not graded">{run.not_graded}</FactTile> : null}
+      {changes ? (
+        <>
+          <FactTile icon={<TrendingDown />} label="Broke">{changes.filter((change) => change === 'broke').length}</FactTile>
+          <FactTile icon={<TrendingUp />} label="Fixed">{changes.filter((change) => change === 'fixed').length}</FactTile>
+        </>
+      ) : null}
+    </FactGrid>
+  );
+}
 
 export function EvaluationReportPage({runId}: {runId: string}) {
-  const orgId = useOrgId();
   const [params, setParams] = useSearchParams();
-  const navigate = useNavigate();
   const questionId = params.get('question') ?? '';
-  const {documents} = useDocuments();
-  const run = useRunDetail(runId);
-  const results = useResults(runId, run.data);
+  const run = useRun(runId);
+  const results = useResults(runId, run.data?.status);
+  const runs = useRuns();
   const jobs = useJobs();
-  const allRuns = useRuns('');
-  const [baselineId, setBaselineId] = useState('');
-  const baselineRun = useRunDetail(baselineId);
-  const baselineResults = useResults(baselineId, baselineRun.data);
+  const job = (jobs.data ?? []).filter(isEvaluationJob).find((item) => item.target_id === runId);
+  // Finished, unless a service outage left questions open.
+  const open = run.data && (run.data.status !== 'completed' ? job?.status !== 'completed' : job?.status === 'completed' && run.data.ask_again > 0);
   const [filter, setFilter] = useState<ResultFilter>('all');
-  const [tab, setTab] = useState<'questions' | 'metrics' | 'compare' | 'details'>('questions');
-  const [busy, setBusy] = useState(false);
-  const [confirmDelete, setConfirmDelete] = useState(false);
-  const [error, setError] = useState('');
-
-  const data = run.data;
-  const all = results.data ?? [];
-  const attention = all.filter((result) => resultOutcome(result) !== 'ok').length;
-  const visible = filterResults(all, filter);
-  const open = all.find((result) => result.case_id === questionId) ?? null;
-  const documentName = (documents ?? []).find((d) => d.id === data?.document_id)?.filename ?? 'Deleted document';
-  const compared = baselineId && baselineRun.data && baselineResults.data ? baselineRun.data : undefined;
-  const behavior = behaviorChecks(all);
-
-  const runAgain = async () => {
-    if (!data) return;
-    setBusy(true);
-    setError('');
-    try {
-      const started = await api.startRun(orgId, {documentId: data.document_id}, data.scope, data.config.target);
-      jobs.reload();
-      toast.success('Evaluation started');
-      void navigate(`/evaluations/reports/${started.run_id}`);
-    } catch (caught) {
-      setError(errorMessage(caught));
-      setBusy(false);
-    }
-  };
-  const retryJob = async (job: api.EvalJob) => {
-    setBusy(true);
-    setError('');
-    try {
-      await retryBackgroundJob(orgId, job.id);
-      jobs.reload();
-      run.reload();
-    } catch (caught) {
-      setError(errorMessage(caught));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  if (run.error && !data) {
-    return (
-      <ScrollPage>
-        <Alert tone="danger" title="Could not open this report" action={<Link to="/evaluations/reports" className={buttonVariants({variant: 'outline', size: 'sm'})}>All reports</Link>}>
-          {run.error}
-        </Alert>
-      </ScrollPage>
-    );
-  }
-
-  const scores = data ? summarizeRun(data.summary.metrics) : undefined;
-  const comparedScores = compared ? summarizeRun(compared.summary.metrics) : undefined;
-  const status = data ? RUN_STATUS[data.status] : undefined;
-  const errors = data?.summary.errors ?? 0;
-  const resultFilter = (
-    <Segmented<ResultFilter>
-      aria-label="Show results"
-      value={filter}
-      onValueChange={setFilter}
-      options={[
-        {value: 'all', label: 'All', count: all.length},
-        {value: 'attention', label: 'Needs attention', count: attention},
-      ]}
-    />
-  );
+  const [chosen, setChosen] = useState('');
+  const comparable = run.data && !isJobActive(run.data) ? earlierRuns(runs.data ?? [], run.data) : [];
+  const earlier = comparable.find((item) => item.id === chosen) ?? (run.data && lastOfSame(comparable, run.data));
+  const before = useResults(earlier?.id ?? '', earlier?.status);
+  const all = failedFirst(results.data ?? []);
+  const changes = compareResults(all, before.data ?? []);
+  const options = filterOptions(all);
+  // A reason disappears when its last question passes.
+  const active = options.some((option) => option.value === filter) ? filter : 'all';
+  const shown = filterResults(all, active);
 
   return (
     <ScrollPage>
       <BackLink to="/evaluations/reports">Reports</BackLink>
       <PageHeader
-        title={data ? documentName : 'Report'}
-        description={
-          data ? (
-            <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
-              {status ? (
-                <Badge tone={status.tone} dot>
-                  {status.label}
-                </Badge>
-              ) : null}
-              <span className="font-mono text-xs">{data.id.slice(0, 8)}</span>
-              <span className="tabular-nums">{formatDateTime(data.created_at)}</span>
-              <span className="tabular-nums">{data.summary.total !== undefined ? pluralize(data.summary.total, 'question') : (data.cases ? pluralize(data.cases.length, 'question') : '')}</span>
-            </span>
-          ) : undefined
-        }
-        actions={
-          <>
-            <Button variant="outline" onClick={() => void runAgain()} loading={busy} disabled={!data || isRunActive(data)} title="Runs this document’s approved questions again as a new report">
-              <RotateCw aria-hidden />
-              Run again
-            </Button>
-            {data && !isRunActive(data) ? (
-              <Button variant="ghost" size="icon" className="hover:text-danger" aria-label="Delete report" title="Delete report" disabled={busy} onClick={() => setConfirmDelete(true)}>
-                <Trash2 aria-hidden />
-              </Button>
-            ) : null}
-          </>
-        }
+        title={run.data ? targetLabel(run.data.target) : 'Report'}
+        description={run.data ? (
+          <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <Badge tone={RUN_STATUS[run.data.status].tone} dot>{RUN_STATUS[run.data.status].label}</Badge>
+            <span className="tabular-nums">{formatDateTime(run.data.created_at)}</span>
+            <span>Checked by {modelName(run.data.judge.model)}</span>
+          </span>
+        ) : undefined}
       />
-
-      {error ? <Alert tone="danger">{error}</Alert> : null}
-      {run.loading || !data || !scores ? (
-        <div className="space-y-3.5 md:space-y-5" role="status" aria-label="Loading report">
-          <Skeleton className="h-32 rounded-xl" />
-          <Skeleton className="h-56 rounded-xl" />
-        </div>
-      ) : (
-        <>
-          <JobBanner jobs={(jobs.data ?? []).filter(isEvaluationJob).filter((job) => job.target_id === runId && job.status !== 'completed')} retrying={busy} onRetry={(job) => void retryJob(job)} />
-
-          {errors > 0 ? (
-            <Alert tone="warning" title={`${errors} ${errors === 1 ? 'question' : 'questions'} had errors`}>
-              Scores leave these out. Open the marked questions to see what failed, then run again.
-            </Alert>
-          ) : null}
-
-          <ScoreSummary scores={scores} baseline={comparedScores} judgeModel={data.config.judge_model} active={isRunActive(data)} />
-
-          <RunConditionsStrip run={data} />
-
-          {!isRunActive(data) ? (
-            <Tile>
-              <TileHeader title="What this means" />
-              <div className="max-w-3xl space-y-1 text-sm text-muted">
-                {diagnose(scores).map((sentence) => (
-                  <p key={sentence}>{sentence}</p>
-                ))}
-              </div>
-            </Tile>
-          ) : null}
-
-          <Tabs
-            id="report"
-            aria-label="Report sections"
-            value={tab}
-            onValueChange={setTab}
-            items={[
-              {value: 'questions', label: 'Questions', count: all.length},
-              {value: 'metrics', label: 'Metrics'},
-              {value: 'compare', label: 'Compare'},
-              {value: 'details', label: 'Run details'},
-            ]}
-          />
-
-          <TabPanel id="report" value={tab}>
-            {tab === 'questions' ? (
-              <>
-                {results.error ? <Alert tone="danger">Could not load the results: {results.error}</Alert> : null}
-                {results.loading ? <Skeleton className="h-24 rounded-xl" /> : null}
-                {!results.loading && !all.length && !results.error ? (
-                  <p className="text-sm text-muted" role="status">
-                    {isRunActive(data) ? 'Results appear here as each question is finished.' : 'This report has no saved question results.'}
-                  </p>
-                ) : null}
-                {all.length > 0 && !visible.length ? <Tile><TileToolbar>{resultFilter}</TileToolbar><EmptyState icon={<CircleCheck aria-hidden />} title="Nothing needs attention" description="Every question did well." /></Tile> : null}
-                {visible.length ? <ResultsTable filter={resultFilter} results={visible} baseline={compared ? baselineResults.data : undefined} selectedId={questionId} onOpen={(result) => setParams(withParams(params, {question: result.case_id}))} /> : null}
-              </>
-            ) : null}
-            {tab === 'metrics' ? <MetricBreakdown run={data} baseline={compared} behavior={behavior} /> : null}
-            {tab === 'compare' ? (
-              <CompareSection
-                run={data}
-                candidates={allRuns.data ?? []}
-                baselineId={baselineId}
-                onBaseline={setBaselineId}
-                baseline={{run: baselineRun.data, loading: baselineRun.loading || baselineResults.loading, error: baselineRun.error ?? baselineResults.error}}
-              />
-            ) : null}
-            {tab === 'details' ? (
-              <>
-                <RunConditions run={data} results={all} documentName={documentName} />
-                <Tile>
-                  <details>
-                    <summary className="focus-ring cursor-pointer rounded-sm text-sm font-medium">Saved settings (raw)</summary>
-                    <pre className="mt-3 overflow-x-auto rounded-xl bg-background p-4 font-mono text-xs">{JSON.stringify(data.config, null, 2)}</pre>
-                  </details>
-                </Tile>
-              </>
-            ) : null}
-          </TabPanel>
-        </>
-      )}
-
-      <ResultDrawer result={open} onClose={() => setParams(withParams(params, {question: undefined}), {replace: true})} />
-      {data && confirmDelete ? (
-        <DeleteEvaluationDialog
-          kind="report"
-          label={`${documentName} · ${formatDateTime(data.created_at)}`}
-          onDelete={async () => {
-            await api.deleteReport(orgId, runId);
-            jobs.reload();
-            toast.success('Report deleted');
-            void navigate('/evaluations/reports', {replace: true});
-          }}
-          onClose={() => setConfirmDelete(false)}
-        />
+      {run.loading ? <Skeleton className="h-64 rounded-xl" role="status" aria-label="Loading report" /> : null}
+      {run.error ? (
+        <Alert tone="danger" title="Could not load this report" action={<Link to="/evaluations/reports" className={buttonVariants({variant: 'outline', size: 'sm'})}>All reports</Link>}>
+          {run.error}
+        </Alert>
       ) : null}
+      {job && open ? <JobBanner job={job} askAgain={run.data?.ask_again} onRetried={run.reload} /> : null}
+      {run.data ? <Facts run={run.data} changes={earlier && before.data ? [...changes.values()] : undefined} /> : null}
+      {run.data && earlier && !sameJudge(run.data, earlier) ? (
+        <Alert tone="info">The earlier run was checked by {modelName(earlier.judge.model)}. Some changes can come from that.</Alert>
+      ) : null}
+      {before.error ? <Alert tone="danger" title="Could not load the earlier run">{before.error}</Alert> : null}
+      {results.error ? <Alert tone="danger" title="Could not load the results">{results.error}</Alert> : null}
+      {all.length ? (
+        <Tile>
+          <TileToolbar>
+            <Segmented<ResultFilter> aria-label="Show results" value={active} onValueChange={setFilter} options={options} />
+            {comparable.length ? (
+              <Select pill aria-label="Compared with" prefix="vs" placeholder="Choose a report" value={earlier?.id ?? ''} onValueChange={setChosen}
+                options={comparable.map((item) => ({value: item.id, label: `${targetLabel(item.target)} · ${formatDateTime(item.created_at)}`}))} />
+            ) : null}
+          </TileToolbar>
+          {shown.length ? (
+            <TileTable><ResultsTable results={shown} changes={changes} selectedId={questionId} onOpen={(result) => setParams(withParams(params, {question: result.question_id}))} /></TileTable>
+          ) : <EmptyState icon={<Check aria-hidden />} title={nothingFailed(all)} />}
+        </Tile>
+      ) : null}
+      {questionId ? <ResultDrawer key={questionId} runId={runId} questionId={questionId} onClose={() => setParams(withParams(params, {question: undefined}), {replace: true})} /> : null}
     </ScrollPage>
   );
 }

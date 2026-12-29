@@ -1,5 +1,5 @@
 import {afterEach, describe, expect, it, vi} from 'vitest';
-import {deleteVersion, listVersions, publishVersion, saveVersionAs, updateVersion} from './versions';
+import {deleteVersion, listVersions, publishVersion, saveVersionAs, updateVersion, updateVersionTools} from './versions';
 
 const row = {
   number: 2,
@@ -69,6 +69,19 @@ describe('versions', () => {
     expect(sent(fetch, 1)).toEqual({note: null});
     await updateVersion('org-1', 2, {note: 'Why'});
     expect(sent(fetch, 2)).toEqual({note: 'Why'});
+  });
+
+  it('changes the tools of the same version and says which tools it started from', async () => {
+    const fetch = respond(200, [row]);
+    const [version] = await listVersions('org-1');
+    fetch.mockImplementation(async () => new Response(JSON.stringify(row)));
+    await updateVersionTools('org-1', version!, {knowledge: true, web: [], operations: []});
+    expect(fetch.mock.calls[1]![0]).toBe('/api/v1/orgs/org-1/versions/2/tools');
+    expect(fetch.mock.calls[1]![1]!.method).toBe('PUT');
+    expect(sent(fetch, 1)).toEqual({
+      tools: {knowledge: true, web: [], operations: []},
+      replaces: {knowledge: true, web: ['search_news'], web_call_limit: 2, operations: [{connector_id: 'c1', name: 'lookup'}]},
+    });
   });
 
   it('deletes a version by organization and number', async () => {

@@ -7,6 +7,7 @@ import {RoundIcon} from '@/ui/round-icon';
 import {Switch} from '@/ui/switch';
 import {ModelInstructions} from './model-instructions';
 import {NoMatchingTools} from './no-matching-tools';
+import {ToolMenu} from './remove-tool';
 import {ToolCard} from './tool-card';
 import {toolMatches} from './tool-match';
 import {appPath, connectorPath, KNOWLEDGE_PATH} from './tool-path';
@@ -48,7 +49,8 @@ export function ToolGroups({catalog, query = '', busy, reload, onToggle}: {
             {!!own?.new_tools && <Badge>New tools</Badge>}
           </>}
           control={status.tone === 'warning' ? <Badge dot tone="warning">{status.label}</Badge>
-            : <span className="text-xs text-muted tabular-nums">{on ? `${on} on` : 'Off'}</span>} />,
+            : <span className="text-xs text-muted tabular-nums">{on ? `${on} on` : 'Off'}</span>}
+          menu={<ToolMenu app={app} connector={own} disabled={busy} reload={reload} />} />,
       ];
     }),
     ...catalog.python_tools.filter((op) => toolMatches(query, op.label, op.description)).map((op) => (
@@ -62,7 +64,8 @@ export function ToolGroups({catalog, query = '', busy, reload, onToggle}: {
       .filter((op) => toolMatches(query, item.name, op.name, op.description)).map((op) => (
         <ToolCard key={op.model_name} icon={<RoundIcon><Plug /></RoundIcon>} name={item.name} detail={op.description} to={connectorPath(item)}
           badge={op.changed && CHANGED}
-          control={toggle(item.name + ' ' + op.name, op.enabled, () => onToggle(op.name, !op.enabled, item), busy || op.changed)} />
+          control={toggle(item.name + ' ' + op.name, op.enabled, () => onToggle(op.name, !op.enabled, item), busy || op.changed)}
+          menu={<ToolMenu item={item} disabled={busy} reload={reload} />} />
       ))),
   ];
   if (!cards.length) return <NoMatchingTools />;

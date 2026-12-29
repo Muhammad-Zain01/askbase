@@ -13,11 +13,12 @@ from pydantic import BaseModel, ValidationError
 from app.core.errors import ServiceError
 from app.schemas.rag import Citation, FormField
 from app.services.usage_service import measure_async
-from app.tools.apps.errors import Notice
+from app.tools.apps.errors import TOOL_FAILED, Notice, is_down
 from app.tools.knowledge import knowledge_operation
 from app.tools.remote import remote_group
 from app.tools.monid import monid_group
-from app.tools.policy import ToolPolicy
+from app.tools.policy import ToolPolicy, setting_key
+from app.tools.practice import ToolDown
 from app.tools.prompts import FORM_CHANNELS
 from app.tools.runtime import (
     MAX_CALLS,
@@ -27,7 +28,7 @@ from app.tools.runtime import (
     Supplied,
     Turn,
 )
-from app.tools.web import web_group
+from app.tools.web import label_of, web_group
 
 # Authenticated Draft groups. Web and remote groups are bound from the turn's policy like any other.
 BUILT_IN_GROUPS = (web_group, remote_group, monid_group)
@@ -48,8 +49,6 @@ TOO_MUCH = ("These calls were not run: they repeat an earlier one or need more t
             "first. Reply with kind='conversation', no citations and no facts.")
 ASK_USER = ("Ask the user to send all the values together in one message. "
             "Reply with kind='conversation' and no citations.")
-TOOL_FAILED = ("Do not repeat the same call. Tell the user it did not work and what to check or send. "
-               "Reply with kind='conversation' and no citations.")
 
 
 class Progress(BaseModel):
@@ -75,7 +74,7 @@ class ToolRegistry:
     def __init__(self, turn: Turn, service, question: str):
         self.turn = turn
         self.service = service
-        # One policy decides what this turn binds: the Draft switches, a version's frozen tools, or knowledge only.
+        # One policy decides what this turn binds: the Draft switches or a version's frozen tools.
         self.policy = service.policy_for(turn)
         self.operations = {}
         self.limits: dict[str, int] = {}
@@ -227,11 +226,11 @@ class ToolRegistry:
             except ValidationError as exc:
                 # The model reads this and asks for what is missing. No handler starts.
                 names = ", ".join(dict.fromkeys(str(e["loc"][0]) for e in exc.errors(include_input=False) if e["loc"]))
-                self.rejection = f"Nothing was sent. Missing or invalid values: {names or 'arguments'}. {ASK_USER}"
+                self.reject(op, call["args"], f"Nothing was sent. Missing or invalid values: {names or 'arguments'}. {ASK_USER}")
                 continue
             except ToolException as exc:
                 # A correctable query error must also prevent execution of its siblings.
-                self.rejection = str(exc)
+                self.reject(op, call["args"], str(exc))
                 continue
             if identity in seen:
                 raise BudgetExceeded()
@@ -250,6 +249,11 @@ class ToolRegistry:
                 room -= room // 4
             sources = sum(not self.operations[call["name"]].guidance for call in calls)
             self.turn.evidence_limit = room // max(sources, 1)
+
+    def reject(self, op: Operation, args: dict, reason: str) -> None:
+        self.rejection = reason
+        if self.turn.testing:
+            self.turn.testing.refused(setting_key(op), label_of(op), args, reason)
 
     def batch_guard(self):
         @after_model(can_jump_to=["model"], state_schema=AnswerState)
@@ -335,9 +339,11 @@ class ToolRegistry:
                 # Never forward provider error text to the model.
                 raise ToolException(f"The tool request failed. {TOOL_FAILED}") from exc
             except ServiceError as exc:
-                # A failed call is the model's to explain. Access and configuration errors still end the turn, and an
-                # evaluation records the failure instead of grading a reply about it.
-                if exc.status_code != 502 or self.turn.evaluation:
+                # A failed call is the model's to explain. Access and configuration errors still end the turn. So does a
+                # service that is down in an evaluation, because a reply about it says nothing about the agent.
+                if self.turn.testing and op.kind != "indexed" and is_down(exc):
+                    raise ToolDown(label_of(op)) from exc
+                if exc.status_code != 502 or (self.turn.testing and op.kind == "indexed"):
                     raise
                 raise ToolException(f"{exc.detail} {TOOL_FAILED}") from exc
             latency = round((perf_counter() - started) * 1000, 1)

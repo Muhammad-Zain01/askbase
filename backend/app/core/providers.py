@@ -3,7 +3,7 @@ from typing import Literal
 
 CredentialSlot = Literal["primary", "embedding"]
 ProviderId = Literal["openrouter", "openai", "anthropic", "gemini"]
-ModelRole = Literal["chat", "embedding", "generator", "judge"]
+ModelRole = Literal["chat", "embedding", "evaluation"]
 
 
 @dataclass(frozen=True)
@@ -12,7 +12,7 @@ class Provider:
     url: str
     chat_models: tuple[str, ...]
     model_prefix: str = ""
-    roles: tuple[ModelRole, ...] = ("chat", "embedding", "generator", "judge")
+    roles: tuple[ModelRole, ...] = ("chat", "embedding", "evaluation")
 
     auth: Literal["bearer", "anthropic", "gemini"] = "bearer"
 

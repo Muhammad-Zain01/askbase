@@ -31,11 +31,12 @@ from app.core.providers import PROVIDERS
 from app.repositories.vector_repository import VectorRepository
 from app.workers.worker import run_worker
 from assistant_fixture import check_assistant, simulated_tools
-from chat_fixture import check_activity, check_chat, simulated_judge
+from chat_fixture import check_activity, check_chat
 from dashboard_fixture import check_dashboard, dashboard_fixture
 from dispatch_fixture import (
     ControlledProvider, PausedAnswer, check_offers, observe_cancellation, observe_dispatch, race_scripts,
 )
+from evaluation_fixture import add_lead, check_evaluation, check_tool_evaluation, evaluator_or_answer
 from knowledge_fixture import check_knowledge, website
 from langfuse_fixture import check_langfuse, langfuse
 from monid_fixture import check_monid, monid_answer, simulated_monid
@@ -46,7 +47,7 @@ from telegram_fixture import check_telegram, simulated_telegram, telegram_worker
 from support import ProviderHandler, call, final
 from tests.postgres import test_schema
 from tool_adapters import day_tool
-from usage_fixture import WebsiteConnection, check_usage, generation_workload, seed_usage, structured_reply
+from usage_fixture import WebsiteConnection, check_usage, seed_usage
 from whatsapp_fixture import check_whatsapp, simulated_whatsapp
 from word_fixture import paragraph, word
 
@@ -69,8 +70,8 @@ CASES = {
     "E6-B": Expected(),
     "E5-D": Expected(),
     "E5-E": Expected(),
-    "E5-B": Expected(embeddings=11, chat=13, streams=3, ingestion=3, evaluation=2),
-    "E0-A": Expected(embeddings=3, chat=5, streams=2, ingestion=1, evaluation=1),
+    "E5-B": Expected(embeddings=9, chat=11, streams=3, ingestion=3, evaluation=1),
+    "E0-A": Expected(embeddings=4, chat=7, streams=2, ingestion=1, evaluation=1),
     "E0-B": Expected(embeddings=2, chat=3, streams=2, failed=1, ingestion=1),
     "E0-C": Expected(embeddings=3, chat=7, streams=4, failed=2, ingestion=1),
     "E0-D": Expected(embeddings=2, ingestion=2),
@@ -83,13 +84,13 @@ CASES = {
     "E2-C": Expected(embeddings=5, ingestion=5),
     "E2-D": Expected(embeddings=3, ingestion=2),
     "E4-C": Expected(embeddings=5, chat=9, streams=5, ingestion=1),
-    "E4-D": Expected(embeddings=13, chat=24, streams=8, ingestion=2, evaluation=2),
+    "E4-D": Expected(embeddings=13, chat=26, streams=8, ingestion=2, evaluation=2),
     "E4-B": Expected(embeddings=5, chat=14, streams=7, ingestion=1),
     "E4-A": Expected(chat=4, streams=3),
     "E3-A": Expected(embeddings=2, chat=2, streams=1, ingestion=1),
     "E3-B": Expected(chat=4, streams=3, failed=2),
     "E3-C": Expected(),
-    "E3-D": Expected(embeddings=7, chat=13, streams=5, ingestion=1, evaluation=1),
+    "E3-D": Expected(embeddings=7, chat=14, streams=5, ingestion=1, evaluation=1),
     "E3-E": Expected(embeddings=1, ingestion=1),
     "E3-F": Expected(embeddings=1, ingestion=1),
     "E3-G": Expected(embeddings=1, ingestion=1, chat=2),
@@ -100,6 +101,9 @@ CASES = {
     "E3-L": Expected(embeddings=2, ingestion=1, chat=2),
     "E3-M": Expected(embeddings=3, ingestion=1, chat=4),
     "E3-N": Expected(embeddings=1, ingestion=1),
+    "E3-O": Expected(embeddings=1, ingestion=1),
+    "E8-A": Expected(embeddings=15, chat=28, streams=2, ingestion=3, evaluation=3),
+    "E8-B": Expected(chat=6, evaluation=2),
 }
 FRONTEND = Path(__file__).resolve().parents[2] / "frontend"
 
@@ -124,12 +128,9 @@ def worker(config: Settings, provider_url: str, ready, case: str) -> None:
     def mark_ready(**kwargs):
         ready.set()
 
-    with (ExitStack() as stack,
-          observe_dispatch(case, worker=True),
-          simulated_judge(case)):
+    with ExitStack() as stack, observe_dispatch(case, worker=True):
         stack.enter_context(day_tool())
         if case == "E5-B":
-            stack.enter_context(patch("app.services.ragas_service.question_generator", generation_workload))
             stack.enter_context(patch("app.services.website_crawler.public_addresses", return_value=["192.0.2.1"]))
             stack.enter_context(patch("app.services.website_crawler.http.client.HTTPSConnection", WebsiteConnection))
         else:
@@ -193,6 +194,7 @@ def model(case: str):
         provider.requests = []
         provider.credentials = []
         provider.scripts = race_scripts() if case == "E3-B" else {}
+        provider.structured = evaluator_or_answer(provider)
         if case == "E4-C":
             provider.chat_usage = {"prompt_tokens": 50, "completion_tokens": 10, "total_tokens": 60, "cost": 0.003}
             provider.scripts = {"stop": PausedAnswer(), "disconnect": PausedAnswer()}
@@ -207,8 +209,9 @@ def model(case: str):
             provider.structured = write_note
         if case == "E3-J":
             provider.structured = monid_answer
+        if case == "E8-B":
+            provider.structured = add_lead
         if case == "E5-B":
-            provider.structured = structured_reply
             provider.chat_usage = {"prompt_tokens": 50, "completion_tokens": 10, "total_tokens": 60, "cost": 0.003}
         provider.fail_embedding = case == "E0-D"
         thread = Thread(target=provider.serve_forever)
@@ -234,8 +237,7 @@ def verify(engine: Engine, vectors: VectorRepository, case: str) -> None:
             assert rows("select status from visitor_exchanges") == ([("answered",)] if case == "E0-C" else [])
         if case == "E0-A":
             assert rows("select status from evaluation_runs") == [("completed",)]
-            result, = rows("select status, data from evaluation_results")
-            assert result.status == "completed" and result.data["metrics"]["expected_behavior"]["value"] == 1
+            assert rows("select verdict from evaluation_results") == [("passed",)]
             assert sorted(rows("select number, point_count from versions")) == [(1, 1), (2, 1)]
             assert rows("select version, feedback from visitor_exchanges") == [(2, "up")]
             # Keep the rated exchange inside retention but outside a seven-day window.
@@ -248,7 +250,7 @@ def verify(engine: Engine, vectors: VectorRepository, case: str) -> None:
             citation, = next(row.citations for row in messages if row.role == "assistant")
             assert citation["filename"] == "policy.md"
             assert citation["text"] == "Returns are accepted within 30 days."
-            assert sorted(rows("select review_status from evaluation_cases")) == [("approved",), ("pending",)]
+            assert sorted(rows("select status from evaluation_questions")) == [("approved",), ("pending",)]
             assert rows("select status from evaluation_jobs") == [("completed",)]
         else:
             assert not rows("select id from evaluation_jobs")
@@ -309,7 +311,7 @@ def run(case: str, width: int) -> None:
             (directory / "usage-rates.json").write_text(json.dumps({"rates": [
                 dict(provider="openrouter", model="openai/text-embedding-3-small", operation=operation,
                      unit="request", price="0.01", currency="USD", start="2020-01-01T00:00:00Z")
-                for operation in ("embed_query", "embed_document", "embed_generation")
+                for operation in ("embed_query", "embed_document")
             ]}))
         engine = resources.enter_context(test_schema())
         config = Settings(database_url=engine.url.set(drivername="postgresql").render_as_string(hide_password=False),
@@ -386,8 +388,8 @@ def run(case: str, width: int) -> None:
         if case == "E7-setup":
             with engine.connect() as db:
                 assert db.exec_driver_sql("""
-                    SELECT provider,embedding_provider,values->>'judge_provider' FROM organization_settings s
-                    JOIN evaluation_settings e USING (org_id) ORDER BY provider
+                    SELECT s.provider,embedding_provider,e.provider FROM organization_settings s
+                    JOIN evaluation_settings e USING (org_id) ORDER BY s.provider
                 """).all() == [("anthropic", "openai", "openai"), ("gemini", "openai", "openai"),
                                ("openrouter", "openrouter", "openrouter")]
         elif case == "E6-B":
@@ -400,6 +402,10 @@ def run(case: str, width: int) -> None:
                 assert db.exec_driver_sql("SELECT count(*) FROM ingestion_jobs").scalar() == 0
                 assert all("role-sentinel" not in key for key in db.exec_driver_sql(
                     "SELECT encrypted_key FROM provider_credentials").scalars())
+        elif case == "E8-A":
+            check_evaluation(engine)
+        elif case == "E8-B":
+            check_tool_evaluation(engine, provider.requests)
         elif case.startswith("E5-"):
             check_usage(engine, case)
         elif case.startswith("E1-"):

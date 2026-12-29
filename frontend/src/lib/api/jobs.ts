@@ -1,19 +1,19 @@
 import {z} from 'zod';
-import {JobSchema, JobOverviewSchema, type EvalJobOverview} from './evaluations';
+import {JobSchema, type EvaluationJob} from './evaluations';
 import {json, orgBase, request} from './http';
 
 const IngestionJobSchema = JobSchema.extend({
   kind: z.enum(['ingest_file', 'ingest_website', 'discover_website', 'reindex_draft']),
-  title: z.string(),
+  target_id: z.string(),
   stage: z.enum(['fetching', 'extracting', 'embedding', 'indexing']).nullable(),
   target_available: z.boolean(),
 });
 
-const JobListSchema = z.array(z.union([JobOverviewSchema, IngestionJobSchema]));
+const JobListSchema = z.array(z.union([JobSchema, IngestionJobSchema]));
 export type BackgroundJob = z.infer<typeof JobListSchema>[number];
 export const JOB_HISTORY_LIMIT = 100;
 
-export function isEvaluationJob(job: BackgroundJob): job is EvalJobOverview {
+export function isEvaluationJob(job: BackgroundJob): job is EvaluationJob {
   return job.kind === 'generate' || job.kind === 'evaluate';
 }
 
